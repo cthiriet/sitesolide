@@ -184,7 +184,7 @@ export function confinement(job: Job): string[] {
       : job.loopback === true
         ? [
             "IPAddressDeny=any",
-            "IPAddressAllow=localhost",
+            "IPAddressAllow=127.0.0.1 ::1",
             ...DENIED_BINDS.map((ports) => `SocketBindDeny=${ports}`),
             UNDECLARED_BIND_LINE,
             // A backup command is the project's own program: the system

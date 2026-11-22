@@ -17,7 +17,7 @@ It is opt-in, see [Deployment](#deployment). The key is described in
 ## How a connection goes
 
 ```
-service of shop               site-shop, IPAddressDeny=any, IPAddressAllow=localhost
+service of shop               site-shop, IPAddressDeny=any, IPAddressAllow=127.0.0.1 ::1
    |  HTTPS_PROXY=http://127.0.0.1:3128
    |  CONNECT api.example.com:443
    v

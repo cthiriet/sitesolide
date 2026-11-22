@@ -409,7 +409,7 @@ describe("the units of a project with several services", () => {
       expect(text(unit)).toInclude("EnvironmentFile=-/etc/sitesolide/projects/lab/env");
       expect(text(unit)).toInclude("Environment=LAB_DB=/srv/sites/lab/data/lab.db");
       expect(text(unit)).toInclude("Environment=LAB_URL=https://lab.test-zone.invalid");
-      expect(text(unit)).toInclude("IPAddressAllow=localhost");
+      expect(text(unit)).toInclude("IPAddressAllow=127.0.0.1 ::1");
       expect(text(unit)).toInclude("RestrictNamespaces=true");
     }
   });

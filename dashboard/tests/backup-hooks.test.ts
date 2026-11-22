@@ -696,7 +696,7 @@ describe("a backup command's unit", () => {
         /^(NoNewPrivileges|PrivateTmp|PrivateDevices|ProtectSystem|ProtectHome|ReadWritePaths|TemporaryFileSystem|BindPaths|BindReadOnlyPaths|InaccessiblePaths|ProtectProc|ProtectKernelTunables|ProtectKernelModules|ProtectControlGroups|RestrictNamespaces|RestrictSUIDSGID|RestrictRealtime|LockPersonality|UMask|IPAddressDeny|IPAddressAllow|SocketBindDeny|MemoryMax)=/.test(line),
       )
       .map((line) => line.replace(/^(\w+)=true$/, "$1=yes"));
-    expect(wanted).toContain("IPAddressAllow=localhost");
+    expect(wanted).toContain("IPAddressAllow=127.0.0.1 ::1");
     // The loopback kept, the machine's ports stay its owners': a command run
     // every hour must not listen where a neighbour or the portal restarts.
     expect(wanted).toContain("SocketBindDeny=3000-3099");
@@ -745,7 +745,7 @@ describe("a backup command's unit", () => {
     const removal = discardJob(vaultProject, place.path, place.cacheDirectory);
     expect(removal.args).toEqual(["/var/cache/sitesolide-backup/vault/hooks"]);
     expect(confinement(removal)).toContain("IPAddressDeny=any");
-    expect(confinement(removal)).not.toContain("IPAddressAllow=localhost");
+    expect(confinement(removal)).not.toContain("IPAddressAllow=127.0.0.1 ::1");
     expect(confinement(removal).filter((property) => property.startsWith("Bind"))).toEqual([]);
     expect(childCommand(removal, config, "00ff00ff")).toContain("--uid=site-vault");
   });
@@ -939,7 +939,7 @@ describe("a backup command and its project's store", () => {
     // The line bench/hookline.ts built with the runner of main for project
     // demo (hookline.json), which systemd 257 ran with the store's env file;
     // Q8b added LoadCredential=files:<store>/files to it, and read the files.
-    const bench = ["/usr/bin/systemd-run","--quiet","--wait","--pipe","--collect","--service-type=exec","--unit=sitesolide-backup-hook-demo-bench.service","--description=Backup hook of demo","--uid=site-demo","--gid=site-demo","--nice=10","--setenv=PORT=3010","--setenv=DATA_DIR=/srv/sites/demo/data","--setenv=PUBLIC_DIR=/srv/sites/demo/public","--setenv=BACKUP_DIR=/srv/sites/demo/data/.backup","-p","EnvironmentFile=-/etc/sitesolide/projects/demo/env","-p","WorkingDirectory=/srv/sites/demo/app","-p","UMask=0077","-p","NoNewPrivileges=yes","-p","PrivateTmp=yes","-p","PrivateDevices=yes","-p","ProtectSystem=strict","-p","ProtectHome=yes","-p","ReadWritePaths=/srv/sites/demo/data","-p","TemporaryFileSystem=/srv:ro","-p","BindReadOnlyPaths=/srv/sites/demo/app","-p","BindReadOnlyPaths=/srv/sites/demo/public","-p","BindPaths=/srv/sites/demo/data","-p","InaccessiblePaths=-/etc/sitesolide","-p","InaccessiblePaths=-/var/lib/sitesolide-steward","-p","InaccessiblePaths=-/var/backups","-p","ProtectKernelTunables=yes","-p","ProtectKernelModules=yes","-p","ProtectControlGroups=yes","-p","RestrictNamespaces=yes","-p","RestrictSUIDSGID=yes","-p","RestrictRealtime=yes","-p","LockPersonality=yes","-p","MemoryMax=384M","-p","IPAddressDeny=any","-p","IPAddressAllow=localhost","-p","SocketBindDeny=2019","-p","SocketBindDeny=3000-3099","-p","SocketBindDeny=3128-3129","-p","IOSchedulingClass=idle","-p","RuntimeMaxSec=60","-p","TimeoutStopSec=15s","--","/bin/sh","/srv/sites/demo/app/hookprobe.sh","hook","997","/srv/sites/demo/data/.backup","55000"];
+    const bench = ["/usr/bin/systemd-run","--quiet","--wait","--pipe","--collect","--service-type=exec","--unit=sitesolide-backup-hook-demo-bench.service","--description=Backup hook of demo","--uid=site-demo","--gid=site-demo","--nice=10","--setenv=PORT=3010","--setenv=DATA_DIR=/srv/sites/demo/data","--setenv=PUBLIC_DIR=/srv/sites/demo/public","--setenv=BACKUP_DIR=/srv/sites/demo/data/.backup","-p","EnvironmentFile=-/etc/sitesolide/projects/demo/env","-p","WorkingDirectory=/srv/sites/demo/app","-p","UMask=0077","-p","NoNewPrivileges=yes","-p","PrivateTmp=yes","-p","PrivateDevices=yes","-p","ProtectSystem=strict","-p","ProtectHome=yes","-p","ReadWritePaths=/srv/sites/demo/data","-p","TemporaryFileSystem=/srv:ro","-p","BindReadOnlyPaths=/srv/sites/demo/app","-p","BindReadOnlyPaths=/srv/sites/demo/public","-p","BindPaths=/srv/sites/demo/data","-p","InaccessiblePaths=-/etc/sitesolide","-p","InaccessiblePaths=-/var/lib/sitesolide-steward","-p","InaccessiblePaths=-/var/backups","-p","ProtectKernelTunables=yes","-p","ProtectKernelModules=yes","-p","ProtectControlGroups=yes","-p","RestrictNamespaces=yes","-p","RestrictSUIDSGID=yes","-p","RestrictRealtime=yes","-p","LockPersonality=yes","-p","MemoryMax=384M","-p","IPAddressDeny=any","-p","IPAddressAllow=127.0.0.1 ::1","-p","SocketBindDeny=2019","-p","SocketBindDeny=3000-3099","-p","SocketBindDeny=3128-3129","-p","IOSchedulingClass=idle","-p","RuntimeMaxSec=60","-p","TimeoutStopSec=15s","--","/bin/sh","/srv/sites/demo/app/hookprobe.sh","hook","997","/srv/sites/demo/data/.backup","55000"];
     const job: Job = {
       mode: "hook",
       folder: "demo",

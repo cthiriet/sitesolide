@@ -5,7 +5,7 @@
  * and one only: the dashboard towards the portal, where it creates and revokes
  * guest accesses.
  *
- * Every generated unit carries `IPAddressAllow=localhost`, and nothing else
+ * Every generated unit carries `IPAddressAllow=127.0.0.1 ::1`, and nothing else
  * stopped a service from reaching another one's port. As long as each site
  * checked its own session, that was only one more door to get through. A site
  * behind the portal checks nothing any more: it trusts Caddy, and this rule is

@@ -265,7 +265,7 @@ describe("a child, run as the project", () => {
     const properties = confinement(job);
     for (const line of wanted) expect(properties).toContain(line);
     expect(properties).toContain("IPAddressDeny=any");
-    expect(properties).not.toContain("IPAddressAllow=localhost");
+    expect(properties).not.toContain("IPAddressAllow=127.0.0.1 ::1");
     expect(properties).toContain("InaccessiblePaths=-/etc/sitesolide");
     expect(properties).toContain("InaccessiblePaths=-/var/backups");
     expect(properties).toContain("RuntimeMaxSec=1800");

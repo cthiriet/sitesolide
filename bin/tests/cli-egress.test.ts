@@ -198,7 +198,7 @@ describe("the unit", () => {
   test("egress keeps the loopback only, and points every client spelling at the proxy", () => {
     const unit = generateUnit({ ...APP, egress: ["api.example.com"] });
     expect(unit).toContain("IPAddressDeny=any");
-    expect(unit).toContain("IPAddressAllow=localhost");
+    expect(unit).toContain("IPAddressAllow=127.0.0.1 ::1");
     for (const name of ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"]) {
       expect(unit).toContain(`Environment=${name}=http://127.0.0.1:${EGRESS_PROXY_PORT}\n`);
     }

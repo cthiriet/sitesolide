@@ -586,8 +586,9 @@ function renderUnit(
       "# second a slowness of the remote service. The cure is neither to tinker",
       "# with /etc/resolv.conf nor to lengthen a delay, it is network: outbound",
       "# in the project's sitesolide.json.",
+      ...LOOPBACK_ADDRESSES_COMMENT,
       "IPAddressDeny=any",
-      "IPAddressAllow=localhost",
+      LOOPBACK_ALLOW_LINE,
       "",
     );
   }
@@ -932,8 +933,47 @@ export function withoutStoreLines(text: string): string {
  * any other, which those lines never touched, it is the list it was.
  */
 export function earlierGenerations(text: string): string[] {
-  const beforeUndeclared = withoutUndeclaredBindLine(text);
-  return [...(beforeUndeclared === text ? [] : [beforeUndeclared]), ...generationsBeforeUndeclared(beforeUndeclared)];
+  const beforeAddresses = withLoopbackWord(text);
+  const beforeUndeclared = withoutUndeclaredBindLine(beforeAddresses);
+  return [
+    ...(beforeAddresses === text ? [] : [beforeAddresses]),
+    ...(beforeUndeclared === beforeAddresses ? [] : [beforeUndeclared]),
+    ...generationsBeforeUndeclared(beforeUndeclared),
+  ];
+}
+
+/** The loopback a `localhost` unit is let through to: the two addresses, never the word. */
+export const LOOPBACK_ALLOW_LINE = "IPAddressAllow=127.0.0.1 ::1";
+
+/** What every release before wrote there: all of 127.0.0.0/8, a resolver's stub included. */
+const LOOPBACK_ALLOW_WORD = "IPAddressAllow=localhost";
+
+/** Why the addresses are spelled out, above the two lines of a `localhost` unit. */
+const LOOPBACK_ADDRESSES_COMMENT = [
+  "#",
+  "# The two addresses are spelled out: `localhost` is the whole of",
+  "# 127.0.0.0/8, where systemd-resolved answers on 127.0.0.53, and a",
+  "# service kept from the network resolved names through it, a way out",
+  "# for whatever it could read.",
+];
+
+/**
+ * `text` as the releases before the spelled-out addresses wrote it: the
+ * word `localhost`, and without the comment that explains the addresses.
+ * Every earlier generation is taken through it, none of them wrote the
+ * addresses. A unit with no such line, an `outbound` one, comes back as it is.
+ */
+export function withLoopbackWord(text: string): string {
+  const lines = text.split("\n");
+  const kept: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (LOOPBACK_ADDRESSES_COMMENT.every((comment, offset) => lines[i + offset] === comment) && lines[i + LOOPBACK_ADDRESSES_COMMENT.length + 1] === LOOPBACK_ALLOW_LINE) {
+      i += LOOPBACK_ADDRESSES_COMMENT.length - 1;
+      continue;
+    }
+    kept.push(lines[i] === LOOPBACK_ALLOW_LINE ? LOOPBACK_ALLOW_WORD : lines[i]!);
+  }
+  return kept.join("\n");
 }
 
 /** The generations earlierGenerations lists from the one before the undeclared-ports line: `text` is already without it. */
@@ -1090,7 +1130,7 @@ function networkProperties(network: RunNetwork): string[] {
     case "none":
       return ["PrivateNetwork=yes", "IPAddressDeny=any"];
     case "proxy":
-      return ["IPAddressDeny=any", "IPAddressAllow=localhost", families];
+      return ["IPAddressDeny=any", LOOPBACK_ALLOW_LINE, families];
     case "public":
       // systemd-run reads a symbolic word (localhost, link-local, multicast)
       // only when it is the property's whole value, unlike a unit file, which
