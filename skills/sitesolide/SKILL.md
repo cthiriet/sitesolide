@@ -151,6 +151,11 @@ ones:
   `SITESOLIDE_API` and `SITESOLIDE_TOKEN`, or, with the CLI, runs
   `sitesolide login`; the owner mints theirs with `sitesolide login --owner`.
   Never look for a token elsewhere.
+- **`unreachable`, with a network that works.** The owner may have closed
+  the dashboard to their tailnet: it then answers that tailnet's devices
+  alone, deployments by token included. Tell the user, who decides whether
+  this workstation joins it. Never look for another address, and never
+  point `SITESOLIDE_API` elsewhere.
 - **`missing settings`.** Nothing is configured on this workstation. A new
   server is a Debian 13 machine the user ordered and reaches over SSH, then
   `sitesolide setup <user@host> --zone <dns.zone> --email <address>`, run

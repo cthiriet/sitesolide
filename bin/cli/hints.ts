@@ -248,7 +248,8 @@ export const REMOTE_HINTS: Readonly<Record<string, string>> = {
   expired: "the archive arrived too late: run `sitesolide deploy` again",
   "not-available": "the machine does not carry what this needs yet, the control API, the access registry or the store of secrets by token: tell the owner of the machine, with the message, which names what to update; nothing more can be done from here until then",
   failure: "something broke on the machine: tell the owner of the machine, with the message; do not retry in a loop",
-  unreachable: "the dashboard did not answer: check the network and the address (`sitesolide login --url`), then run the same command again",
+  unreachable:
+    "the dashboard did not answer: check the network and the address (`sitesolide login --url`), then run the same command again; a dashboard closed to its tailnet (docs/ssh.md) answers the tailnet's devices alone, so ask the owner whether this workstation is in it rather than look for another address",
   unconfirmed:
     "the change was sent and its answer never came, so it may be written: run `sitesolide secrets --json` to read the store's names, then run the same set or remove once more, which is harmless; never retry in a loop; if the dashboard stays unreachable, check the network and the address (`sitesolide login --url`)",
   unreadable: "the address answered with something that is not the control API: check it with `sitesolide login --url https://dashboard.<zone>`",
