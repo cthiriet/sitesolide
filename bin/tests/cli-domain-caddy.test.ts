@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { DOMAIN_TABLE, generateFragment, IMPORT_LOCKS, INACTIVE_ANSWER, INACTIVE_HEADER, INACTIVE_VALUE, ZONE_HOST } from "../cli/fragment";
 import type { Manifest } from "../cli/manifest";
 import { PORTAL_PORT } from "../cli/portal";
-import { caddyHandshakeCommand, readCaddyHandshake, tunnelRouteProblem } from "../cli/tunnel";
 import { buildFragment, cookieName } from "../../api/src/locks";
 import { encodeProjection, PROJECTION_VERSION, type Projection, type SiteAccess } from "../../portal/src/access";
 import { guestHash } from "../../portal/src/gate";
@@ -163,14 +162,6 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
     const [first = "", ...fields] = head.split("\r\n");
     const headers = new Headers(fields.map((line): [string, string] => [line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 1).trim()]));
     return { status: Number(/^HTTP\/[\d.]+ (\d{3})/.exec(first)?.[1]), headers, body: rest.join("\r\n\r\n") };
-  }
-
-  /** What the machine reads of a name on its loopback before switching it on behind a tunnel, brought to the lab's port and authority. */
-  async function machineReading(name: string) {
-    const command = caddyHandshakeCommand(name)
-      .replace(`'${name}:443:127.0.0.1'`, `'${name}:${httpsPort}:127.0.0.1'`)
-      .replace(`'https://${name}/'`, `'https://${name}:${httpsPort}/'`);
-    return readCaddyHandshake((await output(["sh", "-c", command], { PATH: process.env.PATH ?? "", CURL_CA_BUNDLE: authority })).stdout);
   }
 
   function startCaddy(): ReturnType<typeof Bun.spawn> {
@@ -447,20 +438,6 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
       expect(await preview.json()).toEqual({ site: "ledger", path: "/books" });
     });
 
-    test("the machine's own reading of such a name lets it through the tunnel's check when the edge relays its answer, never another installation's", async () => {
-      const machine = await machineReading("ledger.example");
-      expect(machine).toEqual({ kind: "answered", status: 404, inactive: `${INACTIVE_VALUE} localhost` });
-      // The edge relays the origin's answer as it stands: this lab's, or that
-      // of another installation the record still points at, its zone another.
-      const edge = await secure("ledger.example", "/");
-      const reading = (inactive: string | null) => ({ name: "ledger.example", here: false, edge: true, root: String(edge.status), inactive, machine });
-      expect(tunnelRouteProblem(reading(edge.headers.get(INACTIVE_HEADER)), "203.0.113.10")).toBeNull();
-      expect(tunnelRouteProblem(reading(`${INACTIVE_VALUE} other-zone.invalid`), "203.0.113.10")).toContain(
-        `answers the 404 of a domain switched off on another installation, "${INACTIVE_VALUE} other-zone.invalid" where this machine answers "${INACTIVE_VALUE} localhost"`,
-      );
-      expect(tunnelRouteProblem(reading(INACTIVE_VALUE), "203.0.113.10")).toContain("on another installation");
-    });
-
     test("switched on, the same blocks serve the site and its www sends to it, at the next load", async () => {
       writeTable({ ...TABLE, "ledger.example": "ledger", "www.ledger.example": "ledger" });
       await restartCaddy();
@@ -471,7 +448,6 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
       const www = await secure("www.ledger.example", "/books?page=2");
       expect(www.status).toBe(301);
       expect(www.headers.get("location")).toBe("https://ledger.example/books?page=2");
-      expect(await machineReading("ledger.example")).toEqual({ kind: "answered", status: 200, inactive: null });
       expect((await ask("ledger.localhost", "/books")).status).toBe(200);
     });
 

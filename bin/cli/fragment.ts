@@ -130,14 +130,11 @@ export type DomainGeneration = (typeof DOMAIN_GENERATIONS)[number];
  * The generations of a block's proxies, the current one first:
  *
  * - `visitor`: every `reverse_proxy` to the project's services hands them the
- *   visitor's address as `X-Forwarded-For`, Caddy's `{client_ip}`. On a
- *   machine served directly, that is the peer's address, the very value Caddy
- *   wrote before; on one served through a Cloudflare Tunnel, whose peer is
- *   always cloudflared on the loopback, it is the address the edge read,
- *   which infra/tunnel/tunnel.caddy trusts. Either way the header holds one
- *   value, the visitor's;
+ *   visitor's address as `X-Forwarded-For`, Caddy's `{client_ip}`: the
+ *   peer's address, the very value Caddy wrote before, the header holding
+ *   one value;
  * - `peer`: the blocks deployed before, which let Caddy write its peer's
- *   address, the loopback behind a tunnel.
+ *   address.
  */
 export const FORWARD_GENERATIONS = ["visitor", "peer"] as const;
 
@@ -302,11 +299,7 @@ const DOMAIN_PLACEHOLDER = "sitesolide_domain";
  * this header, `inactive <zone>`, the zone the one Caddy substitutes from
  * /etc/caddy/sitesolide.env, as for every address under it (ZONE_HOST).
  *
- * The zone is what tells installations apart: `sitesolide domain --activate`
- * reads the header behind a tunnel, and lets a name through only when what
- * the edge relays equals what this machine answers on its own loopback (see
- * tunnelRouteProblem in bin/cli/tunnel.ts). Before its activation the
- * machine always answers its own 404 there, so `inactive` alone would take a
+ * The zone is what tells installations apart: `inactive` alone would take a
  * record still pointing at another installation, where the domain is
  * switched off too, for this one. The header shows the zone hosting the site
  * only on a domain switched off, and the site's preview address under that

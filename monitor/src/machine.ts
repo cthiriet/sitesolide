@@ -29,7 +29,6 @@ import {
   readProperties,
   readUnitList,
   readValidTo,
-  TUNNEL_READY,
   withExitStatuses,
   type BackupReading,
   type BindsReading,
@@ -63,8 +62,6 @@ export type Machine = {
   probe(host: string, timeoutMs: number): Promise<ProbeResponse>;
   /** Every service unit of /etc/systemd/system as systemd has it loaded, and whether the laid rule opens the second block. */
   binds(): Promise<Reading<BindsReading>>;
-  /** cloudflared's `/ready`, on a machine served through a tunnel. */
-  tunnelReady(timeoutMs: number): Promise<ProbeResponse>;
   certificate(sni: string, timeoutMs: number): Promise<CertificateReading>;
   readState(): string | null;
   writeState(text: string): void;
@@ -349,16 +346,6 @@ export function createMachine(config: Config, options: MachineOptions = { system
         // A project its owner turned off says so, and the machine agrees: answeredOff.
         const off = response.headers.get(DISABLED_HEADER);
         return off !== null && answeredOff(config.sitesDir, response.status, off) ? { status: response.status, off } : { status: response.status };
-      } catch (error) {
-        return { error: errorCode(error) };
-      }
-    },
-
-    async tunnelReady(timeoutMs) {
-      try {
-        const response = await fetch(TUNNEL_READY, { redirect: "manual", keepalive: false, signal: AbortSignal.timeout(timeoutMs), headers: { "User-Agent": "sitesolide-monitor" } });
-        await response.body?.cancel();
-        return { status: response.status };
       } catch (error) {
         return { error: errorCode(error) };
       }

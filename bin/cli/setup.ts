@@ -12,7 +12,6 @@
  *   dns-credentials    /etc/caddy/cloudflare.env, root:caddy 0640, Cloudflare's token
  *   tls-zone           /etc/caddy/tls-zone.caddy, the zone's tls block (bin/cli/tls.ts)
  *   tailscale          under --tailscale, the machine joins a tailnet (bin/cli/tailscale.ts)
- *   tunnel             under --tunnel, the Cloudflare Tunnel's connector (bin/cli/tunnel.ts)
  *   resolution         this workstation resolves the zone to the machine
  *   caddy-zone ...     bin/deploy-caddy.sh, the drop-in, bin/deploy-caddy.sh again
  *   api ... monitor    every component, in the order docs/install.md verified
@@ -67,12 +66,12 @@ import { homedir } from "node:os";
 import { isIP } from "node:net";
 import { join, resolve } from "node:path";
 import { generatePassword } from "../../dashboard/src/password";
-import { canonicalAddress, describePlan, manualRecords, tunnelManualRecords } from "./cloudflare";
-import { DnsError, ensureTunnelRecords, ensureZoneRecords, type DnsEntry, type ZoneApi } from "./dns/dns";
+import { canonicalAddress, describePlan, manualRecords } from "./cloudflare";
+import { DnsError, ensureZoneRecords, type DnsEntry, type ZoneApi } from "./dns/dns";
 import { DNS_CHOICES, dnsEntry, dnsVariables, MANUAL, shownDns } from "./dns/registry";
 import { fieldsToAsk, fromEnvironment, isFailure, missingFields, parseStdinCredentials, ProviderError, scrubSecrets, secretValues, type Credentials, type Fetch } from "./credentials";
 import { CADDY_RESTART, caddyRestartScript, policyPending, tlsZoneCheck, tlsZoneContent, tlsZoneRun, TLS_ZONE_FILE, TLS_ZONE_RESTARTED } from "./tls";
-import { ACME_STAGING, composeConfig, CONFIG_DIR_VARIABLE, expandHome, privateFolder, writeConfig, type Config } from "./config";
+import { ACME_STAGING, composeConfig, CONFIG_DIR_VARIABLE, privateFolder, writeConfig, type Config } from "./config";
 import {
   ACCESS_KEYS,
   accessFromConfig,
@@ -96,14 +95,11 @@ import {
   hostKeyAdvice,
   fail2banRelease,
   asRoot,
-  closedPorts,
   hardeningSteps,
   machineCheck,
   rootCheck,
   rootRun,
   runScript,
-  webPortsCheck,
-  webPortsRun,
   type Execution,
   type HardenContext,
   type Machine,
@@ -113,21 +109,6 @@ import { APT_KEYS, aptKeyScript, BUN, BUN_CURRENT, BUN_PATH, bunInstallScript } 
 import { isCompiled, kitEnv, kitRoot } from "./kit";
 import { eventFor, forEachLine, formatEvent, type OutputEvent } from "./output";
 import { runSteps, StepFailure, type Check, type Condition, type Step, type StepReport } from "./steps";
-import {
-  isTunnelId,
-  NO_CREDENTIALS_EXIT,
-  readTunnelCredentials,
-  tunnelCheck,
-  tunnelRuleLoaded,
-  tunnelRun,
-  tunnelTarget,
-  TUNNEL_ACCOUNT,
-  TUNNEL_CREDENTIALS,
-  TUNNEL_KIT_FILES,
-  TUNNEL_SAID,
-  TUNNEL_UNIT,
-  type TunnelFiles,
-} from "./tunnel";
 
 // --- the command line ----------------------------------------------------------
 
@@ -160,13 +141,6 @@ export type SetupOptions = {
    */
   acme: string | null;
   /**
-   * `--tunnel`: the machine is served through a Cloudflare Tunnel, named by
-   * its credentials file, the one `cloudflared tunnel create` writes, or by
-   * its id when the machine already holds them. Null when not given: the
-   * configuration's tunnel, else none. See bin/cli/tunnel.ts.
-   */
-  tunnel: string | null;
-  /**
    * `--ssh-from` and `--ssh-interface`: ssh open to these networks and on
    * these interfaces alone, null when not given: the configuration's, else
    * open to all. Given, they replace the configuration's as a whole.
@@ -194,7 +168,7 @@ export type SetupOptions = {
   json: boolean;
 };
 
-const VALUED = ["--zone", "--email", "--contact", "--user", "--config-dir", "--dns", "--acme", "--tunnel", "--ssh-from", "--ssh-interface", "--tailscale-tag", "--host-key"] as const;
+const VALUED = ["--zone", "--email", "--contact", "--user", "--config-dir", "--dns", "--acme", "--ssh-from", "--ssh-interface", "--tailscale-tag", "--host-key"] as const;
 const FLAGS = ["--skip-dns", "--dns-replace", "--minimal", "--any-os", "--dry-run", "--cloudflare-token-stdin", "--json", "--ssh-public", "--tailscale", "--tailscale-key-stdin"] as const;
 
 /** A host key's fingerprint as ssh-keygen -l prints it: SHA256 and 43 characters of base64. */
@@ -278,25 +252,7 @@ export const REFUSALS = {
   }),
   privateAddress: (address: string): Refusal => ({
     message: `the machine's IPv4 is private, ${address}: it is behind a NAT`,
-    details: [
-      "give its public IPv4 as the host, setup root@<public address>",
-      "or serve it through a Cloudflare Tunnel, which needs no public address: --tunnel, see docs/tunnel.md",
-    ],
-  }),
-  tunnelDns: (dns: string): Refusal => ({
-    message: `--tunnel needs the zone's DNS at Cloudflare, not ${dns}`,
-    details: ["Cloudflare routes into a tunnel the names of its own zones alone; see docs/tunnel.md"],
-  }),
-  tunnelUnreadable: (path: string): Refusal => ({
-    message: `cannot read the tunnel's credentials: ${shownTunnel(path)}`,
-    details: [
-      "--tunnel takes the file cloudflared tunnel create wrote, ~/.cloudflared/<id>.json, or the tunnel's id when the machine already holds it",
-      "not the token Cloudflare's dashboard shows in its install command: that one runs a tunnel configured there, which setup does not do",
-    ],
-  }),
-  tunnelCredentials: (path: string, problem: string): Refusal => ({
-    message: `${shownTunnel(path)} is not a tunnel's credentials: ${problem}`,
-    details: ["nothing of it is shown: it holds the tunnel's secret"],
+    details: ["give its public IPv4 as the host, setup root@<public address>"],
   }),
   sshAccess: (problem: string): Refusal => ({
     message: `setup: the ssh access is not valid: ${problem}`,
@@ -317,15 +273,6 @@ export const REFUSALS = {
 };
 
 const MINIMUM_FREE_GB = 2;
-
-/**
- * What `--tunnel` was given, as a refusal may show it: a path, a short one of
- * the characters paths are made of, and nothing else. A value that is none,
- * the token Cloudflare's dashboard hands out pasted in its place, is a secret.
- */
-export function shownTunnel(value: string): string {
-  return /^[A-Za-z0-9._~\/-]{1,200}$/.test(value) && (value.includes("/") || value.endsWith(".json")) ? value : "(not shown: neither a file nor a tunnel's id)";
-}
 
 /** The command line, read; a refusal for anything it does not recognise. */
 export function parseSetupArguments(arguments_: readonly string[]): SetupOptions | Refusal {
@@ -372,8 +319,6 @@ export function parseSetupArguments(arguments_: readonly string[]): SetupOptions
   if (dns === MANUAL && (flags.has("--cloudflare-token-stdin") || flags.has("--dns-replace"))) {
     return REFUSALS.usage("--dns manual uses no DNS API: the records are made by hand, and nothing reads a token nor replaces records");
   }
-  const tunnel = values["--tunnel"] ?? null;
-  if (tunnel !== null && dns !== null && dns !== "cloudflare") return REFUSALS.tunnelDns(dns);
   const acme = values["--acme"] ?? null;
   if (acme !== null && acme !== "production" && acme !== ACME_STAGING) {
     return REFUSALS.invalid("--acme", /^[a-z]{1,20}$/.test(acme) ? acme : "(not shown)", "production, the default, or staging, for a test installation whose certificates no browser trusts");
@@ -417,7 +362,6 @@ export function parseSetupArguments(arguments_: readonly string[]): SetupOptions
     skipDns: flags.has("--skip-dns"),
     dns,
     acme,
-    tunnel,
     sshFrom,
     sshInterfaces,
     sshPublic,
@@ -448,12 +392,9 @@ export function chooseAccess(given: Pick<SetupOptions, "sshFrom" | "sshInterface
  * What setup records beside the configuration when it starts installing a
  * machine. `rootClosed`: the ssh step is done there, so that a later run given
  * `root@` connects as the deploy account at once, rather than knocking with a
- * refused root login that fail2ban would count. `tunnelRecords`: the target
- * setup pointed the zone's records at, behind a tunnel, which a later run
- * without the zone's token takes as done once the names resolve (see
- * tunnelRecordsCheck).
+ * refused root login that fail2ban would count.
  */
-export type Marker = { server: string; zone: string; startedAt: string; rootClosed?: boolean; tunnelRecords?: string };
+export type Marker = { server: string; zone: string; startedAt: string; rootClosed?: boolean };
 
 export const MARKER_NAME = "setup.json";
 
@@ -522,7 +463,6 @@ function readMarker(folder: string): Marker | null {
     zone: raw.zone,
     startedAt: typeof raw.startedAt === "string" ? raw.startedAt : "",
     rootClosed: raw.rootClosed === true,
-    ...(typeof raw.tunnelRecords === "string" ? { tunnelRecords: raw.tunnelRecords } : {}),
   };
 }
 
@@ -531,25 +471,6 @@ function noteRootClosed(folder: string): void {
   const marker = readMarker(folder);
   if (marker === null || marker.rootClosed === true) return;
   writeFileSync(join(folder, MARKER_NAME), `${JSON.stringify({ ...marker, rootClosed: true }, null, 2)}\n`);
-}
-
-/** The marker says the zone's records point at this tunnel's target: written when the dns step made them. */
-function noteTunnelRecords(folder: string, target: string): void {
-  const marker = readMarker(folder);
-  if (marker === null || marker.tunnelRecords === target) return;
-  writeFileSync(join(folder, MARKER_NAME), `${JSON.stringify({ ...marker, tunnelRecords: target }, null, 2)}\n`);
-}
-
-/**
- * The configuration names the tunnel once its step is done, and not before:
- * a run stopped earlier leaves a machine served directly that no later
- * command takes for one behind a tunnel.
- */
-function recordTunnel(folder: string, id: string): void {
-  const path = join(folder, "config.json");
-  const config = readJson(path);
-  if (config === null || config.tunnel === id) return;
-  writeFileSync(path, `${JSON.stringify({ ...config, tunnel: id }, null, 2)}\n`);
 }
 
 /**
@@ -798,14 +719,8 @@ export type SetupContext = HardenContext & {
   /** `user@host` as the configuration says it. */
   server: string;
   contact: string | null;
-  /** What the records point at: the machine's addresses, which a tunnel leaves unused. */
+  /** What the records point at: the machine's addresses. */
   addresses: { ipv4: string; ipv6: string | null };
-  /**
-   * The Cloudflare Tunnel the machine is served through, null when it is
-   * served directly: its id, and its credentials when `--tunnel` named their
-   * file, null when the machine is to hold them already.
-   */
-  tunnel: { id: string; credentials: string | null } | null;
   /** The tag the machine joins its tailnet with, null when it joins none. */
   tailscale: string | null;
   /** Who serves the zone's DNS; null for `--dns manual`. */
@@ -1211,27 +1126,6 @@ export function resolvesToMachine(observed: Observed, addresses: { ipv4: string;
   return observed.ipv6.every((address) => addresses.ipv6 !== null && canonicalAddress(address) === canonicalAddress(addresses.ipv6));
 }
 
-/**
- * Whether the workstation resolves a name through Cloudflare's proxy, for a
- * machine behind a tunnel: an answer, and none of them the machine's own
- * address. A proxied record answers the edge's addresses, never the tunnel's
- * name, so nothing in the answer tells this zone's records from others: the
- * dns step has read them through the API, and this only waits until
- * resolvers see them. A machine that served the zone directly before is
- * still what a resolver that has not caught up answers: waited for too,
- * before its web's ports close.
- */
-export function resolvesThroughEdge(observed: Observed, addresses: { ipv4: string; ipv6: string | null }): boolean {
-  const answers = [...observed.ipv4, ...observed.ipv6.map(canonicalAddress)];
-  const own = [addresses.ipv4, ...(addresses.ipv6 === null ? [] : [canonicalAddress(addresses.ipv6)])];
-  return answers.length > 0 && !answers.some((address) => own.includes(address));
-}
-
-/** The judge of resolution: the machine's own addresses, or, behind a tunnel, Cloudflare's edge. */
-function resolves(context: SetupContext, observed: Observed): boolean {
-  return context.tunnel === null ? resolvesToMachine(observed, context.addresses) : resolvesThroughEdge(observed, context.addresses);
-}
-
 function describeObserved(name: string, observed: Observed): string {
   const all = [...observed.ipv4, ...observed.ipv6];
   return `${name} answers ${all.length === 0 ? "nothing" : all.join(", ")}`;
@@ -1248,11 +1142,11 @@ async function resolution(context: SetupContext): Promise<{ check: Check; seen: 
   const { zone } = context.options;
   const random = `x${context.deps.random()}.${zone}`;
   const wildcard = await context.deps.resolve(random);
-  if (!resolves(context, wildcard)) {
+  if (!resolvesToMachine(wildcard, context.addresses)) {
     return { check: { state: "missing", missing: [`*.${zone}`] }, seen: [describeObserved(random, wildcard)] };
   }
   const bare = await context.deps.resolve(zone);
-  if (!resolves(context, bare)) return { check: { state: "missing", missing: [zone] }, seen: [describeObserved(zone, bare)] };
+  if (!resolvesToMachine(bare, context.addresses)) return { check: { state: "missing", missing: [zone] }, seen: [describeObserved(zone, bare)] };
   return { check: { state: "done" }, seen: [] };
 }
 
@@ -1265,13 +1159,13 @@ async function waitForResolution(context: SetupContext): Promise<string> {
   const bound = options.skipDns ? WAIT_BY_HAND_MS : WAIT_MS;
   const deadline = deps.now() + bound;
   let said = deps.now();
-  const target = context.tunnel === null ? [context.addresses.ipv4, context.addresses.ipv6].filter(Boolean).join(" and ") : "Cloudflare's edge, which hands them to the tunnel";
+  const target = [context.addresses.ipv4, context.addresses.ipv6].filter(Boolean).join(" and ");
   deps.output.say(`   waiting until this workstation resolves ${options.zone} and *.${options.zone} to ${target}, ${bound / 60_000} minutes at most`);
   for (;;) {
     const { check, seen } = await resolution(context);
     if (check.state === "done") return "the zone and its wildcard resolve to the machine";
     if (deps.now() >= deadline) {
-      throw new StepFailure(`${options.zone} does not resolve to ${context.tunnel === null ? context.addresses.ipv4 : "Cloudflare's edge"} from this workstation yet`, [
+      throw new StepFailure(`${options.zone} does not resolve to ${context.addresses.ipv4} from this workstation yet`, [
         ...seen,
         options.skipDns ? "create the records listed at the start of the run, DNS only" : "the records are created: a resolver may still be serving an older answer",
         "a resolver keeps an absence for as long as the zone's SOA says, up to half an hour: run setup again later, it resumes here",
@@ -1285,50 +1179,8 @@ async function waitForResolution(context: SetupContext): Promise<string> {
   }
 }
 
-/** What the tunnel step lays: the tunnel, and the kit's two files as they are. */
-function tunnelFiles(context: SetupContext): TunnelFiles {
-  const read = (path: string) => readFileSync(join(kitRoot(), path), "utf8");
-  return { id: context.tunnel!.id, unit: read(TUNNEL_KIT_FILES.unit), caddy: read(TUNNEL_KIT_FILES.caddy) };
-}
-
-/**
- * The Cloudflare Tunnel's connector, under --tunnel alone, before the
- * resolution step: what bin/deploy-caddy.sh and every deploy verify next is
- * asked of the sites' public addresses, which reach the machine through it.
- */
-function tunnelStep(): Step<SetupContext> {
-  return {
-    id: "tunnel",
-    title: "the Cloudflare Tunnel",
-    check: (context) => rootCheck(context.machine, context.operator, "setup:tunnel:check", tunnelCheck(tunnelFiles(context))),
-    run: async (context) => {
-      const { id, credentials } = context.tunnel!;
-      const execution = await asRoot(context.machine, context.operator, "setup:tunnel:run", tunnelRun(tunnelFiles(context), credentials), true);
-      if (execution.code === NO_CREDENTIALS_EXIT) {
-        throw new StepFailure(`the machine holds no credentials for the tunnel ${id}`, [
-          `give them: --tunnel ~/.cloudflared/${id}.json, the file cloudflared tunnel create wrote on this workstation`,
-          "see docs/tunnel.md",
-        ]);
-      }
-      if (execution.code !== 0) {
-        throw new StepFailure(`the tunnel's connector could not be set up (exit code ${execution.code})`, `${execution.output}\n${execution.error}`.split("\n").filter((line) => line.trim() !== "").slice(-8));
-      }
-      const done = [
-        execution.output.includes(TUNNEL_SAID.installed) ? "cloudflared installed" : null,
-        execution.output.includes(TUNNEL_SAID.credentials) ? `credentials in ${TUNNEL_CREDENTIALS}` : null,
-        execution.output.includes(TUNNEL_SAID.adopted) ? `credentials taken from the machine's own file` : null,
-        execution.output.includes(TUNNEL_SAID.account) ? `account ${TUNNEL_ACCOUNT} created` : null,
-        execution.output.includes(TUNNEL_SAID.second) ? "the package's own connector stopped" : null,
-        execution.output.includes(TUNNEL_SAID.caddy) ? "Caddy reloaded to trust it for the visitor's address" : null,
-      ].filter((part) => part !== null);
-      return `tunnel ${id}, connected to Cloudflare's edge${done.length === 0 ? "" : `: ${done.join(", ")}`}`;
-    },
-    inspect: (context) => journal(context, TUNNEL_UNIT),
-  };
-}
-
 /** The steps that follow the hardening, every one of them run through the deploy account. */
-export function installSteps(tunnel = false): Step<SetupContext>[] {
+export function installSteps(): Step<SetupContext>[] {
   const optional = (context: SetupContext): string | null => (context.options.minimal ? "--minimal" : null);
   const zoneFiles = installCheck("setup:caddy-zone:check", [present("zone-file", "/etc/caddy/sitesolide.env"), present("domain-table", "/etc/caddy/domaines.map")]);
   return [
@@ -1439,10 +1291,6 @@ export function installSteps(tunnel = false): Step<SetupContext>[] {
       },
       inspect: (context) => `ssh ${context.server} "sudo grep -Eo '^[[:space:]]*[A-Z_]+=' ${CADDY_ENV_FILE}"`,
     },
-    // Behind a tunnel, the connector first, then the records that send the
-    // zone to it, then the web's ports closed once resolvers see Cloudflare:
-    // a machine that served the zone directly serves it all along.
-    ...(tunnel ? [tunnelStep(), dnsStep()] : []),
     {
       id: "resolution",
       title: "DNS seen from this workstation",
@@ -1450,7 +1298,6 @@ export function installSteps(tunnel = false): Step<SetupContext>[] {
       run: (context) => waitForResolution(context),
       inspect: (context) => `dig +short ${context.options.zone}; dig +short check.${context.options.zone}`,
     },
-    ...(tunnel ? [webPortsStep()] : []),
     {
       id: "caddy-zone",
       title: "zone file and domain table",
@@ -1561,14 +1408,7 @@ export function installSteps(tunnel = false): Step<SetupContext>[] {
     {
       id: "loopback",
       title: "loopback rule",
-      // Behind a tunnel, the connector's lines too: a table laid before the
-      // tunnel lets any account speak from the address Caddy believes.
-      check: (context) =>
-        installCheck("setup:loopback:check", [
-          { label: "loopback-table", test: "nft list table inet sitesolide_boucle" },
-          enabled("loopback-unit", "sitesolide-loopback"),
-          ...(context.tunnel === null ? [] : [{ label: "loopback-tunnel", test: tunnelRuleLoaded() }]),
-        ])(context),
+      check: installCheck("setup:loopback:check", [{ label: "loopback-table", test: "nft list table inet sitesolide_boucle" }, enabled("loopback-unit", "sitesolide-loopback")]),
       run: (context) => script(context, "deploy-loopback.sh", ["close"]),
       inspect: (context) => `ssh ${context.server} 'sudo nft list table inet sitesolide_boucle'`,
     },
@@ -1713,49 +1553,20 @@ function zoneTls(context: SetupContext): string {
   );
 }
 
-/**
- * Whether the zone's records point at the tunnel, read through Cloudflare's
- * API: what resolves tells a tunnel's proxied CNAME from nothing else
- * Cloudflare proxies (resolvesAtAll). Without the token at hand, the step is
- * to do, and its run asks for it.
- */
-async function tunnelRecordsCheck(context: SetupContext): Promise<Check> {
-  const entry = context.dns!;
-  const credentials = await knownDnsCredentials(context, entry);
-  if (credentials === null) {
-    // Without the token, what setup made itself: the records it pointed at
-    // this tunnel, and the names resolving. What resolves cannot tell more.
-    const made = readMarker(context.folder)?.tunnelRecords === tunnelTarget(context.tunnel!.id);
-    return made && (await resolution(context)).check.state === "done" ? { state: "done" } : { state: "missing", missing: ["tunnel-records"] };
-  }
-  const { open, scrub } = dnsSession(context, entry, credentials);
-  try {
-    const { actions } = await ensureTunnelRecords(open(), context.options.zone, tunnelTarget(context.tunnel!.id), false, true);
-    const todo = actions.filter((action) => action.kind !== "keep");
-    return todo.length === 0 ? { state: "done" } : { state: "missing", missing: ["tunnel-records"] };
-  } catch (error) {
-    return { state: "unreadable", reason: scrub(error instanceof Error ? error.message : String(error)) };
-  }
-}
-
 /** The records, through Cloudflare's API, at the start: they propagate while the machine installs. */
 function dnsStep(): Step<SetupContext> {
   return {
     id: "dns",
     title: "DNS records",
     skip: (context) => (context.options.skipDns ? `${context.dns === null ? "--dns manual" : "--skip-dns"}: by hand, as listed above` : null),
-    check: async (context) => (context.tunnel === null ? (await resolution(context)).check : tunnelRecordsCheck(context)),
+    check: async (context) => (await resolution(context)).check,
     run: async (context) => {
       // Never reached under --dns manual, which skips this step.
       const entry = context.dns!;
       const credentials = await requireDnsCredentials(context, entry);
       const { open, scrub } = dnsSession(context, entry, credentials);
       try {
-        const { zone, actions } =
-          context.tunnel === null
-            ? await ensureZoneRecords(open(), context.options.zone, context.addresses, context.options.dnsReplace)
-            : await ensureTunnelRecords(open(), context.options.zone, tunnelTarget(context.tunnel.id), context.options.dnsReplace);
-        if (context.tunnel !== null) noteTunnelRecords(context.folder, tunnelTarget(context.tunnel.id));
+        const { zone, actions } = await ensureZoneRecords(open(), context.options.zone, context.addresses, context.options.dnsReplace);
         const changes = describePlan(actions);
         return changes.length === 0 ? `already in the ${entry.title} zone ${zone}` : `${changes.join("; ")}, in the ${entry.title} zone ${zone}`;
       } catch (error) {
@@ -1772,13 +1583,9 @@ function dnsStep(): Step<SetupContext> {
   };
 }
 
-/**
- * Every step, in order. The records come first on a machine served directly,
- * so that they propagate while it installs; behind a tunnel they come once
- * the connector runs (installSteps), Cloudflare answering them at once.
- */
-export function setupSteps(tunnel = false, tailscale = false): Step<SetupContext>[] {
-  return [configurationStep(), ...(tunnel ? [] : [dnsStep()]), ...hardeningSteps<SetupContext>(), ...(tailscale ? [tailscaleStep()] : []), ...installSteps(tunnel)];
+/** Every step, in order. The records come first, so that they propagate while the machine installs. */
+export function setupSteps(tailscale = false): Step<SetupContext>[] {
+  return [configurationStep(), dnsStep(), ...hardeningSteps<SetupContext>(), ...(tailscale ? [tailscaleStep()] : []), ...installSteps()];
 }
 
 /**
@@ -1813,20 +1620,6 @@ function tailscaleStep(): Step<SetupContext> {
       return `${done.length === 0 ? `on the tailnet as ${tag}` : done.join(", ")}, Tailscale SSH off: OpenSSH answers over the tailnet`;
     },
     inspect: (context) => `ssh ${context.server} 'tailscale status; sudo journalctl -u tailscaled -n 50'`,
-  };
-}
-
-/** The web's ports closed behind a tunnel, once the zone resolves to Cloudflare: see closedPorts in harden.ts. */
-function webPortsStep(): Step<SetupContext> {
-  return {
-    id: "web-ports",
-    title: "the web's ports closed",
-    check: (context) => rootCheck(context.machine, context.operator, "setup:web-ports:check", webPortsCheck(context.sshPort)),
-    run: async (context) => {
-      await rootRun(context.machine, context.operator, "setup:web-ports:run", webPortsRun(context.sshPort), "ufw refused to close them");
-      return `${closedPorts(context.sshPort).join(" and ")} closed: every visitor comes in through the tunnel`;
-    },
-    inspect: (context) => `ssh ${context.server} 'sudo ufw status'`,
   };
 }
 
@@ -1912,29 +1705,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   if (dnsEntry(dnsName) === undefined) return refuse(REFUSALS.dns("dns in the configuration", dnsName));
   // The certificate authority likewise: --acme, else the configuration's, else production.
   const acmeName = given.acme ?? (file.acme === ACME_STAGING ? ACME_STAGING : "production");
-  // The tunnel likewise: --tunnel, else the one the configuration recorded.
-  // A file named is read now, before anything leaves the workstation, and
-  // checked: what reaches the machine is the tunnel's secret.
-  const tunnelName = given.tunnel ?? (typeof file.tunnel === "string" && isTunnelId(file.tunnel) ? file.tunnel : null);
-  let tunnel: SetupContext["tunnel"] = null;
-  if (tunnelName !== null) {
-    if (dnsName !== "cloudflare") return refuse(REFUSALS.tunnelDns(dnsName));
-    if (isTunnelId(tunnelName)) {
-      tunnel = { id: tunnelName, credentials: null };
-    } else {
-      const path = expandHome(tunnelName, deps.home);
-      let text: string;
-      try {
-        text = readFileSync(path, "utf8");
-      } catch {
-        return refuse(REFUSALS.tunnelUnreadable(tunnelName));
-      }
-      const read = readTunnelCredentials(text);
-      if ("problem" in read) return refuse(REFUSALS.tunnelCredentials(tunnelName, read.problem));
-      tunnel = { id: read.id, credentials: read.text };
-    }
-  }
-  const options: SetupOptions = { ...given, dns: dnsName, acme: acmeName, tunnel: tunnel?.id ?? null, skipDns: given.skipDns || dnsName === MANUAL };
+  const options: SetupOptions = { ...given, dns: dnsName, acme: acmeName, skipDns: given.skipDns || dnsName === MANUAL };
   // Who may reach ssh: the options', else the configuration's, never wider
   // by itself. The tailnet likewise.
   const chosenAccess = chooseAccess(given, file as Record<string, unknown>);
@@ -1987,11 +1758,9 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   if (operator !== options.login) out.say(`   ${options.login} may no longer log in: going on as ${operator}`);
   const judged = judgeFacts(facts, options, operator);
   if (judged !== null) return refuse(judged);
-  // Behind a tunnel nothing points at the machine's addresses, which may be
-  // private: they are read, and only shown.
-  const addresses = tunnel === null ? chooseAddresses(options.host, facts) : { ipv4: facts.ipv4 ?? "none", ipv6: facts.ipv6 };
+  const addresses = chooseAddresses(options.host, facts);
   if ("message" in addresses) return refuse(addresses);
-  const reached = tunnel === null ? [addresses.ipv4, addresses.ipv6].filter(Boolean).join(" and ") : `served through the tunnel ${tunnel.id}`;
+  const reached = [addresses.ipv4, addresses.ipv6].filter(Boolean).join(" and ");
   out.check({
     step: "preflight",
     title: "preflight",
@@ -2008,7 +1777,6 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     accountReady: false,
     clientAddress: facts.clientAddress,
     ignoredAddress: null,
-    tunnel,
     sshAccess: chosenAccess.access,
     sshReopen: chosenAccess.reopen,
     connection: facts.connection,
@@ -2024,7 +1792,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     dashboardDrawn: false,
     childEnvironment: childEnvironment(deps.environment, { server, zone: options.zone, email: options.email, contact, folder, acme: acmeName }, options.json),
   };
-  const steps = setupSteps(tunnel !== null, tailscaleTag !== null);
+  const steps = setupSteps(tailscaleTag !== null);
 
   // 3. Read only: a dry run, or a machine setup did not install, which it
   // leaves alone unless every step is already done there.
@@ -2039,8 +1807,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
 
   if (options.skipDns) {
     out.say(`-> ${options.dns === MANUAL ? "--dns manual" : "--skip-dns"}: create these records at your DNS provider; setup waits for them before Caddy's configuration`);
-    const records = tunnel === null ? manualRecords(options.zone, addresses.ipv4, addresses.ipv6) : tunnelManualRecords(options.zone, tunnelTarget(tunnel.id));
-    for (const line of records) out.say(`   ${line}`);
+    for (const line of manualRecords(options.zone, addresses.ipv4, addresses.ipv6)) out.say(`   ${line}`);
   }
 
   // 4. The steps.
@@ -2049,7 +1816,6 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     report: (report) => {
       out.check(report);
       if (report.step === "ssh" && (report.status === "done" || report.status === "ok")) noteRootClosed(folder);
-      if (report.step === "tunnel" && tunnel !== null && (report.status === "done" || report.status === "ok")) recordTunnel(folder, tunnel.id);
     },
     starting: (step) => out.say(`-> ${step.title}`),
   });
@@ -2095,7 +1861,6 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   out.say(ran.length === 0 ? `-> ${server} was already installed: nothing was changed` : `-> sitesolide is installed on ${server}`);
   out.say(`   dashboard  ${dashboard}${context.dashboardDrawn ? "   its password was shown once, above" : ""}`);
   out.say(`   portal     ${portal}${portalDrawn ? "   its password is shown below, once" : ""}`);
-  if (tunnel !== null) out.say(`   tunnel     ${tunnel.id}: Cloudflare's edge hands the zone to the machine, whose firewall opens ssh alone`);
   out.say(`   run now: ${ran.length === 0 ? "nothing" : ran.join(", ")}`);
   out.say(`   already there: ${already.length === 0 ? "nothing" : already.join(", ")}`);
   if (skipped.length > 0) out.say(`   left out: ${skipped.join(", ")}`);

@@ -138,7 +138,6 @@ describe("the monitor among the Issues", () => {
     expect(label("backup", "Backups: the bucket's repository check failed 2 h ago")).toBe("Backup check failed");
     expect(label("backup", "The backup status is not valid JSON")).toBe("Backup unreadable");
     expect(label("caddy", "Caddy is inactive (dead)")).toBe("Caddy down");
-    expect(label("tunnel", "sitesolide-tunnel.service is failed (failed)")).toBe("Tunnel down");
     expect(label("from-a-newer-monitor", "something")).toBe("Monitor alert");
   });
 

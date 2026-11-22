@@ -80,7 +80,6 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   caddy: "Caddy down",
   restarts: "Caddy restarted",
   platform: "Unit failed",
-  tunnel: "Tunnel down",
   binds: "Port guard missing",
   monitor: "Monitor incomplete",
 };

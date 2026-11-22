@@ -225,12 +225,9 @@ export type PortRange = { readonly first: number; readonly last: number };
  *
  * The second, 21000 to 29999, nine thousand more. Not 3100 and up: 3128 and
  * 3129, the egress proxy's, sit right above, and 2019, Caddy's admin API,
- * below, each outside on purpose with rules of its own. Not 20000: the
- * tunnel's connector serves its metrics on 20240, which the monitor reads as
- * its own account, and cloudflared takes 20241 to 20245 by default
- * (TUNNEL_METRICS in bin/cli/tunnel.ts). And below 32768, where Linux's
- * ephemeral ports begin, so that no outgoing connection ever takes one of its
- * ports as its source.
+ * below, each outside on purpose with rules of its own. And below 32768,
+ * where Linux's ephemeral ports begin, so that no outgoing connection ever
+ * takes one of its ports as its source.
  *
  * A machine opens the second block only once every project unit on it denies
  * it and its loopback rule reserves it: until then `deploy` and the installer

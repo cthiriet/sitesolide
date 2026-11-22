@@ -26,10 +26,7 @@ import { CLI, run, TESTS_ROOT, TEST_EMAIL, TEST_ZONE } from "./run";
 
 const FOLDERS: string[] = [];
 let vm: FakeVm | null = null;
-/** Every component a machine served directly may carry: an absent tunnel is no line of the report. */
-const IDS = upgradeComponents()
-  .filter((component) => component.optional !== true)
-  .map((component) => component.id);
+const IDS = upgradeComponents().map((component) => component.id);
 
 afterEach(() => {
   vm?.cleanup();

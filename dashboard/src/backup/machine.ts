@@ -8,8 +8,6 @@
  *                                 versions of the secrets, the steward's log
  *   /etc/caddy                    the preview codes, the zone's settings, the
  *                                 DNS token, the table of the clients' domains
- *   /etc/cloudflared              on a machine served through a Cloudflare
- *                                 Tunnel, its credentials and configuration
  *
  * Without it, a lost machine took its secrets and its access registry with
  * it: the data came back from the bucket, and every key had to be minted
@@ -55,8 +53,6 @@ export const MACHINE_SOURCES: readonly MachineSource[] = [
   { source: "/etc/sitesolide", place: "etc/sitesolide" },
   { source: "/var/lib/sitesolide-steward", place: "var/lib/sitesolide-steward" },
   { source: "/etc/caddy", place: "etc/caddy" },
-  // Absent on a machine served directly, and left out then, as any missing folder.
-  { source: "/etc/cloudflared", place: "etc/cloudflared" },
 ];
 
 /** Where the copy's unit sees them, inside its empty /srv: nothing of the machine's own /srv is there. */

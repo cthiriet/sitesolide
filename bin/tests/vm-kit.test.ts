@@ -5,8 +5,8 @@ import { join } from "node:path";
 /**
  * infra/vm, the VM that is sitesolide's machine on a host that already runs
  * something: what the host keeps of its own, read in the files install.sh
- * lays. The wall itself was measured on a host (docs/tunnel.md, "A VM on a
- * machine you already run"); these hold what that measure relied on.
+ * lays. The wall itself was measured on a host; these hold what that measure
+ * relied on.
  */
 
 const VM = join(import.meta.dir, "..", "..", "infra", "vm");

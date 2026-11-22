@@ -82,12 +82,6 @@ export type HardenContext = {
   /** The port ssh answered on, which the firewall must keep open. */
   sshPort: number;
   /**
-   * The Cloudflare Tunnel the machine is served through, null when it is
-   * served directly: the firewall then opens ssh alone, every visitor coming
-   * in through the connector's own connection out.
-   */
-  tunnel?: { id: string } | null;
-  /**
    * Whether the account step found the deploy account complete. Until then
    * nothing logs in as it: a login refused to an account that does not exist
    * is a line fail2ban counts against the workstation.
@@ -308,34 +302,22 @@ chmod 600 "$keys"
 
 // --- the firewall ------------------------------------------------------------------
 
-/** The web's ports, which a machine behind a tunnel keeps closed. */
+/** The web's ports. */
 const WEB_PORTS = [80, 443];
 
 /**
  * The ports the firewall opens: the port ssh answered on rather than 22 by
  * habit, a machine whose sshd listens elsewhere would be cut off by the first
- * `ufw enable`, and the web's. Behind a tunnel, ssh's alone: every request
- * comes in over the connector's own connection out, and Let's Encrypt asks
- * the zone's DNS, never the machine. Who may reach the ssh port is
- * ssh-access.ts's: everyone, or the networks and interfaces given.
+ * `ufw enable`, and the web's. Who may reach the ssh port is ssh-access.ts's:
+ * everyone, or the networks and interfaces given.
  */
-export function firewallPorts(sshPort: number, tunnel = false): number[] {
-  return [...new Set([sshPort, ...(tunnel ? [] : WEB_PORTS)])].sort((a, b) => a - b);
+export function firewallPorts(sshPort: number): number[] {
+  return [...new Set([sshPort, ...WEB_PORTS])].sort((a, b) => a - b);
 }
 
 /** The web's ports the firewall opens to all, the ssh port apart: its rules are ssh-access.ts's. */
-function webPorts(sshPort: number, tunnel: boolean): number[] {
-  return firewallPorts(sshPort, tunnel).filter((port) => port !== sshPort);
-}
-
-/**
- * The web's ports a machine behind a tunnel closes, the one ssh answers on
- * spared. Not the firewall step's: a machine served directly that moves
- * behind a tunnel still serves its visitors through them until the tunnel
- * carries them, and setup closes them only then (the web-ports step).
- */
-export function closedPorts(sshPort: number): number[] {
-  return WEB_PORTS.filter((port) => port !== sshPort);
+function webPorts(sshPort: number): number[] {
+  return firewallPorts(sshPort).filter((port) => port !== sshPort);
 }
 
 /**
@@ -343,26 +325,13 @@ export function closedPorts(sshPort: number): number[] {
  * says: with none, any rule that lets it in, so that a run given no
  * restriction never reopens what an earlier one closed.
  */
-export function firewallCheck(sshPort: number, tunnel = false, access: SshAccess = PUBLIC_SSH, reopen = false): string {
+export function firewallCheck(sshPort: number, access: SshAccess = PUBLIC_SSH, reopen = false): string {
   return machineCheck("setup:firewall:check", [
     { label: "ufw-active", test: "ufw status | grep -q '^Status: active'" },
     { label: "ufw-deny-incoming", test: "ufw status verbose | grep -q 'Default: deny (incoming)'" },
     ...sshRuleConditions(sshPort, access, reopen),
-    ...webPorts(sshPort, tunnel).map((port) => ({ label: `ufw-${port}`, test: `ufw status | grep -Eq '^${port}/tcp +ALLOW'` })),
+    ...webPorts(sshPort).map((port) => ({ label: `ufw-${port}`, test: `ufw status | grep -Eq '^${port}/tcp +ALLOW'` })),
   ]);
-}
-
-/** Whether the web's ports are closed, behind a tunnel. */
-export function webPortsCheck(sshPort: number): string {
-  return machineCheck(
-    "setup:web-ports:check",
-    closedPorts(sshPort).map((port) => ({ label: `ufw-${port}-closed`, test: `! ufw status | grep -Eq '^${port}/tcp( \\(v6\\))? +ALLOW'` })),
-  );
-}
-
-/** The web's ports closed, IPv4 and IPv6, behind a tunnel. */
-export function webPortsRun(sshPort: number): string {
-  return runScript("setup:web-ports:run", `for port in ${closedPorts(sshPort).join(" ")}; do ufw delete allow "$port/tcp" >/dev/null 2>&1 </dev/null || true; done`);
 }
 
 /**
@@ -373,13 +342,12 @@ export function webPortsRun(sshPort: number): string {
  * before the public ones are deleted: see ssh-access.ts. A run asks
  * proveAccessPath first.
  */
-export function firewallRun(sshPort: number, tunnel = false, access: SshAccess = PUBLIC_SSH, reopen = false): string {
-  const web = webPorts(sshPort, tunnel);
+export function firewallRun(sshPort: number, access: SshAccess = PUBLIC_SSH, reopen = false): string {
   return runScript(
     "setup:firewall:run",
     `
 ${sshRulesRun(sshPort, access, reopen)}
-${web.length === 0 ? "" : `for port in ${web.join(" ")}; do ufw allow "$port/tcp" >/dev/null </dev/null; done`}
+for port in ${webPorts(sshPort).join(" ")}; do ufw allow "$port/tcp" >/dev/null </dev/null; done
 ufw default deny incoming >/dev/null </dev/null
 ufw default allow outgoing >/dev/null </dev/null
 ufw --force enable >/dev/null </dev/null
@@ -650,14 +618,13 @@ export function hardeningSteps<C extends HardenContext>(): Step<C>[] {
     {
       id: "firewall",
       title: "firewall",
-      check: check("setup:firewall:check", (context) => firewallCheck(context.sshPort, (context.tunnel ?? null) !== null, context.sshAccess, context.sshReopen)),
+      check: check("setup:firewall:check", (context) => firewallCheck(context.sshPort, context.sshAccess, context.sshReopen)),
       run: async (context) => {
-        const tunnel = (context.tunnel ?? null) !== null;
         const access = context.sshAccess ?? PUBLIC_SSH;
         if (context.sshReopen !== true) proveAccessPath(context);
-        await rootRun(context.machine, context.operator, "setup:firewall:run", firewallRun(context.sshPort, tunnel, access, context.sshReopen), "ufw refused the rules");
+        await rootRun(context.machine, context.operator, "setup:firewall:run", firewallRun(context.sshPort, access, context.sshReopen), "ufw refused the rules");
         const ssh = context.sshReopen === true || isPublic(access) ? "" : `, ${context.sshPort} ${describeAccess(access).replace(/^ssh /, "")}`;
-        return `ufw: ${firewallPorts(context.sshPort, tunnel).filter((port) => ssh === "" || port !== context.sshPort).join(", ")} in${ssh}, the rest refused${tunnel ? ": the web comes in through the tunnel" : ""}`;
+        return `ufw: ${firewallPorts(context.sshPort).filter((port) => ssh === "" || port !== context.sshPort).join(", ")} in${ssh}, the rest refused`;
       },
       inspect: (context) => inspect(context, "sudo ufw status verbose"),
     },

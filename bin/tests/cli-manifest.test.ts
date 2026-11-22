@@ -38,7 +38,6 @@ import {
 import { RESERVED_ENV as VARIABLES_RESERVED_ENV } from "../cli/variables";
 import { EGRESS_PROXY_PORT, EGRESS_STATUS_PORT } from "../cli/egress";
 import { CADDY_ADMIN_PORT } from "../cli/loopback";
-import { TUNNEL_METRICS } from "../cli/tunnel";
 import { domainForms, isValidDomain as isValidDomainApi, isValidSlug as isValidSlugApi } from "../../api/src/table";
 
 /** The tests' zone: a reserved TLD, which resolves nowhere. */
@@ -1120,15 +1119,10 @@ describe("the services' blocks", () => {
     expect([3100, 30000].map(inLaterBlock)).toEqual([false, false]);
   });
 
-  test("the ports with rules of their own stay outside: Caddy's admin API, the egress proxy, the tunnel's metrics", () => {
+  test("the ports with rules of their own stay outside: Caddy's admin API, the egress proxy", () => {
     // Inside a block, the API would be reachable by whoever the block lets
     // through, and the proxy unreachable by the projects that need it.
     for (const port of [CADDY_ADMIN_PORT, EGRESS_PROXY_PORT, EGRESS_STATUS_PORT]) expect(isServicePort(port)).toBe(false);
-    // The monitor reads the connector's metrics as its own account, which a
-    // block would refuse it; cloudflared takes 20241 to 20245 by default.
-    const metrics = Number(TUNNEL_METRICS.split(":")[1]);
-    for (let port = 20240; port <= 20245; port++) expect(isServicePort(port)).toBe(false);
-    expect(isServicePort(metrics)).toBe(false);
   });
 
   test("below Linux's ephemeral ports, which an outgoing connection takes as its source", () => {

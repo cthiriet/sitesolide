@@ -274,10 +274,8 @@ platform's own ports taken, it held fewer than a hundred servers, and a
 project with a database takes two, so a machine ran out of ports long before
 it ran out of memory. The second adds nine thousand. It does not start right
 after 3099: Caddy's admin API sits on 2019 and the egress proxy on 3128 and
-3129, each outside the blocks on purpose, with rules of their own. Nor at
-20000: a machine behind a Cloudflare Tunnel serves the connector's metrics
-on 20240, which the monitor reads, and cloudflared takes 20241 to 20245 by
-default. It ends below 32768, where Linux's ephemeral ports begin, so that no
+3129, each outside the blocks on purpose, with rules of their own. It ends
+below 32768, where Linux's ephemeral ports begin, so that no
 outgoing connection ever takes one of its ports as its source.
 
 **A port of the second block needs a machine that has opened it.** A
@@ -860,8 +858,7 @@ where `example.com` is the zone `sitesolide init` was given, then
 `sitesolide domain --activate`. It is served as a customer domain is: a
 static site's by Caddy's shared block for customer domains, which also sends
 `Strict-Transport-Security` there, an app's by its own block. Its certificate
-is obtained on demand at the first visit, over HTTP-01 or TLS-ALPN-01, or
-over DNS-01 with the zone's own token behind a Cloudflare Tunnel. Its `www`
+is obtained on demand at the first visit, over HTTP-01 or TLS-ALPN-01. Its `www`
 answers a permanent redirect to it, the path kept, from the wildcard block,
 or from the app's own block for an app; it serves nothing of its own. One
 project holds it at a time, as any name. Until one does, the bare domain

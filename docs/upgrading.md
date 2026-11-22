@@ -1203,8 +1203,7 @@ as it did on a fresh machine. `www.<zone>` sends to it with a permanent
 redirect, the path kept, and serves nothing.
 
 Its certificate is obtained on demand at the first visit, as a client
-domain's: over HTTP-01 or TLS-ALPN-01 on a machine served directly, over
-DNS-01 with the zone's own token behind a Cloudflare Tunnel. It is no longer
+domain's, over HTTP-01 or TLS-ALPN-01. It is no longer
 under the zone's policy: the ask endpoint allows the zone and its `www`
 whatever that policy.
 
@@ -1216,11 +1215,6 @@ asks for. `bin/deploy-caddy.sh` checks it too, whoever runs it: it does not
 deposit this Caddyfile over a shared service that refuses a bare domain a
 project declares. The monitor and the
 dashboard read the bare domain as the project's that declares it.
-
-Behind a Cloudflare Tunnel, `sitesolide domain --activate` on the bare domain
-no longer expects the connector's 502 a client's domain answers before its
-activation: Caddy answers the zone and its `www` already, and the check passes
-when the machine, asked on its loopback, answers what the edge relays.
 
 **Before it, on a machine whose bare domain serves a folder named after the
 zone**, a landing laid by hand: `bin/deploy-caddy.sh` stops before any write
@@ -1266,9 +1260,7 @@ of the second.
 
 Why there. Not right after 3099: the egress proxy's 3128 and 3129 sit there,
 and Caddy's admin API on 2019 below, each outside the blocks on purpose, with
-rules of their own. Not from 20000: a machine behind a Cloudflare Tunnel
-serves the connector's metrics on 20240, which the monitor reads as its own
-account, and cloudflared takes 20241 to 20245 by default. And below 32768,
+rules of their own. And below 32768,
 where Linux's ephemeral ports begin, so that no outgoing connection ever
 takes one of its ports as its source.
 

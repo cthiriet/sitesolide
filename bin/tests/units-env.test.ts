@@ -141,13 +141,11 @@ describe("a unit hands over what its service demands", () => {
     // The loopback unit runs nft with a file, no service of ours and no
     // setting to hand over.
     // The steward's relay to the portal runs systemd's own proxy, configured on
-    // its command line: no service of ours either. Nor the tunnel's, which runs
-    // cloudflared with its configuration file and its credentials, nor the
-    // VM's two of infra/vm, which run on another host than the machine.
+    // its command line: no service of ours either. Nor the VM's two of
+    // infra/vm, which run on another host than the machine.
     const exempt = new Set([
       "infra/loopback/sitesolide-loopback.service",
       "infra/steward/sitesolide-portal-relay.service",
-      "infra/tunnel/sitesolide-tunnel.service",
       "infra/vm/sitesolide-vm.service",
       "infra/vm/sitesolide-vm-wall.service",
     ]);

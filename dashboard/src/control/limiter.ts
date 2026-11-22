@@ -55,14 +55,11 @@ export function createLimiter(clock: () => number = Date.now, max = MAX_ADDRESSE
  * the peer's address alone, the client's value discarded; with
  * `trusted_proxies` covering the peer, it receives `192.0.2.1, <peer>`, the
  * client's value kept in front. Every generated block now sets the header to
- * Caddy's `{client_ip}`, one value (FORWARD_GENERATIONS in
- * bin/cli/fragment.ts): the peer's on a machine served directly, and behind a
- * Cloudflare Tunnel, whose peer is always the loopback, the address the edge
- * read, which infra/tunnel/tunnel.caddy trusts from ::1 alone, the address the
- * loopback rule keeps to the tunnel's connector (bin/cli/loopback.ts). The
- * last value is read all the same: it is the one Caddy writes in every
- * configuration, a block of an earlier generation included, and the first
- * would let anyone choose their address, and someone else's wait.
+ * Caddy's `{client_ip}`, one value, the peer's (FORWARD_GENERATIONS in
+ * bin/cli/fragment.ts). The last value is read all the same: it is the one
+ * Caddy writes in every configuration, a block of an earlier generation
+ * included, and the first would let anyone choose their address, and someone
+ * else's wait.
  */
 export function clientAddress(req: Request): string {
   const forwarded = req.headers.get("x-forwarded-for");

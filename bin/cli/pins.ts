@@ -93,12 +93,6 @@ export const APT_KEYS = {
     fingerprint: "65760C51EDEA2017CEA2CA15155B6D79CA56EA34",
     keyring: "/usr/share/keyrings/caddy-stable-archive-keyring.gpg",
   },
-  /** https://pkg.cloudflare.com/index.html */
-  cloudflared: {
-    url: "https://pkg.cloudflare.com/cloudflare-main.gpg",
-    fingerprint: "CC94B39C77AE7342A68B89628A682D308D4E5E73",
-    keyring: "/usr/share/keyrings/cloudflare-main.gpg",
-  },
   /** https://pkgs.tailscale.com/stable/#debian-trixie: one key signs every Debian release's repository. */
   tailscale: {
     url: "https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg",

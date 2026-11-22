@@ -35,13 +35,6 @@
 	on_demand_tls {
 		ask http://127.0.0.1:3001/interne/domaine-autorise
 	}
-
-	# Global options of this machine's own, laid by `sitesolide setup`: on a
-	# machine served through a Cloudflare Tunnel, infra/tunnel/tunnel.caddy,
-	# which trusts the loopback for the visitor's address. A glob, not a named
-	# import: a machine served directly has none, and must keep working
-	# without the file. One file only ever sits there.
-	import /etc/caddy/global.d/*.caddy
 }
 
 # TLS policy of the zone served, and of it alone.
@@ -259,10 +252,7 @@ import /etc/caddy/sites/*.caddy
 # modify the zone served, and the client often keeps their DNS elsewhere. That
 # is why this block does not import tls-zone. Caddy enables HTTP-01 and
 # TLS-ALPN-01, picks one of them at random for each issuance, and tries the
-# other when it fails: ports 80 and 443 both have to reach the machine. Behind
-# a Cloudflare Tunnel, infra/tunnel/tunnel.caddy makes the DNS-01 challenge
-# the default issuer instead, which certifies the bare domain with the zone's
-# own token.
+# other when it fails: ports 80 and 443 both have to reach the machine.
 #
 # An application client site must not land here: its domain belongs to its own
 # file in /etc/caddy/sites/, otherwise Caddy would serve its static files

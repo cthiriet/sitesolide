@@ -1,6 +1,5 @@
 # sitesolide's machine, as a VM on a machine that already does something
-# else, a box at home whose own services must not be at stake. See
-# docs/tunnel.md, "A VM on a machine you already run".
+# else, a box at home whose own services must not be at stake.
 #
 # Laid by infra/vm/install.sh, which fills the @...@ fields from its options.
 #

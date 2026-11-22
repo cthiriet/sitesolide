@@ -35,8 +35,7 @@
 #
 # Then it starts the VM, proves the wall from QEMU's own account, and prints
 # what the workstation's ssh configuration needs. Setting up sitesolide in
-# the guest is the workstation's: sitesolide setup root@<that alias> --tunnel.
-# See docs/tunnel.md.
+# the guest is the workstation's: sitesolide setup root@<that alias>.
 #
 # Nothing here touches a service of the host, its firewall or its network:
 # the wall is a table of its own, judged on QEMU's account alone.
@@ -267,4 +266,4 @@ echo "     Port $PORT"
 echo "     User root"
 echo "     ProxyJump <this machine, as the workstation's ssh names it>"
 echo
-echo "   then: ssh sitesolide-vm true, and sitesolide setup root@sitesolide-vm --zone <zone> --email <address> --tunnel <file>"
+echo "   then: ssh sitesolide-vm true, and sitesolide setup root@sitesolide-vm --zone <zone> --email <address>"

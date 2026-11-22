@@ -219,11 +219,9 @@ systemd built without `+BPF_FRAMEWORK` ignores them silently.
 platform's own ports taken, a machine held fewer than a hundred servers, and
 a project with a database takes two, so it ran out of ports long before it
 ran out of memory. 21000 to 29999 adds nine thousand. Not right after 3099,
-where 3128 and 3129 sit, nor at 20000: behind a Cloudflare Tunnel the
-connector serves its metrics on 20240, which the monitor reads as its own
-account, and cloudflared takes 20241 to 20245 by default. And below 32768,
-where Linux's ephemeral ports begin. `deploy` gives a port of the first block
-while one is free there, then of the second. The list lives in one place,
+where 3128 and 3129 sit. And below 32768, where Linux's ephemeral ports
+begin. `deploy` gives a port of the first block while one is free there, then
+of the second. The list lives in one place,
 `SERVICE_PORT_RANGES` in `bin/cli/manifest.ts`, and the validation, the
 choice, the units, the rule and the installer all read it.
 
@@ -269,14 +267,6 @@ A worker and a scheduled service declare no port, and need no pair of their
 own: they run as the project's account, which its servers' pairs already let
 through. A project with a single service does not appear in the set, nor does
 one whose services all listen on nothing: it has nothing of its own to call.
-
-Behind a [Cloudflare Tunnel](tunnel.md), two more lines. Caddy takes the
-visitor's address from the `Cf-Connecting-Ip` header of a request that comes
-from `::1`, where the tunnel's connector reaches it, and hands it to every app
-as `X-Forwarded-For`: an app's own counts and the dashboard's limiter of
-failed attempts go by it. The rule lets the connector's account alone, not even
-root, open a connection from `::1` to Caddy's 443; anyone may still reach
-Caddy on `127.0.0.1`, where it believes no header.
 
 ## Egress
 
@@ -326,11 +316,7 @@ that declares it, and certified as a customer domain is, below.
 Caddy's default challenges, HTTP-01 or TLS-ALPN-01, one picked at random and
 the other tried when it fails: ports 80 and 443 both have to reach the
 machine. The token on the machine cannot edit someone else's zone, and the
-customer usually keeps their DNS elsewhere. A machine behind a Cloudflare
-Tunnel has neither port open: there the domain's zone is at Cloudflare in the
-tunnel's account, and its certificate comes over DNS-01 with the machine's
-own token, which its owner allows on that zone too
-([tunnel.md](tunnel.md#a-sites-own-domain)). An app's block claims every name
+customer usually keeps their DNS elsewhere. An app's block claims every name
 the table carries for its domain, the `www` of a second level domain and the
 aliases, and sends them to the domain itself: a name no block claimed fell
 into the nameless block of static files, which serves `public/` and never

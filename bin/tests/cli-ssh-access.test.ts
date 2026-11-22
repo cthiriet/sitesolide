@@ -201,7 +201,7 @@ describe("ufw", () => {
     expect(run).toContain("ufw allow in on tailscale0 to any port 22 proto tcp");
     for (const rule of ["22/tcp", "22", "OpenSSH"]) expect(run).toContain(`ufw delete allow ${rule} `);
     expect(run).not.toContain("80");
-    const script = firewallRun(22, false, access);
+    const script = firewallRun(22, access);
     expect(script.indexOf("ufw delete")).toBeLessThan(script.indexOf("ufw --force enable"));
     expect(script).toContain('for port in 80 443; do ufw allow "$port/tcp"');
   });
@@ -211,11 +211,11 @@ describe("ufw", () => {
     expect(scriptLabels(firewallCheck(22))).toEqual(["ufw-active", "ufw-deny-incoming", "ufw-22", "ufw-80", "ufw-443"]);
     // --ssh-public alone opens it again.
     expect(sshRulesRun(22, { from: [], interfaces: [] }, true)).toBe("ufw allow 22/tcp >/dev/null </dev/null");
-    expect(scriptLabels(firewallCheck(22, false, { from: [], interfaces: [] }, true))).toContain("ufw-22-public");
+    expect(scriptLabels(firewallCheck(22, { from: [], interfaces: [] }, true))).toContain("ufw-22-public");
   });
 
   test("every script parses as a POSIX shell script", () => {
-    for (const script of [firewallRun(22, false, access), firewallRun(2222, true, access), firewallCheck(22, false, access), tailscaleCheck("tag:server"), tailscaleRun("tag:server", "tskey-auth-k0000000000CNTRL-abcdefghijkl"), tailscaleRun("tag:server", null), sshRun("deploy"), sshCheck("deploy"), sshDisarm()]) {
+    for (const script of [firewallRun(22, access), firewallRun(2222, access), firewallCheck(22, access), tailscaleCheck("tag:server"), tailscaleRun("tag:server", "tskey-auth-k0000000000CNTRL-abcdefghijkl"), tailscaleRun("tag:server", null), sshRun("deploy"), sshCheck("deploy"), sshDisarm()]) {
       const parsed = Bun.spawnSync(["sh", "-n"], { stdin: new TextEncoder().encode(script), stderr: "pipe" });
       expect({ script: script.split("\n")[0], error: parsed.stderr.toString() }).toEqual({ script: script.split("\n")[0], error: "" });
     }
