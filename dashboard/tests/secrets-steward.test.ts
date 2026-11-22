@@ -1364,6 +1364,24 @@ describe("reading and writing", () => {
     expect(readFileSync(file, "utf8")).toContain("BACKUP_S3_ACCESS_KEY_ID=old-key\n");
   });
 
+  test("the bucket's secret key and passphrase are set from here and never read back", async () => {
+    const bench = await mount();
+    const token = await unlock(bench);
+    writeFileSync(join(bench.secrets, "dashboard-backup.env"), "BACKUP_S3_ACCESS_KEY_ID=key-id\nBACKUP_S3_SECRET_ACCESS_KEY=key-secret\nBACKUP_ENCRYPTION_PASSPHRASE=a-long-passphrase\n", { mode: 0o600 });
+    const target = { token, slug: "dashboard", file: "dashboard-backup.env" };
+    for (const variable of ["BACKUP_S3_SECRET_ACCESS_KEY", "BACKUP_ENCRYPTION_PASSPHRASE"]) {
+      const read = await bench.call("POST", "/value", { ...target, variable });
+      expect(read.status).toBe(403);
+      const text = JSON.stringify(await errorOf(read));
+      expect(text).toContain("never read back");
+      expect(text).not.toContain("key-secret");
+      expect(text).not.toContain("a-long-passphrase");
+      expect((await bench.call("PUT", "/variable", { ...target, variable, value: "another-long-value" })).status).toBe(200);
+    }
+    // What opens nothing by itself is still shown.
+    expect(await (await bench.call("POST", "/value", { ...target, variable: "BACKUP_S3_ACCESS_KEY_ID" })).json()).toEqual({ value: "key-id" });
+  });
+
   test("a previous version from before the bucket was set is not restored over it", async () => {
     const bench = await mount();
     const token = await unlock(bench);

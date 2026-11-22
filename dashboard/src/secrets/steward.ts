@@ -84,6 +84,7 @@ import {
   newPasswordReason,
   previousReason,
   outsideHashRefusal,
+  readBackRefusal,
   setOnceRefusal,
   setOnceVariables,
   nameRefusal,
@@ -1220,6 +1221,8 @@ export function createSteward(system: System, options: StewardOptions): StewardH
       const message = `${body.variable as string} is never read back, change it with Change password`;
       return refuse("read", body, { error: "out-of-scope", message }, body.variable as string);
     }
+    const sealed = readBackRefusal(found.declaration.name, body.variable);
+    if (sealed !== null) return refuse("read", body, sealed, body.variable as string);
     const managed = await managedFile("read", body, found);
     if (managed instanceof Response) return managed;
 

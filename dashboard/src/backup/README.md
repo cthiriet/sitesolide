@@ -665,7 +665,10 @@ is stronger still, where the provider has it.
    ssh you@your-machine 'sudoedit /etc/sitesolide/dashboard-backup.env'
    ```
 
-   The keys and the passphrase stay editable from the page.
+   The keys and the passphrase stay editable from the page, but the secret
+   key and the passphrase are **never read back** there: together they open
+   every copy the bucket holds. Keep the passphrase in your password manager;
+   on the machine, the file itself shows both to root.
 
    **The file moves no program and no folder.** The page writes it, and
    whoever holds the dashboard's unlock is not root on the machine: a

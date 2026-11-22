@@ -347,6 +347,25 @@ export function setOnceRefusal(name: string, variable: string, current: string |
   return outOfScope(`${variable} says where every backup goes: once set, it is changed on the machine alone, in /etc/sitesolide/${name} over SSH`);
 }
 
+/**
+ * **Never read back**: the bucket's secret key and the passphrase that seals
+ * its repository. Together they open every copy the bucket holds, every
+ * project's data as far back as the retention goes, from anywhere: shown in
+ * an unlocked dashboard, they would give whoever took it over what the
+ * set-once destination keeps from them. They are set from the page and read
+ * on the machine alone; the passphrase is in its owner's password manager
+ * before it is anywhere else.
+ */
+export const NEVER_READ_BACK: Readonly<Record<string, readonly string[]>> = {
+  "dashboard-backup.env": ["BACKUP_S3_SECRET_ACCESS_KEY", "BACKUP_ENCRYPTION_PASSPHRASE"],
+};
+
+/** The refusal to read such a variable, or null. */
+export function readBackRefusal(name: string, variable: unknown): Refusal | null {
+  if (typeof variable !== "string" || !(NEVER_READ_BACK[name] ?? []).includes(variable)) return null;
+  return outOfScope(`${variable} opens every backup in the bucket and is never read back: set it again to change it, or read /etc/sitesolide/${name} on the machine, over SSH`);
+}
+
 /** The variables an ordinary route neither reads nor writes in this file. */
 export function isPassword(declaration: Declaration, variable: unknown): boolean {
   return typeof variable === "string" && declaration.passwords.includes(variable);
