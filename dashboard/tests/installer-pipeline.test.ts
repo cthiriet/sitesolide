@@ -5,7 +5,7 @@ import { bundle, entryBlocks, header } from "../borrowed/bundle";
 import { generateFragment, HEADLESS_ANSWER } from "../borrowed/fragment";
 import { readManifest, type Manifest } from "../borrowed/manifest";
 import { fragmentIsProtected } from "../borrowed/portal";
-import { BIND_LINES_FEATURE, earlierGenerations, generatedAs, generateUnits, missingDeniedBinds, withoutLaterBlockLines } from "../borrowed/unit";
+import { BIND_LINES_FEATURE, earlierGenerations, generatedAs, generateUnits, missingDeniedBinds, UNDECLARED_BIND_LINE } from "../borrowed/unit";
 import type { InstallRequest, Scope } from "../src/control/protocol";
 import { finalManifest, replaceable, runPipeline, STABILITY_WINDOW_MS, type Outcome } from "../src/installer/pipeline";
 import { FIRST_CERTIFICATE_MS, parseZoneNames, ZONE_NAMES_PATH } from "../borrowed/zone-names";
@@ -554,10 +554,13 @@ describe("a port of the second block, once the machine has opened it", () => {
   ].join("\n");
   const FIRST_ONLY = BOTH.replaceAll("{ 3000-3099, 21000-29999 }", "3000-3099");
 
-  /** The unit an earlier release laid for another project: every bind line but the second block's. */
+  /** A unit's text without the line that denies the second block. */
+  const withoutSecondBlock = (text: string) => text.replace("SocketBindDeny=21000-29999\n", "");
+
+  /** Another project's unit that does not deny the second block: every bind line but that one. */
   function layEarlierUnit(bench: Bench): void {
     const [unit] = generateUnits({ slug: "old", start: "x", port: 3040 } as Manifest, { slug: "old", zone: ZONE, contact: "" });
-    writeFileSync(join(bench.units, "old.service"), withoutLaterBlockLines(unit!.text));
+    writeFileSync(join(bench.units, "old.service"), withoutSecondBlock(unit!.text));
   }
 
   test("refused on a machine whose rule predates it: nothing laid, the first block named", async () => {
@@ -630,7 +633,7 @@ describe("a port of the second block, once the machine has opened it", () => {
 
   test("a hand edit is read as systemd reads it: a drop-in's empty line resets the list, spaces around = count", async () => {
     const [unit] = generateUnits({ slug: "old", start: "x", port: 3040 } as Manifest, { slug: "old", zone: ZONE, contact: "" });
-    for (const text of [`${unit!.text}SocketBindDeny=\n`, withoutLaterBlockLines(unit!.text).replace("User=site-old", "User = site-old")]) {
+    for (const text of [`${unit!.text}SocketBindDeny=\n`, withoutSecondBlock(unit!.text).replace("User=site-old", "User = site-old")]) {
       const bench = createBench({ loopbackTable: BOTH });
       writeFileSync(join(bench.units, "old.service"), text);
       stageBundle(bench, APP_FILES);
@@ -829,22 +832,40 @@ describe("workers, scheduled services and anchors", () => {
     expect(units(again)).toEqual(["shop.jobs.service", "shop.service"]);
   });
 
-  test("a unit an earlier release wrote, before the second block, the store, the system-call filter or the bind lines, is replaced, the manifest changed or not: it was never edited by hand", async () => {
-    for (const generation of [0, 1, 2]) {
-      for (const next of [{ ...APP, port: 3040, portal: true }, { ...APP, port: 3040, portal: true, memory: "512M" }]) {
-        const bench = createBench();
-        const previous = { ...APP, port: 3040, portal: true } as Manifest;
-        deposit(bench, previous);
-        for (const { unit, text } of generateUnits(previous)) writeFileSync(join(bench.units, `${unit}.service`), earlierGenerations(text)[generation]!);
-        stageBundle(bench, APP_FILES);
-        const outcome = await run(bench, request(next));
-        expect(outcome).toMatchObject({ ok: true });
-        expect(bench.events.some((event) => event.includes("differs"))).toBe(false);
-        const laid = readFileSync(join(bench.units, "shop.service"), "utf8");
-        expect(laid).toContain("\nSocketBindAllow=tcp:3040\n");
-        expect(laid).toContain("\nSystemCallFilter=@system-service\n");
+  test("a unit the release before wrote is replaced, the manifest changed or not: it was never edited by hand", async () => {
+    for (const next of [{ ...APP, port: 3040, portal: true }, { ...APP, port: 3040, portal: true, memory: "512M" }, { ...APP, port: 3040, portal: true, network: "outbound" }]) {
+      // The last one's own unit has no earlier generation: the previous manifest's has, and is recognised.
+      const bench = createBench();
+      const previous = { ...APP, port: 3040, portal: true } as Manifest;
+      deposit(bench, previous);
+      for (const { unit, text } of generateUnits(previous)) {
+        const [before] = earlierGenerations(text);
+        expect(before).toContain("\nIPAddressAllow=localhost\n");
+        writeFileSync(join(bench.units, `${unit}.service`), before!);
       }
+      stageBundle(bench, APP_FILES);
+      // A token allowed outbound, for the last case; without force all the same.
+      const outcome = await run(bench, request(next as Manifest, { ...PRIVATE, outbound: true }));
+      expect(outcome).toMatchObject({ ok: true });
+      expect(bench.events.some((event) => event.includes("differs"))).toBe(false);
+      const laid = readFileSync(join(bench.units, "shop.service"), "utf8");
+      expect(laid).not.toContain("IPAddressAllow=localhost");
+      expect(laid).toBe(generateUnits(next as Manifest)[0]!.text);
     }
+  });
+
+  test("a unit older than the release before reads as edited by hand: kept, and said", async () => {
+    const previous = { ...APP, port: 3040, portal: true } as Manifest;
+    const [main] = generateUnits(previous);
+    const older = earlierGenerations(main!.text)[0]!.replace(`${UNDECLARED_BIND_LINE}\n`, "");
+    expect(older).not.toContain(UNDECLARED_BIND_LINE);
+    const bench = createBench();
+    deposit(bench, previous);
+    writeFileSync(join(bench.units, "shop.service"), older);
+    stageBundle(bench, APP_FILES);
+    expect(await run(bench, request({ ...previous, memory: "512M" }))).toMatchObject({ ok: true });
+    expect(bench.events.some((event) => event.startsWith("log    differs    shop.service, edited by hand on the machine"))).toBe(true);
+    expect(readFileSync(join(bench.units, "shop.service"), "utf8")).toBe(older);
   });
 
   test("a unit whose store line was repeated, or given a file to read beside it, by hand stays, and says so: the previous manifest's unit or an earlier release's", async () => {
@@ -856,10 +877,10 @@ describe("workers, scheduled services and anchors", () => {
     expect(main!.text).not.toContain(FLAT);
     const repeated = (text: string) => text.replace(STORE, `${STORE}${STORE}`);
     const added = (text: string) => text.replace(STORE, `${FLAT}${STORE}`);
-    // The release before the system-call filter, its store line and all.
-    const beforeFilter = earlierGenerations(main!.text)[6]!;
-    expect(beforeFilter).toContain(STORE);
-    for (const edited of [repeated(main!.text), added(main!.text), added(beforeFilter), repeated(beforeFilter)]) {
+    // The release before's unit, its store line and all.
+    const [before] = earlierGenerations(main!.text);
+    expect(before).toContain(STORE);
+    for (const edited of [repeated(main!.text), added(main!.text), added(before!), repeated(before!)]) {
       const bench = createBench();
       deposit(bench, previous);
       writeFileSync(join(bench.units, "shop.service"), edited);

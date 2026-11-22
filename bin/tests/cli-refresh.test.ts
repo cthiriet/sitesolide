@@ -17,7 +17,7 @@ import {
   summaryLines,
   type ProjectReport,
 } from "../cli/refresh";
-import { earlierGenerations, generateUnits } from "../cli/unit";
+import { generateUnits, withLoopbackWord } from "../cli/unit";
 
 /**
  * What `sitesolide refresh` decides, without a machine: its command line,
@@ -77,14 +77,13 @@ describe("the manifest the machine carries", () => {
 describe("which units are written", () => {
   const [main] = generateUnits(SHOP, PLACEHOLDERS);
   const text = main!.text;
-  const previous = earlierGenerations(text).at(-1)!;
+  const previous = withLoopbackWord(text);
   const edited = text.replace("PrivateDevices=true\n", "");
 
-  test("an earlier generation, or a missing unit, is written; a current one is not; one edited by hand is kept", () => {
+  test("the previous generation, or a missing unit, is written; a current one is not; one edited by hand is kept", () => {
     expect(planUnits([main!], [previous])).toMatchObject({ state: "outdated", mainKept: false });
     expect(planUnits([main!], [previous]).write.map((unit) => unit.path)).toEqual(["/etc/systemd/system/shop.service"]);
     expect(planUnits([main!], [""]).state).toBe("outdated");
-    expect(planUnits([main!], [earlierGenerations(text)[0]!]).state).toBe("outdated");
     expect(planUnits([main!], [text])).toMatchObject({ state: "current", write: [], kept: [] });
     // Comments alone do not make a unit edited by hand.
     expect(planUnits([main!], [`# a note\n${text}`]).state).toBe("current");
@@ -96,7 +95,7 @@ describe("which units are written", () => {
   test("in a project of several, each unit on its own, unless the main one was edited by hand: then none", () => {
     const units = generateUnits(MIXED, PLACEHOLDERS);
     const texts = units.map((unit) => unit.text);
-    const older = texts.map((one) => earlierGenerations(one).at(-1)!);
+    const older = texts.map(withLoopbackWord);
     const secondary = planUnits(units, [texts[0]!, older[1]!, texts[2]!]);
     expect(secondary.state).toBe("outdated");
     expect(secondary.write.map((unit) => unit.unit)).toEqual(["shop.sync"]);

@@ -34,7 +34,7 @@ import {
   type Manifest,
   type ServiceView,
 } from "./manifest";
-import { SECRETS_FOLDER, STORE_ROOT, STORE_UNIT_LINES_AFTER, storeCredentials, storeEnvironmentFile } from "./store";
+import { SECRETS_FOLDER, STORE_UNIT_LINES_AFTER, storeCredentials, storeEnvironmentFile } from "./store";
 
 export type ProjectPaths = {
   root: string;
@@ -382,12 +382,6 @@ function renderTimer(manifest: Manifest, service: ServiceView, mainUnit: string)
   ].join("\n");
 }
 
-/** What 0.7 wrote above InaccessiblePaths in a unit reading no secret. */
-const NO_SECRET_COMMENT: readonly string[] = [
-  "# No secret for this project: the whole folder is closed to it, which",
-  "# hides from it even the names of the files.",
-];
-
 /** In place of InaccessiblePaths in the dashboard's and the portal's units, which read their own flat file. */
 const PLATFORM_FILE_COMMENT: readonly string[] = [
   "# This project reads its own file in /etc/sitesolide: InaccessiblePaths",
@@ -506,7 +500,7 @@ function renderUnit(
   //
   // The lines depend on the manifest alone, never on what the store holds:
   // setting or removing a variable or a file never rewrites a unit. dashboard
-  // and portal have no store and read their own flat file, as 0.7 wrote it.
+  // and portal have no store and read their own flat file.
   if (store) {
     lines.push(`EnvironmentFile=${storeEnvironmentFile(slug)}`, `LoadCredential=${storeCredentials(slug)}`);
   } else {
@@ -545,12 +539,12 @@ function renderUnit(
     // can neither list nor read (bench Q3). ProtectProc hides the processes
     // of other accounts; a project's services share one account and see
     // each other, which the model accepts: they receive the same secrets
-    // (bench Q4). See withoutStoreLines for the units laid before this.
+    // (bench Q4).
     lines.push(...STORE_UNIT_COMMENT, ...STORE_UNIT_LINES_AFTER, "");
   } else {
     // dashboard and portal alone (STORELESS_SLUGS), whose flat file holds
-    // the owner's password hash: their unit stays as 0.7 wrote it, line for
-    // line, without InaccessiblePaths, or systemd could not hand it the file.
+    // the owner's password hash: no InaccessiblePaths in their unit, or
+    // systemd could not hand it the file.
     lines.push(...PLATFORM_FILE_COMMENT, "");
   }
 
@@ -610,9 +604,7 @@ function renderUnit(
  * The ports of the machine no project listens on but its own: Caddy's admin
  * API, each block Caddy sends the sites' visitors to, the platform's among
  * them, and the egress proxy's two ports. One `SocketBindDeny=` line
- * each, in the order of their ports: the second block's comes last, so that a
- * unit generated before it is this text without that one line
- * (withoutLaterBlockLines).
+ * each, in the order of their ports.
  */
 export const DENIED_BINDS: readonly string[] = [
   { first: CADDY_ADMIN_PORT, last: CADDY_ADMIN_PORT },
@@ -637,23 +629,9 @@ export function deniedBindLines(): string[] {
  */
 export const UNDECLARED_BIND_LINE = "SocketBindDeny=1-65535";
 
-/** The lines of every block but the first, which no unit generated before them carries. */
+/** The lines of every block but the first: the ones a machine may still lack before its second block opens, see earlierDeniedBinds. */
 function laterBlockLines(): Set<string> {
   return new Set(SERVICE_PORT_RANGES.slice(1).map((range) => `SocketBindDeny=${portRangeText(range)}`));
-}
-
-/**
- * A generated unit as the generator wrote it before the second block of the
- * services' ports: the units of every machine in service until this release.
- * Recognised as the generator's own, it is replaced at the next deployment or
- * `refresh` without `--force`.
- */
-export function withoutLaterBlockLines(text: string): string {
-  const later = laterBlockLines();
-  return text
-    .split("\n")
-    .filter((line) => !later.has(line))
-    .join("\n");
 }
 
 /**
@@ -743,8 +721,8 @@ export function earlierDeniedBinds(): string[] {
 
 /**
  * The `SocketBindDeny=` lines of DENIED_BINDS a unit file lacks, read as the
- * generator writes them: none for a unit of this release, the second
- * block's for one of the release before.
+ * generator writes them: none for a unit of this release. It reads the unit
+ * on the machine, whoever wrote it.
  */
 export function missingDeniedBinds(text: string): string[] {
   const lines = new Set(text.split("\n").map((line) => line.trim()));
@@ -774,9 +752,7 @@ export function missingDeniedBinds(text: string): string[] {
  * port the kernel picks (port 0) can still be reached by another account.
  *
  * SocketBindAllow wins over SocketBindDeny, which is what lets the server's
- * own port through every range. Every unit generated before carries none of
- * these lines, and is still the generator's own: see withoutBindLines, and
- * withoutUndeclaredBindLine for the units of the release before this line.
+ * own port through every range.
  */
 function bindLines(service: ServiceView): string[] {
   const own = service.port === null ? [] : [service.port];
@@ -790,40 +766,6 @@ function bindLines(service: ServiceView): string[] {
         ? "# Listens on none of the machine's ports: not a neighbour's, nor the platform's."
         : "# Listens on its own port, and on none of the machine's others.";
   return [comment, ...[...own, ...publicPorts].map((port) => `SocketBindAllow=tcp:${port}`), ...deniedBindLines(), UNDECLARED_BIND_LINE];
-}
-
-/**
- * A generated unit as the generator wrote it before the line that denies the
- * ports no project declares: the units written by the release before it.
- * Recognised as the generator's own, it is replaced at the next deployment or
- * `refresh` without `--force`.
- */
-export function withoutUndeclaredBindLine(text: string): string {
-  return text
-    .split("\n")
-    .filter((line) => line !== UNDECLARED_BIND_LINE)
-    .join("\n");
-}
-
-/**
- * A generated unit as the generator wrote it before the bind lines: the unit
- * of every project deployed until then. Recognised as the generator's own, it
- * is replaced at the next deployment without `--force`, rather than read as
- * edited by hand on every machine at once.
- */
-export function withoutBindLines(text: string): string {
-  const lines = text.split("\n");
-  const kept: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (!/^# Listens on (its own port|none of the machine's ports)/.test(lines[i]!)) {
-      kept.push(lines[i]!);
-      continue;
-    }
-    // The block bindLines writes: its comment, its lines, the blank after.
-    while (lines[i + 1]?.startsWith("SocketBind")) i++;
-    if (lines[i + 1] === "") i++;
-  }
-  return kept.join("\n");
 }
 
 /**
@@ -844,9 +786,6 @@ export function withoutBindLines(text: string): string {
  * killed it there, as it did not on arm64; with EPERM it serves. `native` closes the 32-bit
  * entry points of an x86_64 kernel, which the filter would otherwise judge by
  * other numbers.
- *
- * Every unit generated before carries none of these lines, and is still the
- * generator's own: see earlierGenerations.
  */
 function syscallLines(): string[] {
   return [
@@ -858,94 +797,27 @@ function syscallLines(): string[] {
   ];
 }
 
-/** A generated unit as the generator wrote it before syscallLines: the units of 0.6. */
-export function withoutSyscallLines(text: string): string {
-  const lines = text.split("\n");
-  const kept: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i] !== "# The system calls of a service, and none that changes the machine: no") {
-      kept.push(lines[i]!);
-      continue;
-    }
-    // The block syscallLines writes: its comment, then its lines.
-    if (lines[i + 1]?.startsWith("# ")) i++;
-    while (lines[i + 1]?.startsWith("SystemCall")) i++;
-  }
-  return kept.join("\n");
-}
-
-/** `EnvironmentFile=-/etc/sitesolide/projects/<slug>/env`, whatever the slug. */
-function isStoreEnvironmentLine(line: string): boolean {
-  return line.startsWith(`EnvironmentFile=-${STORE_ROOT}/`) && line.endsWith("/env");
-}
-
-/** A `LoadCredential=` whose path, after the credential's id, lies in the stores' folder. */
-function isStoreCredentialLine(line: string): boolean {
-  if (!line.startsWith("LoadCredential=")) return false;
-  const value = line.slice("LoadCredential=".length);
-  return value.slice(value.indexOf(":") + 1).startsWith(`${STORE_ROOT}/`);
-}
-
 /**
- * A unit as 0.7 generated it, from what this release generates.
+ * What the release before this one generated where this one generates
+ * `text`: one text at most, none when that release wrote the same. A unit in
+ * service that reads as it was never edited by hand, and is replaced at the
+ * project's next deployment without `--force`, by `deploy`, `refresh` and the
+ * installer alike. Anything older reads as edited by hand: a machine is
+ * refreshed with each release before it takes the next.
  *
- * Every project but dashboard and portal now reads its store, and every
- * unit in service would otherwise read as edited by hand at its next
- * deployment. Taken off: the store's `EnvironmentFile=` and
- * `LoadCredential=`, and `ProtectProc=invisible`. The comment above them
- * becomes the one 0.7 wrote there, so that a text this release generated
- * comes back as 0.7 wrote it, byte for byte; the comparison ignores comments
- * anyway, and a text of another making only loses those directives.
- */
-export function withoutStoreLines(text: string): string {
-  const lines = text.split("\n");
-  const kept: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (STORE_UNIT_COMMENT.every((comment, offset) => lines[i + offset] === comment)) {
-      kept.push(...NO_SECRET_COMMENT);
-      i += STORE_UNIT_COMMENT.length - 1;
-      continue;
-    }
-    if (isStoreEnvironmentLine(line) || isStoreCredentialLine(line) || line === "ProtectProc=invisible") continue;
-    kept.push(line);
-  }
-  return kept.join("\n");
-}
-
-/**
- * What earlier releases generated where this one generates `text`, newest
- * first: without the line that denies every undeclared port, as the release
- * before it wrote it; then without the second block's bind line, as every release since the
- * store's lines wrote it; then also without the store's lines, as 0.7 did, then also
- * without the system-call filter, as 0.6 did, then also without the bind
- * lines, as every release before; and the two this list held before the
- * store, without the filter, then without the bind lines either. A unit in
- * service that reads as one of them was never edited by hand, and is replaced
- * at the project's next deployment without `--force`, by `deploy`, `refresh`
- * and the installer alike.
- *
- * Every text is taken without the undeclared-ports line: no release before
- * this one wrote it. Every text but the first is taken without the second block's line: no
- * release before it wrote that line. And all of them without the private
- * ranges an `outbound` unit now refuses: for such a unit, the list starts
- * with the one every such project carries until its next deployment; for
- * any other, which those lines never touched, it is the list it was.
+ * A release that changes what the generator writes puts its own step here,
+ * in place of withLoopbackWord: a function that gives this release's text
+ * back as the release before wrote it.
  */
 export function earlierGenerations(text: string): string[] {
-  const beforeAddresses = withLoopbackWord(text);
-  const beforeUndeclared = withoutUndeclaredBindLine(beforeAddresses);
-  return [
-    ...(beforeAddresses === text ? [] : [beforeAddresses]),
-    ...(beforeUndeclared === beforeAddresses ? [] : [beforeUndeclared]),
-    ...generationsBeforeUndeclared(beforeUndeclared),
-  ];
+  const before = withLoopbackWord(text);
+  return before === text ? [] : [before];
 }
 
 /** The loopback a `localhost` unit is let through to: the two addresses, never the word. */
 export const LOOPBACK_ALLOW_LINE = "IPAddressAllow=127.0.0.1 ::1";
 
-/** What every release before wrote there: all of 127.0.0.0/8, a resolver's stub included. */
+/** What the release before wrote there: all of 127.0.0.0/8, a resolver's stub included. */
 const LOOPBACK_ALLOW_WORD = "IPAddressAllow=localhost";
 
 /** Why the addresses are spelled out, above the two lines of a `localhost` unit. */
@@ -958,10 +830,9 @@ const LOOPBACK_ADDRESSES_COMMENT = [
 ];
 
 /**
- * `text` as the releases before the spelled-out addresses wrote it: the
+ * `text` as the release before the spelled-out addresses wrote it: the
  * word `localhost`, and without the comment that explains the addresses.
- * Every earlier generation is taken through it, none of them wrote the
- * addresses. A unit with no such line, an `outbound` one, comes back as it is.
+ * A unit with no such line, an `outbound` one, comes back as it is.
  */
 export function withLoopbackWord(text: string): string {
   const lines = text.split("\n");
@@ -976,16 +847,6 @@ export function withLoopbackWord(text: string): string {
   return kept.join("\n");
 }
 
-/** The generations earlierGenerations lists from the one before the undeclared-ports line: `text` is already without it. */
-function generationsBeforeUndeclared(text: string): string[] {
-  const beforeDeny = withoutPrivateDenyLines(text);
-  const beforeBlock = withoutLaterBlockLines(beforeDeny);
-  const beforeStore = withoutStoreLines(beforeBlock);
-  const beforeStoreAndFilter = withoutSyscallLines(beforeStore);
-  const beforeFilter = withoutSyscallLines(beforeBlock);
-  return [...(beforeDeny === text ? [] : [beforeDeny]), beforeBlock, beforeStore, beforeStoreAndFilter, withoutBindLines(beforeStoreAndFilter), beforeFilter, withoutBindLines(beforeFilter)];
-}
-
 /** The deny line of an `outbound` unit, see outboundLines. */
 export const OUTBOUND_DENY_LINE = `IPAddressDeny=${PRIVATE_DENY}`;
 
@@ -996,12 +857,6 @@ const OUTBOUND_COMMENT = [
   "# multicast, nor the private ranges around the machine: with these lines,",
   "# the resolver of /etc/resolv.conf must be public, or systemd-resolved's",
   "# stub on the loopback.",
-];
-
-/** What it said before, with nothing after it: see withoutPrivateDenyLines. */
-const OUTBOUND_COMMENT_BEFORE = [
-  "# network: outbound. This project reaches an outside API; the network",
-  "# confinement is lifted, everything else holds.",
 ];
 
 /**
@@ -1025,29 +880,6 @@ function outboundLines(manifest: Manifest): string[] {
       ? []
       : ["# privateNetworks: the ranges the owner of the machine opened again.", `IPAddressAllow=${opened.join(" ")}`]),
   ];
-}
-
-/**
- * A generated unit as the generator wrote it before outboundLines refused the
- * private ranges: the units of every `outbound` project in service until this
- * release, byte for byte, the comment above included.
- */
-export function withoutPrivateDenyLines(text: string): string {
-  const lines = text.split("\n");
-  const kept: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const block =
-      OUTBOUND_COMMENT.every((comment, offset) => lines[i + offset] === comment) && lines[i + OUTBOUND_COMMENT.length] === OUTBOUND_DENY_LINE;
-    if (!block) {
-      kept.push(lines[i]!);
-      continue;
-    }
-    kept.push(...OUTBOUND_COMMENT_BEFORE);
-    i += OUTBOUND_COMMENT.length;
-    if (lines[i + 1]?.startsWith("# privateNetworks:")) i++;
-    if (lines[i + 1]?.startsWith("IPAddressAllow=")) i++;
-  }
-  return kept.join("\n");
 }
 
 /**
@@ -1348,13 +1180,12 @@ export type UnitAction = "install" | "present" | "diverged";
  * hand-written unit would be declared divergent at every deployment for its
  * comments alone, while running exactly the same service. See comparison.ts.
  *
- * A unit an earlier release generated, before the second block's bind line,
- * the store's lines, the bind lines or the system-call filter, is the
- * generator's own, not one edited by hand: installed, so that every project
- * takes them at its next deployment. See earlierGenerations.
+ * A unit the release before this one generated is the generator's own, not
+ * one edited by hand: installed, so that every project takes this release's
+ * lines at its next deployment. See earlierGenerations.
  *
  * So is a unit generated from the manifest the previous deployment left on
- * the machine, by this release or an earlier one: a changed manifest, a port,
+ * the machine, by this release or the one before: a changed manifest, a port,
  * an `env` or a secret's name replaces it,
  * rather than every manifest change asking for --force. Only what neither
  * manifest generates was edited by hand.
@@ -1375,7 +1206,7 @@ export function decideUnit(state: UnitState): UnitAction {
  * suits a unit kept as it is; one about to be replaced is held to more,
  * since a hand edit that names a file again last, or reorders them, adds no
  * line and still decides which value wins, systemd reading them in order.
- * earlierGenerations only takes lines away, so the order it leaves is the
+ * earlierGenerations leaves those lines as they are, so their order is the
  * one that release wrote.
  */
 export function generatedAs(installed: string, earlier: string): boolean {

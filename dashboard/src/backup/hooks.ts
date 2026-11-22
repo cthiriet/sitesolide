@@ -167,8 +167,8 @@ export type StoreLines = { environmentFiles: string[]; credentials: string[] };
  * Its service, not its manifest, decides. `LoadCredential=` has no optional
  * form, and a missing `files/` folder fails the unit with 243 (bench Q8):
  * the folder is laid by the deploy that lays a unit loading it, and not
- * before. Between the dashboard's upgrade and a project's next deployment,
- * its unit is still 0.7's, which reads no store, and its folder may not
+ * before. A unit in service that reads no store, laid before the project
+ * had one or edited by hand, says nothing of the folder, which may not
  * exist: handed the line from the manifest, its command would fail the whole
  * snapshot every hour. The run cannot look at the folder itself, its own unit
  * hiding /etc/sitesolide. A unit missing, unreadable or edited to name

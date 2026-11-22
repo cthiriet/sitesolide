@@ -197,6 +197,33 @@ first, with that release's binary and [its
 notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
 which go back to 0.1; this release converts nothing an earlier one left.
 
+## Units older than the previous release read as edited by hand
+
+**What the release brings.** A deployment, `sitesolide refresh` and the
+installer recognise two generations of a project's unit as the generator's
+own: this release's, and the one the release before wrote, which is replaced
+without `--force`. The units of every older release were recognised too,
+each by code of its own, which is removed: such a unit now reads as edited
+by hand, is kept, and is reported.
+
+**What you do, before upgrading.** With the previous release's binary:
+
+```bash
+sitesolide refresh --all
+```
+
+Every unit in service is then that release's, and this one takes it from
+there. `sitesolide refresh --all --dry-run` with this release, after the
+upgrade, lists what is left.
+
+**What stays by hand.** A unit of an older release found after the upgrade
+is kept by `refresh`, which has no `--force`: `sitesolide deploy --force` in
+the project's folder, with the owner's token for every project, replaces it
+with this release's. Read the unit first, as for any other reported as
+edited by hand: nothing tells the two apart any more.
+
+**Going back.** The previous binary recognises the older units again.
+
 ## Machines, the setup wizard and Cloudflare Tunnel removed
 
 **What the release brings.** sitesolide no longer orders a machine, nor
@@ -651,7 +678,7 @@ token deploys. See [manifest.md](manifest.md#network) and
 the token's scope, the registries' marker), the egress proxy (it reads the
 marker), and the dashboard, whose own unit is `outbound` and gains the deny
 line. A project's unit changes at its next deployment, without `--force`:
-the unit an earlier release laid is recognised as the generator's own.
+the unit the release before laid is recognised as the generator's own.
 
 **The steps, in this order:**
 

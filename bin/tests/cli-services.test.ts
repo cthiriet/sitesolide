@@ -45,7 +45,7 @@ import {
   uidsCommand,
   unstableUnits,
 } from "../cli/services";
-import { BIND_LINES_FEATURE, generateUnit, generateUnits, unitArgument, unitFileName, unitNames, withoutLaterBlockLines } from "../cli/unit";
+import { BIND_LINES_FEATURE, generateUnit, generateUnits, unitArgument, unitFileName, unitNames } from "../cli/unit";
 import { loopbackRule, projectPortPairs, projectPortsFile } from "../cli/loopback";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -937,7 +937,7 @@ describe("the second block, opened on the machine before a port there", () => {
 
   const current = Object.fromEntries(generateUnits(LAB, PLACEHOLDERS).map(({ unit, text }) => [unitFileName(unit), text]));
   const before = Object.fromEntries(
-    generateUnits({ slug: "old", services: { web: { start: "/x", port: 3060 } } }, { ...PLACEHOLDERS, slug: "old" }).map(({ unit, text }) => [unitFileName(unit), withoutLaterBlockLines(text)]),
+    generateUnits({ slug: "old", services: { web: { start: "/x", port: 3060 } } }, { ...PLACEHOLDERS, slug: "old" }).map(({ unit, text }) => [unitFileName(unit), text.replace("SocketBindDeny=21000-29999\n", "")]),
   );
   const BUILT = { backup: `console.log("${BIND_LINES_FEATURE}")`, installer: `console.log("${BIND_LINES_FEATURE}")` };
 

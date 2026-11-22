@@ -1651,13 +1651,15 @@ FragmentPath`), and stops on `system-unit` when it is a service of the machine.
 When the unit generator changes the units it writes, as it did when every
 unit gained the ports its service may not listen on (`SocketBindAllow=`,
 `SocketBindDeny=`), the generator and the installer recognise a unit the
-previous generation wrote as their own, and replace it without `--force`
-(`withoutBindLines`, bin/cli/unit.ts). The order is the same all the same:
+release before wrote as their own, and replace it without `--force`
+(`earlierGenerations`, bin/cli/unit.ts, which holds that one generation: a
+unit of any older release reads as edited by hand, and a machine is
+refreshed with each release before it takes the next). The order is the same all the same:
 the installer first, then the projects, since an installer from before reads
 a unit of the new generation as edited by hand, and stops that project's
 token deployments on `edited-by-hand`. The second block of the services'
-ports went the same way, one more `SocketBindDeny=` line
-(`withoutLaterBlockLines`), with one step after the projects: the loopback
+ports went the same way, one more `SocketBindDeny=` line, with one step
+after the projects: the loopback
 rule laid again, which the installer reads before it lets a token's project
 listen there (`second-block-closed` until then, see
 [docs/upgrading.md](../docs/upgrading.md#a-second-block-of-service-ports)).

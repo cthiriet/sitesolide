@@ -334,8 +334,9 @@ that does not read, or that this release refuses, refuses its project, saying
 why, and nothing is changed for it. Its units are generated as deploy
 generates them, the zone and the contact from the configuration, and each
 one is decided as deploy decides it without `--force`: a current unit is left
-alone, a missing one or one an earlier release wrote is written, root's,
-0644, and one edited by hand is kept and reported, never replaced: `refresh`
+alone, a missing one or one the release before wrote is written, root's,
+0644, and one edited by hand, or left by an older release, which reads the
+same, is kept and reported, never replaced: `refresh`
 has no `--force`, and `sitesolide deploy --force` in the project's folder is
 what switches such a unit. A main unit edited by hand, in a project of
 several services, keeps all of them, as deploy refuses that case. No unit is

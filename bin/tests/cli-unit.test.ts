@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { knownManifests } from "./manifests";
 import { compareDirectives, sameDirectives } from "../cli/comparison";
-import { hasStore, isApp, readManifest, servicesOf, validate, type Manifest } from "../cli/manifest";
+import { hasStore, isApp, servicesOf, validate, type Manifest } from "../cli/manifest";
 import { STORE_UNIT_LINES_AFTER, storeCredentials, storeEnvironmentFile } from "../cli/store";
 import {
   projectPaths,
@@ -28,13 +28,7 @@ import {
   unitFileName,
   unitNames,
   watchedUnits,
-  withoutBindLines,
-  withoutLaterBlockLines,
-  withoutPrivateDenyLines,
-  withoutStoreLines,
-  withoutSyscallLines,
   withLoopbackWord,
-  withoutUndeclaredBindLine,
   DENIED_BINDS,
   UNDECLARED_BIND_LINE,
   BIND_LINES_FEATURE,
@@ -44,10 +38,6 @@ import {
   unboundStates,
 } from "../cli/unit";
 
-/** A unit as the release before the spelled-out loopback addresses and the undeclared-ports line wrote it. */
-const beforeAddresses = (text: string): string => withoutUndeclaredBindLine(withLoopbackWord(text));
-
-const REPO_ROOT = join(import.meta.dir, "..", "..");
 const APP: Manifest = { slug: "budget", port: 3022, start: "/usr/local/bin/bun run server.ts" };
 
 /**
@@ -166,24 +156,6 @@ describe("network", () => {
     ]);
   });
 
-  test("an outbound unit of the release before is the generator's own, replaced without --force", () => {
-    const text = generateUnit({ ...APP, network: "outbound" });
-    const before = withoutPrivateDenyLines(beforeAddresses(text));
-    expect(before).not.toInclude("IPAddressDeny");
-    expect(before).toInclude("# network: outbound. This project reaches an outside API; the network\n# confinement is lifted, everything else holds.\n\n");
-    expect(decideUnit({ installed: before, generated: text, replace: false })).toBe("install");
-    expect(decideUnit({ installed: `${before}LimitNOFILE=4096\n`, generated: text, replace: false })).toBe("diverged");
-    // A localhost unit loses nothing.
-    expect(withoutPrivateDenyLines(generateUnit(APP))).toBe(generateUnit(APP));
-  });
-
-  test("a unit of the release before, for a manifest that adds privateNetworks, is the generator's own", () => {
-    const before = withoutPrivateDenyLines(beforeAddresses(generateUnit({ ...APP, network: "outbound" })));
-    const text = generateUnit({ ...APP, network: "outbound", privateNetworks: ["10.0.1.0/24"] });
-    expect(withoutPrivateDenyLines(beforeAddresses(text))).toBe(before);
-    expect(decideUnit({ installed: before, generated: text, replace: false })).toBe("install");
-  });
-
   test("a privateNetworks entry that is no range never reaches the unit", () => {
     expect(() => generateUnit({ ...APP, network: "outbound", privateNetworks: ["10.0.0.0/8 any"] })).toThrow();
   });
@@ -282,7 +254,6 @@ const serviceUnitsOf = (name: string) => {
   const services = new Set(servicesOf(manifest).map((service) => service.unit));
   return unitsOf(name).filter(({ unit }) => services.has(unit));
 };
-const sha256 = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
 describe("the project's store, in every service unit", () => {
   test("the synthetic manifests are each what validate() accepts", () => {
@@ -340,21 +311,17 @@ describe("the project's store, in every service unit", () => {
     const anchored = Object.fromEntries(unitsOf("anchored").map(({ unit, text }) => [unit, text]));
     for (const unit of ["jobs", "jobs.report.timer", "jobs.cleanup.timer"]) {
       expect(anchored[unit]!).not.toMatch(/^(EnvironmentFile|LoadCredential|ProtectProc|InaccessiblePaths)=/m);
-      expect(sha256(anchored[unit]!)).toBe(FINGERPRINTS_07.anchored![unit]!);
     }
     expect(anchored["jobs.report"]!).toInclude("\nLoadCredential=files:/etc/sitesolide/projects/jobs/files\n");
     const scheduled = Object.fromEntries(unitsOf("scheduled").map(({ unit, text }) => [unit, text]));
-    expect(sha256(scheduled["news.sync.timer"]!)).toBe(FINGERPRINTS_07.scheduled!["news.sync.timer"]!);
+    expect(scheduled["news.sync.timer"]!).not.toMatch(/^(EnvironmentFile|LoadCredential|ProtectProc|InaccessiblePaths)=/m);
     expect(scheduled["news.sync"]!).toInclude("\nProtectProc=invisible\n");
   });
 
-  test.each(STORELESS)("%s keeps its flat file and its unit of 0.7, byte for byte but the second block's bind line (I10) and the private ranges refused", (name) => {
-    const units = unitsOf(name);
-    expect(Object.fromEntries(units.map(({ unit, text }) => [unit, sha256(withoutLaterBlockLines(withoutPrivateDenyLines(beforeAddresses(text))))]))).toEqual(FINGERPRINTS_07[name]!);
-    for (const { text } of units) {
+  test.each(STORELESS)("%s keeps its flat file, and reads no store", (name) => {
+    for (const { text } of unitsOf(name)) {
       expect(text).not.toMatch(/\/projects\/|^(LoadCredential|ProtectProc|InaccessiblePaths)=/m);
       expect(text).toInclude(`\nEnvironmentFile=-/etc/sitesolide/${name}.env\n`);
-      expect(withoutStoreLines(text)).toBe(text);
     }
   });
 
@@ -395,179 +362,32 @@ describe("the project's store, in every service unit", () => {
   });
 });
 
-/**
- * The units of 0.7, captured once from main (7534d29) before the store's
- * lines, for the synthetic manifests above: a sha256 of each unit's text.
- * withoutStoreLines must give each back from this release's text, byte for
- * byte, and decideUnit replace it without --force.
- */
-const FINGERPRINTS_07: Record<string, Record<string, string>> = {
-  none: { shop: "f4afd1acc3c4365c2d29d5f2df76f6599a6f268e0afefea95c487dcec454bb8c" },
-  names: { cart: "d9b80c6ccdb6e88fe2410f5f9b790cf1f703728b0c028e6398916259f5b2491a" },
-  long: {
-    engine: "5340dc2c4d30549615200a19c8e688d0eee430a172d54096ad57dff2a13eb59e",
-    "engine.postgres": "f929641b5597418610cfbe38f317a0b9c4de7a3be4f8c963ff64542c6a36682c",
-  },
-  multi: {
-    lab: "6b6723674b26ec39d8c2c1d3bc5c5f6174aa7cdbc5e2f0c773389f5bf067b183",
-    "lab.api": "f448b5e63e9db429d1394eb4fa0147e7a29c8e3dd3e9039fbaded80ce0f169ea",
-    "lab.worker": "dcc8b7f837a377833149bf6666107c9b09de7b36ab65e1b950a959ec61c7ceb2",
-  },
-  scheduled: {
-    news: "77663103623921967dd4907048539932267fd99eeefafaf0f67a11af39e02a6d",
-    "news.sync": "700e3ea8af84558d0b195e8befc5458d7d1c051ccc5aa4b4dcf052e8bbb406fb",
-    "news.sync.timer": "eea89b8649ef39d9185df88bd426db79bd64939fb18a14ad79b820107018271e",
-    "news.queue": "b4be4b13b726f492ab11af6c1e0d49dfcd9f5fc784676a34a67a28db22476bb3",
-  },
-  anchored: {
-    jobs: "ba386ab3f1d5dd5622cb8f5c4f164264b2941f1a03941f6fc03d20d9d2b29406",
-    "jobs.report": "4b15c764718610174e5680412ea3bf057e9794c6ccf9fa810e5856c08c247ae5",
-    "jobs.report.timer": "f7c74e814067b7c1e5d757d28a7eff2bcbdae0a0f84bf8396e175932f600d09c",
-    "jobs.cleanup": "90337f8d640892802e58f6f5655cc68149d365f8582a19f1657c96f96bc689fc",
-    "jobs.cleanup.timer": "8dedc11e15de8e16fd1db2138add223c307dbfbb015a31755c49d2b6623c0617",
-  },
-  dashboard: { dashboard: "359ed49aa656ef7a1446c316c6bd6360ef57abb046110cbaf1478686c7f2b1ab" },
-  portal: { portal: "8889d093cd3908cbdcc3df5c132980021cd047b33243d9e4c87183ef0b332de0" },
-  static: {},
-};
-
-/** The 0.7 unit of `none` above: no secret, /etc/sitesolide closed. */
-const SHOP_07 = `# Service of project shop, generated by bin/sitesolide.ts from its
-# sitesolide.json. Do not edit by hand: the next deployment overwrites it.
-#
-# Isolation: dedicated user with no shell, system mounted read only,
-# writing allowed in the project's data folder alone. A compromised
-# project can read neither the landing nor the other sites.
-
-[Unit]
-Description=Project shop
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=site-shop
-Group=site-shop
-WorkingDirectory=/srv/sites/shop/app
-
-Environment=PORT=3022
-Environment=DATA_DIR=/srv/sites/shop/data
-Environment=PUBLIC_DIR=/srv/sites/shop/public
-Environment=PUBLIC_URL=https://shop.test-zone.invalid
-
-ExecStart=/usr/local/bin/bun run server.ts
-Restart=always
-RestartSec=2
-
-# What the service writes belongs to it alone.
-UMask=0077
-
-# Confinement
-NoNewPrivileges=true
-PrivateTmp=true
-PrivateDevices=true
-ProtectSystem=strict
-ProtectHome=true
-ReadWritePaths=/srv/sites/shop/data
-
-# /srv is replaced by an empty mount, then only this project's folders
-# are exposed again in it: the service cannot read the landing nor the
-# other sites, even if their Unix permissions allowed it.
-TemporaryFileSystem=/srv:ro
-BindReadOnlyPaths=/srv/sites/shop/app
-BindReadOnlyPaths=/srv/sites/shop/public
-BindPaths=/srv/sites/shop/data
-
-# No secret for this project: the whole folder is closed to it, which
-# hides from it even the names of the files.
-InaccessiblePaths=-/etc/sitesolide
-
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-RestrictNamespaces=true
-RestrictSUIDSGID=true
-RestrictRealtime=true
-LockPersonality=true
-# The system calls of a service, and none that changes the machine: no
-# mount, module, reboot, swap, clock or tracing. Any other fails with EPERM.
-SystemCallArchitectures=native
-SystemCallFilter=@system-service
-SystemCallErrorNumber=EPERM
-MemoryMax=256M
-
-# The only client of this service is Caddy, on the loopback.
-#
-# THIS BLOCKING ALSO CUTS DNS OFF. This machine's resolvers are those
-# of the hosting provider, hence external. Measured on 19 August 2026
-# in a transient unit carrying these very two lines:
-#
-#   to a name        curl: (6) Could not resolve host
-#   to an IP         curl: (28) Connection timed out, after the full delay
-#   to 127.0.0.1     200, the loopback goes through
-#
-# Both messages mislead: the first sends one hunting a DNS outage, the
-# second a slowness of the remote service. The cure is neither to tinker
-# with /etc/resolv.conf nor to lengthen a delay, it is network: outbound
-# in the project's sitesolide.json.
-IPAddressDeny=any
-IPAddressAllow=localhost
-
-# Listens on its own port, and on none of the machine's others.
-SocketBindAllow=tcp:3022
-SocketBindDeny=2019
-SocketBindDeny=3000-3099
-SocketBindDeny=3128-3129
-
-[Install]
-WantedBy=multi-user.target
-`;
-
-describe("the units 0.7 laid, replaced without --force", () => {
-  test("the inline unit is what the fingerprints say: captured from main, not from this generator", () => {
-    expect(sha256(SHOP_07)).toBe(FINGERPRINTS_07.none!.shop!);
-  });
-
-  test("a unit 0.7 laid is installed against this release's", () => {
+describe("the units the release before laid, replaced without --force", () => {
+  test("a unit the release before laid is installed against this release's", () => {
     const [shop] = unitsOf("none");
-    expect(decideUnit({ installed: SHOP_07, generated: shop!.text, replace: false })).toBe("install");
-    // What 0.7 lacks and this release adds, directive by directive.
-    expect(compareDirectives(SHOP_07, shop!.text)).toEqual({
-      lost: ["IPAddressAllow=localhost"],
-      added: [
-        "EnvironmentFile=-/etc/sitesolide/projects/shop/env",
-        "LoadCredential=files:/etc/sitesolide/projects/shop/files",
-        "ProtectProc=invisible",
-        "IPAddressAllow=127.0.0.1 ::1",
-        "SocketBindDeny=21000-29999",
-        "SocketBindDeny=1-65535",
-      ],
-    });
+    const before = withLoopbackWord(shop!.text);
+    expect(decideUnit({ installed: before, generated: shop!.text, replace: false })).toBe("install");
+    // What that release wrote and this one changes, directive by directive.
+    expect(compareDirectives(before, shop!.text)).toEqual({ lost: ["IPAddressAllow=localhost"], added: ["IPAddressAllow=127.0.0.1 ::1"] });
   });
 
-  test.each(Object.keys(FINGERPRINTS_07))("%s: without the second block's line and the store's, each unit of 0.7 comes back byte for byte", (name) => {
-    expect(Object.fromEntries(unitsOf(name).map(({ unit, text }) => [unit, sha256(withoutStoreLines(withoutLaterBlockLines(withoutPrivateDenyLines(beforeAddresses(text)))))]))).toEqual(FINGERPRINTS_07[name]!);
-  });
-
-  test.each(Object.keys(FINGERPRINTS_07))("%s: each unit of 0.7, of 0.6 and from before is the generator's own", (name) => {
+  test.each([...WITH_STORE, ...STORELESS])("%s: each unit of the release before is the generator's own", (name) => {
     for (const { unit, text } of unitsOf(name)) {
-      // Byte for byte the 0.7 text, by the fingerprints above.
-      const of07 = withoutStoreLines(withoutLaterBlockLines(withoutPrivateDenyLines(beforeAddresses(text))));
-      for (const earlier of [of07, withoutSyscallLines(of07), withoutBindLines(withoutSyscallLines(of07))]) {
-        // Never diverged: present when nothing changed for this unit, a timer or an anchor.
-        const action = decideUnit({ installed: earlier, generated: text, replace: false });
-        expect({ unit, action }).toEqual({ unit, action: sameDirectives(earlier, text) ? "present" : "install" });
-      }
+      const before = withLoopbackWord(text);
+      // Never diverged: present when nothing changed for this unit, a timer, an anchor or an outbound service.
+      const action = decideUnit({ installed: before, generated: text, replace: false });
+      expect({ unit, action }).toEqual({ unit, action: sameDirectives(before, text) ? "present" : "install" });
     }
   });
 
-  test("a unit 0.7 laid and edited by hand since still stops the deployment", () => {
+  test("a unit the release before laid and edited by hand since still stops the deployment", () => {
     const [shop] = unitsOf("none");
-    expect(decideUnit({ installed: `${SHOP_07}LimitNOFILE=4096\n`, generated: shop!.text, replace: false })).toBe("diverged");
-    expect(decideUnit({ installed: SHOP_07.replace("PrivateDevices=true\n", ""), generated: shop!.text, replace: false })).toBe("diverged");
+    const before = withLoopbackWord(shop!.text);
+    expect(decideUnit({ installed: `${before}LimitNOFILE=4096\n`, generated: shop!.text, replace: false })).toBe("diverged");
+    expect(decideUnit({ installed: before.replace("PrivateDevices=true\n", ""), generated: shop!.text, replace: false })).toBe("diverged");
     // A flat file added by hand is no release's either.
-    expect(decideUnit({ installed: SHOP_07.replace("Environment=PUBLIC_URL", "EnvironmentFile=-/etc/sitesolide/other.env\nEnvironment=PUBLIC_URL"), generated: shop!.text, replace: false })).toBe("diverged");
-    expect(decideUnit({ installed: `${SHOP_07}LimitNOFILE=4096\n`, generated: shop!.text, replace: true })).toBe("install");
+    expect(decideUnit({ installed: before.replace("Environment=PUBLIC_URL", "EnvironmentFile=-/etc/sitesolide/other.env\nEnvironment=PUBLIC_URL"), generated: shop!.text, replace: false })).toBe("diverged");
+    expect(decideUnit({ installed: `${before}LimitNOFILE=4096\n`, generated: shop!.text, replace: true })).toBe("install");
   });
 
   test("a unit of this release with one of the store's lines taken off by hand is no release's", () => {
@@ -584,47 +404,31 @@ describe("the units 0.7 laid, replaced without --force", () => {
     }
   });
 
-  test("the generations, newest first, the two of before the store last, none with the second block's line", () => {
+  test("one earlier generation, the release before's, and none for a unit that release wrote the same", () => {
     const [shop] = unitsOf("none");
     const text = shop!.text;
-    const generations = earlierGenerations(text);
-    const beforeUndeclared = beforeAddresses(text);
-    const beforeBlock = withoutLaterBlockLines(beforeUndeclared);
-    expect(generations).toEqual([
-      withLoopbackWord(text),
-      beforeUndeclared,
-      beforeBlock,
-      withoutStoreLines(beforeBlock),
-      withoutSyscallLines(withoutStoreLines(beforeBlock)),
-      withoutBindLines(withoutSyscallLines(withoutStoreLines(beforeBlock))),
-      withoutSyscallLines(beforeBlock),
-      withoutBindLines(withoutSyscallLines(beforeBlock)),
-    ]);
-    expect(generations[3]).toBe(SHOP_07);
-    for (const generation of generations) expect(generation).not.toInclude("IPAddressAllow=127.0.0.1 ::1");
-    for (const generation of generations.slice(1)) expect(generation).not.toInclude(UNDECLARED_BIND_LINE);
-    for (const generation of generations.slice(2)) expect(generation).not.toInclude("SocketBindDeny=21000-29999");
-    // An outbound unit's list starts with the one its project carries now.
+    expect(earlierGenerations(text)).toEqual([withLoopbackWord(text)]);
+    const [before] = earlierGenerations(text);
+    expect(before).toInclude("\nIPAddressDeny=any\nIPAddressAllow=localhost\n");
+    expect(before).not.toInclude("IPAddressAllow=127.0.0.1 ::1");
+    expect(before).not.toInclude("spelled out");
+    // The comment's five lines go, and nothing else.
+    expect(before!.split("\n").length).toBe(text.split("\n").length - 5);
+    expect(withLoopbackWord(before!)).toBe(before!);
+    // An outbound unit carries no such line: that release wrote the same text.
     const outbound = generateUnit({ ...APP, network: "outbound" });
-    const outboundBefore = beforeAddresses(outbound);
-    expect(earlierGenerations(outbound)).toEqual([outboundBefore, withoutPrivateDenyLines(outboundBefore), ...earlierGenerations(withoutPrivateDenyLines(outboundBefore))]);
+    expect(withLoopbackWord(outbound)).toBe(outbound);
+    expect(earlierGenerations(outbound)).toEqual([]);
   });
 
-  test("withoutStoreLines takes off the store's lines and nothing else, and once", () => {
+  test("a unit older than the release before reads as edited by hand: --force replaces it", () => {
     const [shop] = unitsOf("none");
-    const [cart] = unitsOf("names");
-    for (const text of [shop!.text, cart!.text]) {
-      const before = withoutStoreLines(text);
-      expect(before).not.toMatch(/projects\/|LoadCredential|ProtectProc|PID 1/);
-      expect(withoutStoreLines(before)).toBe(before);
-    }
-    // A text of another making loses those directives alone, its comments kept.
-    const handWritten = "[Service]\n# mine\nEnvironmentFile=-/etc/sitesolide/projects/x/env\nLoadCredential=files:/etc/sitesolide/projects/x/files\nLoadCredential=key:/etc/ssl/key.pem\nProtectProc=invisible\nInaccessiblePaths=-/etc/sitesolide\n";
-    expect(withoutStoreLines(handWritten)).toBe("[Service]\n# mine\nLoadCredential=key:/etc/ssl/key.pem\nInaccessiblePaths=-/etc/sitesolide\n");
-    // A flat file is none of the store's lines: kept, and InaccessiblePaths with it.
-    expect(withoutStoreLines(`${handWritten}EnvironmentFile=-/etc/sitesolide/x.env\n`)).toBe(
-      "[Service]\n# mine\nLoadCredential=key:/etc/ssl/key.pem\nInaccessiblePaths=-/etc/sitesolide\nEnvironmentFile=-/etc/sitesolide/x.env\n",
-    );
+    const older = withLoopbackWord(shop!.text)
+      .split("\n")
+      .filter((line) => line !== UNDECLARED_BIND_LINE)
+      .join("\n");
+    expect(decideUnit({ installed: older, generated: shop!.text, replace: false })).toBe("diverged");
+    expect(decideUnit({ installed: older, generated: shop!.text, replace: true })).toBe("install");
   });
 });
 
@@ -1175,57 +979,6 @@ describe("workers, scheduled services and their timers", () => {
   });
 });
 
-describe("the units of servers, as they were before workers existed", () => {
-  /**
-   * A server's unit is byte for byte what the generator wrote before workers
-   * and scheduled services: a single byte of difference would make every unit
-   * in service read as diverged, and each project's next deployment refuse
-   * without --force. The fingerprints below were taken from the e2e fixtures
-   * with the generator of the release before them; a change here is a change
-   * to every unit on every machine, to be made on purpose.
-   *
-   * The bind lines, the system-call filter and the store's lines are the
-   * only such changes since, and decideUnit and the installer replace a unit
-   * that lacks them alone: the fingerprints are those of the text without
-   * any of them, which is what a machine carries until each project's next
-   * deployment.
-   */
-  const FINGERPRINTS: Record<string, Record<string, string>> = {
-    "bun-mixed": { "sample-bun": "add7fdc8d713e6954cf1e1456d63ff2a5a97b8f49c80149a9eac2a450900ca46" },
-    "multi-service": {
-      "sample-lab": "a3eac0c787b7c006295f29c9b3e1d99db391c9ec6b9151198420de0d6edbd5ae",
-      "sample-lab.api": "529c0e4723a91a1d3fc9bffe995137c952b3f1365c73672c0c7da4d175df2b9b",
-      "sample-lab.worker": "c947061bb3e5f317d3f9e0edd9091ae9a50fcf88862956999786fec1f5477322",
-    },
-  };
-
-  test.each(Object.keys(FINGERPRINTS))("projects/%s generates the same units, to the byte", (fixture) => {
-    const { manifest } = readManifest(readFileSync(join(REPO_ROOT, "bin", "tests", "e2e", "projects", fixture, "sitesolide.json"), "utf8"));
-    const generated = generateUnits(manifest!, { slug: manifest!.slug, zone: "test-zone.invalid", contact: "sample@test-zone.invalid" });
-    const fingerprints = Object.fromEntries(
-      generated.map(({ unit, text }) => [unit, new Bun.CryptoHasher("sha256").update(withoutBindLines(withoutSyscallLines(withoutStoreLines(beforeAddresses(text))))).digest("hex")]),
-    );
-    expect(fingerprints).toEqual(FINGERPRINTS[fixture]!);
-  });
-
-  /** The same units as 0.6 wrote them, with the bind lines: taken with the generator of v0.6.1, and 0.7 wrote the same. */
-  const FINGERPRINTS_06: Record<string, Record<string, string>> = {
-    "bun-mixed": { "sample-bun": "a313ca46ef19bc85bcc16e984acd26825319a4e7a9ce8e1b0d3aaed22e231490" },
-    "multi-service": {
-      "sample-lab": "5205297be4bfa99e54ec4738d3828eb0183df5f261ac70a09d9697713b429d98",
-      "sample-lab.api": "c9907201e77ace7c31c7bac1742a480b26e0198b896bd35b967a96a05e9dcfa0",
-      "sample-lab.worker": "813baac49673f6450fdf067e2d53e3c7887f80adeefe2581c200e1c8c287fdc7",
-    },
-  };
-
-  test.each(Object.keys(FINGERPRINTS_06))("projects/%s, without the store's lines and the system-call filter, is what 0.6 generated, to the byte", (fixture) => {
-    const { manifest } = readManifest(readFileSync(join(REPO_ROOT, "bin", "tests", "e2e", "projects", fixture, "sitesolide.json"), "utf8"));
-    const generated = generateUnits(manifest!, { slug: manifest!.slug, zone: "test-zone.invalid", contact: "sample@test-zone.invalid" });
-    const fingerprints = Object.fromEntries(generated.map(({ unit, text }) => [unit, new Bun.CryptoHasher("sha256").update(withoutSyscallLines(withoutStoreLines(withoutLaterBlockLines(withoutPrivateDenyLines(beforeAddresses(text)))))).digest("hex")]));
-    expect(fingerprints).toEqual(FINGERPRINTS_06[fixture]!);
-  });
-});
-
 describe("the ports a service may listen on", () => {
   /**
    * A project's account may bind any free port of the loopback, and the
@@ -1276,35 +1029,12 @@ describe("the ports a service may listen on", () => {
     expect(DENIED_BINDS).not.toContain("1-65535");
   });
 
-  test("a unit of the release before, without the undeclared-ports line, is the generator's own and replaced without --force", () => {
-    for (const text of [generateUnit(APP), ...Object.values(units).filter((text) => text.includes(UNDECLARED_BIND_LINE))]) {
-      const before = beforeAddresses(text);
-      expect(before.split("\n").length).toBe(withLoopbackWord(text).split("\n").length - 1);
-      const generations = earlierGenerations(text);
-      expect(generations).toContain(before);
-      expect(decideUnit({ installed: before, generated: text, replace: false })).toBe("install");
-      // The line is not in any unit of an older generation.
-      for (const generation of generations.slice(generations.indexOf(before))) expect(generation).not.toInclude(UNDECLARED_BIND_LINE);
-      // Anything else beside it is a hand edit.
-      expect(decideUnit({ installed: `${before}\nLimitNOFILE=4096\n`, generated: text, replace: false })).toBe("diverged");
-    }
-  });
-
-  test("a unit of the release before, without the second block's line, is the generator's own and replaced without --force", () => {
-    for (const text of [generateUnit(APP), ...Object.values(units).filter((text) => text.includes("SocketBindDeny="))]) {
-      const before = withoutLaterBlockLines(beforeAddresses(text));
-      expect(before.split("\n").length).toBe(withLoopbackWord(text).split("\n").length - 2);
-      expect(decideUnit({ installed: before, generated: text, replace: false })).toBe("install");
-      // That line alone taken off a unit of this release's, plus anything else, is a hand edit.
-      expect(decideUnit({ installed: `${before}\nLimitNOFILE=4096\n`, generated: text, replace: false })).toBe("diverged");
-    }
-  });
-
   test("the bind lines a generated unit lacks, as the generator writes them", () => {
     const current = generateUnit(APP);
     expect(missingDeniedBinds(current)).toEqual([]);
-    expect(missingDeniedBinds(withoutLaterBlockLines(current))).toEqual(["SocketBindDeny=21000-29999"]);
-    expect(missingDeniedBinds(withoutBindLines(current))).toEqual(DENIED);
+    const without = (text: string, dropped: (line: string) => boolean) => text.split("\n").filter((line) => !dropped(line)).join("\n");
+    expect(missingDeniedBinds(without(current, (line) => line === "SocketBindDeny=21000-29999"))).toEqual(["SocketBindDeny=21000-29999"]);
+    expect(missingDeniedBinds(without(current, (line) => line.startsWith("SocketBind")))).toEqual(DENIED);
   });
 
   test("the marker a build with these lines carries is the very list it denies", () => {
@@ -1376,16 +1106,6 @@ describe("the ports a service may listen on", () => {
     }
   });
 
-  test("a unit a release before them generated is the generator's own and replaced without --force", () => {
-    const generated = generateUnit(APP);
-    const previous = withLoopbackWord(generated)
-      .split("\n")
-      .filter((line) => !line.startsWith("SocketBind") && !line.startsWith("SystemCall"))
-      .join("\n");
-    expect(decideUnit({ installed: previous, generated, replace: false })).toBe("install");
-    // One edited by hand besides still stops the deployment.
-    expect(decideUnit({ installed: `${previous}\nLimitNOFILE=4096\n`, generated, replace: false })).toBe("diverged");
-  });
 });
 
 describe("a service's declared public ports", () => {
@@ -1411,18 +1131,12 @@ describe("a service's declared public ports", () => {
     expect(text.split("\n").filter((line) => line.startsWith("SocketBindAllow="))).toEqual(["SocketBindAllow=tcp:2222"]);
   });
 
-  test("a service without any keeps the unit the release before generated, comment included", () => {
+  test("a service without any keeps the comment of a unit that declares none", () => {
     const text = unitOf(SHELL);
     expect(text).toContain("# Listens on its own port, and on none of the machine's others.\nSocketBindAllow=tcp:3021\nSocketBindDeny=2019");
     expect(text).not.toInclude("public ports");
   });
 
-  test("withoutBindLines strips the whole block, public ports included", () => {
-    const stripped = withoutBindLines(unitOf({ ...SHELL, publicPorts: [2222, 8443] }));
-    expect(stripped).not.toInclude("SocketBind");
-    expect(stripped).not.toInclude("# Listens on");
-    expect(stripped).toBe(withoutBindLines(unitOf(SHELL)));
-  });
 });
 
 describe("the system calls a service may make", () => {
@@ -1469,28 +1183,9 @@ describe("the system calls a service may make", () => {
     expect(units["jobs.nightly"]!).toInclude("\nSystemCallFilter=@system-service\n");
   });
 
-  test("withoutSyscallLines takes off the block and nothing else", () => {
-    const generated = generateUnit(APP);
-    const before = withoutSyscallLines(generated);
-    expect(before).not.toInclude("SystemCall");
-    expect(before).not.toInclude("# The system calls of a service");
-    expect(before.split("\n").length).toBe(generated.split("\n").length - 5);
-    expect(withoutSyscallLines(before)).toBe(before);
-  });
-
-  test("a unit 0.6 generated, with the bind lines and without the filter, is replaced without --force", () => {
-    const generated = generateUnit(APP);
-    expect(decideUnit({ installed: withoutSyscallLines(withoutLaterBlockLines(beforeAddresses(generated))), generated, replace: false })).toBe("install");
-  });
-
-  test("a unit from before 0.6, without either, is replaced without --force", () => {
-    const generated = generateUnit(APP);
-    expect(decideUnit({ installed: withoutBindLines(withoutSyscallLines(withLoopbackWord(generated))), generated, replace: false })).toBe("install");
-  });
-
   test("a unit edited by hand still stops the deployment, filter or not", () => {
     const generated = generateUnit(APP);
-    expect(decideUnit({ installed: `${withoutSyscallLines(generated)}\nLimitNOFILE=4096\n`, generated, replace: false })).toBe("diverged");
+    expect(decideUnit({ installed: `${withLoopbackWord(generated)}\nLimitNOFILE=4096\n`, generated, replace: false })).toBe("diverged");
     // Its filter taken off by hand, the bind lines kept, is no release's.
     const unfiltered = generated
       .split("\n")
@@ -1512,10 +1207,11 @@ describe("a unit the previous manifest generated is the generator's own", () => 
   const PREVIOUS: Manifest = { ...NAMES, port: 3039, memory: "512M" };
   const unitOf = (manifest: Manifest) => generateUnits(manifest, PLACES)[0]!.text;
 
-  test("M5: the previous manifest's unit, by this release or 0.7, is replaced by the new manifest's without --force", () => {
+  test("M5: the previous manifest's unit, by this release or the one before, is replaced by the new manifest's without --force", () => {
     const previous = unitOf(PREVIOUS);
     const generated = unitOf(NAMES);
-    // What the platform laid at the previous deployment: this release's unit, or 0.7's.
+    // What the platform laid at the previous deployment: this release's unit, or the one before's.
+    expect(earlierGenerations(previous)).toHaveLength(1);
     for (const installed of [previous, ...earlierGenerations(previous)]) {
       expect(decideUnit({ installed, generated, replace: false })).toBe("diverged");
       expect(decideUnit({ installed, generated, replace: false, previous })).toBe("install");
@@ -1554,6 +1250,8 @@ describe("a unit the previous manifest generated is the generator's own", () => 
     expect(decideUnit({ installed: repeated, generated: previous, replace: false })).toBe("present");
     // Untouched, it is still the generator's own.
     expect(decideUnit({ installed: previous, generated, replace: false, previous })).toBe("install");
-    expect(decideUnit({ installed: withoutStoreLines(withoutLaterBlockLines(beforeAddresses(previous))), generated: previous, replace: false })).toBe("install");
+    expect(decideUnit({ installed: withLoopbackWord(previous), generated: previous, replace: false })).toBe("install");
+    // The release before's unit with the file repeated is no release's either.
+    expect(decideUnit({ installed: withLoopbackWord(repeated), generated: previous, replace: false })).toBe("diverged");
   });
 });

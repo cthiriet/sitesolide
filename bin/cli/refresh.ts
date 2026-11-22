@@ -24,9 +24,10 @@
  * secrets the store lacks are said, never asked for.
  *
  * WHAT IT WRITES. Each unit is decided by decideUnit exactly as deploy decides
- * it without `--force`: a current unit is left alone; a missing one, or one an
- * earlier release generated, is written; one edited by hand is kept, and
- * said, and never replaced, this command having no `--force`. A main unit
+ * it without `--force`: a current unit is left alone; a missing one, or one
+ * the release before generated, is written; one edited by hand, or left by
+ * an older release, which reads the same, is kept, and said, and never
+ * replaced, this command having no `--force`. A main unit
  * edited by hand, in a project of several, keeps all of them: it is what
  * starts the others, and deploy refuses the same case. No unit is ever
  * removed. When one was written, systemd is reloaded and the project's

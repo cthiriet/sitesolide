@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readSnapshotName, snapshotName } from "../borrowed/backups";
 import type { Manifest } from "../borrowed/manifest";
-import { BIND_LINES_FEATURE, generateUnits, unitFileName, withoutStoreLines } from "../borrowed/unit";
+import { BIND_LINES_FEATURE, generateUnits, unitFileName } from "../borrowed/unit";
 import { configFrom } from "../src/backup/config";
 import { HOOK_EXIT, removeTree } from "../src/backup/child";
 import { copyData, CopyError, LISTED_BYTES, measureCopy, undeclaredServer } from "../src/backup/copy";
@@ -45,16 +45,24 @@ afterAll(() => {
   }
 });
 
+/** A unit that reads no store: the store's two lines taken off, as a unit laid before the project had one. */
+const withoutStore = (text: string): string =>
+  text
+    .split("\n")
+    .filter((line) => !/^(EnvironmentFile|LoadCredential)=.*\/etc\/sitesolide\/projects\//.test(line))
+    .join("\n");
+
 /**
  * A folder of installed units for `manifest`, as /etc/systemd/system holds
- * them: this release's (`current`), those 0.7 laid (`0.7`), or none.
+ * them: this release's (`current`), ones that read no store (`storeless`),
+ * or none.
  */
-function installedUnits(manifest: Manifest, how: "current" | "0.7" | "none"): string {
+function installedUnits(manifest: Manifest, how: "current" | "storeless" | "none"): string {
   const folder = mkdtempSync(join(tmpdir(), "backup-units-"));
   roots.push(folder);
   if (how === "none") return folder;
   for (const { unit, text } of generateUnits(manifest, { slug: manifest.slug, zone: "test-zone.invalid", contact: "" })) {
-    writeFileSync(join(folder, unitFileName(unit)), how === "current" ? text : withoutStoreLines(text));
+    writeFileSync(join(folder, unitFileName(unit)), how === "current" ? text : withoutStore(text));
   }
   return folder;
 }
@@ -791,7 +799,7 @@ describe("a backup command and its project's store", () => {
   const config = configFrom({ SITESOLIDE_ZONE: "test-zone.invalid" }, { bun: "/usr/local/bin/bun", script: "/usr/local/lib/sitesolide/backup.js" });
   const backup = { folder: "db", command: "/bin/sh /srv/sites/vault/app/backup.sh" };
   /** The command's job, its service's units installed as `how` says, or in the folder given. */
-  const jobOf = (manifest: Manifest, how: "current" | "0.7" | "none" | { folder: string } = "current") => {
+  const jobOf = (manifest: Manifest, how: "current" | "storeless" | "none" | { folder: string } = "current") => {
     const project = { folder: manifest.slug, account: `site-${manifest.slug}`, owner: { uid: 1042, gid: 1042 }, dataDir: `/srv/sites/${manifest.slug}/data`, manifest };
     const place = staging(config, manifest.slug);
     const found = projectHooks(project, place.path);
@@ -818,12 +826,12 @@ describe("a backup command and its project's store", () => {
     }
   });
 
-  test("a service whose unit 0.7 laid reads no store: its command gets none either, its files/ folder perhaps not laid yet", () => {
+  test("a service whose unit reads no store: its command gets none either, its files/ folder perhaps not laid yet", () => {
     // Between the dashboard's upgrade and the project's next deployment. Given
     // LoadCredential= from the manifest, a folder not laid yet failed every
     // snapshot of the project with 243 (review finding M1).
     for (const secrets of [["API_KEY"], { runtime: ["API_KEY"], files: ["tls.key"] }, undefined]) {
-      const job = jobOf({ slug: "vault", port: 3041, start: "/bin/sh db.sh", backup, ...(secrets === undefined ? {} : { secrets }) } as Manifest, "0.7");
+      const job = jobOf({ slug: "vault", port: 3041, start: "/bin/sh db.sh", backup, ...(secrets === undefined ? {} : { secrets }) } as Manifest, "storeless");
       expect(job.environmentFiles).toEqual([]);
       expect(job.credentials).toEqual([]);
       expect(propertiesOf(job).some((property) => property.startsWith("LoadCredential=") || property.includes("/projects/"))).toBe(false);
@@ -833,8 +841,8 @@ describe("a backup command and its project's store", () => {
   test("its own service's unit decides, not the project's main one", () => {
     const manifest = { slug: "vault", services: { web: { start: "/usr/local/bin/bun run web.ts", port: 3040 }, db: { start: "/bin/sh db.sh", port: 3041, internal: true, backup } }, secrets: ["API_KEY"] } as Manifest;
     const folder = installedUnits(manifest, "current");
-    // The database's unit still 0.7's, the front's this release's.
-    writeFileSync(join(folder, "vault.db.service"), withoutStoreLines(readFileSync(join(folder, "vault.db.service"), "utf8")));
+    // The database's unit reads no store, the front's is this release's.
+    writeFileSync(join(folder, "vault.db.service"), withoutStore(readFileSync(join(folder, "vault.db.service"), "utf8")));
     expect(jobOf(manifest, { folder }).credentials).toEqual([]);
     expect(jobOf(manifest, "current").credentials).toEqual(["files:/etc/sitesolide/projects/vault/files"]);
   });
@@ -901,7 +909,7 @@ describe("a backup command and its project's store", () => {
     expect(installedUnit(folder, "vault")).toBeNull();
   });
 
-  test("after the upgrade, a project still on its 0.7 unit keeps its snapshot; on this release's, its command gets the files", async () => {
+  test("a project whose unit reads no store keeps its snapshot; on this release's, its command gets the files", async () => {
     // A systemd-run that fails as PID 1 does when the folder LoadCredential=
     // names is missing (bench Q8): 243, the command never run.
     const root = mkdtempSync(join(tmpdir(), "backup-m1-"));
@@ -912,12 +920,12 @@ describe("a backup command and its project's store", () => {
     const project = { folder: "vault", account: "site-vault", owner: { uid: 1042, gid: 1042 }, dataDir: join(root, "data"), manifest };
     const found = projectHooks(project, join(root, "staging"));
     if ("error" in found) throw new Error(found.error);
-    const ran = async (how: "current" | "0.7") => {
+    const ran = async (how: "current" | "storeless") => {
       const journal: string[] = [];
       const outcome = await runHooks({ ...config, systemdRun, unitsFolder: installedUnits(manifest, how) }, project, found.hooks, Date.now() + 30_000, null, (line) => journal.push(line));
       return { outcome, journal };
     };
-    const before = await ran("0.7");
+    const before = await ran("storeless");
     expect(before.outcome).toEqual({ ok: true });
     expect(before.journal).toEqual(["backup vault: the backup command left its copy of db"]);
     // Laid by a deploy, the unit comes with its folder; were it gone, the

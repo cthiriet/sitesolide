@@ -534,13 +534,10 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
         const onDisk = await host.readUnit(unit);
         const installed = onDisk ?? "";
         const before = previousUnits.find((candidate) => candidate.unit === unit)?.text ?? null;
-        // A unit an earlier release generated, before the bind lines or the
-        // system-call filter, from this manifest or the previous one, is the
-        // generator's own too.
-        const earlier = before === null ? [] : earlierGenerations(before);
-        const replace =
-          replaceable(installed, generated, before, forced) ||
-          earlierGenerations(generated).some((text, generation) => replaceable(installed, text, earlier[generation] ?? null));
+        // A unit the release before this one generated, from this manifest
+        // or the previous one, is the generator's own too.
+        const earlier = [...earlierGenerations(generated), ...(before === null ? [] : earlierGenerations(before))];
+        const replace = replaceable(installed, generated, before, forced) || earlier.some((text) => replaceable(installed, text, null));
         decisions.push({ unit, generated, installed, absent: onDisk === null, action: decideUnit({ installed, generated, replace }) });
       }
       // As `deploy` does: a unit edited by hand stays, and says so; the main

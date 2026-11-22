@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { utcTime } from "../../cli/caddy-lock";
 import { DEFAULT_HINT, REMOTE_HINTS } from "../../cli/hints";
 import type { Manifest } from "../../cli/manifest";
-import { earlierGenerations, generateUnits, unitFileName } from "../../cli/unit";
+import { generateUnits, unitFileName, withLoopbackWord } from "../../cli/unit";
 import { createFakeVm, type FakeVm } from "./fake-vm";
 import { CLI, TEST_EMAIL, TEST_ZONE, type Result } from "./run";
 
@@ -120,10 +120,9 @@ function generated(manifest: Manifest): { unit: string; text: string }[] {
 }
 
 /**
- * How a unit stands on the machine: the current generation, the one every
- * release before the port rules wrote (neither those nor the system-call
- * filter), one edited by hand, which drops a directive the manifest cannot
- * drop, or none.
+ * How a unit stands on the machine: the current generation, the one the
+ * release before wrote, one edited by hand, which drops a directive the
+ * manifest cannot drop, or none.
  */
 type Installed = "current" | "previous" | "edited" | "missing";
 
@@ -132,7 +131,7 @@ function asInstalled(text: string, how: Installed): string | null {
     case "current":
       return text;
     case "previous":
-      return earlierGenerations(text).at(-1)!;
+      return withLoopbackWord(text);
     case "edited":
       return text.replace("PrivateDevices=true\n", "");
     case "missing":
