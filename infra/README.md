@@ -16,7 +16,6 @@ others. The architecture they carry is described in
 | `backup/` | the hourly snapshot of every project's data | `bin/deploy-backup.sh` |
 | `installer/` | what installs a project for a team token | `bin/deploy-installer.sh` |
 | `egress/` | the proxy that lets a project reach only the hosts it lists | `bin/deploy-egress.sh` |
-| `vm/` | not the machine's: on a host that already runs something, the VM that is the machine, walled off from the host and its network | `infra/vm/install.sh`, on that host |
 
 The machine itself is not described here. Its owner orders it at a provider,
 and `sitesolide setup` hardens and installs any Debian 13 machine
