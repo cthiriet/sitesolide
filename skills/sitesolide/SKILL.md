@@ -152,13 +152,11 @@ ones:
   `sitesolide login`; the owner mints theirs with `sitesolide login --owner`.
   Never look for a token elsewhere.
 - **`missing settings`.** Nothing is configured on this workstation. A new
-  server is `sitesolide machine create --provider <cloud>`, then `sitesolide
-  setup` with the `next` command it printed, run only when the user asks, with
-  their own credentials from the environment or their cloud's CLI (`sitesolide
-  machine providers` says which are there); a person may instead run
-  `sitesolide setup` alone, which asks its questions; a server already
-  installed is `sitesolide init`; someone with a token runs `sitesolide
-  login`. Never guess a server or a zone.
+  server is a Debian 13 machine the user ordered and reaches over SSH, then
+  `sitesolide setup <user@host> --zone <dns.zone> --email <address>`, run
+  only when the user asks, with their own credentials from the environment;
+  a server already installed is `sitesolide init`; someone with a token runs
+  `sitesolide login`. Never guess a server or a zone.
 - **A secret is missing on the server.** The deploy did not stop: its
   result's `missingSecrets` names it, and the service may fail its restart
   without it. Generate a random key the project checks itself with
@@ -204,8 +202,8 @@ ones:
   editing files there, and never `caddy stop` or `caddy start`, which stop every
   site at once. Everything goes through deploy.sh, the CLI or the dashboard.
 - Never retry a refusal with `--force` or a workaround on your own.
-- Never remove a project, lock or unlock a preview, switch a domain, destroy a
-  machine, upgrade it (`sitesolide upgrade`; `--dry-run` only reads), rewrite
+- Never remove a project, lock or unlock a preview, switch a domain, upgrade
+  the machine (`sitesolide upgrade`; `--dry-run` only reads), rewrite
   every app's units (`sitesolide refresh`; `--dry-run` only reads) or replace
   DNS records with `setup --dns-replace` unless the user asked for exactly
   that: those are their commands, not yours.

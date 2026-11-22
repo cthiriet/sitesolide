@@ -18,8 +18,7 @@ others. The architecture they carry is described in
 | `egress/` | the proxy that lets a project reach only the hosts it lists | `bin/deploy-egress.sh` |
 | `vm/` | not the machine's: on a host that already runs something, the VM that is the machine, walled off from the host and its network | `infra/vm/install.sh`, on that host |
 
-The machine itself is no longer described here. `sitesolide machine create`
-orders one from a cloud provider's API ([docs/machine.md](../docs/machine.md)),
+The machine itself is not described here. Its owner orders it at a provider,
 and `sitesolide setup` hardens and installs any Debian 13 machine
 ([docs/setup.md](../docs/setup.md)). Up to 0.2, Terraform did the first and
 cloud-init part of the second; see [docs/upgrading.md](../docs/upgrading.md)

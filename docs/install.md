@@ -8,25 +8,12 @@ curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/insta
 ```
 
 ```bash
-sitesolide setup
+sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
 ```
 
 ```bash
 sitesolide login --owner
 cd your-project && sitesolide deploy
-```
-
-`sitesolide setup`, alone at a terminal, asks which cloud, which region and
-which size, checks your domain at Cloudflare, shows the plan with its price,
-then orders the machine and installs it: see [the wizard](setup.md#the-wizard).
-The same, without questions, for a script or an agent:
-
-```bash
-sitesolide machine create --provider hetzner --name web
-```
-
-```bash
-sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
 ```
 
 ## What you need first
@@ -45,11 +32,8 @@ sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
   Setup uses it from your workstation to create the records, and lays it on
   the machine, where Caddy uses it for the wildcard certificate.
 - **An SSH key** on your workstation, `~/.ssh/id_ed25519` or another.
-- **A machine**: either an account at one of the clouds of
-  [machine.md](machine.md), Hetzner, DigitalOcean, AWS, Google Cloud, Azure,
-  Vultr, Akamai (Linode) or Scaleway, and sitesolide orders one, or any fresh
-  Debian 13 VM, from any provider, that you reach as `root` with that key, or
-  as an account with sudo that asks no password.
+- **A machine**: any fresh Debian 13 VM, from any provider, that you reach as
+  `root` with that key, or as an account with sudo that asks no password.
 
 ## 1. Install the CLI
 
@@ -78,28 +62,10 @@ From a checkout instead, for development: `ln -sf "$PWD/bin/sitesolide.ts"
 
 ## 2. A machine
 
-`sitesolide setup` alone at a terminal orders it for you, from the cloud you
-pick: skip to [3](#3-install-it) and run it bare. Without the wizard, each
-cloud's page in [providers/](providers/) says how to make its credentials; at
-Hetzner, with a token of a project of its own (*Security*, *API tokens*,
-**Read & Write**):
-
-```bash
-read -rs HCLOUD_TOKEN && export HCLOUD_TOKEN
-```
-
-```bash
-sitesolide machine create --provider hetzner --name web
-```
-
-It uploads your public key, creates a firewall that opens 22, 80, 443 and ICMP,
-orders a `cx23` (2 vCPU, 4 GB) running Debian 13, and waits until SSH answers,
-under a minute. `--type`, `--location` and `--backups` change the defaults;
-`sitesolide machine list` and `sitesolide machine destroy` do the rest. Any
-other cloud is `--provider digitalocean`, `aws`, `gcp`, `azure`, `vultr`,
-`linode` or `scaleway`. See [machine.md](machine.md).
-
-Anywhere else, create a Debian 13 VM with your key for `root`, and go on.
+Order a Debian 13 VM at the provider of your choice, with your public key for
+`root`, and note its address. Where the provider puts a firewall in front of
+the machine, open TCP 22, 80 and 443 in its console; [ssh.md](ssh.md) says how
+to narrow port 22 afterwards.
 
 ## 3. Install it
 

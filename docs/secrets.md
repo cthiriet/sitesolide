@@ -430,21 +430,22 @@ before closing the terminal. Once the dashboard runs, **its password changes
 from the dashboard**, through *Change password* in the dashboard site's own
 *Secrets*. If it is lost, `bin/dashboard-password.sh --replace`.
 
-## The tokens that create the machine
+## The token setup reads
 
-The Hetzner token `sitesolide machine` uses and the Cloudflare token
-`sitesolide setup` uses are not the machine's secrets but yours, and sitesolide
-keeps neither on your workstation: each is read from an environment variable or
-from standard input for the length of one command, never from an option, which
-the shell's history and `ps` would show. Keep them in your password manager.
+The Cloudflare token `sitesolide setup` uses is not the machine's secret but
+yours, and sitesolide does not keep it on your workstation: it is read from an
+environment variable, from standard input or from a prompt that does not echo,
+for the length of one command, never from an option, which the shell's history
+and `ps` would show. Keep it in your password manager.
 
 The Cloudflare token also lives on the machine, in `/etc/caddy/cloudflare.env`,
 root:caddy 0640, where Caddy reads it for the wildcard certificate: setup lays
 it there. Restrict it to the one zone, `Zone / Zone / Read` and `Zone / DNS /
 Edit`, so that the machine holds no more than it needs. See
-[machine.md](machine.md) and [setup.md](setup.md).
+[setup.md](setup.md).
 
-Up to 0.2 both lived in `~/.config/sitesolide/terraform/terraform.tfvars`.
+Up to 0.2 it lived, with the token of the cloud that hosted the machine, in
+`~/.config/sitesolide/terraform/terraform.tfvars`.
 Nothing reads that folder any more, and it still holds those tokens and the
 machine's address: copy the tokens into your password manager, then keep the
 folder as a record or delete it. Never run `terraform apply` or `terraform

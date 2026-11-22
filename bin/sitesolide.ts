@@ -3324,7 +3324,6 @@ function usage(zone: string | null): string {
     "usage:",
     "  sitesolide help                 this list, with or without a configuration; --help after any command",
     "  sitesolide --version            the release this binary was built from, dev from a checkout",
-    "  sitesolide setup                alone at a terminal: pick a cloud, a region and a size, then order and install",
     "  sitesolide setup <user@host>    install a fresh Debian 13 machine, resumable, a no-op once done",
     "     --zone <dns.zone> --email <you@example.com>",
     "     --contact <you@example.com>   shown on the page that asks for a preview code",

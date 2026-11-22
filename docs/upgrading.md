@@ -197,6 +197,49 @@ first, with that release's binary and [its
 notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
 which go back to 0.1; this release converts nothing an earlier one left.
 
+## Machines, the setup wizard and Cloudflare Tunnel removed
+
+**What the release brings.** sitesolide no longer orders a machine, nor
+serves one through a Cloudflare Tunnel. `sitesolide machine` goes, `create`,
+`list`, `destroy`, `firewall` and `providers`, with the eight clouds it
+ordered from, their pages in `docs/providers/` and `docs/machine.md`; so does
+the wizard `sitesolide setup` ran when typed alone at a terminal, which now
+prints its usage and stops; so does serving a machine through a Cloudflare
+Tunnel, `setup --tunnel`, its connector, its component of `upgrade` and
+`docs/tunnel.md`. `sitesolide setup <user@host> --zone <dns.zone> --email
+<address>` takes a Debian 13 machine its owner reaches over SSH, as it always
+has. The CLI reads no cloud's credentials any more, and has no dependency at
+run time.
+
+**What `sitesolide upgrade` brings**: nothing of its own on a machine served
+directly, whose units, loopback table and setup steps stay what they were.
+
+**What stays by hand.**
+
+1. A new machine is ordered at its provider, in its console or with its own
+   CLI: Debian 13, your public key for `root`, then `sitesolide setup
+   root@<address> --zone <your zone> --email <you>`. See
+   [install.md](install.md#2-a-machine).
+2. A machine `sitesolide machine create` ordered goes on serving, and is
+   yours at the provider as before: it is listed, resized and deleted there.
+   So is its firewall: narrowing port 22 to networks, closing it once the
+   owner comes in over a tailnet and opening it again are edits of its
+   inbound rule for TCP 22 in the provider's console, which checks nothing of
+   the path you came in by. ufw on the machine is still narrowed by
+   `sitesolide setup` and `sitesolide upgrade`, `--ssh-from` and
+   `--ssh-interface`, which do. See [ssh.md](ssh.md#at-the-providers-firewall).
+3. A cloud's token kept for `sitesolide machine`, in a password manager or a
+   shell profile, is read by nothing of sitesolide's: revoke it at the
+   provider unless something else of yours uses it.
+4. A machine served through a Cloudflare Tunnel is not upgraded as it
+   stands: this release lays nothing of the tunnel and reads nothing of it.
+   Before upgrading, serve it directly, a public address with TCP 80 and 443
+   open and the zone's records pointing at it, or install a fresh machine
+   with `sitesolide setup` and deploy the projects to it again.
+
+**Going back.** The previous binary orders machines and serves through a
+tunnel again; nothing on a machine served directly changed with this one.
+
 ## A service listens on its declared port alone
 
 **What the release brings.** Every generated unit gains one line, after its
@@ -322,7 +365,9 @@ from the previous dashboard.
 
 **What the release brings.** Port 22 can be restricted to networks
 (`--ssh-from`) or to an interface (`--ssh-interface tailscale0`) in ufw, and
-at Hetzner's firewall with `sitesolide machine firewall`; `setup --tailscale`
+was at Hetzner's firewall with `sitesolide machine firewall`, which a later
+release [removed](#machines-the-setup-wizard-and-cloudflare-tunnel-removed);
+`setup --tailscale`
 joins the machine to a tailnet; the sshd drop-in lets in the deploy account
 alone, turns forwarding off and keeps modern algorithms; `setup --host-key`
 pins the host key. See [ssh.md](ssh.md). Nothing closes port 22 unless the
@@ -355,21 +400,13 @@ Nothing changes on the machine but a password for the console.
 1. Set root's password for the provider's console, and keep it in your
    password manager: `ssh deploy@<machine> sudo passwd root`. sshd refuses
    root and passwords whatever it is.
-2. Open the machine's console in Hetzner's console (*Servers*, the machine,
-   *Console*), log in as root, run `ufw status`, log out. That is the way in
-   when ufw or sshd shuts you out.
-3. Note which firewall Hetzner applies to the machine (*Firewalls*). One made
-   by `sitesolide machine create` is the one `sitesolide machine firewall`
-   changes; check it reads it:
-
-   ```bash
-   sitesolide machine list --provider hetzner
-   ```
-
-   A firewall made another way, or none, is changed in the console, and
-   `machine firewall` refuses it. Check that `hcloud firewall describe
-   <firewall>` answers, or that you can edit its rules in the console: that is
-   the way in when port 22 is closed there.
+2. Open the machine's console in the provider's (at Hetzner, *Servers*, the
+   machine, *Console*), log in as root, run `ufw status`, log out. That is the
+   way in when ufw or sshd shuts you out.
+3. Note which firewall the provider applies to the machine (at Hetzner,
+   *Firewalls*), and check that you can edit its rules in the console, or
+   that the provider's CLI reads it, `hcloud firewall describe <firewall>` at
+   Hetzner: that is the way in when port 22 is closed there.
 
 **Rollback:** nothing to roll back; `sudo passwd -l root` locks the password
 again if you prefer to rely on the rescue system.
@@ -449,10 +486,9 @@ and drop `"tailscale"` from `~/.config/sitesolide/config.json`.
    address, and a tailnet name resolves elsewhere, so setup given the tailnet
    name only reads.
 
-3. Close it at Hetzner's firewall: `sitesolide machine firewall <name>
-   --provider hetzner --ssh-closed`, which checks the configured server
-   reaches the machine without port 22 first, or the console, the rule for
-   TCP 22 deleted.
+3. Close it at the provider's firewall, in its console: the rule for TCP 22
+   deleted, once `ssh deploy@<tailnet name> true` has proven the tailnet
+   carries the login.
 4. Check, from a network outside the tailnet, a phone's connection for
    instance: `nc -vz -w 5 <public address> 22` times out, and
    `curl -sI https://<your zone>` still answers. From the tailnet, `ssh
@@ -462,13 +498,14 @@ and drop `"tailscale"` from `~/.config/sitesolide/config.json`.
 **Rollback**, with SSH still working over the tailnet:
 
 ```bash
-sitesolide machine firewall <name> --provider hetzner --ssh-public
 sitesolide upgrade --ssh-public
 sitesolide init --server deploy@<public address> --zone <your zone> --email <you>
 ```
 
-**Rollback without SSH**, the tailnet down: the Hetzner rule for TCP 22 put
-back from the console or `hcloud firewall add-rule <firewall> --direction in
+and the provider's rule for TCP 22 put back in its console.
+
+**Rollback without SSH**, the tailnet down: the provider's rule for TCP 22 put
+back from the console, or at Hetzner `hcloud firewall add-rule <firewall> --direction in
 --protocol tcp --port 22 --source-ips 0.0.0.0/0 --source-ips ::/0`, then, in
 the machine's console as root, `ufw allow 22/tcp`. Once in over the public
 address, `sitesolide init --server deploy@<public address> ...` then
@@ -1071,10 +1108,7 @@ while every installation in service uses Cloudflare: their code goes, with
 their pages in `docs/dns/`, the `SITESOLIDE_DNS_<...>` variables they read,
 and `--dns-credentials-stdin`, which read their credentials. Cloudflare's
 token comes from `CLOUDFLARE_API_TOKEN` or `--cloudflare-token-stdin`, as it
-always has. The wizard offers two ways: Cloudflare's API, first when the
-zone's name servers are Cloudflare's, and records made by hand, first
-otherwise, a zone at a cloud's own DNS included. Every cloud of
-`sitesolide machine` stays.
+always has. A zone at a cloud's own DNS is served with records made by hand.
 
 **What `sitesolide upgrade` brings**: nothing of its own. The change is the
 CLI's alone: no component of the machine changes with it, and Caddy is not

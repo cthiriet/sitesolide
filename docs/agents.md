@@ -29,7 +29,6 @@ guest let in and every key drawn is yours to approve.
 | read the server's status, a project's logs, its lock state | `--force` over a file someone edited on the machine |
 | report a name another token holds, which `deploy` stops on, `out-of-scope` naming `--adopt` | take the name back with `deploy --adopt`, unless you asked for it: it drops that token's hold, and only your own token for every project carries it |
 | over the owner's SSH, give the people you named password access to a site, and read who has it | give access to anyone you did not name, or make a site Public, which is its general access, the dashboard's |
-| list the machines sitesolide created at a cloud provider | destroy one, unless you asked for that machine to be destroyed |
 | check a machine with `setup --dry-run`, and install it when you asked | replace DNS records that point elsewhere (`setup --dns-replace`), unless you decided it |
 | list what a new release would change with `upgrade --dry-run` and `refresh --all --dry-run`, and run them when you asked | redeploy a component by hand, or force over a file edited on the machine |
 | list the owner's passkeys with `passkey` | mint a passkey link or remove a passkey: the link signs in as the owner, and unlocking the dashboard is yours alone |
@@ -353,10 +352,6 @@ What `result` carries:
 | `restart`, with a token | `slug`, `verdict` (`kind`, `state`, `subState`, `restarts`): a `kind` other than `active` ends in an `error` instead |
 | `share` | `slug`, `url`, `general` (`public`, `restricted`, `code`, or null for a project not deployed), `entries` (each `who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), `changed`, and after a change `changes` (each `who`, `change`: `add`, `none` or `remove`, and `password` for password access just given) |
 | `passkey` | listing and `remove`: `action`, `passkeys` (each `id`, `name`, `createdAt`, `lastUsedAt`), `readable`, `changed`; `link`: `action`, `url`, `expiresAt`. The owner's alone: an agent never runs `link` or `remove` |
-| `machine create` | `provider`, `created` (false when an earlier run had), `machine`, `resources` (each `kind`, `name`, `id`, `reused`), `next`, the `setup` command to run |
-| `machine list` | `provider`, `machines`, each with `name`, `type`, `location`, `status`, `ipv4`, `ipv6`, `ipv6Network`, `monthlyPrice` (`net`, `gross`, `currency`), `backups`, `managed`, `login` |
-| `machine providers` | `providers`, each with `name`, `title`, `credentials` (whether this workstation holds them), `source` (where from, never the value), `variables`, `backups`, `defaults`, `docs` |
-| `machine destroy` | `provider`, `name`, `removed`, `kept`, `dns` |
 | `setup` | `dryRun`, `server`, `zone`, `steps` (each `step`, `status`, `detail`); after a real run also `dashboard`, `portal`, `configuration`, `ran`, `already`, `skipped`, `passwords`, `next` |
 | `upgrade` | `dryRun`, `server`, `zone`, `release`, `components` (each `component`, `title`, `state`: `up-to-date`, `out-of-date`, `missing`, `upgraded`, `failed`, `detail`, `run`), `upgraded`, `upToDate`, `outOfDate`, `missing`, `next` (the `setup` command that installs what is missing) |
 | `refresh` | `dryRun`, `all`, `projects` (each `slug`, `state`: `refreshed`, `outdated` in a dry run, `current`, `kept`, `refused`, `static`; `write`, `current`, `kept`, the unit files by what was done with them; `reasons`, why it was refused; `url`, `status`), and the slugs by state: `refreshed`, `outdated`, `current`, `kept`, `refused`, `static` |

@@ -1,81 +1,16 @@
 # Setting up a machine in one command
 
 `sitesolide setup` does the whole base install of [install.md](install.md), the
-hardening a fresh machine needs included, in one command. Typed alone at a
-terminal, it asks its questions instead, and orders the machine from a cloud
-too: see [the wizard](#the-wizard). It can be run again
-at any time: on a machine already installed it reads everything and changes
-nothing, and after a failure it starts again at the step that failed.
+hardening a fresh machine needs included, in one command. It takes a machine
+that exists already, by its SSH address: typed alone, it prints its usage and
+stops. It can be run again at any time: on a machine already installed it
+reads everything and changes nothing, and after a failure it starts again at
+the step that failed.
 
 ```bash
 export CLOUDFLARE_API_TOKEN=...          # or --cloudflare-token-stdin, or typed when asked
 sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
 ```
-
-## The wizard
-
-`sitesolide setup` typed alone, at a terminal, asks its questions rather than
-taking options, and orders the machine too:
-
-```console
-$ sitesolide setup
-┌   sitesolide setup
-│
-◇  Where should sitesolide run?
-│  On a new machine from a cloud provider
-│
-◇  credentials found for 2 of 8 providers
-│
-◇  Which cloud?
-│  Hetzner
-...
-◇  The plan ──────────────────────────────────────────────╮
-│  cloud      Hetzner, Falkenstein, DE (fsn1)               │
-│  size       cx23  2 vCPU, 4 GB RAM, 40 GB disk            │
-│  price      3.49 EUR a month before VAT                   │
-│  ...                                                      │
-```
-
-1. **Where**: a new machine from a cloud, or a Debian 13 machine you already
-   reach over SSH.
-2. **Which cloud**, every provider of [machine.md](machine.md), each said with
-   whether this workstation holds credentials for it, the cursor on the first
-   that does. Missing ones are typed, the secret ones at a prompt that does
-   not echo, and tried at once with a read: a refused one is asked again.
-3. **Where, and which size**: the provider's locations and what it sells
-   there, read live, with the monthly price where the provider's API gives
-   one; AWS's and Google's do not, and their pages say where to read it.
-4. **The machine's name**: one sitesolide did not create is never touched,
-   and one it created earlier is picked up rather than ordered again. Then
-   the SSH key: one behind a passphrase has to be loaded in the agent, which
-   the wizard offers to do with `ssh-add`, since setup never types one. With
-   no key in `~/.ssh`, it takes the one the SSH agent holds, a password
-   manager's for instance, and asks which when it holds several; with none at
-   all, it offers to make one with `ssh-keygen`.
-5. **The domain, the email and its DNS**: the wizard reads the zone's name
-   servers and offers Cloudflare's API first when they are Cloudflare's,
-   records made by hand first otherwise. With Cloudflare, the token, scoped
-   to the zone, is checked against the zone before anything is ordered (a
-   write permission is only tried when setup writes the records); address
-   and CNAME records already there for `<zone>` and `*.<zone>` that are not
-   the machine's are listed, and replaced only on a yes (`--dns-replace`).
-   Mail and text records are never touched. See [DNS](#dns).
-6. **The plan**, with its price, confirmed once. Nothing is ordered, nothing is
-   changed before this yes.
-
-It then runs `sitesolide machine create`, then setup with the steps below, and
-ends by printing both commands, so that the same install can be run again
-without a question. A token typed at the wizard stays in memory and is never
-written on the workstation: a cloud's reaches that cloud alone, and
-Cloudflare's reaches Cloudflare, then the machine, where Caddy needs it, as
-with every setup (see [the DNS credentials and the passwords](#the-dns-credentials-and-the-passwords)).
-
-On a workstation whose configuration already names a machine, which may be
-one in service, the wizard first asks, its cursor on *Quit*, whether to set
-up a separate installation, in a folder of its own (`--config-dir`), on
-another machine and a domain outside the one in service, or to check and
-finish the installation in place: that runs setup as a dry run, lists what it
-would change, and changes it only on a yes.
 
 ## What you need first
 
@@ -238,8 +173,8 @@ Caddy reads it at its next start. See [dns/cloudflare.md](dns/cloudflare.md).
 **Make it for the zone alone.** It stays on the machine for as long as it
 serves the zone: a token that can also change other zones, or the whole
 account, would be one break-in away from all of it. `CLOUDFLARE_API_TOKEN` is
-wrangler's variable too, and often holds such a token: the wizard says so
-when it finds one there, and setup lays whatever it holds.
+wrangler's variable too, and often holds such a token: setup lays whatever
+it holds.
 
 The dashboard's password is drawn by `bin/dashboard-password.sh` and shown once
 on standard error. The portal's, the owner's password at the sign-in of

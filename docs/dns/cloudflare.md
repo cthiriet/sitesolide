@@ -16,8 +16,7 @@ $ sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
 ## The zone
 
 A zone of your Cloudflare account, whose NS records at the registrar name
-Cloudflare's servers, `<name>.ns.cloudflare.com`: that is also how the setup
-wizard recognises a zone Cloudflare serves. The zone may be the domain itself,
+Cloudflare's servers, `<name>.ns.cloudflare.com`. The zone may be the domain itself,
 `example.com`, or a name inside it, `apps.example.com` in the zone
 `example.com`: setup looks for the zone, then for each parent, and the records
 are then `apps.example.com` and `*.apps.example.com` in the parent.

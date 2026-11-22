@@ -1,7 +1,7 @@
 /**
  * Cloudflare, the DNS provider setup speaks to, through the module that has
  * always spoken to its API (bin/cli/cloudflare.ts): this file only puts it
- * behind the interface of bin/cli/dns/dns.ts, which setup and the wizard use.
+ * behind the interface of bin/cli/dns/dns.ts, which setup uses.
  *
  * The token is CLOUDFLARE_API_TOKEN, the variable setup has always read, made
  * with Zone / Zone / Read and Zone / DNS / Edit on the zone alone. A token
@@ -78,7 +78,6 @@ export const CLOUDFLARE: DnsEntry = {
     "permissions Zone / Zone / Read and Zone / DNS / Edit, on this zone alone",
   ],
   docs: "docs/dns/cloudflare.md",
-  nameServers: /\.ns\.cloudflare\.com$/,
   caddy: {
     package: "github.com/caddy-dns/cloudflare",
     module: "dns.providers.cloudflare",

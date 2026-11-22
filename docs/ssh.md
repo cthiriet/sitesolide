@@ -8,16 +8,15 @@ and the way back in when that path fails.
 
 ## Who reaches port 22
 
-Port 22 is filtered at two places, and each is set by its own command:
+Port 22 is filtered at two places, and each is set in its own:
 
 | Where | Set by | Read by |
 |---|---|---|
 | ufw, on the machine | `sitesolide setup` and `sitesolide upgrade` | `sudo ufw status` |
-| the provider's firewall, before the machine | `sitesolide machine create` and `sitesolide machine firewall` | the provider's console |
+| the provider's firewall, before the machine, where there is one | you, in the provider's console | the provider's console |
 
-By default both let everyone in, keys only. Three options, of `setup` for a
-machine being installed and of `upgrade` for one in service, change that in
-ufw:
+By default ufw lets everyone in, keys only. Three options, of `setup` for a
+machine being installed and of `upgrade` for one in service, change that:
 
 | Option | ufw lets port 22 in |
 |---|---|
@@ -56,35 +55,16 @@ rules are added first and the public ones deleted after, so the connection
 running the change never loses its rule; ufw keeps established connections
 anyway.
 
-`sitesolide machine firewall` holds to the same rule: before narrowing port 22
-at the provider, it logs in to the configuration's server and checks that it
-is this machine (one of its addresses is the machine's public one) and that the
-connection does not depend on what is being closed.
-
 ### At the provider's firewall
 
-```bash
-sitesolide machine create --provider hetzner --name web --ssh-from 203.0.113.0/24
-sitesolide machine firewall web --provider hetzner --ssh-from 203.0.113.0/24
-sitesolide machine firewall web --provider hetzner --ssh-closed
-sitesolide machine firewall web --provider hetzner --ssh-public
-```
-
-`--ssh-closed` removes the port 22 rule: nobody reaches the public address on
-22, and the owner comes in over the tailnet, which needs no inbound port.
-`--ssh-public` puts the rule back for everyone and asks for no proof: it is
-the way back in.
-
-| Provider | `create --ssh-from` | `machine firewall` |
-|---|---|---|
-| Hetzner | yes | yes |
-| Google Cloud, Scaleway | yes | not yet: their console |
-| DigitalOcean, AWS, Azure, Vultr, Linode | refused, nothing ordered | not yet: their console |
-
-For those not covered, restrict ufw with `setup`, and edit the inbound rule for
-TCP 22 in the provider's console. A machine `machine create` did not make has
-no firewall it may touch: `machine firewall` refuses it, and the console is the
-place.
+sitesolide never touches a provider's firewall: its rules are edited in the
+provider's console, by you. The inbound rule for TCP 22 takes the same
+networks as `--ssh-from`, or is removed once the owner comes in over a
+tailnet, which needs no inbound port; the rules for TCP 80 and 443 stay open
+to all. Nothing there checks the path you came in by: narrow ufw first, with
+`setup` or `upgrade`, which do, and prove a login before you narrow the
+provider's rule to the same networks. Putting the rule back for everyone, in
+the same console, is the way back in.
 
 ## The sshd settings
 
@@ -197,23 +177,22 @@ tailnet:
 sitesolide init --server deploy@<machine's tailnet name> --zone <your zone> --email <you>
 ssh deploy@<machine's tailnet name> true
 sitesolide upgrade --ssh-interface tailscale0
-sitesolide machine firewall web --provider hetzner --ssh-closed
 ```
 
-`upgrade` closes it in ufw, `machine firewall` at the provider. Setup given
-the tailnet name would only read: its record of the install names the public
-address. Then, from a network outside the tailnet, `nc -vz -w 5 203.0.113.10
-22` times out.
+`upgrade` closes it in ufw; at the provider's firewall, remove the inbound
+rule for TCP 22 in its console. Setup given the tailnet name would only read:
+its record of the install names the public address. Then, from a network
+outside the tailnet, `nc -vz -w 5 203.0.113.10 22` times out.
 
 ## The host key
 
 `ssh` accepts a host key it has never seen, on first contact, and refuses a
 changed one after: the first contact is the one to check.
 
-- `sitesolide machine create` prints the fingerprints ssh recorded at the first
-  login, and the command that prints the machine's own in the provider's
-  console, `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Compare them.
-- `sitesolide setup --host-key SHA256:...` takes the fingerprint read in the
+- In the provider's console, a terminal on the machine's screen,
+  `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` prints the machine's own
+  fingerprint.
+- `sitesolide setup --host-key SHA256:...` takes that fingerprint, read in the
   console before any login: setup reads the keys the machine presents, refuses
   when none has that fingerprint, and writes the matching one alone into
   `~/.ssh/known_hosts`. A host already in `known_hosts` is left to ssh, which
@@ -229,10 +208,9 @@ Every change on this page can lock you out if the path that stays open fails:
 the tailnet down, its account suspended, the device that held the key lost.
 These need no SSH, from the cheapest:
 
-1. **The provider's firewall, from its API.** When port 22 is closed there and
-   not in ufw: `sitesolide machine firewall <name> --provider hetzner
-   --ssh-public`, or the console's *Firewalls* page, a rule for TCP 22 from
-   `0.0.0.0/0` and `::/0`. Hetzner's CLI does the same:
+1. **The provider's firewall.** When port 22 is closed there and not in ufw:
+   in the provider's console, a rule for TCP 22 from `0.0.0.0/0` and `::/0`.
+   The provider's own CLI does the same, Hetzner's for instance:
 
    ```bash
    hcloud firewall add-rule <firewall> --direction in --protocol tcp --port 22 --source-ips 0.0.0.0/0 --source-ips ::/0

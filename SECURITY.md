@@ -96,8 +96,9 @@ proving them:
   unlocked agent included, is root on the machine for as long as port 22
   reaches it.
 - **Port 22 is open to the internet by default**, keys only, behind
-  fail2ban. `--ssh-from`, `--ssh-interface tailscale0` and `sitesolide machine
-  firewall --ssh-closed` narrow it; nothing narrows it without being asked.
+  fail2ban. `--ssh-from` and `--ssh-interface tailscale0` narrow it in ufw,
+  and the owner narrows a provider's firewall in its console; nothing narrows
+  it without being asked.
 - **A tailnet is trusted to deliver packets, not to authenticate.** With
   `--tailscale`, OpenSSH still checks the key, and Tailscale SSH stays off;
   whoever controls the Tailscale account can add a device to the tailnet,

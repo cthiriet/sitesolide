@@ -12,7 +12,7 @@
  *                through HTTP-01 or TLS-ALPN-01, on demand, for the names of
  *                the sites deployed and those alone (bin/cli/tls.ts)
  *
- * What follows is what setup and the wizard ask of the zone's DNS, with
+ * What follows is what setup asks of the zone's DNS, with
  * Cloudflare's API behind it (./cloudflare.ts): the record engine, the
  * credentials and the Caddy module are written against this interface, and
  * the tests run them against Cloudflare's local mock.
@@ -29,7 +29,6 @@
  * the API's; `conflict`, records that point elsewhere. A credential is never
  * in a URL, a message or an error.
  */
-import { resolveNs } from "node:dns/promises";
 import { describePlan, desiredRecords, planRecords, recordLine, zoneCandidates, type DnsRecord, type RecordAction } from "../cloudflare";
 import type { CredentialField, Credentials, Fetch } from "../credentials";
 
@@ -100,17 +99,12 @@ export type DnsEntry = {
   name: string;
   /** As a person writes it: `Cloudflare`. */
   title: string;
-  /** What it needs, scoped to the zone; read from the environment, standard input, or typed at the wizard. */
+  /** What it needs, scoped to the zone; read from the environment, standard input, or typed at setup's prompt. */
   credentials: readonly CredentialField[];
   /** Where those credentials are made, with the least permission that works, one line each. */
   credentialHelp: string[];
   /** The page of docs/dns/ that says it all. */
   docs: string;
-  /**
-   * Matches a name server of a zone the provider serves, `ada.ns.cloudflare.com`:
-   * how the wizard tells, from the zone's NS records, who holds it.
-   */
-  nameServers: RegExp;
   caddy: CaddyDns;
   open: (context: DnsContext) => ZoneApi;
 };
@@ -145,31 +139,4 @@ export async function ensureZoneRecords(
   for (const action of actions) if (action.kind === "update") await api.updateRecord(found, action.record, action.content);
   for (const action of actions) if (action.kind === "create") await api.createRecord(found, { name: action.name, type: action.type, content: action.content });
   return { zone: found.name, actions };
-}
-
-/** The zone and its wildcard's records as they stand, for the wizard: read only. */
-export async function zoneRecords(api: ZoneApi, zone: string): Promise<{ zone: ZoneRef; records: DnsRecord[] }> {
-  await api.verify();
-  const found = await api.findZone(zone);
-  return { zone: found, records: [...(await api.listRecords(found, zone)), ...(await api.listRecords(found, `*.${zone}`))] };
-}
-
-/**
- * Who serves a zone's DNS, read from its NS records, the zone's or its
- * nearest parent's: `entry` when they are its name servers, or null with the
- * names, for a zone served elsewhere. Never throws: a zone that does not
- * resolve says so with no name server.
- */
-export async function detectDns(
-  zone: string,
-  entry: DnsEntry,
-  lookup: (name: string) => Promise<string[]> = (name) => resolveNs(name),
-): Promise<{ entry: DnsEntry | null; nameServers: string[] }> {
-  for (const name of zoneCandidates(zone)) {
-    const servers = await lookup(name).catch(() => [] as string[]);
-    if (servers.length === 0) continue;
-    const lowered = servers.map((server) => server.toLowerCase().replace(/\.$/, ""));
-    return { entry: lowered.some((server) => entry.nameServers.test(server)) ? entry : null, nameServers: lowered };
-  }
-  return { entry: null, nameServers: [] };
 }

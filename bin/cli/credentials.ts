@@ -27,7 +27,7 @@ export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** One value a provider needs to be reached: a token, a key and its secret, a project. */
 export type CredentialField = {
-  /** The environment variable the provider's own tools read it from: `HCLOUD_TOKEN`. */
+  /** The environment variable the provider's own tools read it from: `CLOUDFLARE_API_TOKEN`. */
   variable: string;
   /** As a person says it, for a prompt: `API token`. */
   label: string;

@@ -17,7 +17,6 @@ for every project, over SSH, straight into the vault. See
 [Deploying with a token](#deploying-with-a-token).
 
 ```text
-sitesolide setup                alone at a terminal: pick a cloud, a region and a size, then order and install
 sitesolide setup <user@host>    install a fresh Debian 13 machine, resumable, a no-op once done
    --zone <dns.zone> --email <you@example.com>
    --contact <you@example.com>   shown on the page that asks for a preview code
@@ -104,9 +103,6 @@ sitesolide login --url <https://dashboard.zone>
    --token-stdin                read the token from standard input
 sitesolide login --owner        the owner's token for every project, minted over SSH into the vault, never shown
    --replace                    a new one even if the vault holds one the dashboard accepts
-sitesolide machine create|list|destroy|firewall --provider <provider>
-                                a VM ordered by API, before setup: sitesolide machine lists the options
-sitesolide machine providers    the clouds it orders from, and which have credentials here
 any command --api               go through the dashboard's API even with a server
 SITESOLIDE_CONFIG_DIR=<dir>     before any command: read that installation's configuration
 
@@ -624,63 +620,6 @@ name. An app whose manifest declares no `port` gets a free one from `deploy`,
 written back into `sitesolide.json` to be committed. See
 [agents.md](agents.md#zero-configuration) for what is recognised, and what is
 never decided for you: secrets and the network.
-
-## A machine from a cloud provider
-
-`sitesolide machine` orders the VM itself, before there is a configuration to
-read: it talks to the provider's API, never over SSH. See
-[machine.md](machine.md) for what it creates and where its credentials come
-from, and [providers/](providers/) for each cloud, what it costs and what its
-credentials need.
-
-```text
-sitesolide machine create --provider <provider> --name <name>
-                                order a VM, its firewall and your SSH key, ready for setup
-   --type <type>                the provider's smallest sound type by default; a refusal lists others
-   --location <location>        a location in Europe by default, see docs/providers/
-   --image <image>              debian-13 by default
-   --backups                    the provider's daily backups, where it has them, at a price
-   --ssh-key <path.pub>         ~/.ssh/id_ed25519.pub, id_ecdsa.pub or id_rsa.pub by default,
-                                else the SSH agent's key; or SHA256:... for one the agent holds
-   --ssh-from <networks>        port 22 open to these networks alone, 203.0.113.0/24,2001:db8::/32
-sitesolide machine list --provider <provider>
-                                the machines sitesolide created, their addresses and price
-sitesolide machine firewall <name> --provider <provider>
-                                who reaches port 22 at the provider's firewall; Hetzner's for now
-   --ssh-from <networks>        these networks alone
-   --ssh-closed                 nobody: the owner comes in over a tailnet, see docs/ssh.md
-   --ssh-public                 everyone again: the break-glass
-sitesolide machine destroy <name> --provider <provider>
-                                delete the machine and its firewall, for good
-   --confirm <name>             the name typed back, where no terminal can ask for it
-   --delete-key                 delete the SSH key uploaded for it too
-sitesolide machine providers
-                                the providers, and whether this workstation holds credentials for each
-create, list, firewall or destroy --token-stdin
-                                read the credentials from standard input rather than the environment
-
-providers: hetzner, digitalocean, aws, gcp, azure, scaleway, vultr, linode
---json, on every one of them: one JSON event per line, see docs/agents.md
-credentials are never an option, where ps would show them: see docs/machine.md
-```
-
-`create` ends on the command that comes next, once port 22 answers and the
-machine lets its account in with the key: `sitesolide setup
-root@<ipv4> --zone <your zone> --email <you>`, or, where the provider's image
-only lets in a sudoer, `sitesolide setup admin@<ipv4> ... --user deploy`.
-
-## The setup wizard
-
-`sitesolide setup`, typed alone at a terminal, asks rather than takes
-options: where to run (a new machine from a cloud, or one you have), which
-cloud, among those it found credentials for first, the region and the size
-with their price, the machine's name, the domain, and who serves its DNS,
-read from its name servers, with credentials scoped to the zone, or records
-made by hand.
-Everything is checked as it is answered, and nothing is ordered before the
-plan, its price included, is confirmed. It then runs `machine create` and
-`setup` themselves, and ends by printing both commands, so that the same
-install can be run again without questions. See [setup.md](setup.md).
 
 ## For agents
 
