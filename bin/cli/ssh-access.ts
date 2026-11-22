@@ -268,12 +268,28 @@ export function anyRuleTest(port: number): string {
   return `ufw status | grep -Eq '^${what}( \\(v6\\))?( on [A-Za-z0-9_.-]+)? +ALLOW'`;
 }
 
+const networkPattern = (port: number, network: string) => `^${port}/tcp( \\(v6\\))? +ALLOW( IN)? +${escape(ufwShown(network))}( |$)`;
+const interfacePattern = (port: number, name: string) => `^${port}/tcp( \\(v6\\))? on ${escape(name)} +ALLOW`;
+
 function networkTest(port: number, network: string): string {
-  return `ufw status | grep -Eq '^${port}/tcp( \\(v6\\))? +ALLOW( IN)? +${escape(ufwShown(network))}( |$)'`;
+  return `ufw status | grep -Eq '${networkPattern(port, network)}'`;
 }
 
 function interfaceTest(port: number, name: string): string {
-  return `ufw status | grep -Eq '^${port}/tcp( \\(v6\\))? on ${escape(name)} +ALLOW'`;
+  return `ufw status | grep -Eq '${interfacePattern(port, name)}'`;
+}
+
+/**
+ * No rule lets ssh in but those of the access: a network or an interface an
+ * earlier run opened and this one no longer names, or a `ufw limit`, which
+ * lets everyone in a few times a minute and which the public test, reading
+ * `ALLOW` alone, does not see.
+ */
+export function nothingElseTest(port: number, access: SshAccess): string {
+  const what = port === 22 ? `(${port}(/tcp)?|OpenSSH)` : `${port}(/tcp)?`;
+  const wanted = [...access.from.map((network) => networkPattern(port, network)), ...access.interfaces.map((name) => interfacePattern(port, name))];
+  const others = wanted.map((pattern) => ` | grep -Ev '${pattern}'`).join("");
+  return `! ufw status | grep -E '^${what}( \\(v6\\))?( on [A-Za-z0-9_.-]+)? +(ALLOW|LIMIT)'${others} | grep -q .`;
 }
 
 /**
@@ -288,22 +304,43 @@ export function sshRuleConditions(port: number, access: SshAccess, reopen = fals
     ...access.from.map((network) => ({ label: `ufw-${port}-from-${labelOf(network)}`, test: networkTest(port, network) })),
     ...access.interfaces.map((name) => ({ label: `ufw-${port}-on-${labelOf(name)}`, test: interfaceTest(port, name) })),
     { label: `ufw-${port}-public-closed`, test: `! ${publicRuleTest(port)}` },
+    { label: `ufw-${port}-nothing-else`, test: nothingElseTest(port, access) },
   ];
 }
 
 /**
  * The rules, in the order that cannot cut the run: the restricted ones first,
  * then the public ones deleted, IPv4 and IPv6 at once, under each spelling a
- * machine may carry. Public: the port opened to all only when no rule lets ssh
- * in, a fresh machine's case.
+ * machine may carry, then every other rule that lets ssh in, an earlier
+ * access's network or interface, or a `limit`: the options replace the access
+ * as a whole. The wanted rules are added once more at the end, which ufw
+ * skips when they stand: should it spell one of them otherwise than this
+ * file does, the rule deleted for it comes back in the same run. Public: the
+ * port opened to all only when no rule lets ssh in, a fresh machine's case.
  */
 export function sshRulesRun(port: number, access: SshAccess, reopen = false): string {
   if (reopen) return `ufw allow ${port}/tcp >/dev/null </dev/null`;
   if (isPublic(access)) return `${anyRuleTest(port)} || ufw allow ${port}/tcp >/dev/null </dev/null`;
   const spellings = [`${port}/tcp`, String(port), ...(port === 22 ? ["OpenSSH"] : [])];
+  const wanted = [
+    ...access.from.map((network) => `allow from ${network} to any port ${port} proto tcp`),
+    ...access.interfaces.map((name) => `allow in on ${name} to any port ${port} proto tcp`),
+  ];
+  const allows = wanted.map((rule) => `ufw ${rule} >/dev/null </dev/null`);
+  // `ufw show added` prints each rule as the command that added it. A rule
+  // names the port as `port 22`, `22/tcp` or `22`, or by Debian's profile.
+  const named = [`*" port ${port} "*`, `*" ${port}/tcp "*`, `*" ${port} "*`, ...(port === 22 ? ['*" OpenSSH "*'] : [])].join("|");
   return [
-    ...access.from.map((network) => `ufw allow from ${network} to any port ${port} proto tcp >/dev/null </dev/null`),
-    ...access.interfaces.map((name) => `ufw allow in on ${name} to any port ${port} proto tcp >/dev/null </dev/null`),
+    ...allows,
     ...spellings.map((rule) => `ufw delete allow ${rule} >/dev/null 2>&1 </dev/null || true`),
+    "(",
+    "  set -f",
+    "  ufw show added 2>/dev/null </dev/null | sed -n 's/^ufw //p' | while IFS= read -r rule; do",
+    `    case " $rule " in ${named}) ;; *) continue ;; esac`,
+    `    case "$rule" in ${wanted.map((rule) => `'${rule}'`).join("|")}) continue ;; esac`,
+    '    case "$rule" in allow*|limit*) ufw delete $rule >/dev/null 2>&1 </dev/null || true ;; esac',
+    "  done",
+    ")",
+    ...allows,
   ].join("\n");
 }

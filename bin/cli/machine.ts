@@ -958,7 +958,10 @@ export function providerSshProblem(ssh: ProviderSsh, machine: Machine, found: { 
   if (!publicAddresses.some((address) => connection.addresses.includes(address))) {
     return `${server} is not this machine: none of its public addresses, ${publicAddresses.join(", ") || "none"}, is on the machine it reaches`;
   }
-  const throughProvider = connection.local !== null && publicAddresses.includes(connection.local);
+  // An address the machine did not say proves nothing: the connection may
+  // well arrive on the public one, which is what is about to close.
+  if (connection.local === null) return `${server} did not say which of the machine's addresses it reaches: nothing proves the connection does not depend on port 22 at the provider`;
+  const throughProvider = publicAddresses.includes(connection.local);
   if (!throughProvider) return null;
   if (ssh.kind === "from" && connection.client !== null && ssh.networks.some((network) => inNetwork(connection.client!, network))) return null;
   return `${server} reaches the machine on its public address ${connection.local}, from ${connection.client ?? "an address it did not say"}: ${describeProviderSsh(ssh)} would cut it off`;

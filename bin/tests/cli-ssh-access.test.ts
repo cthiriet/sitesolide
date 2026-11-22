@@ -141,7 +141,7 @@ describe("ufw", () => {
       expect(holds(anyRuleTest(22), open.path)).toBe(true);
       expect(holds(anyRuleTest(22), closed.path)).toBe(true);
       const conditions = sshRuleConditions(22, access);
-      expect(conditions.map((condition) => condition.label)).toEqual(["ufw-22-from-203.0.113.0-24", "ufw-22-from-198.51.100.7-32", "ufw-22-on-tailscale0", "ufw-22-public-closed"]);
+      expect(conditions.map((condition) => condition.label)).toEqual(["ufw-22-from-203.0.113.0-24", "ufw-22-from-198.51.100.7-32", "ufw-22-on-tailscale0", "ufw-22-public-closed", "ufw-22-nothing-else"]);
       expect(conditions.every((condition) => holds(condition.test, closed.path))).toBe(true);
       expect(conditions.filter((condition) => !holds(condition.test, open.path)).map((condition) => condition.label)).toEqual(conditions.map((condition) => condition.label));
     } finally {
@@ -150,12 +150,56 @@ describe("ufw", () => {
     }
   });
 
+  test("a rule of an earlier access, or a limit, is seen: the access replaces what was open", () => {
+    const tailnetOnly: SshAccess = { from: [], interfaces: ["tailscale0"] };
+    const nothingElse = sshRuleConditions(22, tailnetOnly).find((condition) => condition.label === "ufw-22-nothing-else")!;
+    const web = "80/tcp                     ALLOW       Anywhere\n443/tcp                    ALLOW       Anywhere\n";
+    const wanted = "22/tcp on tailscale0       ALLOW       Anywhere\n22/tcp (v6) on tailscale0  ALLOW       Anywhere (v6)\n";
+    const statuses: [string, boolean][] = [
+      [`${HEADER}${wanted}${web}`, true],
+      // The home address of the run before, which --ssh-interface alone no longer names.
+      [`${HEADER}${wanted}22/tcp                     ALLOW       198.51.100.7\n${web}`, false],
+      [`${HEADER}${wanted}22/tcp on eth0             ALLOW       Anywhere\n${web}`, false],
+      // Open to all, a few times a minute: not an ALLOW, and no less open.
+      [`${HEADER}${wanted}22/tcp                     LIMIT       Anywhere\n${web}`, false],
+      [`${HEADER}${wanted}OpenSSH                    LIMIT       Anywhere\n${web}`, false],
+      // A refusal is no way in.
+      [`${HEADER}${wanted}22/tcp                     DENY        203.0.113.9\n${web}`, true],
+    ];
+    for (const [status, expected] of statuses) {
+      const ufw = fakeUfw(status);
+      try {
+        expect({ status, holds: holds(nothingElse.test, ufw.path) }).toEqual({ status, holds: expected });
+      } finally {
+        ufw.remove();
+      }
+    }
+  });
+
+  test("restricted: every other rule that lets ssh in is deleted, and the wanted ones stand at the end", () => {
+    const folder = mkdtempSync(join(tmpdir(), "fake-ufw-"));
+    try {
+      const added = ["ufw allow 80/tcp", "ufw allow 443/tcp", "ufw allow from 198.51.100.7 to any port 22 proto tcp", "ufw limit 22/tcp", "ufw allow in on eth1 to any port 22 proto tcp", "ufw allow in on tailscale0 to any port 22 proto tcp", "ufw deny from 203.0.113.9 to any port 22 proto tcp", "ufw allow 2222/tcp"];
+      writeFileSync(join(folder, "added"), `Added user rules (see 'ufw status' for running firewall):\n${added.join("\n")}\n`);
+      writeFileSync(join(folder, "ufw"), `#!/bin/sh\nif [ "$1 $2" = "show added" ]; then cat ${join(folder, "added")}; else echo "$*" >> ${join(folder, "calls")}; fi\n`);
+      chmodSync(join(folder, "ufw"), 0o755);
+      const ran = Bun.spawnSync(["sh", "-c", sshRulesRun(22, { from: [], interfaces: ["tailscale0"] })], { env: { PATH: `${folder}:/usr/bin:/bin` }, stderr: "pipe" });
+      expect(ran.stderr.toString()).toBe("");
+      const calls = readFileSync(join(folder, "calls"), "utf8").trim().split("\n");
+      const wanted = "allow in on tailscale0 to any port 22 proto tcp";
+      expect(calls[0]).toBe(wanted);
+      expect(calls.at(-1)).toBe(wanted);
+      expect(calls.filter((call) => call.startsWith("delete ") && !/^delete allow (22\/tcp|22|OpenSSH)$/.test(call))).toEqual(["delete allow from 198.51.100.7 to any port 22 proto tcp", "delete limit 22/tcp", "delete allow in on eth1 to any port 22 proto tcp"]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   test("restricted: the new rules first, then the public ones deleted, every spelling; never the web's", () => {
     const run = sshRulesRun(22, access);
     const lines = run.split("\n");
-    const lastAllow = Math.max(...lines.map((line, index) => (line.startsWith("ufw allow") ? index : -1)));
-    const firstDelete = lines.findIndex((line) => line.startsWith("ufw delete"));
-    expect(lastAllow).toBeLessThan(firstDelete);
+    const firstDelete = lines.findIndex((line) => line.includes("ufw delete"));
+    expect(lines.slice(0, firstDelete).filter((line) => line.startsWith("ufw allow")).length).toBe(3);
     expect(run).toContain("ufw allow from 203.0.113.0/24 to any port 22 proto tcp");
     expect(run).toContain("ufw allow in on tailscale0 to any port 22 proto tcp");
     for (const rule of ["22/tcp", "22", "OpenSSH"]) expect(run).toContain(`ufw delete allow ${rule} `);
@@ -501,6 +545,7 @@ describe("sitesolide machine and ssh", () => {
     expect(providerSshProblem(closed, at, on(TAILNET, ["100.64.0.7"]))).toContain("is not this machine");
     expect(providerSshProblem(closed, at, on(TAILNET, [at.ipv4!, "100.64.0.7"]))).toBeNull();
     expect(providerSshProblem(closed, at, on({ ...PUBLIC, local: at.ipv4! }, [at.ipv4!]))).toContain("would cut it off");
+    expect(providerSshProblem(closed, at, { server: "deploy@web-tailnet", connection: { ...PUBLIC, local: null, addresses: [at.ipv4!] } })).toContain("did not say which of the machine's addresses");
     expect(providerSshProblem({ kind: "from", networks: ["198.51.100.0/24"] }, at, on({ ...PUBLIC, local: at.ipv4! }, [at.ipv4!]))).toBeNull();
     expect(providerSshProblem({ kind: "public" }, at, null)).toBeNull();
   });
