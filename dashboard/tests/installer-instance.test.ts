@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bundle } from "../borrowed/bundle";
@@ -355,5 +355,76 @@ describe("Caddy's lock, held by an installer", () => {
 
   test("the gatekeeper says a deployment holds it, not the workstation", () => {
     expect(lockHeldMessage("installer", Date.UTC(2026, 9, 4, 14, 3, 12))).toBe("a deployment is being installed on the machine (since 14:03:12 UTC): try again in a moment");
+  });
+});
+
+describe("a staged folder swapped for a link", () => {
+  // The project's running service shares the account the extraction ran as,
+  // and reaches the staging directory through /proc/<pid>/root: what root
+  // binds, hands over and moves into place must be a directory, never a link
+  // to another project's.
+  function staged(): { root: string; staging: string; victim: string; host: ReturnType<typeof createHost>; ran: ProjectRun[] } {
+    const root = mkdtempSync(join(tmpdir(), "installer-link-"));
+    toClean.push(root);
+    const staging = join(root, "shop", ".incoming");
+    const victim = join(root, "other", "public");
+    mkdirSync(staging, { recursive: true });
+    mkdirSync(victim, { recursive: true });
+    writeFileSync(join(victim, "private.html"), "kept");
+    const ran: ProjectRun[] = [];
+    const host = createHost({
+      sitesDir: root,
+      unitsFolder: root,
+      secretsFolder: root,
+      spoolFolder: root,
+      accountsFile: join(root, "passwd"),
+      projectPortsFile: join(root, "nft"),
+      tlsZoneFile: join(root, "tls-zone.caddy"),
+      zoneNamesFile: join(root, "zone-names"),
+      deployAccount: null,
+      dashboardAccount: null,
+      extractor: [],
+      machine: {} as never,
+      commands: {
+        asProject: async (run: ProjectRun) => {
+          ran.push(run);
+          return { code: 0, output: "" };
+        },
+      } as never,
+      log: () => {},
+      resolvConf: join(root, "resolv.conf"),
+    });
+    return { root, staging, victim, host, ran };
+  }
+
+  test("place refuses it, and the name Caddy serves stays what it was", async () => {
+    const { root, staging, victim, host } = staged();
+    symlinkSync(victim, join(staging, "public"));
+    await expect(host.place("shop", staging, ["public"])).rejects.toThrow("the staged public/ is not a plain directory");
+    expect(existsSync(join(root, "shop", "public"))).toBe(false);
+    expect(readFileSync(join(victim, "private.html"), "utf8")).toBe("kept");
+  });
+
+  test("install refuses it before anything is bound", async () => {
+    const { staging, victim, host, ran } = staged();
+    symlinkSync(victim, join(staging, "app"));
+    await expect(host.install("shop", staging, "bun install", "public")).rejects.toThrow("the staged app/ is not a plain directory");
+    expect(ran).toEqual([]);
+  });
+
+  test("a linked public/ holds no file to serve", async () => {
+    const { staging, victim, host } = staged();
+    symlinkSync(victim, join(staging, "public"));
+    expect(await host.hasFiles(staging, "public")).toBe(false);
+  });
+
+  test("a real folder is placed, a link inside it kept as a link", async () => {
+    const { root, staging, victim, host } = staged();
+    mkdirSync(join(staging, "public"));
+    writeFileSync(join(staging, "public", "index.html"), "new");
+    symlinkSync(victim, join(staging, "public", "aside"));
+    await host.place("shop", staging, ["public"]);
+    expect(readFileSync(join(root, "shop", "public", "index.html"), "utf8")).toBe("new");
+    expect(lstatSync(join(root, "shop", "public", "aside")).isSymbolicLink()).toBe(true);
   });
 });

@@ -198,6 +198,52 @@ function walk(root: string, visit: (path: string) => void, max = MAX_TREE_ENTRIE
   }
 }
 
+/** Whether a path is a directory itself, a link to one refused. */
+function isPlainDirectory(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hands a tree the project's account wrote to another account, from the top
+ * down, so that nothing is read while that account can still change it.
+ *
+ * The project's running service shares the account the extraction and
+ * `install` ran as: through `/proc/<pid>/root` of either it reaches the
+ * staging directory its own unit hides, and a descriptor it kept there
+ * outlives them. A walk that reads a directory the account still owns can be
+ * shown a link in place of a folder between two calls, and root would then
+ * change the owner of another project's files.
+ *
+ * Hence the order: a directory is taken from the account, and closed to its
+ * group and to others, before its entries are listed. From then on the
+ * account cannot add, remove or swap a name in it, so the entry judged a
+ * directory is the one entered. `root` itself must sit in a directory the
+ * account cannot write, and be a directory: the caller checks both.
+ */
+function handOver(root: string, uid: number, gid: number, max = MAX_TREE_ENTRIES): void {
+  let count = 0;
+  lchownSync(root, uid, gid);
+  chmodSync(root, lstatSync(root).mode & 0o755);
+  const pending = [root];
+  while (pending.length > 0) {
+    const folder = pending.pop()!;
+    for (const name of readdirSync(folder)) {
+      const path = join(folder, name);
+      count++;
+      if (count > max) throw new Error(`more than ${max} entries in the staged tree`);
+      const stat = lstatSync(path);
+      lchownSync(path, uid, gid);
+      if (!stat.isDirectory()) continue;
+      chmodSync(path, stat.mode & 0o755);
+      pending.push(path);
+    }
+  }
+}
+
 /**
  * The exit status of each unit's main process, from a `systemctl show` that
  * asked for `ExecMainStatus`, by unit as named; a unit systemd says nothing
@@ -246,6 +292,18 @@ export function createHost(config: HostConfig): Host {
     const ids = account(systemUser(slug));
     if (ids === null) throw new Error(`${systemUser(slug)} does not exist`);
     return ids;
+  }
+
+  /**
+   * Removes a staging directory, whoever owns what is in it. One a
+   * deployment left half way still holds trees of the project's account,
+   * which a recursive removal would follow into a folder swapped for a link
+   * between two of its calls: root takes the tree first (see handOver), and
+   * removes what nobody else can change any more.
+   */
+  function removeStaged(staging: string): void {
+    if (isPlainDirectory(staging) && process.getuid!() === 0) handOver(staging, 0, 0);
+    rmSync(staging, { recursive: true, force: true });
   }
 
   return {
@@ -549,7 +607,7 @@ export function createHost(config: HostConfig): Host {
 
     async stage(slug) {
       const staging = join(root(slug), STAGING);
-      rmSync(staging, { recursive: true, force: true });
+      removeStaged(staging);
       mkdirSync(staging, { mode: 0o755 });
       const owner = projectIds(slug);
       if (owner !== null) chownSync(staging, owner.uid, owner.gid);
@@ -592,6 +650,14 @@ export function createHost(config: HostConfig): Host {
           timeoutS: 300,
           memory: "256M",
         });
+        // The extraction is over and its unit collected: the staging
+        // directory goes back to root, so that the names in it, `app` and
+        // `public`, are no longer the project's account's to swap for a link
+        // before `install` binds one and `place` moves both (see handOver).
+        if (projectIds(slug) !== null) {
+          lchownSync(staging, process.getuid!(), process.getgid!());
+          chmodSync(staging, 0o755);
+        }
         const last = ran.output.trim().split("\n").filter((line) => line.startsWith("{")).pop();
         let outcome: ExtractOutcome | null = null;
         try {
@@ -611,7 +677,7 @@ export function createHost(config: HostConfig): Host {
 
     async hasFiles(staging, part) {
       const folder = join(staging, part);
-      if (!existsSync(folder)) return false;
+      if (!isPlainDirectory(folder)) return false;
       let found = false;
       try {
         walk(folder, (path) => {
@@ -625,7 +691,10 @@ export function createHost(config: HostConfig): Host {
 
     async install(slug, staging, command, network: InstallNetwork) {
       const app = join(staging, "app");
-      mkdirSync(app, { recursive: true, mode: 0o755 });
+      if (!existsSync(app)) mkdirSync(app, { mode: 0o755 });
+      // Bound into the unit below: a link there would mount whatever it
+      // names, another project's folder for one, where the install reads it.
+      if (!isPlainDirectory(app)) throw new Error("the staged app/ is not a plain directory");
       const target = join(root(slug), "app");
       const timeoutS = 900;
       if (network === "public") {
@@ -680,12 +749,12 @@ export function createHost(config: HostConfig): Host {
       for (const part of parts) {
         const staged = join(staging, part);
         if (!existsSync(staged)) mkdirSync(staged, { mode: 0o755 });
+        // Moved into place below under the name Caddy serves and the unit
+        // binds: a link here would serve, and hand over, what it points at.
+        if (!isPlainDirectory(staged)) throw new Error(`the staged ${part}/ is not a plain directory`);
         // Handed to the deployment account, links included and never
         // followed: the service must not be able to rewrite its own code.
-        if (deploy !== null) {
-          lchownSync(staged, deploy.uid, deploy.gid);
-          walk(staged, (path) => lchownSync(path, deploy.uid, deploy.gid));
-        }
+        if (deploy !== null) handOver(staged, deploy.uid, deploy.gid);
         chmodSync(staged, 0o755);
       }
       for (const part of parts) {
@@ -702,7 +771,8 @@ export function createHost(config: HostConfig): Host {
 
     async cleanUp(slug) {
       const base = root(slug);
-      for (const name of [STAGING, `${ASIDE}app`, `${ASIDE}public`]) rmSync(join(base, name), { recursive: true, force: true });
+      removeStaged(join(base, STAGING));
+      for (const name of [`${ASIDE}app`, `${ASIDE}public`]) rmSync(join(base, name), { recursive: true, force: true });
     },
 
     async removeTree(slug) {
