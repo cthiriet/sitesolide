@@ -31,7 +31,10 @@ either. What they give is recorded in `~/.config/sitesolide/config.json`, as
 later run of `setup` or `upgrade` reads that record: **a run without the
 options never widens what is in place**, and only `--ssh-public` opens port 22
 to everyone again, which also drops the record. Options given replace the
-record as a whole.
+record as a whole, and the rules with it: a network or an interface an earlier
+run opened and this one does not name is closed, a `ufw limit` on the port
+included, and the step fails rather than call the port closed while any other
+rule lets ssh in.
 
 The web ports are never touched by any of these: 80 and 443 stay open to all.
 
@@ -179,7 +182,11 @@ repository, its signing key checked against its published fingerprint, installs
 `tailscale`, joins with `--advertise-tags=tag:server` (`--tailscale-tag`
 names another), and sets `--ssh=false`, `--accept-dns=false` and
 `--accept-routes=false`: the machine keeps its own resolver and routes. The tag
-is recorded in the configuration as `tailscale`.
+is recorded in the configuration as `tailscale`. It also adds Tailscale's
+repository to those the security updates take,
+`/etc/apt/apt.conf.d/52sitesolide-tailscale`: once port 22 is closed the daemon
+is the one way in, and Debian's updates alone would leave it at the version
+setup installed.
 
 ### Closing port 22 to the internet
 

@@ -52,6 +52,16 @@ export const AUTH_KEY_VARIABLE = "TS_AUTHKEY";
 export const TAILSCALE_KEYRING = APT_KEYS.tailscale.keyring;
 export const TAILSCALE_LIST = "/etc/apt/sources.list.d/tailscale.list";
 
+/**
+ * tailscaled kept current: its repository among those unattended-upgrades
+ * takes, which are Debian's own by default. Once port 22 is closed to the
+ * internet the daemon is the one way in, root's, and listens on the tailnet:
+ * left at the version setup installed, it would be the one package of the
+ * machine no security update reaches. The package restarts the daemon itself.
+ */
+export const TAILSCALE_UPGRADES = "/etc/apt/apt.conf.d/52sitesolide-tailscale";
+export const TAILSCALE_UPGRADES_LINE = 'Unattended-Upgrade::Origins-Pattern { "origin=Tailscale,label=Tailscale"; };';
+
 /** What a run says it did, read back for the report. */
 export const TAILSCALE_SAID = { installed: "tailscale: installed", joined: "tailscale: joined" } as const;
 
@@ -63,6 +73,7 @@ export function tailscaleCheck(tag: string): string {
     [
       { label: "tailscale-repository", test: `grep -qF 'signed-by=${TAILSCALE_KEYRING}' ${TAILSCALE_LIST}` },
       { label: "tailscale-installed", test: "command -v tailscale" },
+      { label: "tailscale-upgrades", test: `grep -qxF '${TAILSCALE_UPGRADES_LINE}' ${TAILSCALE_UPGRADES}` },
       { label: "tailscaled-enabled", test: "systemctl is-enabled --quiet tailscaled" },
       { label: "tailscaled-active", test: "systemctl is-active --quiet tailscaled" },
       { label: "tailscale-joined", test: `printf '%s' "$status" | grep -Eq '"BackendState": *"Running"'` },
@@ -108,6 +119,10 @@ if ! command -v tailscale >/dev/null 2>&1; then
   ${APT} update -q </dev/null
   ${APT} install -y -q tailscale </dev/null
   echo "${TAILSCALE_SAID.installed}"
+fi
+if ! grep -qxF '${TAILSCALE_UPGRADES_LINE}' ${TAILSCALE_UPGRADES} 2>/dev/null; then
+  printf '%s\\n' '// Laid by sitesolide setup --tailscale (bin/cli/tailscale.ts): tailscaled upgraded with the security updates.' '${TAILSCALE_UPGRADES_LINE}' > ${TAILSCALE_UPGRADES}
+  chmod 644 ${TAILSCALE_UPGRADES}
 fi
 systemctl enable --now tailscaled >/dev/null 2>&1 </dev/null
 # tailscaled answers a few seconds after its start.
