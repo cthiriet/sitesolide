@@ -86,7 +86,7 @@ import {
   type SshAccess,
   type SshConnection,
 } from "./ssh-access";
-import { AUTH_KEY, AUTH_KEY_VARIABLE, DEFAULT_TAG, needsAuthKey, TAILSCALE_SAID, TAILSCALE_TAG, tailscaleCheck, tailscaleRun } from "./tailscale";
+import { AUTH_KEY, AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
 import {
   APT,
   BAN_ADVICE,
@@ -1598,27 +1598,7 @@ function tailscaleStep(): Step<SetupContext> {
     id: "tailscale",
     title: "tailnet",
     check: (context) => rootCheck(context.machine, context.operator, "setup:tailscale:check", tailscaleCheck(context.tailscale!)),
-    run: async (context, missing) => {
-      const tag = context.tailscale!;
-      let key: string | null = null;
-      if (needsAuthKey(missing)) {
-        key = await context.deps.tailscaleKey();
-        if (key === null) {
-          throw new StepFailure("no Tailscale auth key: the machine has not joined a tailnet", [
-            `set ${AUTH_KEY_VARIABLE} in the environment, or pipe it to --tailscale-key-stdin; never as an argument`,
-            `a tagged, pre-approved key from the tailnet's admin console, allowed to apply ${tag}: see docs/ssh.md`,
-          ]);
-        }
-        if (!AUTH_KEY.test(key)) throw new StepFailure(REFUSALS.tailscaleKey("given").message, REFUSALS.tailscaleKey("given").details);
-      }
-      const execution = await asRoot(context.machine, context.operator, "setup:tailscale:run", tailscaleRun(tag, key), true);
-      const scrub = (text: string) => (key === null ? text : text.replaceAll(key, "[key]"));
-      if (execution.code !== 0) {
-        throw new StepFailure(`the machine did not join the tailnet (exit code ${execution.code})`, scrub(`${execution.output}\n${execution.error}`).split("\n").filter((line) => line.trim() !== "").slice(-6));
-      }
-      const done = [execution.output.includes(TAILSCALE_SAID.installed) ? "installed" : null, execution.output.includes(TAILSCALE_SAID.joined) ? `joined as ${tag}` : null].filter(Boolean);
-      return `${done.length === 0 ? `on the tailnet as ${tag}` : done.join(", ")}, Tailscale SSH off: OpenSSH answers over the tailnet`;
-    },
+    run: (context, missing) => joinTailnet(context.machine, context.operator, context.tailscale!, missing, context.deps.tailscaleKey),
     inspect: (context) => `ssh ${context.server} 'tailscale status; sudo journalctl -u tailscaled -n 50'`,
   };
 }

@@ -168,6 +168,21 @@ repository to those the security updates take,
 is the one way in, and Debian's updates alone would leave it at the version
 setup installed.
 
+### A machine already in service
+
+Setup only changes a machine it is installing. One in service joins with
+`upgrade`, which takes the same three options and runs the same step:
+
+```bash
+TS_AUTHKEY=... sitesolide upgrade --tailscale
+```
+
+The tag is recorded in the configuration, and every later `upgrade` checks
+that the machine is still in the tailnet with it and that Tailscale SSH is
+still off. Under Tailnet Lock the machine has no connectivity until its node
+is signed: `ssh deploy@<machine> sudo tailscale lock status` prints the
+command to run on a signing device.
+
 ### Closing port 22 to the internet
 
 Joining changes nothing about port 22. Closing it is a second run, over the

@@ -34,8 +34,9 @@
  * answering for them would be one more party in the path of every
  * certificate and every outbound request.
  */
-import { APT, machineCheck, runScript, shellQuote } from "./harden";
+import { APT, asRoot, machineCheck, runScript, shellQuote, type Machine } from "./harden";
 import { APT_KEYS, aptKeyScript } from "./pins";
+import { StepFailure } from "./steps";
 
 /** A tag as Tailscale takes them: `tag:` and a name of letters, digits and dashes. */
 export const TAILSCALE_TAG = /^tag:[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/;
@@ -141,4 +142,37 @@ tailscale set --ssh=false --accept-dns=false </dev/null
 /** Whether a run needs the auth key: the check found the machine outside a tailnet. */
 export function needsAuthKey(missing: readonly string[]): boolean {
   return missing.includes("tailscale-joined") || missing.includes("tailscale-installed") || missing.includes("tailscaled-active");
+}
+
+/** What a key that is not one is refused with: nothing of it is shown. */
+export const NOT_AN_AUTH_KEY = {
+  message: "the Tailscale auth key given is not one",
+  details: ["an auth key starts with tskey-: make one in the tailnet's admin console, Settings, Keys, tagged and pre-approved", "nothing of it is shown"],
+} as const;
+
+/**
+ * The step itself, for `setup --tailscale` and `upgrade --tailscale` alike:
+ * the key asked for only when the check found the machine outside a tailnet,
+ * the run, and what it did in one line. Nothing it throws or returns carries
+ * the key.
+ */
+export async function joinTailnet(machine: Machine, operator: string, tag: string, missing: readonly string[], readKey: () => Promise<string | null>): Promise<string> {
+  let key: string | null = null;
+  if (needsAuthKey(missing)) {
+    key = await readKey();
+    if (key === null) {
+      throw new StepFailure("no Tailscale auth key: the machine has not joined a tailnet", [
+        `set ${AUTH_KEY_VARIABLE} in the environment, or pipe it to --tailscale-key-stdin; never as an argument`,
+        `a tagged, pre-approved key from the tailnet's admin console, allowed to apply ${tag}: see docs/ssh.md`,
+      ]);
+    }
+    if (!AUTH_KEY.test(key)) throw new StepFailure(NOT_AN_AUTH_KEY.message, [...NOT_AN_AUTH_KEY.details]);
+  }
+  const execution = await asRoot(machine, operator, "setup:tailscale:run", tailscaleRun(tag, key), true);
+  const scrub = (text: string) => (key === null ? text : text.replaceAll(key, "[key]"));
+  if (execution.code !== 0) {
+    throw new StepFailure(`the machine did not join the tailnet (exit code ${execution.code})`, scrub(`${execution.output}\n${execution.error}`).split("\n").filter((line) => line.trim() !== "").slice(-6));
+  }
+  const done = [execution.output.includes(TAILSCALE_SAID.installed) ? "installed" : null, execution.output.includes(TAILSCALE_SAID.joined) ? `joined as ${tag}` : null].filter(Boolean);
+  return `${done.length === 0 ? `on the tailnet as ${tag}` : done.join(", ")}, Tailscale SSH off: OpenSSH answers over the tailnet`;
 }

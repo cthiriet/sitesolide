@@ -60,7 +60,7 @@ function folder(prefix = "upgrade-"): string {
 }
 
 /** The order the components are brought up to date in, as docs/upgrading.md gives it. */
-const ORDER = ["caddy-unit", "backups", "egress", "steward", "api", "dashboard", "collector", "gatekeeper", "installer", "caddy-config", "portal", "monitor", "ssh", "ssh-firewall", "dashboard-reach"];
+const ORDER = ["caddy-unit", "backups", "egress", "steward", "api", "dashboard", "collector", "gatekeeper", "installer", "caddy-config", "portal", "monitor", "ssh", "tailscale", "ssh-firewall", "dashboard-reach"];
 
 /** What each script's --fingerprint prints, as the real scripts word it: checked against them below. */
 const FINGERPRINTED: Record<string, string[]> = {
@@ -196,12 +196,12 @@ function runs(w: World): string[] {
 
 describe("the command line", () => {
   test("--dry-run, --json and the ssh access, nothing else", () => {
-    expect(parseUpgradeArguments([])).toEqual({ dryRun: false, json: false, sshFrom: null, sshInterfaces: null, sshPublic: false, dashboardReach: "kept" });
+    expect(parseUpgradeArguments([])).toEqual({ dryRun: false, json: false, sshFrom: null, sshInterfaces: null, sshPublic: false, dashboardReach: "kept", tailscale: null, tailscaleKeyStdin: false });
     expect(parseUpgradeArguments(["--dry-run", "--json"])).toMatchObject({ dryRun: true, json: true });
     const refused = parseUpgradeArguments(["--force"]);
-    expect("message" in refused && refused.message).toBe("usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public] [--dashboard-tailnet] [--dashboard-public]");
+    expect("message" in refused && refused.message).toBe("usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public] [--tailscale] [--dashboard-tailnet] [--dashboard-public]");
     expect("details" in refused && refused.details[0]).toBe("not an option of upgrade: --force");
-    expect(hintFor("usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public] [--dashboard-tailnet] [--dashboard-public]")).toContain("--dry-run");
+    expect(hintFor("usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public] [--tailscale] [--dashboard-tailnet] [--dashboard-public]")).toContain("--dry-run");
     // Another installation is the environment's, as for every command.
     expect(parseUpgradeArguments(["--config-dir", "/tmp/x"])).toMatchObject({ message: expect.stringContaining("usage") });
   });
@@ -650,6 +650,65 @@ describe("--json", () => {
     const events = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(events.at(-1)).toMatchObject({ type: "error", message: "upgrade stopped at monitor: bin/deploy-monitor.sh failed (exit code 1)" });
     expect(String(events.at(-1)!.hint)).toContain("sitesolide upgrade");
+  });
+});
+
+describe("the tailnet, through upgrade", () => {
+  const configOf = (w: World) => JSON.parse(readFileSync(join(w.home, ".config", "sitesolide", "config.json"), "utf8")) as Record<string, unknown>;
+  const joinOf = (w: World) => w.machine.calls.find((call) => call.tag === "setup:tailscale:run");
+  const KEY = `tskey-auth-${"k".repeat(24)}`;
+  const withKey = (w: World, key: string | null, given: Partial<UpgradeOptions>, print = printed()) =>
+    runUpgrade({ dryRun: false, json: false, ...given }, { connect: () => w.machine, kit: w.kit.run, kitRoot: REPO, home: w.home, environment: {}, output: print.output, tailscaleKey: async () => key }).then((code) => ({ code, print }));
+
+  test("the options read, and refused malformed or alone", () => {
+    expect(parseUpgradeArguments(["--tailscale"])).toMatchObject({ tailscale: "tag:server", tailscaleKeyStdin: false });
+    expect(parseUpgradeArguments(["--tailscale-tag", "tag:web", "--tailscale-key-stdin"])).toMatchObject({ tailscale: "tag:web", tailscaleKeyStdin: true });
+    expect(parseUpgradeArguments(["--tailscale-tag", "web"])).toMatchObject({ details: ["--tailscale-tag takes a tag of the tailnet, tag:server for instance", "see docs/upgrading.md"] });
+    expect(parseUpgradeArguments(["--tailscale-key-stdin"])).toMatchObject({ details: ["--tailscale-key-stdin goes with --tailscale", "see docs/upgrading.md"] });
+  });
+
+  test("no option, nothing recorded: the tailnet is not upgrade's business, the machine is not even asked", async () => {
+    const w = world();
+    const r = await upgrade(w);
+    expect(r.code).toBe(0);
+    expect(r.statuses).toContain("tailscale:done");
+    expect(w.machine.calls.some((call) => call.tag.startsWith("setup:tailscale:"))).toBe(false);
+  });
+
+  test("--tailscale without a key on a machine outside a tailnet: stops there, nothing run, nothing recorded", async () => {
+    const w = world();
+    const r = await withKey(w, null, { tailscale: "tag:server" });
+    expect(r.code).toBe(1);
+    expect(r.print.errors[0]!.message).toBe("upgrade stopped at tailscale: no Tailscale auth key: the machine has not joined a tailnet");
+    expect(joinOf(w)).toBeUndefined();
+    expect(configOf(w)).not.toHaveProperty("tailscale");
+  });
+
+  test("--tailscale with a key: joined through a file of /run, the key printed nowhere, the tag recorded and checked by the next run", async () => {
+    const w = world();
+    const r = await withKey(w, KEY, { tailscale: "tag:server" });
+    expect(r.print.errors).toEqual([]);
+    expect(r.code).toBe(0);
+    const run = joinOf(w)!;
+    expect(run.input).toContain(`tailscale up --auth-key="file:$key_file" --advertise-tags='tag:server' --ssh=false --accept-dns=false --accept-routes=false`);
+    expect(run.command).not.toContain(KEY);
+    expect(r.print.everything()).not.toContain(KEY);
+    expect(configOf(w)).toMatchObject({ tailscale: "tag:server" });
+
+    const again = await upgrade(w);
+    expect(again.code).toBe(0);
+    expect(again.statuses).toContain("tailscale:done");
+    expect(w.machine.calls.filter((call) => call.tag === "setup:tailscale:check").length).toBeGreaterThan(1);
+    expect(w.machine.calls.filter((call) => call.tag === "setup:tailscale:run")).toHaveLength(1);
+  });
+
+  test("a key that is not one never reaches the machine", async () => {
+    const w = world();
+    const r = await withKey(w, "not-a-key", { tailscale: "tag:server" });
+    expect(r.code).toBe(1);
+    expect(r.print.errors[0]!.message).toBe("upgrade stopped at tailscale: the Tailscale auth key given is not one");
+    expect(joinOf(w)).toBeUndefined();
+    expect(r.print.everything()).not.toContain("not-a-key");
   });
 });
 

@@ -42,6 +42,9 @@ sitesolide upgrade              bring every installed component to this release'
    --ssh-from <networks>        ssh allowed in ufw from these networks alone, recorded: docs/ssh.md
    --ssh-interface <name>       ssh allowed in ufw on this interface alone, tailscale0 for a tailnet, recorded
    --ssh-public                 ssh open to all again in ufw, the break-glass
+   --tailscale                  join a tailnet, key in TS_AUTHKEY or on standard input, never Tailscale SSH
+   --tailscale-tag <tag:name>   the tag the machine joins with, tag:server by default
+   --tailscale-key-stdin        read the Tailscale auth key from standard input
    --dashboard-tailnet          the dashboard answers the tailnet alone: docs/ssh.md
    --dashboard-public           the dashboard answers everyone again
 sitesolide refresh <slug>       its units generated again from the manifest on the server, no code sent

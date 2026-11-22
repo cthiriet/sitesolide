@@ -208,6 +208,17 @@ machine's tailnet; `--dashboard-public` opens it again. A new component,
 component finds the dashboard open and leaves it so; on a machine where it was
 closed, it keeps the file that closes it current and never removes it.
 
+## A machine in service joins a tailnet
+
+**What changes**: `sitesolide upgrade --tailscale` joins a machine already in
+service to a tailnet, with `--tailscale-tag` and `--tailscale-key-stdin` as
+setup has them. Setup refuses to change a machine it did not install, which
+left no command for it. A new component, `tailscale`, runs before
+`ssh-firewall`. See [ssh.md](ssh.md#a-machine-already-in-service).
+
+**What `sitesolide upgrade` brings**: nothing where neither the option nor the
+configuration names a tag; the machine is not even asked.
+
 ## Units older than the previous release read as edited by hand
 
 **What the release brings.** A deployment, `sitesolide refresh` and the

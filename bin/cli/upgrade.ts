@@ -71,6 +71,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
 import { DASHBOARD_SLUG, REACH_FILE, reachConditions, reachRun, type DashboardReach } from "./dashboard-reach";
 import { CONFIG_DIR_VARIABLE, IncompleteConfig, mergeConfig, privateFolder, writeConfig, type Config } from "./config";
 import { BAN_ADVICE, closeSsh, CONNECTION_LOST, HOST_KEY_CHANGED, hostKeyAdvice, machineCheck, proveAccessPath, rootCheck, rootRun, runScript, SSHD_DROP_IN, sshCheck, type Machine } from "./harden";
@@ -117,14 +118,18 @@ export type UpgradeOptions = {
   sshInterfaces?: string[] | null;
   sshPublic?: boolean;
   dashboardReach?: DashboardReach;
+  /** `--tailscale`, or `--tailscale-tag <tag>`: the tag the machine joins a tailnet with. Null: not given. */
+  tailscale?: string | null;
+  /** `--tailscale-key-stdin`: the auth key on standard input, rather than in TS_AUTHKEY. */
+  tailscaleKeyStdin?: boolean;
 };
 
 export type Refusal = { message: string; details: string[] };
 
 export const UPGRADE_USAGE =
-  "usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public] [--dashboard-tailnet] [--dashboard-public]";
+  "usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public] [--tailscale] [--dashboard-tailnet] [--dashboard-public]";
 
-const UPGRADE_FLAGS = ["--dry-run", "--json", "--ssh-public", "--dashboard-tailnet", "--dashboard-public"];
+const UPGRADE_FLAGS = ["--dry-run", "--json", "--ssh-public", "--dashboard-tailnet", "--dashboard-public", "--tailscale", "--tailscale-key-stdin"];
 
 /** The command line, read; a refusal for anything it does not take. */
 export function parseUpgradeArguments(arguments_: readonly string[]): UpgradeOptions | Refusal {
@@ -133,7 +138,7 @@ export function parseUpgradeArguments(arguments_: readonly string[]): UpgradeOpt
   const values: Record<string, string> = {};
   for (let index = 0; index < arguments_.length; index++) {
     const argument = arguments_[index]!;
-    if (argument === "--ssh-from" || argument === "--ssh-interface") {
+    if (argument === "--ssh-from" || argument === "--ssh-interface" || argument === "--tailscale-tag") {
       const value = arguments_[index + 1];
       if (value === undefined || value.startsWith("--")) return refusal(`${argument} needs a value`);
       if (values[argument] !== undefined) return refusal(`${argument} given twice`);
@@ -171,7 +176,12 @@ export function parseUpgradeArguments(arguments_: readonly string[]): UpgradeOpt
   const opened = arguments_.includes("--dashboard-public");
   if (closed && opened) return refusal("--dashboard-tailnet and --dashboard-public say opposite things: give one");
   const dashboardReach: DashboardReach = closed ? "tailnet" : opened ? "public" : "kept";
-  return { dryRun: arguments_.includes("--dry-run"), json: arguments_.includes("--json"), sshFrom, sshInterfaces, sshPublic, dashboardReach };
+  const tag = values["--tailscale-tag"];
+  if (tag !== undefined && !TAILSCALE_TAG.test(tag)) return refusal("--tailscale-tag takes a tag of the tailnet, tag:server for instance");
+  const tailscale = tag ?? (arguments_.includes("--tailscale") ? DEFAULT_TAG : null);
+  const tailscaleKeyStdin = arguments_.includes("--tailscale-key-stdin");
+  if (tailscaleKeyStdin && tailscale === null) return refusal("--tailscale-key-stdin goes with --tailscale");
+  return { dryRun: arguments_.includes("--dry-run"), json: arguments_.includes("--json"), sshFrom, sshInterfaces, sshPublic, dashboardReach, tailscale, tailscaleKeyStdin };
 }
 
 // --- what upgrade depends on -------------------------------------------------------
@@ -185,6 +195,8 @@ export type UpgradeDependencies = {
   home: string;
   environment: Record<string, string | undefined>;
   output: SetupOutput;
+  /** The Tailscale auth key, from TS_AUTHKEY or standard input; null when none was given. Never printed. */
+  tailscaleKey?(): Promise<string | null>;
 };
 
 export type UpgradeContext = {
@@ -203,6 +215,8 @@ export type UpgradeContext = {
   sshAccess: SshAccess;
   /** --ssh-public: port 22 opened to all again, whatever restricts it. */
   sshReopen?: boolean;
+  /** The tag the machine is in a tailnet with: the option's, else the configuration's, else null and the tailnet is not upgrade's business. */
+  tailscale?: string | null;
   /** The connection upgrade arrived by, read once, when the ssh firewall's check first needs it. */
   connection?: SshConnection;
 };
@@ -550,6 +564,21 @@ export function upgradeComponents(): Component[] {
       inspect: (context) => `ssh ${context.server} 'sudo sshd -T | grep -E "^(permitrootlogin|passwordauthentication|allowusers|kexalgorithms) "; cat ${SSHD_DROP_IN}'`,
     },
     {
+      // Before the firewall: a run that joins and narrows ssh to the tailnet
+      // at once is still refused there, arriving by the public address.
+      id: "tailscale",
+      title: "tailnet",
+      installed: { label: "installed", test: "true" },
+      plan: "the machine joined to its tailnet with the tag given or recorded, Tailscale SSH off; nothing where neither says a tailnet",
+      check: async (context) => (context.tailscale == null ? { state: "done" } : rootCheck(context.machine, context.operator, "setup:tailscale:check", tailscaleCheck(context.tailscale))),
+      run: async (context) => {
+        const tag = context.tailscale!;
+        const found = await rootCheck(context.machine, context.operator, "setup:tailscale:check", tailscaleCheck(tag));
+        await joinTailnet(context.machine, context.operator, tag, found.state === "missing" ? found.missing : [], context.deps.tailscaleKey ?? (async () => null));
+      },
+      inspect: (context) => `ssh ${context.server} 'tailscale status; sudo journalctl -u tailscaled -n 50'`,
+    },
+    {
       id: "ssh-firewall",
       title: "ssh in the firewall",
       installed: { label: "installed", test: "ufw status | grep -q '^Status: active'" },
@@ -713,9 +742,15 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
   const sshAccess: SshAccess = options.sshPublic === true ? PUBLIC_SSH : given ? { from: options.sshFrom ?? [], interfaces: options.sshInterfaces ?? [] } : (recorded as SshAccess);
   if (given) out.say(`   ssh: ${describeAccess(sshAccess)}, recorded once the run succeeds`);
 
+  // The tailnet: the tag given, else the one recorded, which a run keeps
+  // checking; a machine that never joined one is left alone.
+  const recordedTag = typeof config.tailscale === "string" && TAILSCALE_TAG.test(config.tailscale) ? config.tailscale : null;
+  const tailscale = options.tailscale ?? recordedTag;
+
   const context: UpgradeContext = {
     machine,
     operator,
+    tailscale,
     sshAccess,
     sshReopen: options.sshPublic === true,
     server: config.server,
@@ -769,6 +804,13 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
     delete file[ACCESS_KEYS.interfaces];
     await writeConfig(configFile, { ...(file as Record<string, string>), ...accessToConfig(sshAccess) });
     out.say(`   ssh access recorded in ${configFile}: ${describeAccess(sshAccess)}`);
+  }
+
+  // The tag, recorded once the machine is in the tailnet with it.
+  if (options.tailscale != null && !options.dryRun && options.tailscale !== recordedTag) {
+    const file = readJson(configFile) ?? {};
+    await writeConfig(configFile, { ...(file as Record<string, string>), tailscale: options.tailscale });
+    out.say(`   tailnet recorded in ${configFile}: ${options.tailscale}`);
   }
 
   out.say("");
@@ -825,9 +867,15 @@ export async function upgradeCommand(arguments_: readonly string[]): Promise<num
     output.error(error.message, error.details);
     return 1;
   }
+  // Read at once when it is piped: what upgrade launches later inherits this
+  // standard input, and must find it empty rather than holding the key.
+  const pipedAuthKey = parsed.tailscaleKeyStdin === true ? (await Bun.stdin.text()).trim() : null;
   const environment = { ...process.env };
+  const authKey = pipedAuthKey ?? environment[AUTH_KEY_VARIABLE]?.trim() ?? null;
+  delete environment[AUTH_KEY_VARIABLE];
   const sshEnvironment = withoutToken(environment, json);
   return runUpgrade(parsed, {
+    tailscaleKey: async () => (authKey === null || authKey === "" ? null : authKey),
     connect: (host) => sshMachine(host, sshEnvironment, output),
     kit: kitRunner(output, { capture: true }),
     kitRoot: root,
