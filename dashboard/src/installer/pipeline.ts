@@ -29,7 +29,8 @@
  *   3. the build happened on the client: the archive carries its result;
  *   4. the account and the directories, the project's store of secrets for
  *      an app, then the archive extracted as the project's account into a
- *      staging directory, and `install` run there.
+ *      staging directory, the content fingerprints laid in its `public/` when
+ *      the manifest asks for them, and `install` run there.
  *      Over SSH, `install` runs after the code is in place; here it runs
  *      before, in the staging directory, because the project's account may
  *      write there and not in `app/`: a failing install changes nothing served;
@@ -114,6 +115,7 @@ import { allocatePorts, decideDoor, everyProject, scopeRefusals, takenPorts } fr
 import { madeStore, readClaims } from "../control/claims";
 import type { InstallRequest } from "../control/protocol";
 import { installBlock } from "./caddy";
+import { siteOrigins } from "./fingerprint";
 import { renamedTo } from "../../borrowed/rename";
 import { disabledRefusal } from "../../borrowed/lifecycle";
 import type { Host, Part } from "./host";
@@ -502,6 +504,12 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
         throw new Stop("public-empty", `publicDir ${manifest.publicDir} arrived empty: the live site would be wiped; did the build run?`);
       }
       parts.push("public");
+      if (manifest.fingerprint === true) {
+        host.log("-> content fingerprints in public/, as the project's own account");
+        const fingerprinted = await host.fingerprint(slug, staging, siteOrigins(manifest, zone));
+        if (!fingerprinted.ok) throw new Stop("fingerprint-failed", `the fingerprints could not be laid: ${fingerprinted.reason}; nothing served was changed`);
+        host.log(`   ${fingerprinted.files} file(s) renamed after their content`);
+      }
     }
 
     if (application && manifest.install !== undefined) {

@@ -283,6 +283,7 @@ export const REMOTE_HINTS: Readonly<Record<string, string>> = {
   "no-port": "the owner has to free a port by removing a project the machine no longer needs",
   "bundle-refused": "replace symbolic links and special files with the files they point to, or exclude them in sitesolide.json, then deploy again",
   "public-empty": "make the build produce the site in publicDir: an empty folder would wipe the live one",
+  "fingerprint-failed": "nothing served changed: read the reason, fix the public files it names, deploy again; or remove fingerprint from sitesolide.json",
   "portal-not-ready": "the portal has to be deployed first: tell the owner of the machine",
   "service-failed": "read `sitesolide logs --json` to see why the service did not start, fix the code, then deploy again",
   "verify-failed": "a 404 means nothing answers at /: make it answer 200, from the app, which receives / unless the manifest has routes, or from an index.html in publicDir (docs/manifest.md, under start); otherwise read `sitesolide logs --json`; a site declared Restricted that answers anyone must be reported to the owner of the machine at once",

@@ -99,6 +99,11 @@ export type Manifest = {
   /** Where the code lives, when not beside the manifest, see isSourcePath. */
   source?: string;
   publicDir?: string;
+  /**
+   * Content fingerprints in the names of the public files, laid by the
+   * machine's installer: see dashboard/src/installer/fingerprint.ts.
+   */
+  fingerprint?: boolean;
   build?: string;
   install?: string;
   start?: string;
@@ -160,6 +165,7 @@ export const KNOWN_KEYS = [
   "description",
   "source",
   "publicDir",
+  "fingerprint",
   "build",
   "install",
   "start",
@@ -1122,6 +1128,12 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
     if (typeof manifest.publicDir !== "string" || !isInternalPath(manifest.publicDir)) {
       errors.push("publicDir: a path inside the repository, no `..`");
     }
+  }
+
+  if (manifest.fingerprint !== undefined) {
+    // Like lock: its absence is the shape of a site served under the names it was built with.
+    if (manifest.fingerprint !== true) errors.push("fingerprint: true, or absent");
+    else if (manifest.publicDir === undefined) errors.push("fingerprint: the fingerprints are laid in publicDir, which this project does not declare");
   }
 
   if (!isApplication && manifest.publicDir === undefined) {

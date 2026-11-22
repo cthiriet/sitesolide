@@ -11,6 +11,7 @@
 import type { Machine } from "../gatekeeper/machine";
 import type { LoopbackState, SecondBlockState, UnitFacts, UnitStanding } from "../../borrowed/services";
 import type { ExtractOutcome } from "./extract";
+import type { FingerprintOutcome } from "./fingerprint";
 
 export type Execution = { code: number; output: string };
 
@@ -108,6 +109,12 @@ export type Host = {
   extract: (slug: string, deployment: string, staging: string) => Promise<ExtractOutcome>;
   /** Does the staged tree hold at least one file? */
   hasFiles: (staging: string, part: Part) => Promise<boolean>;
+  /**
+   * The content fingerprints laid in the staged `public/`, as the project's
+   * account, the site's `origins` followed in absolute references: see
+   * fingerprint.ts.
+   */
+  fingerprint: (slug: string, staging: string, origins: string[]) => Promise<FingerprintOutcome>;
   /**
    * The manifest's `install`, run as the project's account in the staged
    * `app/`, seen at its final path, with the network the token's scope gives

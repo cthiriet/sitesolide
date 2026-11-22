@@ -60,6 +60,7 @@ import { zoneNamesScript } from "../../borrowed/zone-names";
 import { INSTALL_MARKER, INSTALL_MARKER_MAX_MS, installMarkerText, unreachableResolvers } from "../../borrowed/egress";
 import { BUNDLE_NAME, DEPLOYMENT_ID_SHAPE, MAX_BUNDLE_BYTES } from "../control/protocol";
 import type { ExtractOutcome } from "./extract";
+import type { FingerprintOutcome } from "./fingerprint";
 import type { Execution, Host, InstallNetwork, Standing } from "./host";
 
 /**
@@ -687,6 +688,40 @@ export function createHost(config: HostConfig): Host {
         // Past MAX_TREE_ENTRIES, or a name gone meanwhile: what was found stands.
       }
       return found;
+    },
+
+    async fingerprint(slug, staging, origins) {
+      const folder = join(staging, "public");
+      // The project's account renames there: a link would send it elsewhere,
+      // the extraction never lays one and this refuses one all the same.
+      if (!isPlainDirectory(folder)) return { ok: false, reason: "the staged public/ is not a plain directory" };
+      // The project's account owns public/ and what the extraction wrote in
+      // it, which is all it renames and rewrites; the staging directory
+      // itself stays root's, so that the names `app` and `public` are never
+      // its to swap for a link before `place` moves them.
+      const ran = await config.commands.asProject({
+        slug,
+        purpose: "fingerprint",
+        command: [...config.extractor, "--fingerprint", folder],
+        stdin: new TextEncoder().encode(JSON.stringify({ origins })),
+        binds: [{ source: staging, target: staging }],
+        workingDirectory: null,
+        network: "none",
+        timeoutS: 300,
+        memory: "256M",
+      });
+      const last = ran.output.trim().split("\n").filter((line) => line.startsWith("{")).pop();
+      let outcome: FingerprintOutcome | null = null;
+      try {
+        outcome = last === undefined ? null : (JSON.parse(last) as FingerprintOutcome);
+      } catch {
+        outcome = null;
+      }
+      if (outcome === null || typeof outcome.ok !== "boolean") {
+        return { ok: false, reason: `the fingerprinting gave no verdict (exit ${ran.code}): the owner must read journalctl -u sitesolide-installer@${slug}` };
+      }
+      if (outcome.ok && ran.code !== 0) return { ok: false, reason: `the fingerprinting exited ${ran.code}` };
+      return outcome;
     },
 
     async install(slug, staging, command, network: InstallNetwork) {

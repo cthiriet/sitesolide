@@ -1117,9 +1117,11 @@ async function deploy(rawProject: Project, config: Config, executor: Executor, r
   const paths = projectPaths(slug);
   const services = servicesOf(rawProject.manifest);
   // validate() already refuses a store to either (STORELESS_SLUGS in bin/cli/manifest.ts).
-  if (!isApp(rawProject.manifest) || services.length !== 1 || isProtected(rawProject.manifest) || rawProject.manifest.lock === true) {
+  // The fingerprints are laid by the installer alone: over SSH they would be
+  // skipped in silence, the site served under names it never asked for.
+  if (!isApp(rawProject.manifest) || services.length !== 1 || isProtected(rawProject.manifest) || rawProject.manifest.lock === true || rawProject.manifest.fingerprint === true) {
     die(`${slug} is not shaped as a platform component: over SSH, deploy lays the dashboard and the portal alone`, [
-      "one service with a port and no door, as dashboard/sitesolide.json and portal/sitesolide.json",
+      "one service with a port, no door and no fingerprint, as dashboard/sitesolide.json and portal/sitesolide.json",
       "every other project deploys through the dashboard's API: sitesolide login --url https://dashboard.<zone>",
       "nothing was read on the server nor sent",
     ]);

@@ -121,7 +121,8 @@
 	# A name that carries a content fingerprint, styles.4f3a9c2b.css, designates
 	# one single content forever: freezing it for a year cannot go stale, and a
 	# modified file arrives all the same since it changes name.
-	# A site's own build may fingerprint its assets this way, at deploy time.
+	# The installer names them so for a manifest with "fingerprint": true
+	# (docs/manifest.md), and a site's own build may as well.
 	#
 	# The rule targets the PATTERN and not the extension, because this block is
 	# imported by every site: one that does not fingerprint its files keeps the

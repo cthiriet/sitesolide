@@ -8,7 +8,8 @@
  * The same file serves the extraction: `installer.js --extract <directory>`,
  * which the installer starts as the project's account, reads the archive on its
  * standard input. One file to build and install, and the code that reads an
- * archive is the code the tests ran.
+ * archive is the code the tests ran. `installer.js --fingerprint <directory>`
+ * likewise lays the content fingerprints a manifest asks for (fingerprint.ts).
  *
  * `installer.js --features` prints what this build does that an older one did
  * not, which keeps it in the bundle: a machine is searched for it before it
@@ -26,6 +27,7 @@ import { createMachine, type Systemctl } from "../gatekeeper/real";
 import { readBounded, writeAtomically } from "../secrets/system";
 import { INSTALLER_RUN_FOLDER, MAX_ENTRIES, MAX_EXTRACTED_BYTES, MAX_LOG_LINE, MAX_LOG_LINES, MAX_PATH_BYTES, type InstallerResult, type InstallRequest } from "../control/protocol";
 import { extract } from "./extract";
+import { fingerprintMain } from "./fingerprint";
 import { readLaunch, readRequest } from "./instance";
 import { runPipeline, type Outcome } from "./pipeline";
 import { createHost, realCommands, type Commands } from "./real";
@@ -151,6 +153,7 @@ export function pruneResults(folder: string, now: number): number {
 export async function main(argv: string[], env: Environment, overrides: { commands?: Commands; systemctl?: Systemctl } = {}): Promise<number> {
   const { commands } = overrides;
   if (argv[0] === "--extract") return extractMain(argv[1], Bun.stdin.stream());
+  if (argv[0] === "--fingerprint") return fingerprintMain(argv[1], Bun.stdin.stream());
   if (argv[0] === "--features" && argv.length === 1) {
     console.log(BIND_LINES_FEATURE);
     return 0;

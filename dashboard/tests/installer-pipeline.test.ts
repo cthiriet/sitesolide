@@ -123,6 +123,33 @@ describe("a new project, private by default", () => {
     expect(existsSync(join(bench.blocks, "shop.caddy"))).toBe(false);
   });
 
+  test("fingerprint: the public files renamed after their content as the project's account, the pages following", async () => {
+    const bench = createBench();
+    stageBundle(bench, [file("public/index.html", `<link href="/styles.css"><meta content="https://shop.${ZONE}/share.png">`), file("public/styles.css", "a{}"), file("public/share.png", "PNG")]);
+    const outcome = await run(bench, request({ slug: "shop", publicDir: "public", fingerprint: true }, PUBLIC));
+    expect(outcome.ok).toBe(true);
+    const served = readdirSync(join(bench.sites, "shop", "public")).sort();
+    expect(served).toHaveLength(3);
+    expect(served[0]).toBe("index.html");
+    const html = readFileSync(join(bench.sites, "shop", "public", "index.html"), "utf8");
+    const sheet = served.find((name) => name.endsWith(".css"))!;
+    const image = served.find((name) => name.endsWith(".png"))!;
+    expect(sheet).toMatch(/^styles\.[0-9a-f]{8}\.css$/);
+    expect(html).toContain(`href="/${sheet}"`);
+    expect(html).toContain(`https://shop.${ZONE}/${image}`);
+    expect(order(bench, "as shop extract", "as shop fingerprint")).toBe(true);
+    expect(order(bench, "as shop fingerprint", "log -> public, put in place")).toBe(true);
+    expect(deposited(bench).fingerprint).toBe(true);
+  });
+
+  test("without fingerprint, the public files keep the names they were sent with", async () => {
+    const bench = createBench();
+    stageBundle(bench, [file("public/index.html", `<link href="/styles.css">`), file("public/styles.css", "a{}")]);
+    expect((await run(bench, request({ slug: "shop", publicDir: "public" }, PUBLIC))).ok).toBe(true);
+    expect(readdirSync(join(bench.sites, "shop", "public")).sort()).toEqual(["index.html", "styles.css"]);
+    expect(bench.events).not.toContain("as shop fingerprint");
+  });
+
   test("one service with a backup command reaches its own port: the loopback's set names it", async () => {
     const bench = createBench();
     stageBundle(bench, APP_FILES);
@@ -228,6 +255,17 @@ describe("refusals, before anything served changes", () => {
     expect(outcome).toMatchObject({ ok: false, code: "bundle-refused" });
     expect(outcome.ok === false && outcome.message).toContain("symbolic link");
     expect(existsSync(join(bench.sites, "shop", "sitesolide.json"))).toBe(false);
+  });
+
+  test("fingerprints that could not be laid: nothing served changes", async () => {
+    const bench = createBench();
+    deposit(bench, { slug: "shop", publicDir: "public" });
+    writeFileSync(join(bench.sites, "shop", "public", "index.html"), "before");
+    stageBundle(bench, [file("public/index.html", "after")]);
+    const host = { ...hostOf(bench), fingerprint: async () => ({ ok: false as const, reason: "a file vanished" }) };
+    const outcome = await runPipeline(host, asJudged(bench, request({ slug: "shop", publicDir: "public", fingerprint: true }, PUBLIC)), { zone: ZONE, runFolder: bench.run });
+    expect(outcome).toMatchObject({ ok: false, code: "fingerprint-failed" });
+    expect(readFileSync(join(bench.sites, "shop", "public", "index.html"), "utf8")).toBe("before");
   });
 
   test("a public directory that arrives empty would wipe the site", async () => {

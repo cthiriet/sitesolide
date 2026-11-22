@@ -923,10 +923,10 @@ function resourceLines(service: ServiceView): string[] {
 /** One program run as the project's account, in a transient unit. */
 export type ProjectRun = {
   slug: string;
-  purpose: "extract" | "install";
+  purpose: "extract" | "fingerprint" | "install";
   /** Fixed paths only: nothing a manifest or an archive wrote ever goes into the arguments. */
   command: string[];
-  /** Its standard input: the archive's descriptor, the install command's text, or none. */
+  /** Its standard input: the archive's descriptor, the install command's text, the site's origins, or none. */
   stdin: number | Uint8Array | null;
   /** The only directories of /srv it sees: `source` mounted at `target`, writable. */
   binds: { source: string; target: string }[];

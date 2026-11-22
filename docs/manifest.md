@@ -139,6 +139,42 @@ never by reading `..` off its text: `a/b/c/d/up/../../../../etc` stays inside
 as text, and climbs out through `up -> ../../../..`. A loop lands nowhere,
 and is refused as well. A link that stays inside the folder travels as it
 is. A token's deployment carries no link at all.
+
+### `fingerprint`
+
+`true` puts a content fingerprint in the name of each public file, so that
+browsers can keep it for a year and still get a new version the moment it
+changes. `styles.css` goes out as `styles.4f3a9c2b.css`, `logo.png` as
+`logo.1d07e5a3.png`, and every page, stylesheet and script that cites them is
+rewritten to follow. Absent, files keep the names your build gave them.
+
+```json
+{ "slug": "blog", "build": "bun run build", "publicDir": "public", "fingerprint": true }
+```
+
+The machine's installer does it, on the files it received and before any of
+them is served: your repository and your workstation keep plain names, and
+there is nothing to add to the build. Why it matters is the cache: a page is
+revalidated on every visit, a fingerprinted name is kept a year (Caddy's
+`@fingerprinted`), and without fingerprints a stylesheet costs a round trip
+per visit while an image replaced under the same name stays stale in the
+browsers that already had it.
+
+What it renames: `.css`, `.js`, `.mjs`, and images and fonts (`.jpg`,
+`.jpeg`, `.png`, `.webp`, `.avif`, `.svg`, `.ico`, `.gif`, `.woff`,
+`.woff2`). HTML keeps its name, since that is the address visitors reach.
+A name that already carries eight hexadecimal digits before its extension is
+left alone.
+
+What it rewrites: references written from the site's root, `/styles.css`,
+in quotes, `url(...)` or a `srcset`, and the same references written
+absolute behind the site's preview address or its domain and aliases
+(`https://example.com/share.png` in an Open Graph tag). A relative
+reference, `styles.css` without its slash, and a name built by a script at
+run time are not seen: write them from the root. It needs `publicDir`, and
+deployments through the API: the platform's own components, deployed over
+SSH, refuse it.
+
 ### `build`
 
 A command run on your workstation before anything is sent. Typically

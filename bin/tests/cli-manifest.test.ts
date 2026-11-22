@@ -87,6 +87,22 @@ describe("declared paths", () => {
   });
 });
 
+describe("fingerprint", () => {
+  test("true with a publicDir, for a static site as for an app", () => {
+    expect(validate({ ...STATIC, fingerprint: true })).toEqual([]);
+    expect(validate({ ...APP, publicDir: "public", fingerprint: true })).toEqual([]);
+  });
+
+  test("anything but true is refused, false included: its absence already says it", () => {
+    expect(validate({ ...STATIC, fingerprint: false })).toContain("fingerprint: true, or absent");
+    expect(validate({ ...STATIC, fingerprint: "yes" } as unknown as Manifest)).toContain("fingerprint: true, or absent");
+  });
+
+  test("without publicDir there is nothing to fingerprint", () => {
+    expect(validate({ ...APP, fingerprint: true })).toContainEqual(expect.stringContaining("fingerprint: the fingerprints are laid in publicDir"));
+  });
+});
+
 describe("validation", () => {
   test("a minimal manifest passes", () => {
     expect(validate(STATIC)).toEqual([]);
