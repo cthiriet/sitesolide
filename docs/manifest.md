@@ -175,6 +175,7 @@ elsewhere; anything platform-independent belongs in `build`.
 
 It runs in `app/` as the project's own account, `site-<slug>`, in a transient
 unit with the walls of its service: none of the machine's ports to listen on,
+its system calls and no other, the processes of other accounts hidden,
 nothing of `/srv` but `app/`, nothing of `/etc/sitesolide`, a throwaway
 `HOME`, 1G of memory and fifteen minutes at most. That holds for a deployment
 over SSH as for one through a token.

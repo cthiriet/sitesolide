@@ -1129,7 +1129,16 @@ export function systemdRunArguments(run: ProjectRun, systemdRun = "/usr/bin/syst
     "ProtectControlGroups=yes",
     "RestrictNamespaces=yes",
     "RestrictSUIDSGID=yes",
+    "RestrictRealtime=yes",
     "LockPersonality=yes",
+    // An `install` is the project's code as much as its `start` is, and so
+    // is a package's own script: the service's system calls and no other
+    // (syscallLines), and the processes of other accounts hidden, or what
+    // the unit refuses its service would simply run fifteen minutes earlier.
+    "ProtectProc=invisible",
+    "SystemCallArchitectures=native",
+    "SystemCallFilter=@system-service",
+    "SystemCallErrorNumber=EPERM",
     "UMask=0022",
     // The generated unit's own pattern for its data folder: /srv emptied, the
     // directory bound back in, and declared writable for ProtectSystem=strict.

@@ -182,7 +182,17 @@ export function confinement(job: Job): string[] {
     ...(download
       ? ["DynamicUser=yes", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6"]
       : job.loopback === true
-        ? ["IPAddressDeny=any", "IPAddressAllow=localhost", ...DENIED_BINDS.map((ports) => `SocketBindDeny=${ports}`), UNDECLARED_BIND_LINE]
+        ? [
+            "IPAddressDeny=any",
+            "IPAddressAllow=localhost",
+            ...DENIED_BINDS.map((ports) => `SocketBindDeny=${ports}`),
+            UNDECLARED_BIND_LINE,
+            // A backup command is the project's own program: the system
+            // calls of its service and no other (syscallLines, bin/cli/unit.ts).
+            "SystemCallArchitectures=native",
+            "SystemCallFilter=@system-service",
+            "SystemCallErrorNumber=EPERM",
+          ]
         : ["IPAddressDeny=any"]),
     "IOSchedulingClass=idle",
     `RuntimeMaxSec=${Math.max(1, Math.ceil(job.timeoutMs / 1000))}`,
