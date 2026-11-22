@@ -72,6 +72,9 @@ function refuse(text: string, status: number): Response {
 /** How long a site's sign-in failures are kept once nobody fails there any more. */
 export const QUIET_PERIOD_MS = 24 * 60 * 60 * 1000;
 
+/** How many clients' failures the portal remembers at once. */
+export const ATTEMPTS_KEPT = 10_000;
+
 export function createRoutes(options: Options, clock: () => number = Date.now): Routes {
   /**
    * The rate limiting, in memory, per site and per client within it
@@ -89,6 +92,7 @@ export function createRoutes(options: Options, clock: () => number = Date.now): 
    * whose wait is over are forgotten.
    */
   const attempts = new Map<string, { failures: number; lastAt: number }>();
+  let sweptAt = 0;
 
   /**
    * One argon2id verification at a time, all hosts together: each one reserves
@@ -274,7 +278,18 @@ export function createRoutes(options: Options, clock: () => number = Date.now): 
       }
 
       if (!ok) {
-        if (attempts.size >= 10_000) for (const [key, one] of attempts) if (now - one.lastAt >= QUIET_PERIOD_MS || remainingWait(one.failures, one.lastAt, now) === 0) attempts.delete(key);
+        // The counters are bounded, and so is the work of bounding them: a
+        // full table is swept of what no longer waits once a minute at most,
+        // and between two sweeps the oldest counter leaves for the new one.
+        // Without either, addresses enough to keep it full made every
+        // failure walk the whole table, which only grew.
+        if (attempts.size >= ATTEMPTS_KEPT && !attempts.has(counter)) {
+          if (now - sweptAt >= 60_000) {
+            sweptAt = now;
+            for (const [key, one] of attempts) if (now - one.lastAt >= QUIET_PERIOD_MS || remainingWait(one.failures, one.lastAt, now) === 0) attempts.delete(key);
+          }
+          if (attempts.size >= ATTEMPTS_KEPT) attempts.delete(attempts.keys().next().value!);
+        }
         attempts.set(counter, { failures: record.failures + 1, lastAt: now });
         // The rate limiting above bounds these writes: a stranger hammering
         // one site writes a row per attempt it is allowed, not per request.

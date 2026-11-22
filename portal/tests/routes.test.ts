@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { PasswordGrant } from "../src/access";
 import { DATA_DIR } from "../src/config";
 import { deriveKey, issueToken, guestHash } from "../src/gate";
-import { actorOf, createRoutes, type Options } from "../src/routes";
+import { actorOf, ATTEMPTS_KEPT, createRoutes, type Options } from "../src/routes";
 import { accessFolder, grant, projection, site } from "./access-file";
 import { memoryAudit } from "./memory";
 
@@ -400,6 +400,16 @@ describe("a password access", () => {
     expect((await r.signIn(signIn({ motdepasse: ACCESS_PASSWORD }))).status).toBe(303);
     expect((await r.signIn(signIn({ motdepasse: "wrong" }))).status).toBe(401);
     expect((await r.signIn(signIn({ motdepasse: PASSWORD }))).status).toBe(429);
+  });
+
+  test("the failure counters stay bounded, and a client made to wait still waits once the table has filled", async () => {
+    const r = routes({ verifyPassword: async () => false });
+    const from = (address: string) => signIn({ motdepasse: "wrong" }, { "X-Forwarded-For": address });
+    for (let i = 0; i < 5; i++) expect((await r.signIn(from("198.51.100.7"))).status).toBe(i < 4 ? 401 : 429);
+    // More clients than the table keeps, one failure each: the sweep takes
+    // out those with nothing to wait for, and keeps the one that has.
+    for (let i = 0; i < ATTEMPTS_KEPT + 50; i++) expect((await r.signIn(from(`10.${i >> 16}.${(i >> 8) & 255}.${i & 255}`))).status).toBe(401);
+    expect((await r.signIn(from("198.51.100.7"))).status).toBe(429);
   });
 
   test("a site's failures are forgotten after a quiet day: a burst long past does not slow every later typo", async () => {
