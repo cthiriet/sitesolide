@@ -43,7 +43,7 @@
  * instance runs: see the Production section of CLAUDE.md.
  *
  * THE DNS CREDENTIALS, Cloudflare's token, come from CLOUDFLARE_API_TOKEN,
- * from standard input with --cloudflare-token-stdin, from the wizard, or from
+ * from standard input with --cloudflare-token-stdin, or from
  * a prompt that does not echo. They are asked for only when a step needs
  * them, and they are never printed, never an argument of any command, never
  * in a URL nor an error: they reach the API in a header, and the machine
@@ -70,8 +70,7 @@ import { generatePassword } from "../../dashboard/src/password";
 import { canonicalAddress, describePlan, manualRecords, tunnelManualRecords } from "./cloudflare";
 import { DnsError, ensureTunnelRecords, ensureZoneRecords, type DnsEntry, type ZoneApi } from "./dns/dns";
 import { DNS_CHOICES, dnsEntry, dnsVariables, MANUAL, shownDns } from "./dns/registry";
-import { fieldsToAsk, fromEnvironment, isFailure, missingFields, parseStdinCredentials, scrubSecrets, secretValues } from "./machine";
-import { ProviderError, type Credentials, type Fetch } from "../../clouds/src/provider";
+import { fieldsToAsk, fromEnvironment, isFailure, missingFields, parseStdinCredentials, ProviderError, scrubSecrets, secretValues, type Credentials, type Fetch } from "./credentials";
 import { CADDY_RESTART, caddyRestartScript, policyPending, tlsZoneCheck, tlsZoneContent, tlsZoneRun, TLS_ZONE_FILE, TLS_ZONE_RESTARTED } from "./tls";
 import { ACME_STAGING, composeConfig, CONFIG_DIR_VARIABLE, expandHome, privateFolder, writeConfig, type Config } from "./config";
 import {
@@ -767,7 +766,7 @@ export type SetupDependencies = {
   /** Where Cloudflare's API is reached: the environment its address variable is read from, and the fetch. */
   dnsApi: { environment: Record<string, string | undefined>; fetcher?: Fetch };
   /**
-   * The DNS credentials, scoped to the zone: from the wizard, the
+   * The DNS credentials, scoped to the zone: from the
    * environment or standard input, and from a prompt only when `ask`. Null
    * when they are not at hand.
    */
@@ -2365,17 +2364,10 @@ export async function setupCommand(arguments_: readonly string[]): Promise<numbe
   return setupFromWorkstation(parsed);
 }
 
-/**
- * What the setup wizard (bin/cli/wizard.ts) hands setup besides its options:
- * the DNS credentials typed at its prompts, which never reach the
- * environment the scripts inherit, and the output it draws with.
- */
-export type SetupExtras = { dnsCredentials?: Credentials; output?: SetupOutput };
-
 /** Setup with this workstation's ssh, kit, resolver and Cloudflare: the exit code. */
-export async function setupFromWorkstation(options: SetupOptions, extras: SetupExtras = {}): Promise<number> {
+export async function setupFromWorkstation(options: SetupOptions): Promise<number> {
   const json = options.json;
-  const output = extras.output ?? setupOutput(json);
+  const output = setupOutput(json);
   if (options.configDir !== null) process.env[CONFIG_DIR_VARIABLE] = resolve(options.configDir.replace(/^~(?=\/|$)/, homedir()));
 
   // Read at once when it is piped: the scripts launched later inherit this
@@ -2393,9 +2385,6 @@ export async function setupFromWorkstation(options: SetupOptions, extras: SetupE
     sameMachine,
     dnsApi: { environment },
     dnsCredentials: async (entry, ask) => {
-      // Typed at the wizard, after it checked them against the zone: they
-      // win over the environment's, which the wizard may have found refused.
-      if (extras.dnsCredentials !== undefined) return extras.dnsCredentials;
       // Piped on purpose, they win over whatever the environment holds,
       // an account-wide CLOUDFLARE_API_TOKEN that wrangler reads above all.
       if (piped !== null && piped !== "") {

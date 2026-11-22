@@ -222,9 +222,7 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
  * `share` reports by code, over the
  * owner's SSH too: bin/tests/cli-hints.test.ts fails on a code of
  * bin/cli/access.ts this table lacks, and on one of bin/cli/remote.ts, whose
- * `secrets` and `restart` add their own. So does `machine`, which talks to a cloud provider's API rather
- * than to the dashboard: bin/tests/cli-machine.test.ts fails on a code of
- * bin/cli/machine.ts or of FAILURE_CODES (clouds/src/provider.ts) this table lacks.
+ * `secrets` and `restart` add their own.
  */
 export const REMOTE_HINTS: Readonly<Record<string, string>> = {
   // --- refused before a request leaves
@@ -296,50 +294,9 @@ export const REMOTE_HINTS: Readonly<Record<string, string>> = {
   "service-failed": "read `sitesolide logs --json` to see why the service did not start, fix the code, then deploy again",
   "verify-failed": "a 404 means nothing answers at /: make it answer 200, from the app, which receives / unless the manifest has routes, or from an index.html in publicDir (docs/manifest.md, under start); otherwise read `sitesolide logs --json`; a site declared Restricted that answers anyone must be reported to the owner of the machine at once",
   "machine-unreadable": "the machine could not be read, nothing was changed: deploy again in a minute, then tell the owner of the machine if it persists",
-  // --- `machine`: a VM ordered from a cloud provider's API, see bin/cli/machine.ts
-  "machine-usage": "run one of the commands `details` lists: sitesolide machine create, list, destroy or firewall, each with --provider",
-  "ssh-access": "say who reaches port 22 with one of --ssh-from <networks>, --ssh-closed or --ssh-public, networks without host bits; never --ssh-public unless the owner asks for ssh open to all",
-  "ssh-unproven": "nothing was changed: the owner first reaches the machine by the path that stays open, the configuration's server set to its tailnet name or address, then runs the same command again; never open port 22 to all to get past this",
-  "machine-option": "run the command again without that option, with the options `details` lists; a credential is never an option, only an environment variable, the provider's own CLI signed in, or --token-stdin",
-  "unknown-provider": "pass --provider with one of the names `details` lists; `sitesolide machine providers` says which have credentials on this workstation",
-  "machine-name": "name the machine with lowercase letters, digits and dashes, 63 characters at most, starting and ending with a letter or a digit",
+  // --- a DNS provider's credentials, see bin/cli/credentials.ts
   "no-provider-token": "the owner creates credentials as `details` says, then sets the variables the message names, signs in with the provider's own CLI, or pipes them to --token-stdin; never put a credential in a command line, a file of the repository or a message, and never guess or borrow one",
   "provider-endpoint": "unset the SITESOLIDE_<PROVIDER>_API variable the message names: it only serves tests, and credentials only leave over https, or over http to the loopback",
-  "no-ssh-key": "pass --ssh-key with the path of a public key, the .pub file; if this workstation has none, its owner creates one with ssh-keygen -t ed25519; never pass a private key",
-  "invalid-server-type": "pick one of the types `details` lists, sold at that location, and pass it with --type; the cheapest come first",
-  "invalid-location": "pick one of the locations `details` lists and pass it with --location",
-  "type-unavailable": "the provider would not sell that type there right now: run the same command with one of the types `details` lists as --type, or with another --location; `details` also says what this run had created, deleted again or left for the next run to reuse",
-  "machine-exists": "pick another --name: a machine of that name exists in the account and sitesolide did not create it; never delete or rename it to make room",
-  "firewall-taken": "pick another --name: a firewall of that name exists and sitesolide did not create it; never delete or rename it to make room",
-  "machine-not-found": "check the name with `sitesolide machine list --provider <provider>`: nothing was destroyed",
-  "machine-not-managed": "sitesolide only destroys the machines it created: if this one has to go, its owner deletes it from the provider's console",
-  "confirm-mismatch": "pass --confirm with the machine's exact name, and only if the owner asked for this machine to be destroyed: every site it serves goes with it",
-  "needs-confirm": "re-run with --confirm <name>, and only if the owner asked for this machine to be destroyed: its disk and the provider's backups of it go for good",
-  "machine-timeout": "the provider is still working on it: run the same command again in a few minutes, it picks the machine up where it stands; `sitesolide machine list --provider <provider>` shows its status",
-  "machine-off": "the machine exists but is powered off: its owner powers it on from the provider's console, then runs the same command again",
-  "ssh-timeout": "the machine runs but port 22 did not answer yet: run the same create command again in a minute, it resumes at this wait; if it persists, look at the machine's console at the provider",
-  "host-key-changed": "the address belonged to another machine before: if this machine was just created, remove the old key with the ssh-keygen -R command `details` gives, then run the same command again; if not, stop and tell the owner, something else answers there",
-  "login-timeout": "port 22 answers but the machine did not let its account in with the key: check that the key is loaded (ssh-add -l lists it) or has no passphrase, then run the same create command again, which resumes at this wait; a host key warning means the address was someone else's before: remove its line from ~/.ssh/known_hosts",
-  "action-failed": "the provider says why in `message`: fix what it names, or run the same command again if it says to retry; the provider's console shows the project as it stands",
-  "provider-unauthenticated": "the provider refused the credentials: the owner makes new ones as the provider's page in docs/providers/ says, then sets their variables or pipes them to --token-stdin; never guess or borrow credentials",
-  "provider-forbidden": "the credentials may read but not change, or lack a permission the message names: the owner grants it as the provider's page in docs/providers/ says, then runs the same command again",
-  "provider-limit": "the provider's account reached one of its limits or quotas: its owner removes what it no longer needs, or asks the provider to raise the limit",
-  "provider-name-taken": "a resource of that name already exists at the provider: pick another --name, or run `sitesolide machine list --provider <provider>` to see the machines sitesolide created",
-  "provider-busy": "the resource was busy or changed during the request: run the same command again in a minute",
-  "provider-unavailable": "the provider cannot do it at that location right now: pick another --type or --location, or run the same command again later",
-  "provider-invalid": "the provider refused the request: fix what `message` and `details` name, then run the same command again",
-  "provider-rate-limited": "wait the seconds `details` names, then run the same command once; never retry in a loop",
-  "provider-failure": "the provider failed on its side: run the same command again in a few minutes, it resumes where it stopped; the provider's status page says whether it is down",
-  "provider-unreachable": "the provider's API did not answer: check this workstation's network, then run the same command again",
-  "provider-unreadable": "the address answered with something that is not the provider's API: unset the SITESOLIDE_<PROVIDER>_API variable, which only serves tests",
-  "provider-not-found": "a resource disappeared during the run: run `sitesolide machine list --provider <provider>`, then the same command again",
-  "no-default-vpc": "the region has no default VPC, or it has no default subnet: the owner creates them in the AWS console (VPC, Your VPCs, Actions, Create default VPC), then runs the same command again, or picks another --location; never create network resources in the account yourself",
-  "no-default-network": "the project or region has no default network for the machine: its owner creates one as `details` says, or picks another --location or project, then runs the same command again; never create or change a network yourself",
-  "provider-unsupported": "the provider cannot do what the command asked of it, said in the message: nothing was created; run the command without that option or pick another --provider, never work around it by hand",
-  "provider-api-disabled": "the provider's API is not enabled for the account or project the message names: its owner enables it as `details` says, waits a few minutes, then runs the same command again; never enable it with other credentials",
-  "invalid-image": "pass --image debian-13, the default, or an image of that location with the type's architecture; sitesolide setup is only verified on Debian 13",
-  "machine-ambiguous": "several machines sitesolide created carry that name: nothing was changed; the owner removes the extra one from the provider's console; never pick one yourself",
-  "machine-unexpected": "an unexpected failure: run the same command again; if it persists, report it with the message; never work around it by changing the provider's project by hand",
 };
 
 /** The hint of a refusal through the API: its code's, or what its message says. */

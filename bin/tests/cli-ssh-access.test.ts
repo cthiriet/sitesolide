@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeSsh, firewallCheck, firewallRun, proveAccessPath, sshCheck, sshdContent, sshdSettings, sshDisarm, sshRun, type HardenContext } from "../cli/harden";
 import { hintFor, DEFAULT_HINT, REMOTE_HINTS } from "../cli/hints";
-import { inboundFor, machine, providerSshProblem, type MachineDependencies, type ProviderSsh } from "../cli/machine";
 import { eventOutput, type Output } from "../cli/remote";
 import type { OutputEvent } from "../cli/output";
 import { chooseAccess, parseSetupArguments, pinHostKey, REFUSALS, runSetup, type SetupOptions } from "../cli/setup";
@@ -27,8 +26,6 @@ import { AUTH_KEY_VARIABLE, tailscaleCheck, tailscaleRun } from "../cli/tailscal
 import { scriptLabels } from "../cli/steps";
 import { withoutToken } from "../cli/setup";
 import { composeConfig } from "../cli/config";
-import { createFakeHetzner, FAKE_TOKEN, type FakeHetzner } from "../../clouds/fakes/hetzner";
-import { WEB_SERVER, type Machine as CloudMachine } from "../../clouds/src/provider";
 import { startCloudflareMock, type CloudflareMock } from "./cloudflare-mock";
 import { bench, EMAIL, HOST, printed, TOKEN, ZONE, type Bench } from "./setup-fakes";
 
@@ -471,112 +468,3 @@ describe("setup --host-key", () => {
 
 /** Generated for these tests with ssh-keygen; the private half was deleted at once. */
 const ED25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICezpiOyiQWMYqOeL4S4OgE0T7Fq2bLHWUJ1afO4cczN ada@workstation.test-zone.invalid";
-
-describe("sitesolide machine and ssh", () => {
-  let fake: FakeHetzner;
-  let listener: Bun.TCPSocketListener<undefined>;
-  let home: string;
-  beforeAll(() => {
-    fake = createFakeHetzner();
-    listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {}, open() {} } });
-    home = mkdtempSync(join(tmpdir(), "machine-ssh-home-"));
-    mkdirSync(join(home, ".ssh"));
-    writeFileSync(join(home, ".ssh", "id_ed25519.pub"), `${ED25519}\n`);
-  });
-  afterAll(() => {
-    fake.stop();
-    listener.stop(true);
-    rmSync(home, { recursive: true, force: true });
-  });
-
-  async function run(arguments_: string[], extra: Partial<MachineDependencies> = {}) {
-    const lines: string[] = [];
-    let now = Date.parse("2026-10-05T10:00:00Z");
-    const code = await machine(["machine", ...arguments_, "--json"], {
-      environment: { HCLOUD_TOKEN: FAKE_TOKEN, SITESOLIDE_HETZNER_API: fake.url },
-      home,
-      workstation: {
-        environment: {},
-        run: async (argv) => {
-          if (argv[0] === "ssh-add" || argv[0] === "ssh-keygen") return { code: 0, stdout: `${ED25519}\n`, stderr: "" };
-          return { code: 127, stdout: "", stderr: "not installed" };
-        },
-        readFile: () => null,
-      },
-      output: eventOutput((line) => lines.push(line)) as Output,
-      clock: { now: () => now, sleep: async (ms) => void (now += ms) },
-      sshTarget: () => ({ hostname: "127.0.0.1", port: listener.port }),
-      knownFingerprints: async () => [],
-      interactive: false,
-      ...extra,
-    });
-    const events = lines.map((line) => JSON.parse(line) as OutputEvent);
-    return { code, events, last: events.at(-1)! as unknown as Record<string, unknown> };
-  }
-
-  const sshRule = () => fake.firewalls[0]!.rules.find((rule) => (rule as { port?: string }).port === "22") as { source_ips: string[] } | undefined;
-
-  test("the web server's rules, ssh's sources replaced or left out", () => {
-    expect(inboundFor({ kind: "public" })).toEqual([...WEB_SERVER]);
-    expect(inboundFor({ kind: "closed" }).map((rule) => rule.port ?? "icmp")).toEqual([80, 443, "icmp"]);
-    expect(inboundFor({ kind: "from", networks: ["203.0.113.0/24"] }).find((rule) => rule.port === 22)!.sources).toEqual(["203.0.113.0/24"]);
-  });
-
-  test("create --ssh-from: port 22 open to those networks alone at Hetzner's firewall", async () => {
-    fake.reset();
-    const r = await run(["create", "--provider", "hetzner", "--name", "web", "--ssh-from", "198.51.100.0/24"]);
-    expect(r.last).toMatchObject({ type: "result" });
-    expect(r.code).toBe(0);
-    expect(sshRule()!.source_ips).toEqual(["198.51.100.0/24"]);
-  });
-
-  test("create --ssh-from at a provider whose firewall takes only the web server's rules: refused, nothing ordered", async () => {
-    const r = await run(["create", "--provider", "linode", "--name", "web", "--ssh-from", "198.51.100.0/24"], { environment: { LINODE_TOKEN: "x".repeat(64), SITESOLIDE_LINODE_API: "http://127.0.0.1:9" } });
-    expect(r.code).toBe(1);
-  });
-
-  const machineOf = (): CloudMachine => ({ ...(fake.servers[0] as unknown as CloudMachine), ipv4: fake.servers[0]!.ipv4, ipv6: null });
-
-  test("narrowing is refused unless the configured server reaches the machine without what is closed", () => {
-    const at = machineOf();
-    const on = (connection: typeof TAILNET, addresses: string[]) => ({ server: "deploy@web-tailnet", connection: { ...connection, addresses } });
-    const closed: ProviderSsh = { kind: "closed" };
-    expect(providerSshProblem(closed, at, null)).toContain("no configured server answered");
-    expect(providerSshProblem(closed, at, on(TAILNET, ["100.64.0.7"]))).toContain("is not this machine");
-    expect(providerSshProblem(closed, at, on(TAILNET, [at.ipv4!, "100.64.0.7"]))).toBeNull();
-    expect(providerSshProblem(closed, at, on({ ...PUBLIC, local: at.ipv4! }, [at.ipv4!]))).toContain("would cut it off");
-    expect(providerSshProblem(closed, at, { server: "deploy@web-tailnet", connection: { ...PUBLIC, local: null, addresses: [at.ipv4!] } })).toContain("did not say which of the machine's addresses");
-    expect(providerSshProblem({ kind: "from", networks: ["198.51.100.0/24"] }, at, on({ ...PUBLIC, local: at.ipv4! }, [at.ipv4!]))).toBeNull();
-    expect(providerSshProblem({ kind: "public" }, at, null)).toBeNull();
-  });
-
-  test("firewall --ssh-closed: refused over the public address, done over the tailnet, and --ssh-public reopens it", async () => {
-    fake.reset();
-    expect((await run(["create", "--provider", "hetzner", "--name", "web"])).code).toBe(0);
-    const ipv4 = fake.servers[0]!.ipv4!;
-
-    const refused = await run(["firewall", "web", "--provider", "hetzner", "--ssh-closed"], {
-      configuredConnection: async () => ({ server: `deploy@${ipv4}`, connection: { ...PUBLIC, local: ipv4, addresses: [ipv4] } }),
-    });
-    expect(refused.code).toBe(1);
-    expect(refused.last).toMatchObject({ type: "error", hint: REMOTE_HINTS["ssh-unproven"] });
-    expect(String(refused.last.message)).toStartWith("port 22 left as it is:");
-    expect(sshRule()!.source_ips).toEqual(["0.0.0.0/0", "::/0"]);
-
-    const closed = await run(["firewall", "web", "--provider", "hetzner", "--ssh-closed"], {
-      configuredConnection: async () => ({ server: "deploy@web-tailnet", connection: { ...TAILNET, addresses: [ipv4, TAILNET.local] } }),
-    });
-    expect(closed.code).toBe(0);
-    expect(sshRule()).toBeUndefined();
-    expect(fake.firewalls[0]!.rules.length).toBe(3);
-
-    // The break-glass needs no proof.
-    const reopened = await run(["firewall", "web", "--provider", "hetzner", "--ssh-public"]);
-    expect(reopened.code).toBe(0);
-    expect(sshRule()!.source_ips).toEqual(["0.0.0.0/0", "::/0"]);
-  });
-
-  test("its codes have hints", () => {
-    for (const code of ["ssh-access", "ssh-unproven"]) expect(REMOTE_HINTS[code]).toBeDefined();
-  });
-});

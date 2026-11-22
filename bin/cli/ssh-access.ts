@@ -1,8 +1,9 @@
 /**
  * Who may open an ssh connection to the machine: everyone, by default, or only
  * the networks of `--ssh-from` and the interfaces of `--ssh-interface`
- * (`tailscale0` for a tailnet). The same restriction is written into ufw by
- * setup and upgrade, and into the provider's firewall by `sitesolide machine`.
+ * (`tailscale0` for a tailnet). The restriction is written into ufw by
+ * setup and upgrade; a provider's firewall in front of the machine is its
+ * owner's to narrow, in the provider's console.
  *
  * Since deployments go through a token, ssh only serves the machine's own
  * administration: setup, upgrade, refresh, the owner's commands and the

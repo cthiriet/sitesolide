@@ -18,8 +18,6 @@
  *                                   the project's store of secrets, see bin/cli/store-cli.ts
  *   sitesolide run -- <command>     the workstation's own credentials for it, then run
  *   sitesolide login --url <url>    a token instead of SSH, for an agent or a CI
- *   sitesolide machine create       a VM from a cloud provider's API, see cli/machine.ts
- *   sitesolide setup                alone at a terminal, the wizard: see cli/wizard.ts
  *   sitesolide help, --version      without any configuration
  *
  * The scripts this file runs live in the kit, the repository or what a
@@ -258,8 +256,7 @@ import {
 import { tunnelRecordLines } from "./cli/cloudflare";
 import { shellQuote } from "./cli/harden";
 import { askAddress, VERIFY_RETRY_MS, WARM_UP_MS } from "./cli/verify";
-import { realClock } from "../clouds/src/provider";
-import { machine, readConfiguredConnection, sshLogin } from "./cli/machine";
+import { realClock } from "./cli/credentials";
 import { DNS_CHOICES, dnsEntry, shownDns } from "./cli/dns/registry";
 import { deploysOverSsh, eventOutput, humanOutput, login, promptWithoutEcho, remoteMode, REMOTE_USAGE, runRemote, type BuildContext } from "./cli/remote";
 import { ownerLogin } from "./cli/owner-token";
@@ -3638,9 +3635,6 @@ function usage(zone: string | null): string {
     "     --token-stdin                read the token from standard input",
     "  sitesolide login --owner        the owner's token for every project, minted over SSH into the vault, never shown",
     "     --replace                    a new one even if the vault holds one the dashboard accepts",
-    "  sitesolide machine create|list|destroy|firewall --provider <provider>",
-    "                                  a VM ordered by API, before setup: sitesolide machine lists the options",
-    "  sitesolide machine providers    the clouds it orders from, and which have credentials here",
     "  any command --api               go through the dashboard's API even with a server",
     "  SITESOLIDE_CONFIG_DIR=<dir>     before any command: read that installation's configuration",
     "",
@@ -3766,10 +3760,6 @@ if (import.meta.main) {
   // reads the one in place itself, to refuse one that names another server.
   // See bin/cli/setup.ts.
   if (command === "setup") {
-    // Alone, at a terminal, it asks its questions instead: see bin/cli/wizard.ts.
-    if (arguments_.length === 1 && process.stdin.isTTY === true && process.stdout.isTTY === true) {
-      process.exit(await (await import("./cli/wizard-run")).wizardCommand());
-    }
     process.exit(await (await import("./cli/setup")).setupCommand(arguments_.slice(1)));
   }
 
@@ -3789,14 +3779,6 @@ if (import.meta.main) {
   // `error` with its hint, whichever way the command runs.
   const remoteOutput = jsonOutput ? eventOutput() : humanOutput;
 
-  // `machine` orders the VM the configuration will name: it comes before
-  // there is one to read, and talks to the provider's API; over SSH only for `firewall`, to prove a narrowing safe.
-  // See bin/cli/machine.ts.
-  if (command === "machine") {
-    // `firewall` narrows ssh only once the configured server, reached now, proves it stays reachable.
-    const configured = () => readConfiguredConnection(process.env.SITESOLIDE_SERVER ?? readConfigFile().server ?? null);
-    process.exit(await machine(arguments_, { environment: process.env, output: remoteOutput, login: sshLogin, configuredConnection: configured }));
-  }
   // `login --owner` mints the owner's token over SSH: it reads the configuration, below.
   const ownerLoginAsked = command === "login" && arguments_.includes("--owner");
   if (command === "login" && !ownerLoginAsked) process.exit(await login(arguments_, { environment: process.env, output: remoteOutput }));

@@ -31,7 +31,7 @@
  */
 import { resolveNs } from "node:dns/promises";
 import { describePlan, desiredRecords, planRecords, planTunnelRecords, recordLine, zoneCandidates, type DnsRecord, type RecordAction } from "../cloudflare";
-import type { CredentialField, Credentials, Fetch } from "../../../clouds/src/provider";
+import type { CredentialField, Credentials, Fetch } from "../credentials";
 
 export type { DnsRecord, RecordAction };
 export { describePlan, desiredRecords, planRecords, recordLine, zoneCandidates };

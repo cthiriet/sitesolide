@@ -1,17 +1,14 @@
 {
   "name": "sitesolide-bin",
   "version": "1.0.0",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "test": "bun test tests/",
-    "check": "bun test tests/ && tsc --noEmit"
-  },
   "devDependencies": {
     "@types/bun": "latest",
     "typescript": "^5"
   },
-  "dependencies": {
-    "@clack/prompts": "1.8.1"
-  }
+  "private": true,
+  "scripts": {
+    "test": "bun test tests/",
+    "check": "bun test tests/ && tsc --noEmit"
+  },
+  "type": "module"
 }

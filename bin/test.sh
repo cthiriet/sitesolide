@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 #
 # Runs the tests, the typing and the deprecation check of the platform's
-# services, api/, dashboard/, portal/, monitor/ and egress/, of the
-# cloud providers' package, clouds/, and of
+# services, api/, dashboard/, portal/, monitor/ and egress/, and of
 # every project of the neighbouring repository if there is one.
 #
 #   bin/test.sh
@@ -27,7 +26,7 @@ else
   SITES=()
 fi
 
-for site in "$REPO_ROOT/api" "$REPO_ROOT/clouds" "$REPO_ROOT/dashboard" "$REPO_ROOT/portal" "$REPO_ROOT/monitor" "$REPO_ROOT/egress" ${SITES[@]+"${SITES[@]}"}; do
+for site in "$REPO_ROOT/api" "$REPO_ROOT/dashboard" "$REPO_ROOT/portal" "$REPO_ROOT/monitor" "$REPO_ROOT/egress" ${SITES[@]+"${SITES[@]}"}; do
   [ -f "$site/package.json" ] || continue
   name="$(basename "$site")"
 
@@ -80,8 +79,6 @@ echo "=== tools of the repository"
 # dependencies that let it be read, like every other folder here, and is checked
 # the same way: `bun run check` runs its tests then its typing, and the
 # deprecation check comes after, for the reason given above.
-# Always, not only when node_modules is missing: bin/ has a dependency at run
-# time, the wizard's prompts, and a checkout made before it would lack it.
 (cd "$REPO_ROOT/bin" && bun install --silent --frozen-lockfile)
 if ! (cd "$REPO_ROOT/bin" && bun run check); then
   FAILURES=$((FAILURES + 1))
