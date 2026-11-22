@@ -7,8 +7,8 @@
  * Without this check, it is only seen on the screen of whoever opens the file,
  * and never in integration.
  *
- *   bin/deprecations.ts ../sitesolide-sites/landing
- *   bin/deprecations.ts ../sitesolide-sites/shop
+ *   bin/deprecations.ts ../landing
+ *   bin/deprecations.ts ../shop
  *
  * Exits 1 as soon as a use is found, so that bin/test.sh counts it as a
  * failure, and 2 if the check itself could not run.
