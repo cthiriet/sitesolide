@@ -222,6 +222,16 @@ void the test. They are data, not prose.
 If you find French anywhere else, translate it as you pass, in the same commit
 as the work you came to do.
 
+## Running commands against an installation
+
+- With more than one installation, set `SITESOLIDE_CONFIG_DIR` on every command,
+  `--dry-run` included: it reads the machine over SSH. Read the zone in the
+  command's first output line before going further.
+- Never read what `setup` writes to stderr, nor the output of a `share` to an
+  email: they print passwords. Send stderr to a file nobody opens.
+- A deploy run from a checkout ships the working tree as it is, committed or
+  not. Commit before deploying, and do risky multi-step changes in a worktree.
+
 ## Writing
 
 Commit messages: a short title naming the subject, then a body explaining the
