@@ -301,8 +301,20 @@ describe("a password access", () => {
 
     // Root removed the last passkey: the password opens again.
     held = false;
-    expect((await r.signIn(signIn({ motdepasse: PASSWORD }))).status).toBe(303);
+    const byPassword = await r.signIn(signIn({ motdepasse: PASSWORD }));
+    expect(byPassword.status).toBe(303);
     expect(checked).toBe(1);
+
+    // What the password opened closes with it once a passkey signs in here:
+    // a password taken before the passkey is not admin for the cookie's life.
+    const cookie = cookieOf(byPassword);
+    expect(visit(r, cookie).status).toBe(200);
+    held = true;
+    const closed = visit(r, cookie);
+    expect(closed.status).toBe(401);
+    expect(await closed.text()).toInclude("Sign in with your passkey.");
+    held = false;
+    expect(visit(r, cookie).status).toBe(200);
   });
 
   test("on another site, its password is worth nothing and counts as a failure", async () => {

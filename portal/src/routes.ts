@@ -165,6 +165,12 @@ export function createRoutes(options: Options, clock: () => number = Date.now): 
       } else if (bearer.passkey !== undefined) {
         // The owner, by a passkey: still registered, or this cookie is done.
         if (options.passkeys === undefined || !options.passkeys.known(bearer.passkey)) return door(returnTo, 401, "This passkey is no longer registered.");
+      } else if (options.passkeys?.offered() === true) {
+        // The owner, by the password, from before a passkey signed in here.
+        // The password opens nothing any more (see signIn), and neither does
+        // what it opened: a password phished before the passkey would
+        // otherwise stay admin on every site for the cookie's thirty days.
+        return door(returnTo, 401, "Sign in with your passkey.");
       }
 
       if (!isAcceptableRequest(method, req.headers.get("origin"), host, options.online, isWebSocketHandshake(req.headers))) {
