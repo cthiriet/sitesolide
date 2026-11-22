@@ -212,9 +212,12 @@ tailnet, that page can answer the tailnet alone:
 The run refuses, with nothing changed, until the machine itself resolves the
 name to its tailnet address. It then lays one file among those every site
 block imports, `/etc/caddy/locks/00-dashboard-tailnet.caddy`, which cuts any
-request for the dashboard whose peer is not a tailnet address, reloads Caddy,
-and proves both ways from the machine: answered by the name, cut on the public
-address. Either proof failing puts the previous state back.
+request for the dashboard whose peer is neither a tailnet address nor the
+machine itself, reloads Caddy, and proves it from the machine: answered by the
+name and on the loopback, where the monitor asks, cut on the public address. A
+proof failing puts the previous state back. A project the machine hosts still
+reaches the dashboard's login on the loopback, as it always could: what this
+closes is the internet.
 
 The file is the record, on the machine and nowhere else: a later `upgrade`
 from any workstation leaves the dashboard closed, and only

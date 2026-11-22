@@ -11,7 +11,8 @@
  *
  * WHAT CLOSES IT. One file among the ones every site block imports,
  * /etc/caddy/locks/, beside the preview locks: a `handle` that aborts any
- * request for the dashboard whose peer is not a tailnet address. It names the
+ * request for the dashboard whose peer is neither a tailnet address nor the
+ * machine itself. It names the
  * dashboard by its host and by the variable its own-domain block sets, as a
  * preview lock does, so a custom domain pointed at it is closed the same. Its
  * name sorts before the gatekeeper's file, and sibling handles keep the order
@@ -29,15 +30,21 @@
  * and not `client_ip`: the peer of the connection, whatever a header says.
  * Which devices of the tailnet reach port 443 is its policy's to say.
  *
+ * THE LOOPBACK STAYS. The monitor, the gatekeeper and the installer ask Caddy
+ * for every site on 127.0.0.1, the dashboard among them: cut there, the
+ * monitor reports it down every minute, which happened on the first machine
+ * closed this way. So what this closes is the internet, and a project of the
+ * machine reaches the dashboard's login on the loopback as it always could.
+ *
  * THE NAME. The dashboard keeps its name, so its certificate, its passkeys and
  * every token's address stay what they were; the name must point to the
  * machine's tailnet address, a record its owner makes where the zone is
  * served. The run refuses until the machine itself resolves the name to that
  * address: closing first would leave a dashboard nobody reaches.
  *
- * THE PROOF. After the reload the machine asks itself twice: by the name,
- * which arrives from its tailnet address and must be answered, and by its
- * public address, which must be cut. Either one failing puts the previous
+ * THE PROOF. After the reload the machine asks itself three times: by the
+ * name, which arrives from its tailnet address, and on the loopback, both of
+ * which must be answered, and by its public address, which must be cut. Either one failing puts the previous
  * state back and reloads again.
  */
 import { DNS_CREDENTIALS_FILE, restartPrelude } from "./tls";
@@ -55,6 +62,9 @@ export const REACH_FILE = "/etc/caddy/locks/00-dashboard-tailnet.caddy";
 /** Every tailnet's addresses: the CGNAT range Tailscale hands out, and its ULA prefix. */
 export const TAILNET_RANGES = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"] as const;
 
+/** The machine itself, which its own monitor and deployers probe Caddy from. */
+export const LOOPBACK_RANGES = ["127.0.0.0/8", "::1"] as const;
+
 const ZONE = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
 
 function requireZone(zone: string): string {
@@ -69,13 +79,13 @@ function requireZone(zone: string): string {
  */
 export function reachFragment(): string {
   const host = `${DASHBOARD_SLUG}.${ZONE_HOST}`;
-  const ranges = TAILNET_RANGES.map((range) => `'${range}'`).join(", ");
+  const ranges = [...TAILNET_RANGES, ...LOOPBACK_RANGES].map((range) => `'${range}'`).join(", ");
   return [
     "# Laid by sitesolide upgrade --dashboard-tailnet (bin/cli/dashboard-reach.ts),",
     "# removed by --dashboard-public. Do not edit by hand.",
     "#",
-    "# The dashboard answers the tailnet alone: any other peer is cut, before the",
-    "# preview locks and before the dashboard's own routes.",
+    "# The dashboard answers the tailnet and the machine itself: any other peer",
+    "# is cut, before the preview locks and before the dashboard's own routes.",
     `@dashboard_outside_tailnet expression \`(host('${host}') || vars({'${SITE_VARIABLE}': '${DASHBOARD_SLUG}'})) && !remote_ip(${ranges})\``,
     "handle @dashboard_outside_tailnet {",
     "\tabort",
@@ -168,9 +178,12 @@ install -m 640 -o root -g caddy /dev/stdin ${REACH_FILE} <<'${DELIMITER}'
 ${reachFragment()}${DELIMITER}
 validate_caddy || { echo "dashboard-reach: caddy validate refuses the configuration with the file" >&2; exit 1; }
 reload_caddy || { echo "dashboard-reach: Caddy did not reload" >&2; exit 1; }
-# By the name, from the tailnet address: answered. By the public address: cut.
+# By the name, from the tailnet address, and on the loopback, where the
+# monitor asks: answered. By the public address: cut.
 inside=$(curl -s -o /dev/null -m 10 -w '%{http_code}' https://${host}/ </dev/null || true)
 case "$inside" in 2*|3*|4*) ;; *) echo "dashboard-reach: ${host} did not answer over the tailnet (\${inside:-nothing})" >&2; exit 1;; esac
+own=$(curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve ${host}:443:127.0.0.1 https://${host}/ </dev/null || true)
+case "$own" in 2*|3*|4*) ;; *) echo "dashboard-reach: ${host} did not answer the machine itself (\${own:-nothing})" >&2; exit 1;; esac
 if curl -s -o /dev/null -m 10 --resolve ${host}:443:"$public" https://${host}/ </dev/null; then
   echo "dashboard-reach: ${host} still answers on the public address" >&2
   exit 1

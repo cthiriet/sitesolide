@@ -686,6 +686,7 @@ describe("who reaches the dashboard, through upgrade", () => {
     // Refused before anything is written while the name points elsewhere.
     expect(run.indexOf(`getent ahostsv4 dashboard.${ZONE}`)).toBeLessThan(run.indexOf("install -m 640"));
     expect(run).toContain(`--resolve dashboard.${ZONE}:443:"$public"`);
+    expect(run).toContain(`--resolve dashboard.${ZONE}:443:127.0.0.1`);
 
     const again = await upgrade(w);
     expect(again.code).toBe(0);
@@ -715,7 +716,8 @@ describe("the file that closes the dashboard", () => {
     const fragment = reachFragment();
     expect(fragment).toContain("host('dashboard.{$SITESOLIDE_ZONE}')");
     expect(fragment).toContain("vars({'sitesolide_site': 'dashboard'})");
-    expect(fragment).toContain("!remote_ip('100.64.0.0/10', 'fd7a:115c:a1e0::/48')");
+    // The loopback too: the machine's own monitor asks Caddy for the dashboard there.
+    expect(fragment).toContain("!remote_ip('100.64.0.0/10', 'fd7a:115c:a1e0::/48', '127.0.0.0/8', '::1')");
     expect(fragment).toContain("handle @dashboard_outside_tailnet {\n\tabort\n}");
     expect(fragment).not.toContain("client_ip");
     expect(fragment).not.toContain(ZONE);
