@@ -16,9 +16,15 @@
 # as any visitor it names. The loopback rule keeps ::1 to the connector's
 # account (bin/cli/loopback.ts). A request from anywhere else keeps its peer's
 # address, whatever header it carries.
+#
+# No HTTP/3: the connector speaks HTTP/1.1 and HTTP/2 to Caddy, and the
+# loopback rule that keeps ::1 to its account reads TCP alone. Left on, a
+# project's service would reach [::1]:443 over QUIC, from the one address
+# trusted here, and name any visitor it likes in Cf-Connecting-Ip.
 servers {
 	trusted_proxies static ::1/128
 	client_ip_headers Cf-Connecting-Ip
+	protocols h1 h2
 }
 
 # A site's own domain, whose zone is at Cloudflare in the tunnel's account,

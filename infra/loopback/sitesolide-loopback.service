@@ -9,6 +9,10 @@
 [Unit]
 Description=Loopback: only Caddy and root reach the service ports and the Caddy admin API
 DefaultDependencies=no
+# After nftables.service where a machine runs it: Debian's configuration
+# starts with `flush ruleset`, which would otherwise empty this table at boot
+# whenever it happened to run second.
+After=nftables.service
 Before=network-pre.target
 Wants=network-pre.target
 

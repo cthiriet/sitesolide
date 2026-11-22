@@ -569,6 +569,8 @@ describe("the kit's files", () => {
       "servers {",
       `\ttrusted_proxies static ${TUNNEL_ORIGIN}/128`,
       "\tclient_ip_headers Cf-Connecting-Ip",
+      // No QUIC: the loopback rule that keeps ::1 to the connector reads TCP alone.
+      "\tprotocols h1 h2",
       "}",
       "cert_issuer acme {",
       `\t${DIRECTIVE}`,
