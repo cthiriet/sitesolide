@@ -152,7 +152,7 @@ for security fixes, and upgrade this way.
    ```
 
 4. **The swap, the old binary kept, and a restart**: a reload never loads a
-   new binary. Never `caddy stop` nor `caddy start`, see CLAUDE.md. Every site
+   new binary. Never `caddy stop` nor `caddy start`, see AGENTS.md. Every site
    blinks for the second the restart takes; no deployment should run then.
 
    ```bash

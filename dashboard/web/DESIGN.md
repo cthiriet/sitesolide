@@ -7,7 +7,7 @@ architecture (service, steward, portal, deployment) is in
 they decide in `src/lib/`, tested by `tests/`.
 
 Everything in English: interface text, comments, identifiers. No em dash or
-en dash anywhere. See the rule in [`../../CLAUDE.md`](../../CLAUDE.md).
+en dash anywhere. See the rule in [`../../AGENTS.md`](../../AGENTS.md).
 
 ## 1. The subject, and the stance
 
