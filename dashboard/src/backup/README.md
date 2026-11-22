@@ -652,6 +652,21 @@ is stronger still, where the provider has it.
    Half a configuration is an error the *Backups* section shows, never a silent
    fallback to local copies.
 
+   **The destination is set once from the page.** `BACKUP_S3_ENDPOINT` and
+   `BACKUP_S3_BUCKET` say where every project's data goes. Once either holds
+   a value, the page neither changes nor removes it, and does not restore a
+   previous version of the file that holds another: whoever held the
+   dashboard's unlock could otherwise have pointed the next run at a bucket
+   of their own, with a passphrase of their own, and received every database
+   of the machine. Moving the copies to another bucket is done on the
+   machine, by its owner:
+
+   ```bash
+   ssh you@your-machine 'sudoedit /etc/sitesolide/dashboard-backup.env'
+   ```
+
+   The keys and the passphrase stay editable from the page.
+
    **The file moves no program and no folder.** The page writes it, and
    whoever holds the dashboard's unlock is not root on the machine: a
    `BACKUP_RESTIC`, `BACKUP_CHOOM` or `SYSTEMCTL` there had root run the

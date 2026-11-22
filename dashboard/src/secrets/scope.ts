@@ -312,6 +312,41 @@ export function newPasswordReason(password: string): string | null {
   return null;
 }
 
+/**
+ * **Set once from the dashboard**: the variables that say where every backup
+ * goes, the bucket's endpoint and its name.
+ *
+ * The bucket's repository receives every project's data, sealed with a
+ * passphrase the same file holds. Whoever could rewrite the destination and
+ * the passphrase together, a dashboard taken over while its owner had it
+ * unlocked, would have had the next hourly run copy every database of the
+ * machine to a bucket of their own, sealed with a passphrase of their own:
+ * far more than the unlocked dashboard shows. So a destination that is set is
+ * changed on the machine alone, by its owner over SSH, and neither removed
+ * nor swapped for a previous version's from here. The keys and the passphrase
+ * stay editable: changed alone, they stop the copies and send nothing
+ * elsewhere, and keys are rotated.
+ */
+export const SET_ONCE: Readonly<Record<string, readonly string[]>> = {
+  "dashboard-backup.env": ["BACKUP_S3_ENDPOINT", "BACKUP_S3_BUCKET"],
+};
+
+/** The set-once variables of a file, none for most. */
+export function setOnceVariables(name: string): readonly string[] {
+  return SET_ONCE[name] ?? [];
+}
+
+/**
+ * The refusal to change a set-once variable that holds a value, or null.
+ * `current` is the value the file holds, null when it holds none; `next` the
+ * one asked for, null to remove it. Setting the value it already has is no
+ * change.
+ */
+export function setOnceRefusal(name: string, variable: string, current: string | null, next: string | null): Refusal | null {
+  if (!setOnceVariables(name).includes(variable) || current === null || current === next) return null;
+  return outOfScope(`${variable} says where every backup goes: once set, it is changed on the machine alone, in /etc/sitesolide/${name} over SSH`);
+}
+
 /** The variables an ordinary route neither reads nor writes in this file. */
 export function isPassword(declaration: Declaration, variable: unknown): boolean {
   return typeof variable === "string" && declaration.passwords.includes(variable);

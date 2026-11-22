@@ -84,6 +84,8 @@ import {
   newPasswordReason,
   previousReason,
   outsideHashRefusal,
+  setOnceRefusal,
+  setOnceVariables,
   nameRefusal,
   restoreRefusal,
   checkFile,
@@ -1254,6 +1256,8 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     if (keyReason !== null) return refuse("set", body, { error: "invalid", message: keyReason }, known);
     const valueReason = checkValue(value);
     if (valueReason !== null) return refuse("set", body, { error: "invalid", message: valueReason }, known);
+    const pinned = setOnceRefusal(found.declaration.name, variable, envValue(managed.document, variable), value);
+    if (pinned !== null) return refuse("set", body, pinned, known);
 
     const refusal = await rewrite(found, managed, set(managed.document, variable, value));
     if (refusal !== null) {
@@ -1276,6 +1280,8 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     if (envValue(managed.document, variable) === null) {
       return refuse("remove", body, { error: "not-found", message: `no such variable in ${found.declaration.name}` });
     }
+    const pinned = setOnceRefusal(found.declaration.name, variable, envValue(managed.document, variable), null);
+    if (pinned !== null) return refuse("remove", body, pinned, variable);
     // A reserved key that is already present can be removed: that is repairing, not setting.
     await rewrite(found, managed, remove(managed.document, variable));
     await writeLog("remove", "ok", body, null, variable);
@@ -1339,6 +1345,14 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     if (reason !== null || !readable) {
       const message = reason ?? `the previous version of ${name} is not in a form managed here`;
       return refuse("restore", body, { error: "unmanaged", message });
+    }
+
+    // A set-once variable is not swapped for the previous version's either:
+    // a version from before the bucket was set would leave it free to set.
+    const before = parseEnvBytes(kept.bytes!);
+    for (const variable of setOnceVariables(name)) {
+      const pinned = setOnceRefusal(name, variable, envValue(managed.document, variable), before.ok ? envValue(before.document, variable) : null);
+      if (pinned !== null) return refuse("restore", body, pinned, variable);
     }
 
     await writeKeepingPrevious(found, managed, kept.bytes!);

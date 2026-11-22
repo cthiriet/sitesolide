@@ -1334,6 +1334,50 @@ describe("reading and writing", () => {
     expect(existsSync(join(bench.root, "nowhere"))).toBe(false);
   });
 
+  test("where the backups go is set once from here: neither changed, removed nor swapped for a previous version's", async () => {
+    const bench = await mount();
+    const token = await unlock(bench);
+    const file = join(bench.secrets, "dashboard-backup.env");
+    writeFileSync(file, "BACKUP_S3_ACCESS_KEY_ID=old-key\n", { mode: 0o600 });
+    const target = { token, slug: "dashboard", file: "dashboard-backup.env" };
+
+    // Not set yet: the owner sets it here, as the first time.
+    expect((await bench.call("PUT", "/variable", { ...target, variable: "BACKUP_S3_ENDPOINT", value: "https://storage.test-zone.invalid" })).status).toBe(200);
+    expect((await bench.call("PUT", "/variable", { ...target, variable: "BACKUP_S3_BUCKET", value: "mine" })).status).toBe(200);
+
+    // Set: another bucket or another endpoint is refused, and so is removing either.
+    for (const [variable, value] of [["BACKUP_S3_BUCKET", "theirs"], ["BACKUP_S3_ENDPOINT", "https://elsewhere.test-zone.invalid"]] as const) {
+      const changed = await bench.call("PUT", "/variable", { ...target, variable, value });
+      expect(changed.status).toBe(403);
+      expect((await errorOf(changed)).message).toContain("once set, it is changed on the machine alone");
+      expect((await bench.call("DELETE", "/variable", { ...target, variable })).status).toBe(403);
+    }
+    expect(readFileSync(file, "utf8")).toContain("BACKUP_S3_BUCKET=mine\n");
+    expect(readFileSync(file, "utf8")).toContain("BACKUP_S3_ENDPOINT=https://storage.test-zone.invalid\n");
+
+    // The same value again is no change, and the keys are still rotated from here.
+    expect((await bench.call("PUT", "/variable", { ...target, variable: "BACKUP_S3_BUCKET", value: "mine" })).status).toBe(200);
+    expect((await bench.call("PUT", "/variable", { ...target, variable: "BACKUP_S3_ACCESS_KEY_ID", value: "new-key" })).status).toBe(200);
+
+    // The previous version holds the same destination: restoring it is allowed.
+    expect((await bench.call("POST", "/restore", target)).status).toBe(200);
+    expect(readFileSync(file, "utf8")).toContain("BACKUP_S3_ACCESS_KEY_ID=old-key\n");
+  });
+
+  test("a previous version from before the bucket was set is not restored over it", async () => {
+    const bench = await mount();
+    const token = await unlock(bench);
+    const file = join(bench.secrets, "dashboard-backup.env");
+    writeFileSync(file, "BACKUP_S3_ENDPOINT=https://storage.test-zone.invalid\n", { mode: 0o600 });
+    const target = { token, slug: "dashboard", file: "dashboard-backup.env" };
+    // The previous version now lacks the bucket, which the current one holds.
+    expect((await bench.call("PUT", "/variable", { ...target, variable: "BACKUP_S3_BUCKET", value: "mine" })).status).toBe(200);
+
+    const restored = await bench.call("POST", "/restore", target);
+    expect(restored.status).toBe(403);
+    expect(readFileSync(file, "utf8")).toContain("BACKUP_S3_BUCKET=mine\n");
+  });
+
   test("POST /restore swaps current and previous, twice comes back to the start", async () => {
     const bench = await mount();
     const token = await unlock(bench);
