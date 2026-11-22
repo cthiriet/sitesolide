@@ -89,7 +89,11 @@ describe("root and a folder of too many names", () => {
     return child.resourceUsage()!.maxRSS;
   }
 
-  test(
+  // macOS alone. The proof needs its control, the listing, to show in the
+  // child's peak memory, and on Linux it does not: measured on Linux arm64 with
+  // Bun 1.3.14, listing these 60 000 names moved the peak by 896 kB, the same
+  // as not listing them, so the bound would pass whatever readProject did.
+  test.skipIf(process.platform !== "darwin")(
     "reading a project costs root no memory for the names of its data folder",
     async () => {
       const baseline = await peak("");

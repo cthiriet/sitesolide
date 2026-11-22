@@ -162,7 +162,7 @@ describe("bin/deploy-monitor.sh", () => {
     expect(rsync).toContain("/monitor.js");
     expect(rsync).toContain("infra/monitor/sitesolide-monitor.service");
     expect(rsync).toContain("infra/monitor/sitesolide-monitor.timer");
-    expect(rsync).toContain("sample@invalid.local:/tmp/tmp.sample/");
+    expect(rsync).toContain("sample@host.invalid:/tmp/tmp.sample/");
 
     // Nothing else on the machine: not Caddy, not the dashboard, no other unit.
     const foreign = /systemctl \S+ caddy|caddy (stop|start|reload)|dashboard\.service|systemctl restart/;

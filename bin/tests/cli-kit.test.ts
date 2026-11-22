@@ -576,7 +576,7 @@ describe("the release's kit, its components built", () => {
         PATH: `${fakes}:/usr/bin:/bin`,
         HOME: scratch(),
         SITESOLIDE_BINARY: process.execPath,
-        SITESOLIDE_SERVER: "sample@invalid.local",
+        SITESOLIDE_SERVER: "sample@host.invalid",
         SITESOLIDE_ZONE: "test-zone.invalid",
         SITESOLIDE_EMAIL: "sample@test-zone.invalid",
       },

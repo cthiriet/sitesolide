@@ -2,7 +2,7 @@
  * A fake ssh, laid at the head of the PATH by fake-vm.ts: what the tests
  * put in place of the machine that serves the clients.
  *
- * It only answers the tests' host, `sample@invalid.local`, and only the
+ * It only answers the tests' host, `sample@host.invalid`, and only the
  * commands it recognises word for word: the empty connection of
  * bin/deploy-caddy.sh, the reading of the deposited manifests, the lock shared
  * with the gatekeeper, the fingerprints, the list of the blocks in service,
@@ -94,7 +94,7 @@ import { STORE_READY, STORE_REFUSED, storePaths, storePrepareCommand } from "../
 import { NOT_ON_DEMAND, TLS_ZONE_STATE_COMMAND, TLS_ZONE_STATES, ZONE_NAMES_COMMAND } from "../../cli/tls";
 import { ZONE_LABEL } from "../../../api/src/zone-names";
 
-export const TEST_HOST = "sample@invalid.local";
+export const TEST_HOST = "sample@host.invalid";
 
 /** The files a test lays in the VM's folder to steer this fake ssh. */
 export const SWITCHES = {

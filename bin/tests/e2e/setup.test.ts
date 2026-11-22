@@ -12,7 +12,7 @@ import { CLI, TEST_EMAIL, TEST_ZONE } from "./run";
  * see, the wiring of the command, its events under --json, and what reaches
  * ssh's command line.
  *
- * The machine is `sample@invalid.local`, the only host the fake ssh answers;
+ * The machine is `sample@host.invalid`, the only host the fake ssh answers;
  * the zone resolves nowhere; Cloudflare's API is pointed at a closed port of
  * the loopback, so that a forgotten call fails at once rather than reaching
  * anything. HOME and the configuration folder are temporary: nothing here
@@ -115,7 +115,7 @@ describe("sitesolide setup, in front of the fake machine", () => {
     vm.answer("sh -s setup:preflight:read", facts({ os: "ubuntu", version: "24.04", system: "Ubuntu 24.04.1 LTS" }));
     const run = await setup(vm, folder(), []);
     expect(run.code).toBe(1);
-    expect(run.error).toContain("!! invalid.local runs Ubuntu 24.04.1 LTS, not Debian 13");
+    expect(run.error).toContain("!! host.invalid runs Ubuntu 24.04.1 LTS, not Debian 13");
     expect(vm.logs()).toEqual(["ACCEPTED sh -s setup:preflight:read"]);
   });
 

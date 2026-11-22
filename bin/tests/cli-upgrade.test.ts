@@ -243,7 +243,7 @@ describe("fingerprints", () => {
           PATH: `${bin}:${process.env.PATH ?? ""}`,
           HOME: process.env.HOME ?? "",
           SITESOLIDE_CONFIG_DIR: config,
-          SITESOLIDE_SERVER: "deploy@invalid.local",
+          SITESOLIDE_SERVER: "deploy@host.invalid",
           SITESOLIDE_ZONE: ZONE,
           SITESOLIDE_EMAIL: EMAIL,
         },

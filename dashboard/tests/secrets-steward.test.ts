@@ -3254,10 +3254,13 @@ describe("integration: dashboard/steward.ts on a socket", () => {
     writeFileSync(join(root, "secrets/dashboard.env"), `PASSWORD_HASH=${hash}\n`, { mode: 0o600 });
     const socket = join(root, "run", "secretaire.sock");
 
-    // A stale socket, as an abrupt stop leaves behind: Bun does not remove the
-    // file when it stops, and the steward has to replace it.
-    const stale = Bun.serve({ unix: socket, fetch: () => new Response("stale") });
-    await stale.stop(true);
+    // A stale socket, as an abrupt stop leaves behind, which the steward has
+    // to replace. Left by a process that is killed: a server stopped in order
+    // removes the file on Linux, and keeps it on macOS.
+    const stale = Bun.spawn([process.execPath, "-e", `Bun.serve({ unix: ${JSON.stringify(socket)}, fetch: () => new Response("stale") }); setInterval(() => {}, 1000);`], { stdout: "ignore", stderr: "ignore" });
+    for (let attempt = 0; attempt < 200 && !existsSync(socket); attempt++) await Bun.sleep(10);
+    stale.kill("SIGKILL");
+    await stale.exited;
     expect(lstatSync(socket).isSocket()).toBe(true);
 
     const child = Bun.spawn([process.execPath, join(import.meta.dir, "..", "steward.ts")], {

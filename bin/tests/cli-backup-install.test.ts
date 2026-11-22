@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { BACKUP_DATABASE, IMPORT_ROLLBACK_MS, PRE_RESTIC_FOLDER, PRE_RESTIC_MARKER, preResticCommand, preResticRefusal, readPreResticState } from "../cli/backups";
@@ -176,13 +176,16 @@ describe("bin/deploy-backup.sh install", () => {
     writeFileSync(join(fakes, "rsync"), "#!/bin/sh\nexit 0\n");
     chmodSync(join(fakes, "ssh"), 0o755);
     chmodSync(join(fakes, "rsync"), 0o755);
+    // The script calls `bun` by name. A Bun installed through npm runs as
+    // bun.exe, in a folder that holds no `bun`: named here, whatever it is.
+    symlinkSync(process.execPath, join(fakes, "bun"));
     const home = join(WORK, `home-${counter++}`);
     mkdirSync(home, { recursive: true });
     const run = Bun.spawnSync(["bash", join(REPO_ROOT, "bin", "deploy-backup.sh"), "install"], {
       env: {
         PATH: `${fakes}:${dirname(process.execPath)}:/usr/bin:/bin`,
         HOME: home,
-        SITESOLIDE_SERVER: "sample@invalid.local",
+        SITESOLIDE_SERVER: "sample@host.invalid",
         SITESOLIDE_ZONE: "test-zone.invalid",
         SITESOLIDE_EMAIL: "sample@test-zone.invalid",
         FAKE_BUN: process.execPath,
