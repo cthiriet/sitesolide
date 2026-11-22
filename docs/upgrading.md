@@ -197,6 +197,17 @@ first, with that release's binary and [its
 notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
 which go back to 0.1; this release converts nothing an earlier one left.
 
+## The dashboard on the tailnet alone
+
+**What changes**: `sitesolide upgrade --dashboard-tailnet` closes the
+dashboard, and with it the API a token deploys through, to everything but the
+machine's tailnet; `--dashboard-public` opens it again. A new component,
+`dashboard-reach`, runs last. See [ssh.md](ssh.md#the-dashboard-on-the-tailnet-alone).
+
+**What `sitesolide upgrade` brings**: nothing, without the option. The
+component finds the dashboard open and leaves it so; on a machine where it was
+closed, it keeps the file that closes it current and never removes it.
+
 ## Units older than the previous release read as edited by hand
 
 **What the release brings.** A deployment, `sitesolide refresh` and the

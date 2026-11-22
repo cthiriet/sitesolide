@@ -3,8 +3,8 @@
 The owner reaches the machine over SSH, and so does nobody else: `setup`,
 `upgrade`, `passkey link` and every script of `bin/` that talks to the machine
 go through it. This page covers who may reach port 22, the sshd settings
-setup lays, the tailnet that lets port 22 close to the internet, the host key,
-and the way back in when that path fails.
+setup lays, the tailnet that lets port 22 and the dashboard close to the
+internet, the host key, and the way back in when that path fails.
 
 ## Who reaches port 22
 
@@ -184,6 +184,49 @@ rule for TCP 22 in its console. Setup given the tailnet name would only read:
 its record of the install names the public address. Then, from a network
 outside the tailnet, `nc -vz -w 5 203.0.113.10 22` times out.
 
+### The dashboard on the tailnet alone
+
+The dashboard holds every project's secrets and is what a team token deploys
+through, on a login page the whole internet can try. Once the machine is in a
+tailnet, that page can answer the tailnet alone:
+
+1. **Let your devices reach port 443 of the machine**, in the tailnet's policy,
+   beside the grant for `tcp:22`: `"ip": ["tcp:22", "tcp:443"]`.
+2. **Point the dashboard's name at the machine's tailnet address**, where the
+   zone is served: one record, DNS only and not proxied, and no AAAA beside it.
+   `ssh deploy@<machine's tailnet name> tailscale ip -4` prints the address.
+
+   ```text
+   dashboard.<your zone>  A  100.x.y.z
+   ```
+
+   A tailnet address in a public zone tells an outsider nothing they can
+   reach. The name stays, so the certificate, the passkeys and the address
+   every token was given stay what they were.
+3. **Close it**:
+
+   ```bash
+   sitesolide upgrade --dashboard-tailnet
+   ```
+
+The run refuses, with nothing changed, until the machine itself resolves the
+name to its tailnet address. It then lays one file among those every site
+block imports, `/etc/caddy/locks/00-dashboard-tailnet.caddy`, which cuts any
+request for the dashboard whose peer is not a tailnet address, reloads Caddy,
+and proves both ways from the machine: answered by the name, cut on the public
+address. Either proof failing puts the previous state back.
+
+The file is the record, on the machine and nowhere else: a later `upgrade`
+from any workstation leaves the dashboard closed, and only
+`sitesolide upgrade --dashboard-public` removes the file. Point the name back
+to the public address then, or delete its record so that the zone's wildcard
+answers.
+
+**What it costs.** Everything that talks to the dashboard must be in the
+tailnet: your browser, `sitesolide login`, and every deploy by token, an
+agent's or a colleague's. The sites themselves, their portal and their preview
+codes are untouched: they stay on ports 80 and 443 for everyone.
+
 ## The host key
 
 `ssh` accepts a host key it has never seen, on first contact, and refuses a
@@ -228,7 +271,9 @@ These need no SSH, from the cheapest:
    Then, in the console, as root: `ufw allow 22/tcp` opens port 22 to all in
    ufw; `rm /etc/ssh/sshd_config.d/00-sitesolide.conf && systemctl reload ssh`
    undoes the drop-in. Once back in, `sitesolide upgrade --ssh-public` makes
-   the configuration agree.
+   the configuration agree. `rm /etc/caddy/locks/00-dashboard-tailnet.caddy
+   && systemctl reload caddy` opens the dashboard to all again, which
+   `sitesolide upgrade --dashboard-public` then agrees with.
 3. **The rescue system**, Hetzner's or the provider's equivalent, when the
    console is no help: the machine reboots into a system of the provider's,
    reached with an SSH key given then, and the disk is mounted and edited from

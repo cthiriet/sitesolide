@@ -338,7 +338,7 @@ const WILDCARD_HELD = `ls -d ${CADDY_CERTIFICATES}/*/wildcard_.* >/dev/null 2>&1
  * `cleanup`, which each script defines, first. Never `caddy stop` nor `caddy
  * start`, see the Production section of CLAUDE.md.
  */
-function restartPrelude(pid: number): string {
+export function restartPrelude(pid: number): string {
   return `
 held=""
 cleanup() { :; }

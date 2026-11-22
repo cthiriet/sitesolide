@@ -71,6 +71,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { DASHBOARD_SLUG, REACH_FILE, reachConditions, reachRun, type DashboardReach } from "./dashboard-reach";
 import { CONFIG_DIR_VARIABLE, IncompleteConfig, mergeConfig, privateFolder, writeConfig, type Config } from "./config";
 import { BAN_ADVICE, closeSsh, CONNECTION_LOST, HOST_KEY_CHANGED, hostKeyAdvice, machineCheck, proveAccessPath, rootCheck, rootRun, runScript, SSHD_DROP_IN, sshCheck, type Machine } from "./harden";
 import { ACCESS_KEYS, accessFromConfig, accessToConfig, connectionScript, describeAccess, parseInterfaces, parseNetworks, PUBLIC_SSH, readConnection, sameAccess, sshRuleConditions, sshRulesRun, type SshAccess, type SshConnection } from "./ssh-access";
@@ -104,12 +105,26 @@ import { runSteps, StepFailure, type Check, type Condition, type Step, type Step
  * in the configuration once the run succeeds. They are here because a
  * machine in service is upgraded rather than set up, and setup over a
  * tailnet name finds no record of having installed that host. Null: not given.
+ *
+ * `--dashboard-tailnet` closes the dashboard to everything but the tailnet,
+ * `--dashboard-public` opens it again, and neither leaves it as the machine
+ * has it: see bin/cli/dashboard-reach.ts.
  */
-export type UpgradeOptions = { dryRun: boolean; json: boolean; sshFrom?: string[] | null; sshInterfaces?: string[] | null; sshPublic?: boolean };
+export type UpgradeOptions = {
+  dryRun: boolean;
+  json: boolean;
+  sshFrom?: string[] | null;
+  sshInterfaces?: string[] | null;
+  sshPublic?: boolean;
+  dashboardReach?: DashboardReach;
+};
 
 export type Refusal = { message: string; details: string[] };
 
-export const UPGRADE_USAGE = "usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public]";
+export const UPGRADE_USAGE =
+  "usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public] [--dashboard-tailnet] [--dashboard-public]";
+
+const UPGRADE_FLAGS = ["--dry-run", "--json", "--ssh-public", "--dashboard-tailnet", "--dashboard-public"];
 
 /** The command line, read; a refusal for anything it does not take. */
 export function parseUpgradeArguments(arguments_: readonly string[]): UpgradeOptions | Refusal {
@@ -124,7 +139,7 @@ export function parseUpgradeArguments(arguments_: readonly string[]): UpgradeOpt
       if (values[argument] !== undefined) return refusal(`${argument} given twice`);
       values[argument] = value;
       index++;
-    } else if (argument !== "--dry-run" && argument !== "--json" && argument !== "--ssh-public") {
+    } else if (!UPGRADE_FLAGS.includes(argument)) {
       unknown.push(argument);
     }
   }
@@ -152,7 +167,11 @@ export function parseUpgradeArguments(arguments_: readonly string[]): UpgradeOpt
   }
   const sshPublic = arguments_.includes("--ssh-public");
   if (sshPublic && (sshFrom !== null || sshInterfaces !== null)) return refusal("--ssh-public opens ssh to all: it does not go with --ssh-from nor --ssh-interface");
-  return { dryRun: arguments_.includes("--dry-run"), json: arguments_.includes("--json"), sshFrom, sshInterfaces, sshPublic };
+  const closed = arguments_.includes("--dashboard-tailnet");
+  const opened = arguments_.includes("--dashboard-public");
+  if (closed && opened) return refusal("--dashboard-tailnet and --dashboard-public say opposite things: give one");
+  const dashboardReach: DashboardReach = closed ? "tailnet" : opened ? "public" : "kept";
+  return { dryRun: arguments_.includes("--dry-run"), json: arguments_.includes("--json"), sshFrom, sshInterfaces, sshPublic, dashboardReach };
 }
 
 // --- what upgrade depends on -------------------------------------------------------
@@ -544,6 +563,18 @@ export function upgradeComponents(): Component[] {
         await rootRun(context.machine, context.operator, tag, runScript(tag, sshRulesRun(seen.port ?? 22, context.sshAccess, context.sshReopen === true)), "ufw refused the rules");
       },
       inspect: (context) => `ssh ${context.server} 'sudo ufw status verbose'`,
+    },
+    {
+      id: "dashboard-reach",
+      title: "dashboard's reach",
+      installed: { label: "installed", test: "test -d /etc/caddy/locks" },
+      plan: "the dashboard closed to all but the tailnet, or opened again, as the option says; without one, the file that closes it brought to this release",
+      check: (context) => machineState(context, "dashboard-reach", reachConditions(context.options.dashboardReach ?? "kept")),
+      run: async (context) => {
+        const tag = "upgrade:dashboard-reach:run";
+        await rootRun(context.machine, context.operator, tag, runScript(tag, reachRun(context.options.dashboardReach ?? "kept", context.config.zone, process.pid)), "the dashboard's reach was not changed");
+      },
+      inspect: (context) => `ssh ${context.server} 'sudo cat ${REACH_FILE}; tailscale ip -4; getent ahostsv4 ${DASHBOARD_SLUG}.${context.config.zone}'`,
     },
   ];
 }

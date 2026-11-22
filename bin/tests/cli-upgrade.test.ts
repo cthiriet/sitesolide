@@ -1,3 +1,5 @@
+import { REACH_FILE, reachConditions, reachFragment, reachRun } from "../cli/dashboard-reach";
+import { IMPORT_LOCKS, LOCKS_FRAGMENT } from "../cli/fragment";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -58,7 +60,7 @@ function folder(prefix = "upgrade-"): string {
 }
 
 /** The order the components are brought up to date in, as docs/upgrading.md gives it. */
-const ORDER = ["caddy-unit", "backups", "egress", "steward", "api", "dashboard", "collector", "gatekeeper", "installer", "caddy-config", "portal", "monitor", "ssh", "ssh-firewall"];
+const ORDER = ["caddy-unit", "backups", "egress", "steward", "api", "dashboard", "collector", "gatekeeper", "installer", "caddy-config", "portal", "monitor", "ssh", "ssh-firewall", "dashboard-reach"];
 
 /** What each script's --fingerprint prints, as the real scripts word it: checked against them below. */
 const FINGERPRINTED: Record<string, string[]> = {
@@ -156,6 +158,8 @@ function currentLabels(): string[] {
     // sshd as setup closes it, for the deploy account, and ufw letting ssh in.
     ...sshdSettings("deploy").map((setting) => setting.label),
     "ufw-22",
+    // No file closes the dashboard: a run without an option leaves it so.
+    "dashboard-reach-current",
   ];
 }
 
@@ -192,12 +196,12 @@ function runs(w: World): string[] {
 
 describe("the command line", () => {
   test("--dry-run, --json and the ssh access, nothing else", () => {
-    expect(parseUpgradeArguments([])).toEqual({ dryRun: false, json: false, sshFrom: null, sshInterfaces: null, sshPublic: false });
+    expect(parseUpgradeArguments([])).toEqual({ dryRun: false, json: false, sshFrom: null, sshInterfaces: null, sshPublic: false, dashboardReach: "kept" });
     expect(parseUpgradeArguments(["--dry-run", "--json"])).toMatchObject({ dryRun: true, json: true });
     const refused = parseUpgradeArguments(["--force"]);
-    expect("message" in refused && refused.message).toBe("usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public]");
+    expect("message" in refused && refused.message).toBe("usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public] [--dashboard-tailnet] [--dashboard-public]");
     expect("details" in refused && refused.details[0]).toBe("not an option of upgrade: --force");
-    expect(hintFor("usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public]")).toContain("--dry-run");
+    expect(hintFor("usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public] [--dashboard-tailnet] [--dashboard-public]")).toContain("--dry-run");
     // Another installation is the environment's, as for every command.
     expect(parseUpgradeArguments(["--config-dir", "/tmp/x"])).toMatchObject({ message: expect.stringContaining("usage") });
   });
@@ -646,6 +650,91 @@ describe("--json", () => {
     const events = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(events.at(-1)).toMatchObject({ type: "error", message: "upgrade stopped at monitor: bin/deploy-monitor.sh failed (exit code 1)" });
     expect(String(events.at(-1)!.hint)).toContain("sitesolide upgrade");
+  });
+});
+
+describe("who reaches the dashboard, through upgrade", () => {
+  const reachRunOf = (w: World) => w.machine.calls.find((call) => call.tag === "upgrade:dashboard-reach:run");
+
+  test("the options read, and refused together", () => {
+    expect(parseUpgradeArguments(["--dashboard-tailnet"])).toMatchObject({ dashboardReach: "tailnet" });
+    expect(parseUpgradeArguments(["--dashboard-public", "--dry-run"])).toMatchObject({ dashboardReach: "public", dryRun: true });
+    expect(parseUpgradeArguments(["--dashboard-tailnet", "--dashboard-public"])).toMatchObject({
+      details: ["--dashboard-tailnet and --dashboard-public say opposite things: give one", "see docs/upgrading.md"],
+    });
+  });
+
+  test("no option: the dashboard is left as the machine has it, open here", async () => {
+    const w = world();
+    const r = await upgrade(w);
+    expect(r.code).toBe(0);
+    expect(r.statuses).toContain("dashboard-reach:done");
+    expect(reachRunOf(w)).toBeUndefined();
+  });
+
+  test("--dashboard-tailnet: the file laid under the Caddy lock, proved from the machine, and kept by a run without the option", async () => {
+    const w = world();
+    const r = await upgrade(w, { dashboardReach: "tailnet" });
+    expect(r.print.errors).toEqual([]);
+    expect(r.code).toBe(0);
+    const run = reachRunOf(w)!.input;
+    expect(run).toContain(`install -m 640 -o root -g caddy /dev/stdin ${REACH_FILE}`);
+    expect(run).toContain(reachFragment());
+    expect(run).toContain("lock_caddy dashboard-reach");
+    expect(run).toContain("systemctl reload caddy");
+    expect(run).not.toMatch(/caddy (stop|start)/);
+    // Refused before anything is written while the name points elsewhere.
+    expect(run.indexOf(`getent ahostsv4 dashboard.${ZONE}`)).toBeLessThan(run.indexOf("install -m 640"));
+    expect(run).toContain(`--resolve dashboard.${ZONE}:443:"$public"`);
+
+    const again = await upgrade(w);
+    expect(again.code).toBe(0);
+    expect(again.statuses).toContain("dashboard-reach:done");
+    expect(w.machine.calls.filter((call) => call.tag === "upgrade:dashboard-reach:run")).toHaveLength(1);
+  });
+
+  test("a file from another release, no option: laid again, never removed", async () => {
+    const w = world({ stale: ["dashboard-reach-current"] });
+    const r = await upgrade(w);
+    expect(r.code).toBe(0);
+    expect(reachRunOf(w)!.input).toContain(`install -m 640 -o root -g caddy /dev/stdin ${REACH_FILE}`);
+  });
+
+  test("--dashboard-public: the file removed, Caddy reloaded", async () => {
+    const w = world();
+    const r = await upgrade(w, { dashboardReach: "public" });
+    expect(r.code).toBe(0);
+    const run = reachRunOf(w)!.input;
+    expect(run).toContain(`rm -f ${REACH_FILE}`);
+    expect(run).not.toContain("install -m 640");
+  });
+});
+
+describe("the file that closes the dashboard", () => {
+  test("names the dashboard by Caddy's zone variable and by its site variable, and cuts every peer outside a tailnet", () => {
+    const fragment = reachFragment();
+    expect(fragment).toContain("host('dashboard.{$SITESOLIDE_ZONE}')");
+    expect(fragment).toContain("vars({'sitesolide_site': 'dashboard'})");
+    expect(fragment).toContain("!remote_ip('100.64.0.0/10', 'fd7a:115c:a1e0::/48')");
+    expect(fragment).toContain("handle @dashboard_outside_tailnet {\n\tabort\n}");
+    expect(fragment).not.toContain("client_ip");
+    expect(fragment).not.toContain(ZONE);
+  });
+
+  test("sorts before the gatekeeper's preview locks, in the folder every block imports", () => {
+    expect(IMPORT_LOCKS).toBe("import /etc/caddy/locks/*.caddy");
+    expect(REACH_FILE.startsWith("/etc/caddy/locks/")).toBe(true);
+    expect([LOCKS_FRAGMENT, REACH_FILE].sort()[0]).toBe(REACH_FILE);
+  });
+
+  test("the conditions: asked for, opened, or kept as found", () => {
+    expect(reachConditions("tailnet").map((condition) => condition.label)).toEqual(["dashboard-tailnet-only"]);
+    expect(reachConditions("public")).toEqual([{ label: "dashboard-public", test: `! test -e ${REACH_FILE}` }]);
+    expect(reachConditions("kept")[0]!.test.startsWith(`! test -e ${REACH_FILE} || `)).toBe(true);
+  });
+
+  test("a zone that is not one never reaches a script", () => {
+    expect(() => reachRun("tailnet", "x; rm -rf /", 1)).toThrow();
   });
 });
 
