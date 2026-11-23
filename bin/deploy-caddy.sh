@@ -113,9 +113,11 @@ SITESOLIDE_CONTACT=${SITESOLIDE_CONTACT:-}
 #
 # 1 on a machine reached over its tailnet alone (setup --tailnet-only), empty
 # otherwise, written either way so that no file systemd loads before this one
-# sets it. Caddy does not read it: the shared service refuses every name on
-# demand, no authority reaching the machine, the monitor probes no name that
-# would need one, and a deployment refuses a domain. See api/src/zone-names.ts.
+# sets it. The shared service refuses every name on demand, no authority
+# reaching the machine, the monitor probes no name that would need one, and a
+# deployment refuses a domain. See api/src/zone-names.ts. Caddy substitutes it
+# too: www.<zone> answers 404 there rather than send to a bare domain that
+# never answers, and the reload that follows a new zone file applies it.
 SITESOLIDE_TAILNET_ONLY=${SITESOLIDE_TAILNET_ONLY:-}
 ENVFILE
 }
@@ -561,7 +563,7 @@ ADDRESSES=()
 # correct first install. www, which only sends to it, is queried with it, and
 # expected to send.
 # A tailnet-only machine serves neither, its bare domain having no
-# certificate: see docs/setup.md.
+# certificate, and its www answering 404: see docs/setup.md.
 if [ -z "${SITESOLIDE_TAILNET_ONLY:-}" ] && ssh "$SITESOLIDE_SERVER" "
   folder=\$(awk -v zone=$SITESOLIDE_ZONE '\$1 == zone { print \$2; exit }' /etc/caddy/domaines.map 2>/dev/null)
   [ -n \"\$folder\" ] && { [ -n \"\$(ls -A /srv/sites/\$folder/public 2>/dev/null)\" ] || systemctl is-active --quiet \"\$folder\"; }"; then

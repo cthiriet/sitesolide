@@ -72,12 +72,15 @@ describe("infra/caddy/Caddyfile", () => {
     expect(caddyfile).not.toInclude("127.0.0.1:3000");
   });
 
-  test("the zone's www only sends to the bare domain, ahead of the locks and the file server", () => {
+  test("the zone's www sends to the bare domain unless tailnet-only, ahead of the locks and the file server", () => {
     // redir comes before handle and file_server in Caddy's order: whatever a
-    // lock or a public/ holds, www serves none of it.
+    // lock or a public/ holds, www serves none of it. On a tailnet-only
+    // machine the bare domain never answers, and www answers 404 itself,
+    // respond still coming before the file server.
     const wildcard = block(caddyfile, "*.{$SITESOLIDE_ZONE} {");
-    expect(wildcard).toInclude(`\t@www host www.${ZONE_HOST}\n`);
-    expect(wildcard).toInclude(`\tredir @www https://${ZONE_HOST}{uri} permanent\n`);
+    expect(wildcard).toInclude(`\t@www_redirect {\n\t\thost www.${ZONE_HOST}\n\t\texpression \`'{$SITESOLIDE_TAILNET_ONLY}' != '1'\`\n\t}\n`);
+    expect(wildcard).toInclude(`\tredir @www_redirect https://${ZONE_HOST}{uri} permanent\n\t@www host www.${ZONE_HOST}\n\trespond @www 404\n`);
+    expect(wildcard.indexOf("respond @www 404")).toBeLessThan(wildcard.indexOf("file_server"));
   });
 
   test("every host of the zone sends HSTS from (commun), and no block sends one of its own", () => {

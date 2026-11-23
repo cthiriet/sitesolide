@@ -1,12 +1,16 @@
 # Caddy configuration of the machine, deployed to /etc/caddy/Caddyfile.
 #
-# THREE VARIABLES COME FROM THE ENVIRONMENT, placed by bin/deploy-caddy.sh
+# THE VARIABLES COME FROM THE ENVIRONMENT, placed by bin/deploy-caddy.sh
 # in /etc/caddy/sitesolide.env and read by systemd like the DNS credentials:
 #
 #   SITESOLIDE_ZONE        the zone served, of which each project gets a subdomain
 #   SITESOLIDE_ACME_EMAIL  the address the certificate authority notifies
 #   SITESOLIDE_SLUG        the label that carries the slug, {labels.2} for a zone
 #                          with two labels, {labels.3} for a zone with three
+#
+# A fourth, SITESOLIDE_TAILNET_ONLY, is 1 on a machine set up with
+# --tailnet-only and empty otherwise: it decides what www.<zone> answers, see
+# the wildcard block.
 #
 # Caddy substitutes them BEFORE reading the file: a `caddy validate` run without
 # them rejects the configuration, and that rejection is not a flaw of the
@@ -189,8 +193,28 @@
 	# server in Caddy's order of directives, so nothing is served on this name,
 	# open or closed; the HSTS header of (commun) comes before redir and goes
 	# out with it.
+	#
+	# Not on a tailnet-only machine (setup --tailnet-only): its bare domain has
+	# no certificate and never answers, so the redirect would send every visitor
+	# to a dead address. There www answers 404 itself, with no body, as any name
+	# of the zone that serves nothing. SITESOLIDE_TAILNET_ONLY comes from
+	# /etc/caddy/sitesolide.env like the zone, and is substituted before the
+	# file is read: `systemctl reload` runs `caddy reload`, which adapts this
+	# file in a process systemd starts with the environment files read again,
+	# and bin/deploy-caddy.sh reloads whenever the zone file changes. Empty or
+	# missing, on a machine from before, the redirect stands.
+	#
+	# The 404 is respond, which comes after the locks' handles: none of them can
+	# match this name, a stanza naming a preview's host or a site variable this
+	# block never sets (stanza() in api/src/locks.ts), and respond still comes
+	# before the file server, so nothing of a folder is served here either.
+	@www_redirect {
+		host www.{$SITESOLIDE_ZONE}
+		expression `'{$SITESOLIDE_TAILNET_ONLY}' != '1'`
+	}
+	redir @www_redirect https://{$SITESOLIDE_ZONE}{uri} permanent
 	@www host www.{$SITESOLIDE_ZONE}
-	redir @www https://{$SITESOLIDE_ZONE}{uri} permanent
+	respond @www 404
 
 	# A label that is not a slug names no folder. Over HTTP/2 and HTTP/3,
 	# Caddy up to 2.11.7 takes a host that holds a slash, `crm/.<zone>`, and
