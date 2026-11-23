@@ -197,6 +197,17 @@ first, with that release's binary and [its
 notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
 which go back to 0.1; this release converts nothing an earlier one left.
 
+## A tailnet-only installation
+
+**What changes**: `sitesolide setup --tailnet-only` installs a machine that
+only its tailnet reaches: the records at its tailnet addresses, Cloudflare's
+DNS challenge alone, 80 and 443 in ufw on tailscale0 alone. A new component,
+`web-firewall`, runs after `ssh-firewall`. See
+[setup.md](setup.md#a-tailnet-only-installation---tailnet-only).
+
+**What `sitesolide upgrade` brings**: nothing where the configuration does
+not record `"tailnetOnly": "true"`; the machine is not even asked.
+
 ## The dashboard on the tailnet alone
 
 **What changes**: `sitesolide upgrade --dashboard-tailnet` closes the

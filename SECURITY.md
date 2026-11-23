@@ -103,6 +103,13 @@ proving them:
   `--tailscale`, OpenSSH still checks the key, and Tailscale SSH stays off;
   whoever controls the Tailscale account can add a device to the tailnet,
   which Tailnet Lock prevents, and still needs the key to log in.
+- **`--tailnet-only` hides the sites, not their names.** The records of a
+  tailnet-only installation are public and point at its tailnet addresses,
+  and ufw lets 80 and 443 in on tailscale0 alone: what the tailnet's policy
+  lets reach the machine reaches every site, the portal and the dashboard,
+  each still behind its own sign-in. The certificates go on being published
+  in Certificate Transparency logs, a wildcard alone, see
+  [docs/setup.md](docs/setup.md#a-tailnet-only-installation---tailnet-only).
 - **A preview code is 50 bits, and nothing limits the attempts.** Ten
   characters, out of reach of a script that guesses without being counted;
   a site locked before that release keeps its six-character code, about 30

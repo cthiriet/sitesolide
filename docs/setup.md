@@ -35,12 +35,12 @@ missing. The output is a checklist: `[done]` already there, `[ok]` done now,
 
 | Step | Done when | What it changes on the machine |
 |---|---|---|
-| preflight | always read | nothing: system, architecture, free disk, sudo, addresses, ssh port |
+| preflight | always read | nothing: system, architecture, free disk, sudo, addresses, tailnet addresses, ssh port |
 | configuration | `config.json` names this server and zone | your workstation: `~/.config/sitesolide/config.json`, and `setup.json` beside it |
-| dns | `x<random>.<zone>` and `<zone>` resolve to the machine | Cloudflare, through its API: `<zone>` and `*.<zone>`, an A each, an AAAA each when the machine has an IPv6; skipped under `--dns manual` and `--skip-dns`, which list them for you to create |
+| dns | `x<random>.<zone>` and `<zone>` resolve to the machine | Cloudflare, through its API: `<zone>` and `*.<zone>`, an A each, an AAAA each when the machine has an IPv6, its tailnet addresses under `--tailnet-only`; skipped under `--dns manual` and `--skip-dns`, which list them for you to create |
 | packages | sudo ufw fail2ban unattended-upgrades rsync git curl unzip installed, `nft` present | apt; fail2ban installed without being started |
 | account | the deploy account exists, `sudo -n` works for it, it holds the operator's keys | `useradd`, `/etc/sudoers.d/90-sitesolide-<user>`, its `authorized_keys` |
-| firewall | ufw active, incoming denied, 80 and 443 allowed, the ssh port allowed as `--ssh-from` and `--ssh-interface` say, else to all | ufw; a restriction only once this connection proves it arrives by it, see [ssh.md](ssh.md) |
+| firewall | ufw active, incoming denied, 80 and 443 allowed, on tailscale0 alone under `--tailnet-only`, the ssh port allowed as `--ssh-from` and `--ssh-interface` say, else to all | ufw; a restriction only once this connection proves it arrives by it, see [ssh.md](ssh.md) |
 | updates | `apt-config` shows the two `APT::Periodic` settings at 1 | `/etc/apt/apt.conf.d/20auto-upgrades` |
 | directories | `/srv/sites`, `/srv/api`, `/srv/data` exist | `mkdir` |
 | ssh | `sshd -T` says no root login, no password, no keyboard-interactive, the deploy account alone, no forwarding, modern algorithms | `/etc/ssh/sshd_config.d/00-sitesolide.conf`, `systemctl reload ssh`, see [ssh.md](ssh.md#the-sshd-settings) |
@@ -254,6 +254,61 @@ sites people visit.
 
 Setup records it in `config.json` (`"acme": "staging"`) and keeps it on later
 runs; `--acme production` brings the installation back to Let's Encrypt.
+
+## A tailnet-only installation: `--tailnet-only`
+
+A machine with no public address, a VM behind a NAT at home for instance, can
+serve a tailnet alone: its sites, its portal and its dashboard answer the
+devices of the tailnet, and nothing else.
+
+```bash
+SITESOLIDE_CONFIG_DIR=~/.config/sitesolide-private sitesolide setup root@<tailnet name or address> \
+  --zone <your zone> --email <you> --ssh-interface tailscale0 --tailnet-only
+```
+
+### What you need first
+
+- **The machine in the tailnet already**: Tailscale installed and up, the
+  node tagged (`tag:server`, see [ssh.md](ssh.md#before-setup-the-tailnets-settings)),
+  Tailscale SSH off, and under Tailnet Lock the node signed from a signing
+  device. Setup reads `tailscale ip -4` and `-6` in the preflight and stops
+  when the machine has no address in `100.64.0.0/10`; it never joins the
+  tailnet itself in this mode. `--tailscale` may still be given: the step
+  then only checks the tag and that Tailscale SSH is off.
+- **The workstation in the same tailnet**, routing to its addresses:
+  setup connects over it, waits until the workstation resolves the zone to
+  the tailnet address, and the scripts probe the sites from there. A
+  resolver that drops answers in `100.64.0.0/10`, some routers' rebinding
+  protection, makes that wait fail: use another one.
+- **The tailnet's policy lets your devices reach the machine** on `tcp:22`,
+  `tcp:80` and `tcp:443`, and grants the machine nothing towards them.
+- **The zone's DNS at Cloudflare**, with a token for the zone alone, as for
+  any installation: see [DNS](#dns).
+
+### What the mode changes
+
+| Where | Without it | With `--tailnet-only` |
+|---|---|---|
+| the records, `<zone>` and `*.<zone>` | the default route's address, a public one | the machine's tailnet addresses, `100.x` and its `fd7a:115c:a1e0::` IPv6, DNS only; whatever the host given |
+| the certificates | Cloudflare's DNS challenge, or on demand under `--dns manual` | Cloudflare's DNS challenge alone: `--dns manual` is refused, since no certificate authority reaches the machine |
+| ufw, 80 and 443 | open to all | open on tailscale0 alone, every other rule for them deleted |
+| `sitesolide upgrade` | leaves 80 and 443 as they are | its component `web-firewall` keeps them on tailscale0 alone |
+
+The mode is recorded in `config.json`, `"tailnetOnly": "true"`, and
+`sitesolide init` run again keeps it. A later run of setup or upgrade
+without the option keeps it too: no option turns it off. Leaving it is an
+edit of `config.json` and of the records, on the owner's decision.
+
+What stays as it is: the monitor probes the sites on the machine's
+loopback, Caddy renews the wildcard over Cloudflare's API, and the egress
+proxy and the backups only go out. `sitesolide upgrade --dashboard-tailnet`
+adds nothing here: every name is on the tailnet already. The records are
+public: anyone can read the zone's names and their tailnet addresses, which
+no device outside the tailnet reaches.
+
+`--ssh-interface tailscale0` closes port 22 to everything but the tailnet as
+well; it is a separate option, see [ssh.md](ssh.md), and refused unless this
+very connection arrives over tailscale0.
 
 ## After setup
 

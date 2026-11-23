@@ -35,7 +35,10 @@ run opened and this one does not name is closed, a `ufw limit` on the port
 included, and the step fails rather than call the port closed while any other
 rule lets ssh in.
 
-The web ports are never touched by any of these: 80 and 443 stay open to all.
+The web ports are never touched by any of these: 80 and 443 stay open to
+all, unless the installation is tailnet only, `setup --tailnet-only`, which
+lets them in on tailscale0 alone, see
+[setup.md](setup.md#a-tailnet-only-installation---tailnet-only).
 
 ### Nothing closes the path it came in by
 
@@ -239,6 +242,10 @@ from any workstation leaves the dashboard closed, and only
 `sitesolide upgrade --dashboard-public` removes the file. Point the name back
 to the public address then, or delete its record so that the zone's wildcard
 answers.
+
+A tailnet-only installation, `setup --tailnet-only`, needs none of this: its
+every name points at the tailnet address already, and ufw lets 80 and 443 in
+on tailscale0 alone.
 
 **What it costs.** Everything that talks to the dashboard must be in the
 tailnet: your browser, `sitesolide login`, and every deploy by token, an
