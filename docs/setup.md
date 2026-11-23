@@ -40,8 +40,9 @@ missing. The output is a checklist: `[done]` already there, `[ok]` done now,
 | dns | `x<random>.<zone>` and `<zone>` resolve to the machine | Cloudflare, through its API: `<zone>` and `*.<zone>`, an A each, an AAAA each when the machine has an IPv6, its tailnet addresses under `--tailnet-only`; skipped under `--dns manual` and `--skip-dns`, which list them for you to create |
 | packages | sudo ufw fail2ban unattended-upgrades rsync git curl unzip installed, `nft` present | apt; fail2ban installed without being started |
 | account | the deploy account exists, `sudo -n` works for it, it holds the operator's keys | `useradd`, `/etc/sudoers.d/90-sitesolide-<user>`, its `authorized_keys` |
-| firewall | ufw active, incoming denied, 80 and 443 allowed, on tailscale0 alone under `--tailnet-only`, the ssh port allowed as `--ssh-from` and `--ssh-interface` say, else to all | ufw; a restriction only once this connection proves it arrives by it, see [ssh.md](ssh.md) |
+| firewall | ufw active, incoming denied, 80 and 443 allowed, on tailscale0 alone under `--tailnet-only`, the ssh port allowed as `--ssh-from` and `--ssh-interface` say, else to all | ufw; a restriction only once this connection proves it arrives by it, see [ssh.md](ssh.md). ufw filters every interface but tailscale0: there [the tailnet's policy](#on-tailscale0-the-tailnets-policy-is-the-firewall) does |
 | updates | `apt-config` shows the two `APT::Periodic` settings at 1 | `/etc/apt/apt.conf.d/20auto-upgrades` |
+| resolver | systemd-resolved absent, or `/etc/systemd/resolved.conf.d/no-llmnr.conf` says `LLMNR=no` and `MulticastDNS=no` and systemd-resolved listens on no port 5355 | that file, then `systemctl try-restart systemd-resolved`: by default it answers LLMNR on every interface, the tailnet's included |
 | directories | `/srv/sites`, `/srv/api`, `/srv/data` exist | `mkdir` |
 | ssh | `sshd -T` says no root login, no password, no keyboard-interactive, the deploy account alone, no forwarding, modern algorithms | `/etc/ssh/sshd_config.d/00-sitesolide.conf`, `systemctl reload ssh`, see [ssh.md](ssh.md#the-sshd-settings) |
 | fail2ban | enabled and active | `systemctl enable fail2ban`, a restart, your address spared for the run |
@@ -149,7 +150,9 @@ Every command reads `SITESOLIDE_CONFIG_DIR`, the scripts of `bin/` included.
 A configuration that names **this very machine** without setup's own record of
 installing it, `setup.json`, means it was installed another way: setup only
 reads it, reports when every step is done, and refuses otherwise. On the
-machine itself, a zone file naming another zone stops it too.
+machine itself, a zone file naming another zone stops it too, and so does
+one that says `SITESOLIDE_TAILNET_ONLY=1` when neither the configuration
+nor `--tailnet-only` does, see [the mode](#what-the-mode-changes).
 
 DNS records that **point elsewhere**, a CNAME where an address should be, an
 AAAA when the machine has no IPv6, or a record proxied through Cloudflare are
@@ -280,8 +283,10 @@ SITESOLIDE_CONFIG_DIR=~/.config/sitesolide-private sitesolide setup root@<tailne
   the tailnet address, and the scripts probe the sites from there. A
   resolver that drops answers in `100.64.0.0/10`, some routers' rebinding
   protection, makes that wait fail: use another one.
-- **The tailnet's policy lets your devices reach the machine** on `tcp:22`,
-  `tcp:80` and `tcp:443`, and grants the machine nothing towards them.
+- **The tailnet's policy lets your devices reach the machine** on `tcp:22`
+  and `tcp:443`, nothing else, and grants the machine nothing towards them:
+  on tailscale0 it is the only filter, see
+  [below](#on-tailscale0-the-tailnets-policy-is-the-firewall).
 - **The zone's DNS at Cloudflare**, with a token for the zone alone, as for
   any installation: see [DNS](#dns).
 
@@ -291,8 +296,8 @@ SITESOLIDE_CONFIG_DIR=~/.config/sitesolide-private sitesolide setup root@<tailne
 |---|---|---|
 | the records, `<zone>` and `*.<zone>` | the default route's address, a public one | the machine's tailnet addresses, `100.x` and its `fd7a:115c:a1e0::` IPv6, DNS only; whatever the host given |
 | the certificates | Cloudflare's DNS challenge, or on demand under `--dns manual` | Cloudflare's DNS challenge alone: `--dns manual` is refused, since no certificate authority reaches the machine |
-| ufw, 80 and 443 | open to all | open on tailscale0 alone, every other rule for them deleted |
-| `sitesolide upgrade` | leaves 80 and 443 as they are | its component `web-firewall` keeps them on tailscale0 alone |
+| ufw, 80 and 443 | open to all | closed on every interface but tailscale0, every other rule for them deleted; on tailscale0 the tailnet's policy decides |
+| `sitesolide upgrade` | leaves 80 and 443 as they are | its component `web-firewall` keeps them closed but on tailscale0 |
 | what is served | `<slug>.<zone>`, the bare domain, customer domains | `<slug>.<zone>` alone, under the wildcard; `www.<zone>` answers 404 rather than send to the bare domain |
 | the ask endpoint, on demand | allows the zone, its www and the domain table | refuses every name |
 | a manifest's `domain` | the zone itself or a customer's domain | refused at deployment, the dry run included |
@@ -300,8 +305,65 @@ SITESOLIDE_CONFIG_DIR=~/.config/sitesolide-private sitesolide setup root@<tailne
 
 The mode is recorded in `config.json`, `"tailnetOnly": "true"`, and
 `sitesolide init` run again keeps it. A later run of setup or upgrade
-without the option keeps it too: no option turns it off. Leaving it is an
-edit of `config.json` and of the records, on the owner's decision.
+without the option keeps it too: no option turns it off.
+
+The machine records it as well, `SITESOLIDE_TAILNET_ONLY=1` in
+`/etc/caddy/sitesolide.env`, and that copy is read before anything rewrites
+the file: setup's and upgrade's preflights, and `bin/deploy-caddy.sh` for a
+deploy or a removal, refuse a configuration that lacks the mode the machine
+says, a `config.json` copied to another workstation or written again by
+hand, rather than make the machine public. Add `"tailnetOnly": "true"` to
+that `config.json` and run the command again. Only that line of the file is
+read.
+
+Leaving the mode is deliberate, on both sides, on the owner's decision: the
+key taken out of `config.json`, the line emptied on the machine,
+`sudo sed -i 's/^SITESOLIDE_TAILNET_ONLY=.*/SITESOLIDE_TAILNET_ONLY=/' /etc/caddy/sitesolide.env`,
+then `sitesolide setup`, which opens 80 and 443 to all, and the records
+pointed at the public address.
+
+### On tailscale0, the tailnet's policy is the firewall
+
+Tailscale adds its own chain, `ts-input`, which `INPUT` jumps to before
+ufw's chains, and that chain accepts every packet arriving on tailscale0.
+The ufw rule that lets 80 and 443 in on tailscale0 therefore closes those
+ports on every other interface, which is what it is for, and decides
+nothing on tailscale0 itself; nor does `--ssh-interface tailscale0` for port
+22. Every port the machine listens on, on all its addresses or the
+tailnet's, is reachable by every device the tailnet's policy lets reach it.
+
+So the policy is the firewall for the tailnet. Let your devices reach
+`tag:server` on `tcp:22` and `tcp:443` alone (`tcp:80` too if you want the
+redirect to HTTPS), grant `tag:server` nothing, and assert it with the
+policy's `tests`, which the admin console runs on every save and refuses a
+policy that breaks them. With placeholder names:
+
+```json
+{
+  "tagOwners": { "tag:server": ["autogroup:admin"] },
+  "grants": [
+    { "src": ["autogroup:member"], "dst": ["tag:server"], "ip": ["tcp:22", "tcp:443"] }
+  ],
+  "tests": [
+    {
+      "src": "alice@example.com",
+      "accept": ["tag:server:22", "tag:server:443"],
+      "deny": ["tag:server:80", "tag:server:5355", "tag:server:8080"]
+    }
+  ]
+}
+```
+
+Remove the default grant that lets every device reach every other, or the
+tests fail, rightly. Setup's resolver step closes systemd-resolved's LLMNR,
+which listens on every interface by default; anything else a project or the
+owner starts on `0.0.0.0` is the policy's to keep out.
+
+`tailscale set --netfilter-mode=nodivert` would leave Tailscale's chains in
+place without the jump to them, so that ufw filters tailscale0 too. Setup
+does not do it: the jumps, and the protections `ts-input` carries, would
+then be yours to keep, and a mistake there cuts the one way in to a machine
+whose ssh answers on tailscale0 alone.
 
 ### The bare domain and customer domains are not served
 

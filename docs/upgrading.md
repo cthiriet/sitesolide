@@ -61,6 +61,7 @@ component (active, enabled, its files present), plus:
 | the Caddyfile | `/etc/caddy/Caddyfile` differs from the release's | `bin/deploy-caddy.sh`, which validates, reloads, verifies and restores on failure |
 | portal | as the dashboard | `sitesolide deploy` in `portal/` |
 | monitor | `monitor.js`, its unit or its timer differs | `bin/deploy-monitor.sh` |
+| resolver | systemd-resolved is installed and `no-llmnr.conf` differs, or it still listens on port 5355 | the drop-in written, `systemctl try-restart systemd-resolved` |
 
 A component built by its script, the steward, the collector or the monitor for instance, is
 measured by the script itself: `--fingerprint` builds it exactly as it would to
@@ -91,6 +92,10 @@ monitor last.
   component's folder of a checkout replaces it, on your decision.
 - **Stop or start Caddy** but through `bin/deploy-caddy.sh` and `systemctl`;
   never `caddy stop` nor `caddy start`.
+- **Make a tailnet-only machine public.** The machine's
+  `/etc/caddy/sitesolide.env` is read first: when it says
+  `SITESOLIDE_TAILNET_ONLY=1` and the configuration lacks
+  `"tailnetOnly": "true"`, upgrade stops before any component.
 
 ### When it stops
 
@@ -197,11 +202,33 @@ first, with that release's binary and [its
 notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
 which go back to 0.1; this release converts nothing an earlier one left.
 
+## LLMNR off, and the tailnet-only mode read from the machine
+
+**What changes**: a new component, `resolver`, runs after `monitor`, and
+setup's step of the same name after `updates`: where systemd-resolved is
+installed, `/etc/systemd/resolved.conf.d/no-llmnr.conf` turns LLMNR and
+multicast DNS off, since systemd-resolved answers LLMNR on port 5355 of every
+interface by default, the tailnet's included. Setup, upgrade and
+`bin/deploy-caddy.sh` also read `SITESOLIDE_TAILNET_ONLY` from the machine's
+`/etc/caddy/sitesolide.env` first, and refuse a configuration that lacks the
+tailnet-only mode the machine records, rather than make it public. See
+[setup.md](setup.md#a-tailnet-only-installation---tailnet-only).
+
+**What `sitesolide upgrade` brings**: `resolver` lays the file and restarts
+systemd-resolved, once; a machine without systemd-resolved is left as it is.
+A tailnet-only machine upgraded from a configuration without
+`"tailnetOnly": "true"` now stops before any component, the way out said.
+
+**What to do by hand**: on a tailnet-only installation, or one whose ssh
+answers on tailscale0, check the tailnet's policy: on tailscale0 it is the
+only filter, ufw's rules applying to the other interfaces alone. See
+[setup.md](setup.md#on-tailscale0-the-tailnets-policy-is-the-firewall).
+
 ## A tailnet-only installation
 
 **What changes**: `sitesolide setup --tailnet-only` installs a machine that
 only its tailnet reaches: the records at its tailnet addresses, Cloudflare's
-DNS challenge alone, 80 and 443 in ufw on tailscale0 alone. A new component,
+DNS challenge alone, 80 and 443 closed in ufw but on tailscale0. A new component,
 `web-firewall`, runs after `ssh-firewall`. See
 [setup.md](setup.md#a-tailnet-only-installation---tailnet-only).
 
@@ -215,7 +242,7 @@ bare domain and the customer domains, a deployment refuses a `domain`, and
 `www.<zone>` answers 404 rather than send to the bare domain: no certificate
 authority reaches the machine, so none of those could get a certificate. The
 Caddyfile's component deposits the new Caddyfile and reloads Caddy; a public
-installation's www still sends to the bare domain. `web-firewall` keeps 80 and 443 on tailscale0 alone; elsewhere
+installation's www still sends to the bare domain. `web-firewall` keeps 80 and 443 closed but on tailscale0; elsewhere
 the machine is not even asked.
 
 ## The dashboard on the tailnet alone

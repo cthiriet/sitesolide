@@ -21,7 +21,7 @@ machine being installed and of `upgrade` for one in service, change that:
 | Option | ufw lets port 22 in |
 |---|---|
 | `--ssh-from 203.0.113.0/24,2001:db8::/32` | from these networks alone, twenty at most; an address stands for its /32 or /128 |
-| `--ssh-interface tailscale0` | on this interface alone, whatever the source, which is what a tailnet needs |
+| `--ssh-interface tailscale0` | on this interface alone, whatever the source, which is what a tailnet needs: closed on every other; on tailscale0 itself the tailnet's policy decides, see [below](#before-setup-the-tailnets-settings) |
 | `--ssh-public` | from everywhere again: the break-glass |
 
 `--ssh-from` and `--ssh-interface` go together, and the rule then lets in
@@ -37,8 +37,13 @@ rule lets ssh in.
 
 The web ports are never touched by any of these: 80 and 443 stay open to
 all, unless the installation is tailnet only, `setup --tailnet-only`, which
-lets them in on tailscale0 alone, see
+closes them on every interface but tailscale0, see
 [setup.md](setup.md#a-tailnet-only-installation---tailnet-only).
+
+**ufw does not filter tailscale0.** Tailscale's own chain, `ts-input`,
+runs before ufw's and accepts every packet that arrives on tailscale0. A
+rule on tailscale0 is what closes a port everywhere else; on the tailnet,
+the tailnet's policy is the one filter, for port 22 and every other port.
 
 ### Nothing closes the path it came in by
 
@@ -137,7 +142,11 @@ In the tailnet's admin console:
    ```
 
    Remove the default grant that lets every device reach every other, or the
-   server reaches your laptop through it.
+   server reaches your laptop through it. On tailscale0 this policy is the
+   firewall, ufw's rules applying to the other interfaces alone: name the
+   ports, `tcp:443` too when the sites or the dashboard answer the tailnet,
+   and assert them with the policy's `tests`, see
+   [setup.md](setup.md#on-tailscale0-the-tailnets-policy-is-the-firewall).
 3. **Tailnet Lock**, under *Settings*, signs every new device with a key held
    by your own devices: whoever takes over the Tailscale account still cannot
    add a node to the tailnet. Sign the machine's node once it has joined:
@@ -244,8 +253,8 @@ to the public address then, or delete its record so that the zone's wildcard
 answers.
 
 A tailnet-only installation, `setup --tailnet-only`, needs none of this: its
-every name points at the tailnet address already, and ufw lets 80 and 443 in
-on tailscale0 alone.
+every name points at the tailnet address already, ufw closes 80 and 443 on
+every other interface, and the tailnet's policy decides on tailscale0.
 
 **What it costs.** Everything that talks to the dashboard must be in the
 tailnet: your browser, `sitesolide login`, and every deploy by token, an

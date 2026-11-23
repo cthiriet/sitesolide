@@ -103,11 +103,23 @@ proving them:
   `--tailscale`, OpenSSH still checks the key, and Tailscale SSH stays off;
   whoever controls the Tailscale account can add a device to the tailnet,
   which Tailnet Lock prevents, and still needs the key to log in.
+- **On tailscale0, the tailnet's policy is the firewall, not ufw.**
+  Tailscale's chain `ts-input` runs before ufw's and accepts every packet
+  arriving on tailscale0: the rules on tailscale0 that `--ssh-interface` and
+  `--tailnet-only` lay close the ports on every other interface and filter
+  nothing on the tailnet. Every port the machine listens on, on all its
+  addresses or the tailnet's, reaches whatever device the policy lets reach it, so
+  the policy names the ports, `tcp:22` and `tcp:443`, and its `tests` assert
+  it, see [docs/setup.md](docs/setup.md#on-tailscale0-the-tailnets-policy-is-the-firewall).
+  Setup turns off systemd-resolved's LLMNR, which listens on every
+  interface by default.
 - **`--tailnet-only` hides the sites, not their names.** The records of a
   tailnet-only installation are public and point at its tailnet addresses,
-  and ufw lets 80 and 443 in on tailscale0 alone: what the tailnet's policy
-  lets reach the machine reaches every site, the portal and the dashboard,
-  each still behind its own sign-in. The certificates go on being published
+  and ufw closes 80 and 443 on every interface but tailscale0: what the
+  tailnet's policy lets reach the machine reaches every site, the portal and
+  the dashboard, each still behind its own sign-in. The mode lives on the
+  machine as well as in the workstation's configuration, and a configuration
+  that lacks it is refused rather than allowed to make the machine public. The certificates go on being published
   in Certificate Transparency logs, a wildcard alone, see
   [docs/setup.md](docs/setup.md#a-tailnet-only-installation---tailnet-only).
 - **A preview code is 50 bits, and nothing limits the attempts.** Ten
