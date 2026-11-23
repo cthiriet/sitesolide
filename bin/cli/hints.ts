@@ -66,6 +66,8 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/free on \/ of .*, setup needs/, "free some disk on the machine, or create one with a larger disk, then run the same command again"],
   [/already serves the zone /, "check --zone: never set up a machine over the zone it already serves; ask the owner"],
   [/IPv4 is private/, "give the machine's public IPv4 as the host, sitesolide setup root@<public address>"],
+  [/has no tailnet address: tailscale ip/, "the owner puts the machine in the tailnet first: Tailscale installed, `tailscale up` with a tag, the node signed under Tailnet Lock; then run the same command again; never drop --tailnet-only to get past this, it would publish the machine's other address"],
+  [/--tailnet-only does not go with --dns manual/, "a tailnet-only installation takes Cloudflare's DNS challenge: keep --dns cloudflare, the default, with a token scoped to the zone; never drop --tailnet-only to get past this"],
   [/no [A-Za-z0-9 ().-]+ credentials$|given is not one: it has characters|refused the credentials given/, "the owner sets the variable `details` names in the environment, or pipes the token to --cloudflare-token-stdin, scoped to the zone alone, since it is laid on the machine; never pass it as an argument nor print it; a zone whose DNS is not at Cloudflare takes --dns manual, see docs/setup.md"],
   [/Cloudflare token is not/, "the owner creates a token at dash.cloudflare.com/profile/api-tokens with Zone / Zone / Read and Zone / DNS / Edit on the zone, then runs setup again with it; never print it"],
   [/no Cloudflare zone the token can read/, "check --zone, and that the token covers that zone; then run the same command again"],

@@ -18,6 +18,7 @@
  *   monitor        the monitor                bin/deploy-monitor.sh
  *   ssh            sshd's drop-in             setup's own run: sshd -t, a reload under a safety net, a new login
  *   ssh-firewall   ssh's rules in ufw         the access the configuration records, never wider by itself
+ *   web-firewall   80 and 443 in ufw          on tailscale0 alone when the configuration records tailnet-only; untouched otherwise
  *
  * The two ssh components come last: a component that depends on nothing of
  * them is not held back by a refusal to close public ssh, which a run
@@ -74,7 +75,8 @@ import { join } from "node:path";
 import { AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
 import { DASHBOARD_SLUG, REACH_FILE, reachConditions, reachRun, type DashboardReach } from "./dashboard-reach";
 import { CONFIG_DIR_VARIABLE, IncompleteConfig, mergeConfig, privateFolder, writeConfig, type Config } from "./config";
-import { BAN_ADVICE, closeSsh, CONNECTION_LOST, HOST_KEY_CHANGED, hostKeyAdvice, machineCheck, proveAccessPath, rootCheck, rootRun, runScript, SSHD_DROP_IN, sshCheck, type Machine } from "./harden";
+import { tailnetOnlyFromConfig, TAILNET_INTERFACE, tailnetWebRulesRun, webRuleConditions } from "./tailnet-only";
+import { BAN_ADVICE, closeSsh, CONNECTION_LOST, HOST_KEY_CHANGED, hostKeyAdvice, machineCheck, proveAccessPath, rootCheck, rootRun, runScript, SSHD_DROP_IN, sshCheck, webPorts, type Machine } from "./harden";
 import { ACCESS_KEYS, accessFromConfig, accessToConfig, connectionScript, describeAccess, parseInterfaces, parseNetworks, PUBLIC_SSH, readConnection, sameAccess, sshRuleConditions, sshRulesRun, type SshAccess, type SshConnection } from "./ssh-access";
 import { isCompiled, KitUnavailable, kitRoot, VERSION } from "./kit";
 import { formatEvent } from "./output";
@@ -219,6 +221,8 @@ export type UpgradeContext = {
   tailscale?: string | null;
   /** The connection upgrade arrived by, read once, when the ssh firewall's check first needs it. */
   connection?: SshConnection;
+  /** The configuration records tailnet-only: the web's ports kept on tailscale0 alone. See bin/cli/tailnet-only.ts. */
+  tailnetOnly?: boolean;
 };
 
 // --- fingerprints ---------------------------------------------------------------------
@@ -594,6 +598,26 @@ export function upgradeComponents(): Component[] {
       inspect: (context) => `ssh ${context.server} 'sudo ufw status verbose'`,
     },
     {
+      // Read from the configuration alone, which no option of upgrade
+      // changes: a run never opens these ports to all, and leaves a public
+      // machine's as they are.
+      id: "web-firewall",
+      title: "web ports in the firewall",
+      installed: { label: "installed", test: "ufw status | grep -q '^Status: active'" },
+      plan: `80 and 443 on ${TAILNET_INTERFACE} alone, every other rule for them deleted, when the configuration records tailnet-only; nothing otherwise`,
+      check: async (context) => {
+        if (context.tailnetOnly !== true) return { state: "done" };
+        const ports = webPorts((await connection(context)).port ?? 22);
+        return machineState(context, "web-firewall", ports.flatMap((port) => webRuleConditions(port, true)));
+      },
+      run: async (context) => {
+        const ports = webPorts((await connection(context)).port ?? 22);
+        const tag = "upgrade:web-firewall:run";
+        await rootRun(context.machine, context.operator, tag, runScript(tag, ports.map(tailnetWebRulesRun).join("\n")), "ufw refused the rules");
+      },
+      inspect: (context) => `ssh ${context.server} 'sudo ufw status verbose'`,
+    },
+    {
       id: "dashboard-reach",
       title: "dashboard's reach",
       installed: { label: "installed", test: "test -d /etc/caddy/locks" },
@@ -750,6 +774,7 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
   const context: UpgradeContext = {
     machine,
     operator,
+    tailnetOnly: tailnetOnlyFromConfig(readJson(configFile) ?? {}),
     tailscale,
     sshAccess,
     sshReopen: options.sshPublic === true,

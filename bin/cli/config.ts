@@ -90,6 +90,12 @@ export type Config = {
   sshInterface?: string;
   /** The tag the machine joined its tailnet with, as setup was told with `--tailscale`. See bin/cli/tailscale.ts. */
   tailscale?: string;
+  /**
+   * `true`: the machine is reached over its tailnet alone, as setup was told
+   * with `--tailnet-only`: the records at its tailnet addresses, the web's
+   * ports on tailscale0 alone. See bin/cli/tailnet-only.ts.
+   */
+  tailnetOnly?: string;
 };
 
 /** The one value of `acme` that changes anything. */
@@ -187,9 +193,10 @@ export const OPTIONAL_SETTINGS = ["contact", "vault", "sites", "api", "dns", "ac
 /**
  * What setup alone writes, with options of its own that check their values,
  * and what every other writer carries over as it is: `init` run again must
- * not drop the restriction on ssh, or the next setup would open it to all.
+ * not drop the restriction on ssh, or the next setup would open it to all,
+ * nor the tailnet-only mode, or it would open the web's ports to all.
  */
-export const SETUP_SETTINGS = ["sshFrom", "sshInterface", "tailscale"] as const;
+export const SETUP_SETTINGS = ["sshFrom", "sshInterface", "tailscale", "tailnetOnly"] as const;
 
 /**
  * The file `sitesolide init` writes, and `sitesolide setup` too: the three

@@ -9,7 +9,8 @@
  *   account       the deploy account: sudo without a password, the operator's keys
  *   firewall      ufw: 22 (or the port ssh answers on), 80 and 443 in, the rest refused;
  *                 ssh from the networks of --ssh-from and the interfaces of
- *                 --ssh-interface alone when given (bin/cli/ssh-access.ts)
+ *                 --ssh-interface alone when given (bin/cli/ssh-access.ts);
+ *                 80 and 443 on tailscale0 alone under --tailnet-only (bin/cli/tailnet-only.ts)
  *   updates       unattended security updates, every day
  *   directories   /srv/sites, /srv/api, /srv/data
  *   ssh           no root login, no password, the deploy account alone, modern
@@ -49,6 +50,7 @@
  */
 import { accessAdvice, accessProblem, describeAccess, isPublic, PUBLIC_SSH, sshRuleConditions, sshRulesRun, type SshAccess, type SshConnection } from "./ssh-access";
 import { checkScript, readCheck, StepFailure, type Check, type Step } from "./steps";
+import { TAILNET_INTERFACE, tailnetWebRulesRun, webRuleConditions } from "./tailnet-only";
 
 /** What one command on the machine gave back. */
 export type Execution = { code: number; output: string; error: string };
@@ -99,6 +101,8 @@ export type HardenContext = {
   sshReopen?: boolean;
   /** The connection the run arrived by: what proves a restricted access before public ssh is closed. */
   connection?: SshConnection;
+  /** The web's ports on tailscale0 alone, never from anywhere: see bin/cli/tailnet-only.ts. */
+  tailnetOnly?: boolean;
 };
 
 /**
@@ -315,22 +319,23 @@ export function firewallPorts(sshPort: number): number[] {
   return [...new Set([sshPort, ...WEB_PORTS])].sort((a, b) => a - b);
 }
 
-/** The web's ports the firewall opens to all, the ssh port apart: its rules are ssh-access.ts's. */
-function webPorts(sshPort: number): number[] {
+/** The web's ports, the ssh port apart: its rules are ssh-access.ts's, theirs tailnet-only.ts's. */
+export function webPorts(sshPort: number): number[] {
   return firewallPorts(sshPort).filter((port) => port !== sshPort);
 }
 
 /**
- * ufw active, incoming denied, the web's ports open, and ssh as the access
- * says: with none, any rule that lets it in, so that a run given no
- * restriction never reopens what an earlier one closed.
+ * ufw active, incoming denied, the web's ports open, to all or on tailscale0
+ * alone under `tailnetOnly`, and ssh as the access says: with none, any rule
+ * that lets it in, so that a run given no restriction never reopens what an
+ * earlier one closed.
  */
-export function firewallCheck(sshPort: number, access: SshAccess = PUBLIC_SSH, reopen = false): string {
+export function firewallCheck(sshPort: number, access: SshAccess = PUBLIC_SSH, reopen = false, tailnetOnly = false): string {
   return machineCheck("setup:firewall:check", [
     { label: "ufw-active", test: "ufw status | grep -q '^Status: active'" },
     { label: "ufw-deny-incoming", test: "ufw status verbose | grep -q 'Default: deny (incoming)'" },
     ...sshRuleConditions(sshPort, access, reopen),
-    ...webPorts(sshPort).map((port) => ({ label: `ufw-${port}`, test: `ufw status | grep -Eq '^${port}/tcp +ALLOW'` })),
+    ...webPorts(sshPort).flatMap((port) => webRuleConditions(port, tailnetOnly)),
   ]);
 }
 
@@ -342,12 +347,12 @@ export function firewallCheck(sshPort: number, access: SshAccess = PUBLIC_SSH, r
  * before the public ones are deleted: see ssh-access.ts. A run asks
  * proveAccessPath first.
  */
-export function firewallRun(sshPort: number, access: SshAccess = PUBLIC_SSH, reopen = false): string {
+export function firewallRun(sshPort: number, access: SshAccess = PUBLIC_SSH, reopen = false, tailnetOnly = false): string {
   return runScript(
     "setup:firewall:run",
     `
 ${sshRulesRun(sshPort, access, reopen)}
-for port in ${webPorts(sshPort).join(" ")}; do ufw allow "$port/tcp" >/dev/null </dev/null; done
+${tailnetOnly ? webPorts(sshPort).map(tailnetWebRulesRun).join("\n") : `for port in ${webPorts(sshPort).join(" ")}; do ufw allow "$port/tcp" >/dev/null </dev/null; done`}
 ufw default deny incoming >/dev/null </dev/null
 ufw default allow outgoing >/dev/null </dev/null
 ufw --force enable >/dev/null </dev/null
@@ -618,13 +623,16 @@ export function hardeningSteps<C extends HardenContext>(): Step<C>[] {
     {
       id: "firewall",
       title: "firewall",
-      check: check("setup:firewall:check", (context) => firewallCheck(context.sshPort, context.sshAccess, context.sshReopen)),
+      check: check("setup:firewall:check", (context) => firewallCheck(context.sshPort, context.sshAccess, context.sshReopen, context.tailnetOnly === true)),
       run: async (context) => {
         const access = context.sshAccess ?? PUBLIC_SSH;
+        const tailnetOnly = context.tailnetOnly === true;
         if (context.sshReopen !== true) proveAccessPath(context);
-        await rootRun(context.machine, context.operator, "setup:firewall:run", firewallRun(context.sshPort, access, context.sshReopen), "ufw refused the rules");
+        await rootRun(context.machine, context.operator, "setup:firewall:run", firewallRun(context.sshPort, access, context.sshReopen, tailnetOnly), "ufw refused the rules");
         const ssh = context.sshReopen === true || isPublic(access) ? "" : `, ${context.sshPort} ${describeAccess(access).replace(/^ssh /, "")}`;
-        return `ufw: ${firewallPorts(context.sshPort).filter((port) => ssh === "" || port !== context.sshPort).join(", ")} in${ssh}, the rest refused`;
+        const web = tailnetOnly ? `${webPorts(context.sshPort).join(", ")} on ${TAILNET_INTERFACE} alone` : null;
+        const open = firewallPorts(context.sshPort).filter((port) => (ssh === "" || port !== context.sshPort) && (web === null || port === context.sshPort));
+        return `ufw: ${[...(open.length === 0 ? [] : [`${open.join(", ")} in`]), ...(web === null ? [] : [web])].join(", ")}${ssh}, the rest refused`;
       },
       inspect: (context) => inspect(context, "sudo ufw status verbose"),
     },

@@ -60,7 +60,7 @@ function folder(prefix = "upgrade-"): string {
 }
 
 /** The order the components are brought up to date in, as docs/upgrading.md gives it. */
-const ORDER = ["caddy-unit", "backups", "egress", "steward", "api", "dashboard", "collector", "gatekeeper", "installer", "caddy-config", "portal", "monitor", "ssh", "tailscale", "ssh-firewall", "dashboard-reach"];
+const ORDER = ["caddy-unit", "backups", "egress", "steward", "api", "dashboard", "collector", "gatekeeper", "installer", "caddy-config", "portal", "monitor", "ssh", "tailscale", "ssh-firewall", "web-firewall", "dashboard-reach"];
 
 /** What each script's --fingerprint prints, as the real scripts word it: checked against them below. */
 const FINGERPRINTED: Record<string, string[]> = {
@@ -709,6 +709,56 @@ describe("the tailnet, through upgrade", () => {
     expect(r.print.errors[0]!.message).toBe("upgrade stopped at tailscale: the Tailscale auth key given is not one");
     expect(joinOf(w)).toBeUndefined();
     expect(r.print.everything()).not.toContain("not-a-key");
+  });
+});
+
+describe("the web's ports, through upgrade", () => {
+  const webRuns = (w: World) => w.machine.calls.filter((call) => call.tag === "upgrade:web-firewall:run");
+  const webChecks = (w: World) => w.machine.calls.filter((call) => call.tag === "upgrade:web-firewall:check");
+  const TAILNET_ONLY = { server: SERVER, zone: ZONE, email: EMAIL, tailnetOnly: "true" };
+
+  test("a public machine: 80 and 443 neither read nor touched", async () => {
+    const w = world();
+    const r = await upgrade(w);
+    expect(r.code).toBe(0);
+    expect(r.statuses).toContain("web-firewall:done");
+    expect(webChecks(w)).toEqual([]);
+    expect(webRuns(w)).toEqual([]);
+  });
+
+  test("tailnet only recorded: 80 and 443 brought to tailscale0 alone, the public rules deleted, kept by the next run", async () => {
+    const w = world({ config: TAILNET_ONLY });
+    const r = await upgrade(w);
+    expect(r.print.errors).toEqual([]);
+    expect(r.code).toBe(0);
+    expect(r.statuses).toContain("web-firewall:ok");
+    const run = webRuns(w)[0]!.input;
+    for (const port of [80, 443]) {
+      expect(run).toContain(`ufw allow in on tailscale0 to any port ${port} proto tcp`);
+      expect(run).toContain(`ufw delete allow ${port}/tcp`);
+    }
+    expect(run).not.toMatch(/ufw allow (80|443)\/tcp/);
+
+    const again = await upgrade(w);
+    expect(again.code).toBe(0);
+    expect(again.statuses).toContain("web-firewall:done");
+    expect(webRuns(w)).toHaveLength(1);
+  });
+
+  test("--ssh-public reopens ssh alone: the web's ports stay on tailscale0", async () => {
+    const w = world({ config: TAILNET_ONLY });
+    const r = await upgrade(w, { sshPublic: true });
+    expect(r.code).toBe(0);
+    expect(webRuns(w)[0]!.input).not.toMatch(/ufw allow (80|443)\/tcp/);
+    expect(JSON.parse(readFileSync(join(w.home, ".config", "sitesolide", "config.json"), "utf8"))).toMatchObject({ tailnetOnly: "true" });
+  });
+
+  test("--dry-run: the difference reported, nothing run", async () => {
+    const w = world({ config: TAILNET_ONLY });
+    const r = await upgrade(w, { dryRun: true });
+    expect(r.code).toBe(0);
+    expect(r.statuses).toContain("web-firewall:todo");
+    expect(webRuns(w)).toEqual([]);
   });
 });
 

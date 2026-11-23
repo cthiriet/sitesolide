@@ -4,7 +4,8 @@
  *
  *   configuration      ~/.config/sitesolide/config.json, as `init` writes it
  *   dns                the zone and its wildcard at the machine, through
- *                      Cloudflare's API (bin/cli/dns/), or by hand under --dns manual
+ *                      Cloudflare's API (bin/cli/dns/), or by hand under --dns manual;
+ *                      its tailnet addresses under --tailnet-only (bin/cli/tailnet-only.ts)
  *   packages ... fail2ban   the hardening, see bin/cli/harden.ts
  *   caddy, bun         Caddy from its apt repository, rebuilt on the machine with
  *                      Cloudflare's DNS module from pinned versions (infra/caddy/build.sh);
@@ -86,6 +87,7 @@ import {
   type SshAccess,
   type SshConnection,
 } from "./ssh-access";
+import { tailnetAddresses, tailnetOnlyFromConfig, tailnetOnlyToConfig, TAILNET_INTERFACE, TAILNET_IPV4, TAILNET_ONLY_KEY } from "./tailnet-only";
 import { AUTH_KEY, AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
 import {
   APT,
@@ -159,6 +161,13 @@ export type SetupOptions = {
   /** `--tailscale-key-stdin`: the auth key on standard input, rather than in TS_AUTHKEY. */
   tailscaleKeyStdin: boolean;
   /**
+   * `--tailnet-only`: the records point at the machine's tailnet addresses
+   * and the web's ports open on tailscale0 alone. False when not given: the
+   * configuration's then, and never turned off by a run. See
+   * bin/cli/tailnet-only.ts.
+   */
+  tailnetOnly: boolean;
+  /**
    * `--host-key SHA256:...`: the fingerprint of the machine's host key, read
    * from the provider's console, that the first contact must find. Null: the
    * key is accepted on first contact, as ssh's accept-new does.
@@ -169,7 +178,7 @@ export type SetupOptions = {
 };
 
 const VALUED = ["--zone", "--email", "--contact", "--user", "--config-dir", "--dns", "--acme", "--ssh-from", "--ssh-interface", "--tailscale-tag", "--host-key"] as const;
-const FLAGS = ["--skip-dns", "--dns-replace", "--minimal", "--any-os", "--dry-run", "--cloudflare-token-stdin", "--json", "--ssh-public", "--tailscale", "--tailscale-key-stdin"] as const;
+const FLAGS = ["--skip-dns", "--dns-replace", "--minimal", "--any-os", "--dry-run", "--cloudflare-token-stdin", "--json", "--ssh-public", "--tailscale", "--tailscale-key-stdin", "--tailnet-only"] as const;
 
 /** A host key's fingerprint as ssh-keygen -l prints it: SHA256 and 43 characters of base64. */
 export const HOST_KEY_FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
@@ -254,6 +263,21 @@ export const REFUSALS = {
     message: `the machine's IPv4 is private, ${address}: it is behind a NAT`,
     details: ["give its public IPv4 as the host, setup root@<public address>"],
   }),
+  notInTailnet: (host: string): Refusal => ({
+    message: `${host} has no tailnet address: tailscale ip -4 gives none in ${TAILNET_IPV4}`,
+    details: [
+      "--tailnet-only points the records at the machine's tailnet addresses, so the machine must be in the tailnet first",
+      "on the machine: Tailscale installed, `tailscale up --advertise-tags=tag:server --ssh=false`, and under Tailnet Lock the node signed from a signing device",
+      "then run the same command again; see docs/setup.md#a-tailnet-only-installation---tailnet-only",
+    ],
+  }),
+  tailnetManual: (where: string): Refusal => ({
+    message: `setup: --tailnet-only does not go with --dns manual${where}`,
+    details: [
+      "on-demand certificates need the certificate authority to reach the machine, which a tailnet-only machine never lets it",
+      "a tailnet-only installation takes Cloudflare's DNS challenge: the zone's DNS at Cloudflare, and its token",
+    ],
+  }),
   sshAccess: (problem: string): Refusal => ({
     message: `setup: the ssh access is not valid: ${problem}`,
     details: ["--ssh-from takes networks, 203.0.113.0/24,2001:db8::/32; --ssh-interface takes interfaces, tailscale0", "see docs/ssh.md"],
@@ -316,6 +340,7 @@ export function parseSetupArguments(arguments_: readonly string[]): SetupOptions
   const json = flags.has("--json");
   const dns = values["--dns"] ?? null;
   if (dns !== null && dnsEntry(dns) === undefined) return REFUSALS.dns("--dns", dns);
+  if (dns === MANUAL && flags.has("--tailnet-only")) return REFUSALS.tailnetManual("");
   if (dns === MANUAL && (flags.has("--cloudflare-token-stdin") || flags.has("--dns-replace"))) {
     return REFUSALS.usage("--dns manual uses no DNS API: the records are made by hand, and nothing reads a token nor replaces records");
   }
@@ -367,6 +392,7 @@ export function parseSetupArguments(arguments_: readonly string[]): SetupOptions
     sshPublic,
     tailscale,
     tailscaleKeyStdin: flags.has("--tailscale-key-stdin"),
+    tailnetOnly: flags.has("--tailnet-only"),
     hostKey,
     configDir: values["--config-dir"] ?? null,
     json,
@@ -508,6 +534,8 @@ export type Facts = {
   zone: string | null;
   ipv4: string | null;
   ipv6: string | null;
+  /** The machine's tailnet addresses, from `tailscale ip`: null when it is in no tailnet. */
+  tailnet: { ipv4: string | null; ipv6: string | null };
 };
 
 /**
@@ -536,6 +564,10 @@ export function preflightScript(): string {
     'echo "route4=$(ip -j -4 route show default 2>/dev/null)"',
     'echo "route6=$(ip -j -6 route show default 2>/dev/null)"',
     'echo "addresses=$(ip -j addr show scope global 2>/dev/null)"',
+    "if command -v tailscale >/dev/null 2>&1; then",
+    '  echo "tailnet4=$(timeout 10 tailscale ip -4 2>/dev/null </dev/null | head -n 1)"',
+    '  echo "tailnet6=$(timeout 10 tailscale ip -6 2>/dev/null </dev/null | head -n 1)"',
+    "fi",
     'echo "end=preflight"',
     "",
   ].join("\n");
@@ -618,6 +650,7 @@ export function readFacts(output: string): Facts | null {
     zone: values.get("zone") || null,
     ipv4,
     ipv6,
+    tailnet: tailnetAddresses(values.get("tailnet4") ?? "", values.get("tailnet6") ?? ""),
   };
 }
 
@@ -635,9 +668,19 @@ export function judgeFacts(facts: Facts, options: Pick<SetupOptions, "host" | "z
  * The addresses the records point at. A host given as an address is the one
  * this workstation reaches the machine by, so it wins; otherwise the machine's
  * own, which must be public: a private IPv4 behind a NAT would be published
- * for the whole Internet to miss.
+ * for the whole Internet to miss. Tailnet only: its tailnet addresses and no
+ * other, whatever the host, and a machine in no tailnet refused.
  */
-export function chooseAddresses(host: string, facts: Pick<Facts, "ipv4" | "ipv6">): { ipv4: string; ipv6: string | null } | Refusal {
+export function chooseAddresses(
+  host: string,
+  facts: Pick<Facts, "ipv4" | "ipv6"> & Partial<Pick<Facts, "tailnet">>,
+  tailnetOnly = false,
+): { ipv4: string; ipv6: string | null } | Refusal {
+  if (tailnetOnly) {
+    const tailnet = facts.tailnet ?? { ipv4: null, ipv6: null };
+    if (tailnet.ipv4 === null) return REFUSALS.notInTailnet(host);
+    return { ipv4: tailnet.ipv4, ipv6: tailnet.ipv6 };
+  }
   const ipv6 = isIP(host) === 6 && globalIpv6(host) ? host : facts.ipv6;
   if (isIP(host) === 4 && !privateIpv4(host)) return { ipv4: host, ipv6 };
   if (facts.ipv4 === null) return REFUSALS.privateAddress("none found");
@@ -1471,7 +1514,8 @@ function configurationStep(): Step<SetupContext> {
         (file.dns ?? "cloudflare") === (context.options.dns ?? "cloudflare") &&
         (file.acme ?? "production") === (context.options.acme ?? "production") &&
         sameRecordedAccess(file as Record<string, unknown>, context.sshAccess ?? PUBLIC_SSH) &&
-        (file.tailscale ?? null) === context.tailscale;
+        (file.tailscale ?? null) === context.tailscale &&
+        tailnetOnlyFromConfig(file as Record<string, unknown>) === (context.tailnetOnly === true);
       return same ? { state: "done" } : { state: "missing", missing: [path(context)] };
     },
     run: async (context) => {
@@ -1490,6 +1534,8 @@ function configurationStep(): Step<SetupContext> {
       Object.assign(config, accessToConfig(context.sshAccess ?? PUBLIC_SSH));
       if (context.tailscale === null) delete config.tailscale;
       else config.tailscale = context.tailscale;
+      delete config[TAILNET_ONLY_KEY];
+      Object.assign(config, tailnetOnlyToConfig(context.tailnetOnly === true));
       // The marker first, so that a run stopped anywhere after this point is
       // this install's to resume. One left by an install on another machine
       // or zone, whose configuration is gone, is replaced: this step only
@@ -1692,6 +1738,10 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   if ("message" in chosenAccess) return refuse(chosenAccess);
   const recordedTag = typeof file.tailscale === "string" && TAILSCALE_TAG.test(file.tailscale) ? file.tailscale : null;
   const tailscaleTag = given.tailscale ?? recordedTag;
+  // Tailnet only: given, or recorded by an earlier run; never turned off by
+  // a run without it, which would open the web's ports to all.
+  const tailnetOnly = given.tailnetOnly || tailnetOnlyFromConfig(file as Record<string, unknown>);
+  if (tailnetOnly && dnsName === MANUAL) return refuse(REFUSALS.tailnetManual(given.dns === null ? ", which the configuration records" : ""));
   const configured = {
     server: deps.environment.SITESOLIDE_SERVER ?? file.server,
     zone: deps.environment.SITESOLIDE_ZONE ?? file.zone,
@@ -1703,6 +1753,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
 
   out.say(`-> setup of ${options.host}, zone ${options.zone}, deploying as ${options.user}${options.dryRun ? ", dry run: nothing is changed" : ""}`);
   if (!isPublic(chosenAccess.access) || chosenAccess.reopen) out.say(`   ${describeAccess(chosenAccess.access)}${chosenAccess.reopen ? ", asked by --ssh-public" : ""}`);
+  if (tailnetOnly) out.say(`   tailnet only: the records at the machine's tailnet addresses, 80 and 443 on ${TAILNET_INTERFACE} alone`);
 
   // The host key, pinned before the first connection when its fingerprint was given.
   if (options.hostKey !== null) {
@@ -1738,7 +1789,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   if (operator !== options.login) out.say(`   ${options.login} may no longer log in: going on as ${operator}`);
   const judged = judgeFacts(facts, options, operator);
   if (judged !== null) return refuse(judged);
-  const addresses = chooseAddresses(options.host, facts);
+  const addresses = chooseAddresses(options.host, facts, tailnetOnly);
   if ("message" in addresses) return refuse(addresses);
   const reached = [addresses.ipv4, addresses.ipv6].filter(Boolean).join(" and ");
   out.check({
@@ -1760,6 +1811,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     sshAccess: chosenAccess.access,
     sshReopen: chosenAccess.reopen,
     connection: facts.connection,
+    tailnetOnly,
     tailscale: tailscaleTag,
     options,
     deps,

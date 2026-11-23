@@ -41,6 +41,8 @@ import {
   type Facts,
   type SetupOptions,
 } from "../cli/setup";
+import { composeConfig } from "../cli/config";
+import { tailnetAddresses } from "../cli/tailnet-only";
 import { startCloudflareMock, type CloudflareMock } from "./cloudflare-mock";
 import { bench, EMAIL, HOST, IPV6, PORTAL_HASH, PORTAL_PASSWORD, printed, TOKEN, ZONE, type Bench } from "./setup-fakes";
 
@@ -512,7 +514,7 @@ describe("the preflight", () => {
   });
 
   test("an account without passwordless sudo, too little disk, another zone: refused before any step", () => {
-    const facts: Facts = { os: "debian", version: "13", system: "Debian", architecture: "amd64", uid: 1000, freeKb: 40 * 1024 * 1024, sshPort: 22, clientAddress: null, connection: { client: null, local: null, port: null, device: null }, sudo: "yes", zone: null, ipv4: HOST, ipv6: null };
+    const facts: Facts = { os: "debian", version: "13", system: "Debian", architecture: "amd64", uid: 1000, freeKb: 40 * 1024 * 1024, sshPort: 22, clientAddress: null, connection: { client: null, local: null, port: null, device: null }, sudo: "yes", zone: null, ipv4: HOST, ipv6: null, tailnet: { ipv4: null, ipv6: null } };
     const given = { host: HOST, zone: ZONE, anyOs: false };
     expect(judgeFacts(facts, given, "admin")).toBeNull();
     expect(judgeFacts({ ...facts, sudo: "no" }, given, "admin")?.message).toBe(`admin@${HOST} has no sudo without a password`);
@@ -1111,6 +1113,8 @@ describe("the command line", () => {
       REFUSALS.privateAddress("10.0.0.5"),
       REFUSALS.sshAccess("--ssh-from x: not an IPv4 or IPv6 address"),
       REFUSALS.tailscaleKey("given"),
+      REFUSALS.notInTailnet(HOST),
+      REFUSALS.tailnetManual(""),
       REFUSALS.hostKeyMismatch(HOST, `SHA256:${"A".repeat(43)}`, []),
     ];
     expect(samples).toHaveLength(Object.keys(REFUSALS).length);
@@ -1246,5 +1250,121 @@ describe("the logins fail2ban counts", () => {
     b.kit.failing.add("deploy-api.sh");
     await setup(b);
     expect(JSON.parse(readFileSync(join(folder, ".config", "sitesolide", MARKER_NAME), "utf8")).rootClosed).toBe(true);
+  });
+});
+
+describe("--tailnet-only", () => {
+  const TAILNET4 = "100.101.102.103";
+  const TAILNET6 = "fd7a:115c:a1e0::1234";
+  /** A machine behind a NAT, in the tailnet already, reached over it. */
+  const inTailnet = {
+    facts: {
+      ssh: `100.64.0.9 50000 ${TAILNET4} 22`,
+      sshdev: "tailscale0",
+      route4: JSON.stringify([{ dst: "default", gateway: "192.168.122.1", dev: "enp1s0" }]),
+      route6: "",
+      addresses: JSON.stringify([
+        { ifname: "enp1s0", addr_info: [{ family: "inet", local: "192.168.122.50", scope: "global" }] },
+        { ifname: "tailscale0", addr_info: [{ family: "inet", local: TAILNET4, scope: "global" }, { family: "inet6", local: TAILNET6, scope: "global" }] },
+      ]),
+      tailnet4: TAILNET4,
+      tailnet6: TAILNET6,
+    },
+  };
+  const configOf = (folder: string) => JSON.parse(readFileSync(join(folder, ".config", "sitesolide", "config.json"), "utf8")) as Record<string, unknown>;
+  const firewallRunOf = (b: Bench) => b.machine.calls.find((call) => call.tag === "setup:firewall:run");
+
+  test("the option read, and refused with --dns manual", () => {
+    expect(options().tailnetOnly).toBe(false);
+    expect(options("--tailnet-only").tailnetOnly).toBe(true);
+    const refused = parseSetupArguments([`root@${HOST}`, "--zone", ZONE, "--email", EMAIL, "--tailnet-only", "--dns", "manual"]);
+    expect("message" in refused && refused.message).toBe("setup: --tailnet-only does not go with --dns manual");
+    expect(hintFor(REFUSALS.tailnetManual("").message)).toContain("Cloudflare's DNS challenge");
+  });
+
+  test("the tailnet's addresses: Tailscale's ranges alone", () => {
+    expect(tailnetAddresses(TAILNET4, TAILNET6)).toEqual({ ipv4: TAILNET4, ipv6: TAILNET6 });
+    expect(tailnetAddresses("", "")).toEqual({ ipv4: null, ipv6: null });
+    expect(tailnetAddresses("192.168.1.4", "fd00::1")).toEqual({ ipv4: null, ipv6: null });
+    expect(tailnetAddresses("100.128.0.1", "fd7a:115c:a1e1::1")).toEqual({ ipv4: null, ipv6: null });
+    expect(preflightScript()).toContain("tailscale ip -4");
+    const facts = readFacts(`os=debian\nversion=13\ntailnet4=${TAILNET4}\ntailnet6=\nend=preflight\n`);
+    expect(facts?.tailnet).toEqual({ ipv4: TAILNET4, ipv6: null });
+  });
+
+  test("the address the records point at: the tailnet's, whatever the host and the default route say", () => {
+    const tailnet = { ipv4: TAILNET4, ipv6: TAILNET6 };
+    expect(chooseAddresses(HOST, { ipv4: HOST, ipv6: IPV6, tailnet }, true)).toEqual(tailnet);
+    expect(chooseAddresses(TAILNET4, { ipv4: "192.168.122.50", ipv6: null, tailnet: { ipv4: TAILNET4, ipv6: null } }, true)).toEqual({ ipv4: TAILNET4, ipv6: null });
+    const refused = chooseAddresses(HOST, { ipv4: HOST, ipv6: null, tailnet: { ipv4: null, ipv6: null } }, true);
+    expect("message" in refused && refused.message).toBe(`${HOST} has no tailnet address: tailscale ip -4 gives none in 100.64.0.0/10`);
+    // Without the mode, the tailnet's address is the private one it always was.
+    const publicMode = chooseAddresses(TAILNET4, { ipv4: "192.168.122.50", ipv6: null, tailnet });
+    expect("message" in publicMode && publicMode.message).toBe("the machine's IPv4 is private, 192.168.122.50: it is behind a NAT");
+  });
+
+  test("a machine in no tailnet: refused after the preflight, nothing written", async () => {
+    const { b, home: folder, mock: m } = world();
+    const r = await setup(b, options("--tailnet-only"));
+    expect(r.code).toBe(1);
+    expect(r.print.errors[0]!.message).toBe(`${HOST} has no tailnet address: tailscale ip -4 gives none in 100.64.0.0/10`);
+    expect(hintFor(r.print.errors[0]!.message)).toContain("never drop --tailnet-only");
+    expect(b.machine.calls.map((call) => call.tag)).toEqual(["setup:preflight:read"]);
+    expect(m.writes()).toEqual([]);
+    expect(existsSync(join(folder, ".config", "sitesolide", "config.json"))).toBe(false);
+  });
+
+  test("a whole run: the records at the tailnet's addresses, 80 and 443 on tailscale0 alone, the mode recorded", async () => {
+    const { b, home: folder, mock: m } = world(inTailnet);
+    const r = await setup(b, options("--tailnet-only", "--ssh-interface", "tailscale0"));
+    expect(r.print.errors).toEqual([]);
+    expect(r.code).toBe(0);
+    const contents = (name: string, type: string) => m.records.filter((record) => record.name === name && record.type === type).map((record) => record.content);
+    expect(contents(ZONE, "A")).toEqual([TAILNET4]);
+    expect(contents(`*.${ZONE}`, "A")).toEqual([TAILNET4]);
+    expect(contents(`*.${ZONE}`, "AAAA")).toEqual([TAILNET6]);
+    expect(m.records.every((record) => record.proxied === false)).toBe(true);
+
+    const run = firewallRunOf(b)!.input;
+    for (const port of [80, 443]) {
+      expect(run).toContain(`ufw allow in on tailscale0 to any port ${port} proto tcp`);
+      expect(run).toContain(`ufw delete allow ${port}/tcp`);
+    }
+    expect(run).not.toContain("for port in");
+    expect(run).not.toMatch(/ufw allow (80|443)\/tcp/);
+    expect(b.machine.known.get("firewall")).toEqual(expect.arrayContaining(["ufw-80-on-tailscale0", "ufw-80-public-closed", "ufw-443-on-tailscale0", "ufw-443-nothing-else"]));
+    expect(r.print.checks.find((report) => report.step === "firewall")!.detail).toBe("ufw: 80, 443 on tailscale0 alone, 22 on tailscale0 only, the rest refused");
+    expect(configOf(folder)).toMatchObject({ tailnetOnly: "true", sshInterface: "tailscale0" });
+    expect(b.kit.tasks.find((task) => task.name === "deploy-caddy.sh")).toBeDefined();
+  });
+
+  test("a later run without the option keeps the mode: nothing to do, nothing widened", async () => {
+    const { b, home: folder } = world(inTailnet);
+    expect((await setup(b, options("--tailnet-only", "--ssh-interface", "tailscale0"))).code).toBe(0);
+    const runs = b.machine.runs().length;
+    const again = await setup(b, options());
+    expect(again.print.errors).toEqual([]);
+    expect(again.code).toBe(0);
+    expect(again.statuses).toContain("configuration:done");
+    expect(again.statuses).toContain("firewall:done");
+    expect(b.machine.runs()).toHaveLength(runs);
+    expect(b.machine.known.get("firewall")).toContain("ufw-443-public-closed");
+    expect(configOf(folder)).toMatchObject({ tailnetOnly: "true" });
+  });
+
+  test("a configuration that records the mode: --dns manual refused before the machine is touched", async () => {
+    const { b, home: folder } = world(inTailnet);
+    mkdirSync(join(folder, ".config", "sitesolide"), { recursive: true });
+    writeFileSync(join(folder, ".config", "sitesolide", "config.json"), JSON.stringify({ server: `deploy@${HOST}`, zone: ZONE, email: EMAIL, dns: "manual", tailnetOnly: "true" }));
+    writeFileSync(join(folder, ".config", "sitesolide", MARKER_NAME), JSON.stringify({ server: `deploy@${HOST}`, zone: ZONE, startedAt: "2026-01-01T00:00:00.000Z" }));
+    const r = await setup(b, options());
+    expect(r.code).toBe(1);
+    expect(r.print.errors[0]!.message).toBe("setup: --tailnet-only does not go with --dns manual, which the configuration records");
+    expect(b.machine.calls).toEqual([]);
+  });
+
+  test("init, run again, keeps the mode", () => {
+    const written = composeConfig({ server: `deploy@${HOST}`, zone: ZONE, email: EMAIL }, {}, { server: "x", tailnetOnly: "true", sshInterface: "tailscale0" });
+    expect(written).toMatchObject({ tailnetOnly: "true", sshInterface: "tailscale0" });
   });
 });
