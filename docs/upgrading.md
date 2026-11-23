@@ -205,8 +205,16 @@ DNS challenge alone, 80 and 443 in ufw on tailscale0 alone. A new component,
 `web-firewall`, runs after `ssh-firewall`. See
 [setup.md](setup.md#a-tailnet-only-installation---tailnet-only).
 
-**What `sitesolide upgrade` brings**: nothing where the configuration does
-not record `"tailnetOnly": "true"`; the machine is not even asked.
+**What `sitesolide upgrade` brings**: the zone file,
+`/etc/caddy/sitesolide.env`, states the mode on every machine,
+`SITESOLIDE_TAILNET_ONLY=1` or empty, so the Caddyfile's component runs once
+everywhere, deposits it, and restarts the shared service and the steward to
+read it. Where the configuration records `"tailnetOnly": "true"`, the ask
+endpoint then refuses every name on demand, the monitor stops probing the
+bare domain and the customer domains, and a deployment refuses a `domain`:
+no certificate authority reaches the machine, so none of those could get a
+certificate. `web-firewall` keeps 80 and 443 on tailscale0 alone; elsewhere
+the machine is not even asked.
 
 ## The dashboard on the tailnet alone
 

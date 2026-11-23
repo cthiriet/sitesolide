@@ -293,13 +293,47 @@ SITESOLIDE_CONFIG_DIR=~/.config/sitesolide-private sitesolide setup root@<tailne
 | the certificates | Cloudflare's DNS challenge, or on demand under `--dns manual` | Cloudflare's DNS challenge alone: `--dns manual` is refused, since no certificate authority reaches the machine |
 | ufw, 80 and 443 | open to all | open on tailscale0 alone, every other rule for them deleted |
 | `sitesolide upgrade` | leaves 80 and 443 as they are | its component `web-firewall` keeps them on tailscale0 alone |
+| what is served | `<slug>.<zone>`, the bare domain, customer domains | `<slug>.<zone>` alone, under the wildcard; `www.<zone>` still sends to the bare domain, which answers nothing |
+| the ask endpoint, on demand | allows the zone, its www and the domain table | refuses every name |
+| a manifest's `domain` | the zone itself or a customer's domain | refused at deployment, the dry run included |
+| the monitor | probes the bare domain and each customer domain, reads their certificates | probes neither, reads the wildcard alone |
 
 The mode is recorded in `config.json`, `"tailnetOnly": "true"`, and
 `sitesolide init` run again keeps it. A later run of setup or upgrade
 without the option keeps it too: no option turns it off. Leaving it is an
 edit of `config.json` and of the records, on the owner's decision.
 
-What stays as it is: the monitor probes the sites on the machine's
+### The bare domain and customer domains are not served
+
+No certificate authority reaches the machine, so nothing can be certified on
+demand: the wildcard `*.<zone>`, obtained through Cloudflare's DNS challenge,
+is the one certificate the machine has. It does not cover the bare domain,
+which the Caddyfile certifies on demand like a customer domain (an app that
+declares the zone owns that address, so the zone's own policy cannot claim
+it), nor any customer domain. Asked anyway, each issuance fails its
+authorization, and enough failures get the account rate limited, the
+wildcard's renewals included; the handshake for those names never ends.
+
+So, on a tailnet-only installation:
+
+- the shared service's ask endpoint refuses every name, and Caddy stops
+  asking the authority;
+- a deployment whose `sitesolide.json` declares a `domain`, the zone itself
+  or a customer's, is refused: serve the project at `<slug>.<zone>`;
+- the monitor neither probes the bare domain nor any customer domain, nor
+  reads their certificates; it probes `www.<zone>` and every preview, and
+  reads the wildcard.
+
+The mode reaches the machine in `/etc/caddy/sitesolide.env`,
+`SITESOLIDE_TAILNET_ONLY=1`, which `bin/deploy-caddy.sh` writes from
+`config.json` and which the shared service, the steward, the installer and the
+monitor read. `sitesolide upgrade` lays it when it differs, and restarts the
+shared service and the steward to read it. An installation set up before this
+rule only needs `sitesolide upgrade` to get there.
+
+### What stays as it is
+
+The monitor probes the sites on the machine's
 loopback, Caddy renews the wildcard over Cloudflare's API, and the egress
 proxy and the backups only go out. `sitesolide upgrade --dashboard-tailnet`
 adds nothing here: every name is on the tailnet already. The records are

@@ -46,6 +46,13 @@ answers: a locked preview's 401, the portal's redirect to its sign-in and a
 root that serves nothing all prove Caddy serves the host with a valid
 certificate.
 
+**A tailnet-only installation** (`setup --tailnet-only`, said by
+`SITESOLIDE_TAILNET_ONLY=1` in `/etc/caddy/sitesolide.env`) certifies nothing
+on demand, no certificate authority reaching the machine: the monitor probes
+neither the bare domain nor any customer domain there, and reads the
+wildcard's certificate alone. `www.<zone>` and every preview are probed as
+anywhere else. See [docs/setup.md](../docs/setup.md#a-tailnet-only-installation---tailnet-only).
+
 **Which certificates depends on the zone's TLS policy**, `/etc/caddy/tls-zone.caddy`,
 read the way the shared service reads it (`api/src/zone-names.ts`). With a DNS
 provider, every preview rests on one wildcard, read once under `*.<zone>`. With
@@ -110,7 +117,8 @@ in a storm goes unnamed.
 Two channels, both optional, both set in **`/etc/sitesolide/dashboard-monitor.env`**,
 from the dashboard. The unit reads that file before `/etc/caddy/sitesolide.env`,
 and the later file wins: the zone the monitor probes is Caddy's, whatever the
-Secrets page writes there.
+Secrets page writes there, and so is the tailnet-only mode, which the zone
+file always states, empty on a public installation.
 
 | Variable | What it does |
 |---|---|

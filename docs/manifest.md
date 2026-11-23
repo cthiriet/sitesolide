@@ -865,6 +865,11 @@ The project's own domain, once it has one.
 "domain": { "name": "example.com", "aliases": ["www.example.com"], "active": true }
 ```
 
+A tailnet-only installation (`setup --tailnet-only`) refuses `domain` at
+deployment: no certificate authority reaches the machine, so the domain could
+never get a certificate. The project is served at `<slug>.<zone>`, under the
+wildcard. See [setup.md](setup.md#a-tailnet-only-installation---tailnet-only).
+
 `active` is written by `sitesolide domain --activate`, not by hand: that command
 also rebuilds the domain table, and without that step the certificate would
 never be authorised nor the domain served. `sitesolide domain --deactivate`
