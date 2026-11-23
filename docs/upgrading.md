@@ -211,9 +211,11 @@ DNS challenge alone, 80 and 443 in ufw on tailscale0 alone. A new component,
 everywhere, deposits it, and restarts the shared service and the steward to
 read it. Where the configuration records `"tailnetOnly": "true"`, the ask
 endpoint then refuses every name on demand, the monitor stops probing the
-bare domain and the customer domains, and a deployment refuses a `domain`:
-no certificate authority reaches the machine, so none of those could get a
-certificate. `web-firewall` keeps 80 and 443 on tailscale0 alone; elsewhere
+bare domain and the customer domains, a deployment refuses a `domain`, and
+`www.<zone>` answers 404 rather than send to the bare domain: no certificate
+authority reaches the machine, so none of those could get a certificate. The
+Caddyfile's component deposits the new Caddyfile and reloads Caddy; a public
+installation's www still sends to the bare domain. `web-firewall` keeps 80 and 443 on tailscale0 alone; elsewhere
 the machine is not even asked.
 
 ## The dashboard on the tailnet alone

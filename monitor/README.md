@@ -51,7 +51,8 @@ certificate.
 on demand, no certificate authority reaching the machine: the monitor probes
 neither the bare domain nor any customer domain there, and reads the
 wildcard's certificate alone. `www.<zone>` and every preview are probed as
-anywhere else. See [docs/setup.md](../docs/setup.md#a-tailnet-only-installation---tailnet-only).
+anywhere else, www answering its own 404 there rather than sending to the
+bare domain. See [docs/setup.md](../docs/setup.md#a-tailnet-only-installation---tailnet-only).
 
 **Which certificates depends on the zone's TLS policy**, `/etc/caddy/tls-zone.caddy`,
 read the way the shared service reads it (`api/src/zone-names.ts`). With a DNS

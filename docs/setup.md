@@ -293,7 +293,7 @@ SITESOLIDE_CONFIG_DIR=~/.config/sitesolide-private sitesolide setup root@<tailne
 | the certificates | Cloudflare's DNS challenge, or on demand under `--dns manual` | Cloudflare's DNS challenge alone: `--dns manual` is refused, since no certificate authority reaches the machine |
 | ufw, 80 and 443 | open to all | open on tailscale0 alone, every other rule for them deleted |
 | `sitesolide upgrade` | leaves 80 and 443 as they are | its component `web-firewall` keeps them on tailscale0 alone |
-| what is served | `<slug>.<zone>`, the bare domain, customer domains | `<slug>.<zone>` alone, under the wildcard; `www.<zone>` still sends to the bare domain, which answers nothing |
+| what is served | `<slug>.<zone>`, the bare domain, customer domains | `<slug>.<zone>` alone, under the wildcard; `www.<zone>` answers 404 rather than send to the bare domain |
 | the ask endpoint, on demand | allows the zone, its www and the domain table | refuses every name |
 | a manifest's `domain` | the zone itself or a customer's domain | refused at deployment, the dry run included |
 | the monitor | probes the bare domain and each customer domain, reads their certificates | probes neither, reads the wildcard alone |
@@ -322,13 +322,17 @@ So, on a tailnet-only installation:
   or a customer's, is refused: serve the project at `<slug>.<zone>`;
 - the monitor neither probes the bare domain nor any customer domain, nor
   reads their certificates; it probes `www.<zone>` and every preview, and
-  reads the wildcard.
+  reads the wildcard;
+- `www.<zone>`, which the wildcard covers, answers a plain 404, as any name
+  of the zone that serves nothing: on a public installation it sends to the
+  bare domain, which here would leave the visitor on an address that never
+  answers.
 
 The mode reaches the machine in `/etc/caddy/sitesolide.env`,
 `SITESOLIDE_TAILNET_ONLY=1`, which `bin/deploy-caddy.sh` writes from
-`config.json` and which the shared service, the steward, the installer and the
-monitor read. `sitesolide upgrade` lays it when it differs, and restarts the
-shared service and the steward to read it. An installation set up before this
+`config.json` and which the shared service, the steward, the installer, the
+monitor and Caddy read. `sitesolide upgrade` lays it when it differs, reloads Caddy, and
+restarts the shared service and the steward to read it. An installation set up before this
 rule only needs `sitesolide upgrade` to get there.
 
 ### What stays as it is
