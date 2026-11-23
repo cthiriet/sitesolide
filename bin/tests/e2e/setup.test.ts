@@ -135,7 +135,7 @@ describe("sitesolide setup, in front of the fake machine", () => {
     // resolves nowhere: those three are to do, everything else answered done.
     const todo = checks.filter((event) => event.status === "todo").map((event) => event.step);
     expect(todo).toEqual(["configuration", "dns", "resolution"]);
-    expect(checks.filter((event) => event.status === "done")).toHaveLength(28);
+    expect(checks.filter((event) => event.status === "done")).toHaveLength(29);
 
     const logs = vm.logs();
     expect(logs[0]).toBe("ACCEPTED sh -s setup:preflight:read");

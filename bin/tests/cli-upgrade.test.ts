@@ -61,7 +61,7 @@ function folder(prefix = "upgrade-"): string {
 }
 
 /** The order the components are brought up to date in, as docs/upgrading.md gives it. */
-const ORDER = ["caddy-unit", "backups", "egress", "steward", "api", "dashboard", "collector", "gatekeeper", "installer", "caddy-config", "portal", "monitor", "ssh", "tailscale", "ssh-firewall", "web-firewall", "dashboard-reach"];
+const ORDER = ["caddy-unit", "backups", "egress", "steward", "api", "dashboard", "collector", "gatekeeper", "installer", "caddy-config", "portal", "monitor", "resolver", "ssh", "tailscale", "ssh-firewall", "web-firewall", "dashboard-reach"];
 
 /** What each script's --fingerprint prints, as the real scripts word it: checked against them below. */
 const FINGERPRINTED: Record<string, string[]> = {
@@ -159,6 +159,11 @@ function currentLabels(): string[] {
     // sshd as setup closes it, for the deploy account, and ufw letting ssh in.
     ...sshdSettings("deploy").map((setting) => setting.label),
     "ufw-22",
+    // A public machine, as the configuration says.
+    "machine-not-tailnet-only",
+    // systemd-resolved without LLMNR.
+    "resolved-drop-in",
+    "llmnr-closed",
     // No file closes the dashboard: a run without an option leaves it so.
     "dashboard-reach-current",
   ];
@@ -765,6 +770,28 @@ describe("the web's ports, through upgrade", () => {
     expect(r.code).toBe(0);
     expect(webRuns(w)[0]!.input).not.toMatch(/ufw allow (80|443)\/tcp/);
     expect(JSON.parse(readFileSync(join(w.home, ".config", "sitesolide", "config.json"), "utf8"))).toMatchObject({ tailnetOnly: "true" });
+  });
+
+  test("a machine that says tailnet-only and a configuration that does not: refused before any component, dry run included", async () => {
+    for (const dryRun of [false, true]) {
+      const w = world();
+      w.machine.labels.delete("machine-not-tailnet-only");
+      const r = await upgrade(w, { dryRun });
+      expect(r.code).toBe(1);
+      expect(r.print.errors[0]!.message).toBe(`${SERVER} is a tailnet-only installation, and ${join(w.home, ".config", "sitesolide", "config.json")} does not say so`);
+      expect(r.print.errors[0]!.details.join("\n")).toContain('add "tailnetOnly": "true" to');
+      expect(r.print.checks).toEqual([]);
+      expect(runs(w)).toEqual([]);
+      expect(w.machine.calls.map((call) => call.tag)).toEqual(["upgrade:survey:check", "upgrade:mode:check"]);
+    }
+  });
+
+  test("the configuration that records the mode: the machine's mode is not even read", async () => {
+    const w = world({ config: TAILNET_ONLY });
+    w.machine.labels.delete("machine-not-tailnet-only");
+    const r = await upgrade(w);
+    expect(r.code).toBe(0);
+    expect(w.machine.calls.some((call) => call.tag === "upgrade:mode:check")).toBe(false);
   });
 
   test("--dry-run: the difference reported, nothing run", async () => {

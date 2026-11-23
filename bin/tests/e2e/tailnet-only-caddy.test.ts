@@ -130,11 +130,35 @@ describe("bin/deploy-caddy.sh on a tailnet-only installation", () => {
   });
 
   test("a public installation still asks for the bare domain it serves", async () => {
-    machine(await zoneFile(true));
+    // A zone file from an older release, public: deposited again.
+    machine(`${await zoneFile(false)}# older\n`);
     vm.writeFile("bare-state", "declared");
     const r = await deployCaddy(false);
-    // The zone file goes back to public, and the bare domain is read as before.
     expect(r.output).toContain("TO DEPOSIT /etc/caddy/sitesolide.env");
     expect(vm.logs()).toContain("BARE_SERVED");
+  });
+});
+
+describe("bin/deploy-caddy.sh in front of a machine that says tailnet-only", () => {
+  test("a configuration without the mode is refused before the lock and any write, the way out said", async () => {
+    machine(await zoneFile(true));
+    const r = await deployCaddy(false);
+    expect(r.code).toBe(1);
+    expect(r.error).toContain("is a tailnet-only installation, and the configuration does not say so");
+    expect(r.error).toContain('add "tailnetOnly": "true" to config.json');
+    expect(r.output).not.toContain("TO DEPOSIT");
+    const logs = vm.logs();
+    expect(logs).toContain("MACHINE_MODE");
+    expect(logs.filter((line) => line.startsWith("ACCEPTED"))).toEqual([]);
+    expect(logs.some((line) => line.includes("caddy-lock"))).toBe(false);
+  });
+
+  test("the configuration that records the mode goes on, and a public machine takes the mode", async () => {
+    machine(await zoneFile(true));
+    expect((await deployCaddy(true)).code).toBe(0);
+    machine(await zoneFile(false));
+    const r = await deployCaddy(true);
+    expect(r.code).toBe(0);
+    expect(r.output).toContain("TO DEPOSIT /etc/caddy/sitesolide.env");
   });
 });

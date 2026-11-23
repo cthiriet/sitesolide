@@ -16,9 +16,10 @@
  *   caddy-config   the Caddyfile              bin/deploy-caddy.sh, also when the zone file says another mode than the configuration
  *   portal         the portal                 sitesolide deploy in portal/
  *   monitor        the monitor                bin/deploy-monitor.sh
+ *   resolver       systemd-resolved           LLMNR and multicast DNS off by a drop-in, a restart; nothing without systemd-resolved
  *   ssh            sshd's drop-in             setup's own run: sshd -t, a reload under a safety net, a new login
  *   ssh-firewall   ssh's rules in ufw         the access the configuration records, never wider by itself
- *   web-firewall   80 and 443 in ufw          on tailscale0 alone when the configuration records tailnet-only; untouched otherwise
+ *   web-firewall   80 and 443 in ufw          on tailscale0 alone when the configuration records tailnet-only, where the tailnet's policy filters; untouched otherwise
  *
  * The two ssh components come last: a component that depends on nothing of
  * them is not held back by a refusal to close public ssh, which a run
@@ -75,8 +76,8 @@ import { join } from "node:path";
 import { AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
 import { DASHBOARD_SLUG, REACH_FILE, reachConditions, reachRun, type DashboardReach } from "./dashboard-reach";
 import { CONFIG_DIR_VARIABLE, IncompleteConfig, mergeConfig, privateFolder, writeConfig, type Config } from "./config";
-import { tailnetOnlyFromConfig, TAILNET_INTERFACE, tailnetWebRulesRun, webRuleConditions, zoneFileMode } from "./tailnet-only";
-import { BAN_ADVICE, closeSsh, CONNECTION_LOST, HOST_KEY_CHANGED, hostKeyAdvice, machineCheck, proveAccessPath, rootCheck, rootRun, runScript, SSHD_DROP_IN, sshCheck, webPorts, type Machine } from "./harden";
+import { MACHINE_NOT_TAILNET_ONLY, machineTailnetOnlyRefusal, TAILNET_FILTER, tailnetOnlyFromConfig, TAILNET_INTERFACE, tailnetWebRulesRun, webRuleConditions, zoneFileMode } from "./tailnet-only";
+import { BAN_ADVICE, closeSsh, CONNECTION_LOST, HOST_KEY_CHANGED, hostKeyAdvice, machineCheck, proveAccessPath, RESOLVED_DROP_IN, resolverCheck, resolverRun, rootCheck, rootRun, runScript, SSHD_DROP_IN, sshCheck, webPorts, type Machine } from "./harden";
 import { ACCESS_KEYS, accessFromConfig, accessToConfig, connectionScript, describeAccess, parseInterfaces, parseNetworks, PUBLIC_SSH, readConnection, sameAccess, sshRuleConditions, sshRulesRun, type SshAccess, type SshConnection } from "./ssh-access";
 import { isCompiled, KitUnavailable, kitRoot, VERSION } from "./kit";
 import { formatEvent } from "./output";
@@ -561,6 +562,15 @@ export function upgradeComponents(): Component[] {
       inspect: (context) => journal(context, "sitesolide-monitor"),
     },
     {
+      id: "resolver",
+      title: "resolver: no LLMNR",
+      installed: { label: "installed", test: "true" },
+      plan: `${RESOLVED_DROP_IN} laid, LLMNR and multicast DNS off, systemd-resolved restarted; nothing where systemd-resolved is absent`,
+      check: (context) => rootCheck(context.machine, context.operator, "upgrade:resolver:check", resolverCheck("upgrade:resolver:check")),
+      run: (context) => rootRun(context.machine, context.operator, "upgrade:resolver:run", resolverRun("upgrade:resolver:run"), "systemd-resolved could not be set"),
+      inspect: (context) => `ssh ${context.server} 'cat ${RESOLVED_DROP_IN}; sudo ss -lnp "sport = :5355"'`,
+    },
+    {
       id: "ssh",
       title: "sshd's drop-in",
       installed: { label: "installed", test: "test -d /etc/ssh/sshd_config.d" },
@@ -609,7 +619,7 @@ export function upgradeComponents(): Component[] {
       id: "web-firewall",
       title: "web ports in the firewall",
       installed: { label: "installed", test: "ufw status | grep -q '^Status: active'" },
-      plan: `80 and 443 on ${TAILNET_INTERFACE} alone, every other rule for them deleted, when the configuration records tailnet-only; nothing otherwise`,
+      plan: `80 and 443 on ${TAILNET_INTERFACE} alone, every other rule for them deleted, when the configuration records tailnet-only (${TAILNET_FILTER}); nothing otherwise`,
       check: async (context) => {
         if (context.tailnetOnly !== true) return { state: "done" };
         const ports = webPorts((await connection(context)).port ?? 22);
@@ -762,9 +772,22 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
     ]);
   }
 
+  // The mode: the machine says tailnet-only and the configuration does not,
+  // a configuration copied or written again without the key. Going on would
+  // write the zone file public again; refused before anything runs.
+  const configFile = join(folder, "config.json");
+  const tailnetOnly = tailnetOnlyFromConfig(readJson(configFile) ?? {});
+  if (!tailnetOnly) {
+    const mode = await rootCheck(machine, operator, "upgrade:mode:check", machineCheck("upgrade:mode:check", [MACHINE_NOT_TAILNET_ONLY]));
+    if (mode.state === "unreadable") return refuse(`cannot read the mode of ${config.server}: ${mode.reason}`, ["nothing was changed"]);
+    if (mode.state === "missing") {
+      const refusal = machineTailnetOnlyRefusal(config.server, configFile);
+      return refuse(refusal.message, refusal.details);
+    }
+  }
+
   // Who may reach ssh: what the options say, else what was recorded, never
   // wider by itself.
-  const configFile = join(folder, "config.json");
   const recorded = accessFromConfig(readJson(configFile) ?? {});
   const given = options.sshPublic === true || options.sshFrom != null || options.sshInterfaces != null;
   if (!given && "problem" in recorded) return refuse(`the configuration's ssh access is not valid: ${recorded.problem}`, ["nothing was changed", "see docs/ssh.md"]);
@@ -779,7 +802,7 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
   const context: UpgradeContext = {
     machine,
     operator,
-    tailnetOnly: tailnetOnlyFromConfig(readJson(configFile) ?? {}),
+    tailnetOnly,
     tailscale,
     sshAccess,
     sshReopen: options.sshPublic === true,

@@ -140,6 +140,37 @@ if ! ssh -o BatchMode=yes -o ConnectTimeout=10 "$SITESOLIDE_SERVER" true 2>/dev/
   exit 1
 fi
 
+# --- the mode the machine records ----------------------------------------------
+
+# A tailnet-only machine says so in its zone file, SITESOLIDE_TAILNET_ONLY=1.
+# A configuration that lacks the mode, copied to another workstation or
+# written again by hand, would write that line empty below: certificates on
+# demand again, www sent to a bare domain nobody reaches. Refused here, before
+# the slightest write, whoever called the script: setup, upgrade, a deploy or
+# a removal. Only that line is read, grep -q printing nothing of the file; an
+# answer that is neither word, a connection that failed, stops too. The same
+# reading as MACHINE_MODE_COMMAND in bin/cli/tailnet-only.ts.
+MACHINE_MODE="$(ssh "$SITESOLIDE_SERVER" "if grep -qx SITESOLIDE_TAILNET_ONLY=1 /etc/caddy/sitesolide.env 2>/dev/null; then echo tailnet-only; else echo public; fi" || true)"
+case "$MACHINE_MODE" in
+  public) ;;
+  tailnet-only)
+    if [ -z "${SITESOLIDE_TAILNET_ONLY:-}" ]; then
+      cat >&2 <<EOF
+!! STOP: $SITESOLIDE_SERVER is a tailnet-only installation, and the configuration does not say so
+   /etc/caddy/sitesolide.env on the machine says SITESOLIDE_TAILNET_ONLY=1; this deposit would make it public
+   nothing was changed
+   to keep it tailnet-only: add "tailnetOnly": "true" to config.json in the configuration folder, then run the same command again
+   to make it public on purpose: see docs/setup.md#a-tailnet-only-installation---tailnet-only
+EOF
+      exit 1
+    fi
+    ;;
+  *)
+    echo "!! cannot read the mode of $SITESOLIDE_SERVER: nothing was changed" >&2
+    exit 1
+    ;;
+esac
+
 # --- the lock shared with the gatekeeper ---------------------------------------
 
 # Taken before the guard, which reads the doors, and released by the exit trap:

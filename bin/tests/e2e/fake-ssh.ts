@@ -93,6 +93,7 @@ import { ownershipReleaseCommand } from "../../cli/removal";
 import { STORE_READY, STORE_REFUSED, storePaths, storePrepareCommand } from "../../cli/store";
 import { NOT_ON_DEMAND, TLS_ZONE_STATE_COMMAND, TLS_ZONE_STATES, ZONE_NAMES_COMMAND } from "../../cli/tls";
 import { ZONE_LABEL } from "../../../api/src/zone-names";
+import { MACHINE_MODE_COMMAND } from "../../cli/tailnet-only";
 
 export const TEST_HOST = "sample@host.invalid";
 
@@ -517,6 +518,16 @@ if (import.meta.main) {
   if (command === FIRST_INSTALL_FILES) {
     record("FIRST_INSTALL");
     process.exit(existsSync(join(vm, SWITCHES.firstInstall)) ? 1 : 0);
+  }
+  // The mode the machine records, read by bin/deploy-caddy.sh before
+  // anything else: a reading, hence always answered, from the simulated zone
+  // file, public when there is none.
+  if (command === MACHINE_MODE_COMMAND) {
+    record("MACHINE_MODE");
+    const file = join(vm, "etc", "caddy", "sitesolide.env");
+    const tailnetOnly = existsSync(file) && readFileSync(file, "utf8").split("\n").includes("SITESOLIDE_TAILNET_ONLY=1");
+    process.stdout.write(`${tailnetOnly ? "tailnet-only" : "public"}\n`);
+    process.exit(0);
   }
   // The guard of bin/deploy-caddy.sh: does Caddy's unit load the zone
   // variables? A reading, hence always accepted. The simulated VM answers like

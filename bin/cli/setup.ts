@@ -87,7 +87,7 @@ import {
   type SshAccess,
   type SshConnection,
 } from "./ssh-access";
-import { tailnetAddresses, tailnetOnlyFromConfig, tailnetOnlyToConfig, TAILNET_INTERFACE, TAILNET_IPV4, TAILNET_ONLY_KEY, zoneFileMode } from "./tailnet-only";
+import { machineTailnetOnlyRefusal, MACHINE_MODE_COMMAND, tailnetAddresses, TAILNET_FILTER, tailnetOnlyFromConfig, tailnetOnlyToConfig, TAILNET_INTERFACE, TAILNET_IPV4, TAILNET_ONLY_KEY, zoneFileMode } from "./tailnet-only";
 import { AUTH_KEY, AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
 import {
   APT,
@@ -532,6 +532,8 @@ export type Facts = {
   sudo: "root" | "yes" | "no";
   /** The zone the machine already serves, from /etc/caddy/sitesolide.env; null on a fresh one. */
   zone: string | null;
+  /** Whether /etc/caddy/sitesolide.env says tailnet-only: see machineTailnetOnlyRefusal. */
+  tailnetOnly: boolean;
   ipv4: string | null;
   ipv6: string | null;
   /** The machine's tailnet addresses, from `tailscale ip`: null when it is in no tailnet. */
@@ -561,6 +563,7 @@ export function preflightScript(): string {
     "echo \"sshdev=$(ip -o addr show 2>/dev/null | awk -v a=\"$local_address\" '{ split($4, p, \"/\"); if (p[1] == a) { print $2; exit } }')\"",
     'if [ "$(id -u)" = 0 ]; then echo "sudo=root"; elif sudo -n true >/dev/null 2>&1 </dev/null; then echo "sudo=yes"; else echo "sudo=no"; fi',
     "echo \"zone=$(sed -n 's/^SITESOLIDE_ZONE=//p' /etc/caddy/sitesolide.env 2>/dev/null | head -n 1)\"",
+    `echo "mode=$(${MACHINE_MODE_COMMAND})"`,
     'echo "route4=$(ip -j -4 route show default 2>/dev/null)"',
     'echo "route6=$(ip -j -6 route show default 2>/dev/null)"',
     'echo "addresses=$(ip -j addr show scope global 2>/dev/null)"',
@@ -648,6 +651,7 @@ export function readFacts(output: string): Facts | null {
     connection: readConnection(output),
     sudo: sudo === "root" || sudo === "yes" ? sudo : "no",
     zone: values.get("zone") || null,
+    tailnetOnly: values.get("mode") === "tailnet-only",
     ipv4,
     ipv6,
     tailnet: tailnetAddresses(values.get("tailnet4") ?? "", values.get("tailnet6") ?? ""),
@@ -1753,7 +1757,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
 
   out.say(`-> setup of ${options.host}, zone ${options.zone}, deploying as ${options.user}${options.dryRun ? ", dry run: nothing is changed" : ""}`);
   if (!isPublic(chosenAccess.access) || chosenAccess.reopen) out.say(`   ${describeAccess(chosenAccess.access)}${chosenAccess.reopen ? ", asked by --ssh-public" : ""}`);
-  if (tailnetOnly) out.say(`   tailnet only: the records at the machine's tailnet addresses, 80 and 443 on ${TAILNET_INTERFACE} alone`);
+  if (tailnetOnly) out.say(`   tailnet only: the records at the machine's tailnet addresses, 80 and 443 closed but on ${TAILNET_INTERFACE}, ${TAILNET_FILTER}`);
 
   // The host key, pinned before the first connection when its fingerprint was given.
   if (options.hostKey !== null) {
@@ -1789,6 +1793,9 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   if (operator !== options.login) out.say(`   ${options.login} may no longer log in: going on as ${operator}`);
   const judged = judgeFacts(facts, options, operator);
   if (judged !== null) return refuse(judged);
+  // The machine says tailnet-only and the configuration does not: never
+  // made public by a configuration that lost the key.
+  if (facts.tailnetOnly && !tailnetOnly) return refuse(machineTailnetOnlyRefusal(`${operator}@${options.host}`, configPath));
   const addresses = chooseAddresses(options.host, facts, tailnetOnly);
   if ("message" in addresses) return refuse(addresses);
   const reached = [addresses.ipv4, addresses.ipv6].filter(Boolean).join(" and ");

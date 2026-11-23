@@ -273,7 +273,7 @@ describe("deploy-caddy.sh does not contradict the VM", () => {
     );
     expect(r.error).not.toContain("general access of cms");
     // The guard reads under the lock, and the refusal gives it back.
-    expect(vm.logs()).toEqual(["CONNECT", "LOCK take deploy-caddy", "READ *", "LOCK release deploy-caddy"]);
+    expect(vm.logs()).toEqual(["CONNECT", "MACHINE_MODE", "LOCK take deploy-caddy", "READ *", "LOCK release deploy-caddy"]);
     expect(vm.lock()).toBeNull();
   });
 
@@ -310,7 +310,7 @@ describe("deploy-caddy.sh does not contradict the VM", () => {
     expect(r.error).toContain(
       "general access of cms changed from the dashboard: run `sitesolide deploy` in its folder first",
     );
-    expect(vm.logs()).toEqual(["CONNECT", "LOCK take deploy-caddy", "READ *", "LOCK release deploy-caddy"]);
+    expect(vm.logs()).toEqual(["CONNECT", "MACHINE_MODE", "LOCK take deploy-caddy", "READ *", "LOCK release deploy-caddy"]);
   });
 
   test("an unreadable answer stops the script, even in a dry run", async () => {
@@ -322,7 +322,7 @@ describe("deploy-caddy.sh does not contradict the VM", () => {
     const r = await runDeployCaddy(caddy, ["--dry-run"]);
     expect(r.code).toBe(1);
     expect(r.error).toContain("cannot read the manifests deposited on the server");
-    expect(vm.logs()).toEqual(["CONNECT", "READ *"]);
+    expect(vm.logs()).toEqual(["CONNECT", "MACHINE_MODE", "READ *"]);
   });
 
   test("an unreadable deposited manifest stops the script", async () => {
@@ -333,7 +333,7 @@ describe("deploy-caddy.sh does not contradict the VM", () => {
     const r = await runDeployCaddy(caddy);
     expect(r.code).toBe(1);
     expect(r.error).toContain("cannot read /srv/sites/cms/sitesolide.json");
-    expect(vm.logs()).toEqual(["CONNECT", "LOCK take deploy-caddy", "READ *", "LOCK release deploy-caddy"]);
+    expect(vm.logs()).toEqual(["CONNECT", "MACHINE_MODE", "LOCK take deploy-caddy", "READ *", "LOCK release deploy-caddy"]);
   });
 });
 

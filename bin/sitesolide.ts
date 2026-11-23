@@ -3342,7 +3342,7 @@ function usage(zone: string | null): string {
     "     --tailscale                  join a tailnet, key in TS_AUTHKEY or on standard input, never Tailscale SSH",
     "     --tailscale-tag <tag:name>   the tag the machine joins with, tag:server by default",
     "     --tailscale-key-stdin        read the Tailscale auth key from standard input",
-    "     --tailnet-only               reached over the tailnet alone: records at its tailnet addresses, 80 and 443 on tailscale0",
+    "     --tailnet-only               reached over the tailnet alone: records at its tailnet addresses, 80 and 443 closed but on tailscale0",
     "     --host-key <SHA256:...>      the host key the provider's console showed, pinned before the first login",
     "     --any-os                     go on with a system other than Debian 13, at your own risk",
     "     --config-dir <dir>           another installation's own configuration folder",

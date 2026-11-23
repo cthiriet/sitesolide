@@ -12,6 +12,10 @@ import {
   fail2banRun,
   firewallRun,
   packagesRun,
+  RESOLVED_DROP_IN,
+  RESOLVED_SETTINGS,
+  resolverCheck,
+  resolverRun,
   sshDisarm,
   sshRun,
   updatesRun,
@@ -42,6 +46,7 @@ import {
   type SetupOptions,
 } from "../cli/setup";
 import { composeConfig } from "../cli/config";
+import { scriptLabels } from "../cli/steps";
 import { tailnetAddresses } from "../cli/tailnet-only";
 import { startCloudflareMock, type CloudflareMock } from "./cloudflare-mock";
 import { bench, EMAIL, HOST, IPV6, PORTAL_HASH, PORTAL_PASSWORD, printed, TOKEN, ZONE, type Bench } from "./setup-fakes";
@@ -99,6 +104,7 @@ const ORDER = [
   "account",
   "firewall",
   "updates",
+  "resolver",
   "directories",
   "ssh",
   "fail2ban",
@@ -514,7 +520,7 @@ describe("the preflight", () => {
   });
 
   test("an account without passwordless sudo, too little disk, another zone: refused before any step", () => {
-    const facts: Facts = { os: "debian", version: "13", system: "Debian", architecture: "amd64", uid: 1000, freeKb: 40 * 1024 * 1024, sshPort: 22, clientAddress: null, connection: { client: null, local: null, port: null, device: null }, sudo: "yes", zone: null, ipv4: HOST, ipv6: null, tailnet: { ipv4: null, ipv6: null } };
+    const facts: Facts = { os: "debian", version: "13", system: "Debian", architecture: "amd64", uid: 1000, freeKb: 40 * 1024 * 1024, sshPort: 22, clientAddress: null, connection: { client: null, local: null, port: null, device: null }, sudo: "yes", zone: null, tailnetOnly: false, ipv4: HOST, ipv6: null, tailnet: { ipv4: null, ipv6: null } };
     const given = { host: HOST, zone: ZONE, anyOs: false };
     expect(judgeFacts(facts, given, "admin")).toBeNull();
     expect(judgeFacts({ ...facts, sudo: "no" }, given, "admin")?.message).toBe(`admin@${HOST} has no sudo without a password`);
@@ -1333,7 +1339,7 @@ describe("--tailnet-only", () => {
     expect(run).not.toContain("for port in");
     expect(run).not.toMatch(/ufw allow (80|443)\/tcp/);
     expect(b.machine.known.get("firewall")).toEqual(expect.arrayContaining(["ufw-80-on-tailscale0", "ufw-80-public-closed", "ufw-443-on-tailscale0", "ufw-443-nothing-else"]));
-    expect(r.print.checks.find((report) => report.step === "firewall")!.detail).toBe("ufw: 80, 443 on tailscale0 alone, 22 on tailscale0 only, the rest refused");
+    expect(r.print.checks.find((report) => report.step === "firewall")!.detail).toBe("ufw: 80, 443 on tailscale0 alone, 22 on tailscale0 only, the rest refused; tailscale0 itself filtered by the tailnet's policy, not ufw");
     expect(configOf(folder)).toMatchObject({ tailnetOnly: "true", sshInterface: "tailscale0" });
     expect(b.kit.tasks.find((task) => task.name === "deploy-caddy.sh")).toBeDefined();
   });
@@ -1363,8 +1369,58 @@ describe("--tailnet-only", () => {
     expect(b.machine.calls).toEqual([]);
   });
 
+  test("a machine that says tailnet-only and a configuration that does not: refused after the preflight, nothing written", async () => {
+    const { b, home: folder, mock: m } = world({ facts: { ...inTailnet.facts, mode: "tailnet-only" } });
+    const r = await setup(b, options());
+    expect(r.code).toBe(1);
+    expect(r.print.errors[0]!.message).toBe(`root@${HOST} is a tailnet-only installation, and ${join(folder, ".config", "sitesolide", "config.json")} does not say so`);
+    expect(r.print.errors[0]!.details.join("\n")).toContain('add "tailnetOnly": "true" to');
+    expect(hintFor(r.print.errors[0]!.message)).toContain("never empty SITESOLIDE_TAILNET_ONLY on the machine");
+    expect(b.machine.calls.map((call) => call.tag)).toEqual(["setup:preflight:read"]);
+    expect(m.writes()).toEqual([]);
+    expect(existsSync(join(folder, ".config", "sitesolide", "config.json"))).toBe(false);
+    // The preflight reads the mode, and only that line of the zone file.
+    expect(preflightScript()).toContain("grep -qx SITESOLIDE_TAILNET_ONLY=1 /etc/caddy/sitesolide.env");
+    expect(readFacts("mode=tailnet-only\nend=preflight\n")?.tailnetOnly).toBe(true);
+    expect(readFacts("mode=public\nend=preflight\n")?.tailnetOnly).toBe(false);
+  });
+
+  test("the same machine with --tailnet-only goes on", async () => {
+    const { b } = world({ facts: { ...inTailnet.facts, mode: "tailnet-only" } });
+    const r = await setup(b, options("--tailnet-only", "--ssh-interface", "tailscale0"));
+    expect(r.print.errors).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
   test("init, run again, keeps the mode", () => {
     const written = composeConfig({ server: `deploy@${HOST}`, zone: ZONE, email: EMAIL }, {}, { server: "x", tailnetOnly: "true", sshInterface: "tailscale0" });
     expect(written).toMatchObject({ tailnetOnly: "true", sshInterface: "tailscale0" });
+  });
+});
+
+describe("the resolver: no LLMNR", () => {
+  test("the check: the drop-in as written and no LLMNR listener of systemd-resolved, both holding without systemd-resolved", () => {
+    const check = resolverCheck("setup:resolver:check");
+    expect(scriptLabels(check)).toEqual(["resolved-drop-in", "llmnr-closed"]);
+    expect(check).toContain(`! systemctl cat systemd-resolved.service >/dev/null 2>&1 || printf`);
+    expect(check).toContain(`cmp -s - ${RESOLVED_DROP_IN}`);
+    expect(check).toContain("ss -lnpH 'sport = :5355'");
+  });
+
+  test("the run: written only when it differs, systemd-resolved restarted only if it runs, nothing without it", () => {
+    const run = resolverRun("setup:resolver:run");
+    expect(run.split("\n")[0]).toBe("# sitesolide setup:resolver:run");
+    expect(run).toMatch(/^if systemctl cat systemd-resolved\.service >\/dev\/null 2>&1; then$/m);
+    expect(run).toMatch(/^  if ! printf '.*' \| cmp -s - \/etc\/systemd\/resolved\.conf\.d\/no-llmnr\.conf; then$/m);
+    expect(run).toContain(`install -m 644 -o root -g root /dev/stdin ${RESOLVED_DROP_IN}`);
+    expect(run).toContain("systemctl try-restart systemd-resolved");
+    expect(run).not.toMatch(/systemctl (restart|reload) /);
+  });
+
+  test("what printf writes is the drop-in, byte for byte", () => {
+    expect(RESOLVED_SETTINGS).toBe("[Resolve]\nLLMNR=no\nMulticastDNS=no\n");
+    const format = /printf '([^']*)'/.exec(resolverRun("setup:resolver:run"))![1]!;
+    const written = Bun.spawnSync(["sh", "-c", `printf '${format}'`]).stdout.toString();
+    expect(written).toBe(RESOLVED_SETTINGS);
   });
 });

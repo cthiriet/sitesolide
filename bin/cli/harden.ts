@@ -10,8 +10,12 @@
  *   firewall      ufw: 22 (or the port ssh answers on), 80 and 443 in, the rest refused;
  *                 ssh from the networks of --ssh-from and the interfaces of
  *                 --ssh-interface alone when given (bin/cli/ssh-access.ts);
- *                 80 and 443 on tailscale0 alone under --tailnet-only (bin/cli/tailnet-only.ts)
+ *                 80 and 443 on tailscale0 alone under --tailnet-only (bin/cli/tailnet-only.ts);
+ *                 a rule on tailscale0 closes every other interface, and filters
+ *                 nothing on tailscale0 itself, where Tailscale's own chain accepts
+ *                 first: there the tailnet's policy is the filter
  *   updates       unattended security updates, every day
+ *   resolver      systemd-resolved's LLMNR and multicast DNS off, where it is installed
  *   directories   /srv/sites, /srv/api, /srv/data
  *   ssh           no root login, no password, the deploy account alone, modern
  *                 algorithms, no forwarding: only once a login as the deploy account is proven
@@ -50,7 +54,7 @@
  */
 import { accessAdvice, accessProblem, describeAccess, isPublic, PUBLIC_SSH, sshRuleConditions, sshRulesRun, type SshAccess, type SshConnection } from "./ssh-access";
 import { checkScript, readCheck, StepFailure, type Check, type Step } from "./steps";
-import { TAILNET_INTERFACE, tailnetWebRulesRun, webRuleConditions } from "./tailnet-only";
+import { TAILNET_FILTER, TAILNET_INTERFACE, tailnetWebRulesRun, webRuleConditions } from "./tailnet-only";
 
 /** What one command on the machine gave back. */
 export type Execution = { code: number; output: string; error: string };
@@ -328,7 +332,9 @@ export function webPorts(sshPort: number): number[] {
  * ufw active, incoming denied, the web's ports open, to all or on tailscale0
  * alone under `tailnetOnly`, and ssh as the access says: with none, any rule
  * that lets it in, so that a run given no restriction never reopens what an
- * earlier one closed.
+ * earlier one closed. A rule on tailscale0 is what closes the port on every
+ * other interface; on tailscale0 itself Tailscale's chain accepts first, and
+ * the tailnet's policy is the filter (TAILNET_FILTER).
  */
 export function firewallCheck(sshPort: number, access: SshAccess = PUBLIC_SSH, reopen = false, tailnetOnly = false): string {
   return machineCheck("setup:firewall:check", [
@@ -448,6 +454,49 @@ export function updatesRun(): string {
   return runScript(
     "setup:updates:run",
     `install -m 644 -o root -g root /dev/stdin /etc/apt/apt.conf.d/20auto-upgrades <<'APT'\n${AUTO_UPGRADES}APT`,
+  );
+}
+
+/**
+ * systemd-resolved answers LLMNR on 0.0.0.0:5355 and [::]:5355 by default,
+ * which every interface reaches, tailscale0 included, where Tailscale's own
+ * chain accepts everything before ufw reads a packet: a resolver answering
+ * the names it holds to whoever asks. The machine resolves through its
+ * configured servers and needs neither LLMNR nor multicast DNS, so a drop-in
+ * turns both off. A machine without systemd-resolved has nothing to turn
+ * off, and both conditions hold there.
+ */
+export const RESOLVED_DROP_IN = "/etc/systemd/resolved.conf.d/no-llmnr.conf";
+export const RESOLVED_SETTINGS = "[Resolve]\nLLMNR=no\nMulticastDNS=no\n";
+/** The same, as printf's format: one line, the line breaks escaped. */
+const RESOLVED_FORMAT = RESOLVED_SETTINGS.replaceAll("\n", "\\n");
+const RESOLVED_PRESENT = "systemctl cat systemd-resolved.service >/dev/null 2>&1";
+
+/** The drop-in as written, and no LLMNR listener of systemd-resolved left, the restart done. */
+export function resolverCheck(tag: string): string {
+  return machineCheck(tag, [
+    { label: "resolved-drop-in", test: `! ${RESOLVED_PRESENT} || printf '${RESOLVED_FORMAT}' | cmp -s - ${RESOLVED_DROP_IN}` },
+    { label: "llmnr-closed", test: `! ss -lnpH 'sport = :5355' 2>/dev/null | grep -q systemd-resolve` },
+  ]);
+}
+
+/**
+ * The drop-in written when it differs, then systemd-resolved restarted, if it
+ * runs, to read it: a run only comes after a check that found one of the two
+ * missing, so a machine already right is neither written nor restarted.
+ */
+export function resolverRun(tag: string): string {
+  return runScript(
+    tag,
+    `
+if ${RESOLVED_PRESENT}; then
+  if ! printf '${RESOLVED_FORMAT}' | cmp -s - ${RESOLVED_DROP_IN}; then
+    mkdir -p /etc/systemd/resolved.conf.d
+    printf '${RESOLVED_FORMAT}' | install -m 644 -o root -g root /dev/stdin ${RESOLVED_DROP_IN}
+  fi
+  systemctl try-restart systemd-resolved </dev/null
+fi
+`,
   );
 }
 
@@ -632,7 +681,8 @@ export function hardeningSteps<C extends HardenContext>(): Step<C>[] {
         const ssh = context.sshReopen === true || isPublic(access) ? "" : `, ${context.sshPort} ${describeAccess(access).replace(/^ssh /, "")}`;
         const web = tailnetOnly ? `${webPorts(context.sshPort).join(", ")} on ${TAILNET_INTERFACE} alone` : null;
         const open = firewallPorts(context.sshPort).filter((port) => (ssh === "" || port !== context.sshPort) && (web === null || port === context.sshPort));
-        return `ufw: ${[...(open.length === 0 ? [] : [`${open.join(", ")} in`]), ...(web === null ? [] : [web])].join(", ")}${ssh}, the rest refused`;
+        const tailnet = tailnetOnly || access.interfaces.includes(TAILNET_INTERFACE);
+        return `ufw: ${[...(open.length === 0 ? [] : [`${open.join(", ")} in`]), ...(web === null ? [] : [web])].join(", ")}${ssh}, the rest refused${tailnet ? `; ${TAILNET_FILTER}` : ""}`;
       },
       inspect: (context) => inspect(context, "sudo ufw status verbose"),
     },
@@ -642,6 +692,13 @@ export function hardeningSteps<C extends HardenContext>(): Step<C>[] {
       check: check("setup:updates:check", () => updatesCheck()),
       run: (context) => rootRun(context.machine, context.operator, "setup:updates:run", updatesRun(), "the automatic updates could not be set"),
       inspect: (context) => inspect(context, "apt-config dump | grep Periodic"),
+    },
+    {
+      id: "resolver",
+      title: "resolver: no LLMNR",
+      check: check("setup:resolver:check", () => resolverCheck("setup:resolver:check")),
+      run: (context) => rootRun(context.machine, context.operator, "setup:resolver:run", resolverRun("setup:resolver:run"), "systemd-resolved could not be set"),
+      inspect: (context) => inspect(context, `cat ${RESOLVED_DROP_IN}; sudo ss -lnp 'sport = :5355'`),
     },
     {
       id: "directories",

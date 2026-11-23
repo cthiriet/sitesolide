@@ -179,6 +179,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
     expect(r.output).toContain("nothing to do");
     expect(vm.logs()).toEqual([
       "CONNECT",
+      "MACHINE_MODE",
       "LOCK take deploy-caddy",
       "READ *",
       "FINGERPRINT",
@@ -225,7 +226,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
     const r = await waitFor(script(testRepo([CMS]), "deploy-caddy.sh", []));
     expect(r.code).toBe(1);
     expect(r.error).toContain(`a portal change from the dashboard is in progress (since ${utcTime(since)}): try again in a moment`);
-    expect(vm.logs()).toEqual(["CONNECT", "LOCK take deploy-caddy"]);
+    expect(vm.logs()).toEqual(["CONNECT", "MACHINE_MODE", "LOCK take deploy-caddy"]);
     expect(vm.lock()).toBe(`gatekeeper 4242 ${since}`);
   });
 
@@ -237,7 +238,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
     const r = await waitFor(script(testRepo([CMS]), "deploy-caddy.sh", []));
     expect(r.code).toBe(0);
     expect(r.error).toContain(`stale Caddy lock taken over: held by gatekeeper since ${utcTime(since)}`);
-    expect(vm.logs().slice(0, 4)).toEqual(["CONNECT", "LOCK take deploy-caddy", "LOCK retake deploy-caddy", "READ *"]);
+    expect(vm.logs().slice(0, 5)).toEqual(["CONNECT", "MACHINE_MODE", "LOCK take deploy-caddy", "LOCK retake deploy-caddy", "READ *"]);
     expect(vm.logs().at(-1)).toBe("LOCK release deploy-caddy");
     expect(vm.lock()).toBeNull();
   });
@@ -250,7 +251,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
     const r = await waitFor(script(testRepo([CMS]), "deploy-caddy.sh", [], { CADDY_LOCK_HELD: line }));
     expect(r.code).toBe(0);
     const logs = vm.logs();
-    expect(logs.slice(0, 3)).toEqual(["CONNECT", "LOCK verify deploy", "READ *"]);
+    expect(logs.slice(0, 4)).toEqual(["CONNECT", "MACHINE_MODE", "LOCK verify deploy", "READ *"]);
     expect(logs.filter((entry) => entry.startsWith("LOCK"))).toEqual(["LOCK verify deploy"]);
     // The caller still holds it: it is up to it to give it back.
     expect(vm.lock()).toBe(line);
@@ -265,7 +266,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
     );
     expect(r.code).toBe(1);
     expect(r.error).toContain("CADDY_LOCK_HELD says the caller holds the Caddy lock, and the server does not confirm it");
-    expect(vm.logs()).toEqual(["CONNECT", "LOCK verify deploy"]);
+    expect(vm.logs()).toEqual(["CONNECT", "MACHINE_MODE", "LOCK verify deploy"]);
     expect(vm.lock()).toStartWith("gatekeeper 4242 ");
   });
 
@@ -274,7 +275,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
     await vmUpToDate();
     const r = await waitFor(script(testRepo([CMS]), "deploy-caddy.sh", [], { CADDY_LOCK_HELD: "deploy 1 2; reboot" }));
     expect(r.code).toBe(1);
-    expect(vm.logs()).toEqual(["CONNECT"]);
+    expect(vm.logs()).toEqual(["CONNECT", "MACHINE_MODE"]); // The mode alone, read before anything else; the holder line never leaves.
   });
 
   test("in a dry run, no lock is taken", async () => {
