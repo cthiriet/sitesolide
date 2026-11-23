@@ -87,7 +87,7 @@ import {
   type SshAccess,
   type SshConnection,
 } from "./ssh-access";
-import { tailnetAddresses, tailnetOnlyFromConfig, tailnetOnlyToConfig, TAILNET_INTERFACE, TAILNET_IPV4, TAILNET_ONLY_KEY } from "./tailnet-only";
+import { tailnetAddresses, tailnetOnlyFromConfig, tailnetOnlyToConfig, TAILNET_INTERFACE, TAILNET_IPV4, TAILNET_ONLY_KEY, zoneFileMode } from "./tailnet-only";
 import { AUTH_KEY, AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
 import {
   APT,
@@ -1373,7 +1373,7 @@ export function installSteps(): Step<SetupContext>[] {
     {
       id: "caddy-config",
       title: "the Caddyfile",
-      check: installCheck("setup:caddy-config:check", COMPONENT_CONDITIONS["caddy-config"]),
+      check: (context) => installCheck("setup:caddy-config:check", [...COMPONENT_CONDITIONS["caddy-config"], zoneFileMode(context.tailnetOnly === true)])(context),
       run: (context) => script(context, "deploy-caddy.sh"),
       inspect: (context) => journal(context, "caddy"),
     },

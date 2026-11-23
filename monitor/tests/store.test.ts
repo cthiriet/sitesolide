@@ -74,6 +74,7 @@ describe("the configuration", () => {
 
   const MACHINE = {
     zone: "test-zone.invalid",
+    tailnetOnly: false,
     sitesDir: "/srv/sites",
     domainsFile: "/etc/caddy/domaines.map",
     tlsZoneFile: "/etc/caddy/tls-zone.caddy",
@@ -118,6 +119,17 @@ describe("the configuration", () => {
     if (!("config" in custom)) throw new Error("expected a configuration");
     expect(custom.config).toMatchObject({ stateDir: "/tmp/x", probe: { port: 8443 }, diskPaths: ["/", "/data"] });
     expect(readConfig({ SITESOLIDE_ZONE: "test-zone.invalid", PROBE_PORT: "https" }, { testTree: true })).toEqual({ error: "PROBE_PORT is not a port" });
+  });
+
+  test("tailnet-only from the zone file's one value, a public installation otherwise", () => {
+    const tailnet = readConfig({ SITESOLIDE_ZONE: "test-zone.invalid", SITESOLIDE_TAILNET_ONLY: "1" });
+    if (!("config" in tailnet)) throw new Error("expected a configuration");
+    expect(tailnet.config.tailnetOnly).toBe(true);
+    for (const value of [undefined, "", "0", "true"]) {
+      const read = readConfig({ SITESOLIDE_ZONE: "test-zone.invalid", SITESOLIDE_TAILNET_ONLY: value });
+      if (!("config" in read)) throw new Error("expected a configuration");
+      expect(read.config.tailnetOnly).toBe(false);
+    }
   });
 
   test("an alerting address in plain http is refused, the loopback of a test tree aside", () => {

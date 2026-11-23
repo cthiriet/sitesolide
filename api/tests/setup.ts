@@ -14,3 +14,7 @@
 process.env.SITESOLIDE_ZONE ??= "test-zone.invalid";
 process.env.TLS_ZONE_FILE ??= "/nonexistent/sitesolide-tests/tls-zone.caddy";
 process.env.ZONE_NAMES_FILE ??= "/nonexistent/sitesolide-tests/zone-names";
+
+// A public installation unless a test says otherwise: a workstation whose
+// shell carries the variable must not make every refusal test pass for it.
+delete process.env.SITESOLIDE_TAILNET_ONLY;

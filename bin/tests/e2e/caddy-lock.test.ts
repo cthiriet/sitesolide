@@ -17,7 +17,7 @@ import { generateFragment } from "../../cli/fragment";
 import type { Manifest } from "../../cli/manifest";
 import { utcTime } from "../../cli/caddy-lock";
 import { ZONE_NAMES_COMMAND } from "../../cli/tls";
-import { CLI, REPO, run, TEST_EMAIL, TEST_ZONE } from "./run";
+import { CLI, REPO, run, TEST_EMAIL, TEST_ZONE, zoneFileOf } from "./run";
 import { createFakeVm, type FakeVm } from "./fake-vm";
 
 /**
@@ -161,16 +161,18 @@ const CMS: Manifest = { slug: "cms", port: 3048, publicDir: "public", start: "bu
 const TOOL: Manifest = { slug: "tool", port: 3030, publicDir: "public", start: "bun run server.ts" };
 
 /** A VM that already carries exactly the repository's configuration: deploy-caddy.sh has nothing to do. */
-function vmUpToDate(): void {
+async function vmUpToDate(): Promise<void> {
   vm.writeManifest("cms", text(CMS));
   vm.writeFile("/etc/caddy/Caddyfile", CADDYFILE);
   vm.writeBlock("cms", generateFragment(CMS)!);
+  // The zone file as script() would write it, compared like the Caddyfile.
+  vm.writeFile("/etc/caddy/sitesolide.env", await zoneFileOf({ SITESOLIDE_ZONE: TEST_ZONE, SITESOLIDE_EMAIL: TEST_EMAIL, ...process.env, ...vm.env }));
 }
 
 describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
   test("taken before the guard, given back on the path that succeeds", async () => {
     vm = createFakeVm();
-    vmUpToDate();
+    await vmUpToDate();
     const r = await waitFor(script(testRepo([CMS]), "deploy-caddy.sh", []));
     expect(r.error).toBe("");
     expect(r.code).toBe(0);
@@ -179,6 +181,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
       "CONNECT",
       "LOCK take deploy-caddy",
       "READ *",
+      "FINGERPRINT",
       "FINGERPRINT",
       "FINGERPRINT",
       "TLS_ZONE",
@@ -202,7 +205,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
 
   test("given back on an interruption, without anything else leaving", async () => {
     vm = createFakeVm();
-    vmUpToDate();
+    await vmUpToDate();
     vm.pause("READ *");
     const proc = script(testRepo([CMS]), "deploy-caddy.sh", []);
     await interruptAtPause(proc.pid, "READ *");
@@ -216,7 +219,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
 
   test("held by the gatekeeper: refusal before the guard, and its lock stays in place", async () => {
     vm = createFakeVm();
-    vmUpToDate();
+    await vmUpToDate();
     const since = Date.now() - 30_000;
     vm.setLock(`gatekeeper 4242 ${since}`);
     const r = await waitFor(script(testRepo([CMS]), "deploy-caddy.sh", []));
@@ -228,7 +231,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
 
   test("stale for more than fifteen minutes: taken over while saying so, then given back", async () => {
     vm = createFakeVm();
-    vmUpToDate();
+    await vmUpToDate();
     const since = Date.now() - 20 * 60_000;
     vm.setLock(`gatekeeper 4242 ${since}`, 20 * 60_000);
     const r = await waitFor(script(testRepo([CMS]), "deploy-caddy.sh", []));
@@ -241,7 +244,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
 
   test("ownership handed over: checked, neither taken again nor given back", async () => {
     vm = createFakeVm();
-    vmUpToDate();
+    await vmUpToDate();
     const line = `deploy 777 ${Date.now()}`;
     vm.setLock(line);
     const r = await waitFor(script(testRepo([CMS]), "deploy-caddy.sh", [], { CADDY_LOCK_HELD: line }));
@@ -255,7 +258,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
 
   test("ownership handed over that the VM does not confirm: refusal before the guard", async () => {
     vm = createFakeVm();
-    vmUpToDate();
+    await vmUpToDate();
     vm.setLock(`gatekeeper 4242 ${Date.now()}`);
     const r = await waitFor(
       script(testRepo([CMS]), "deploy-caddy.sh", [], { CADDY_LOCK_HELD: `deploy 777 ${Date.now()}` }),
@@ -268,7 +271,7 @@ describe("bin/deploy-caddy.sh holds the guard's lock to the end", () => {
 
   test("an ownership handed over that is not a holder line never reaches the VM", async () => {
     vm = createFakeVm();
-    vmUpToDate();
+    await vmUpToDate();
     const r = await waitFor(script(testRepo([CMS]), "deploy-caddy.sh", [], { CADDY_LOCK_HELD: "deploy 1 2; reboot" }));
     expect(r.code).toBe(1);
     expect(vm.logs()).toEqual(["CONNECT"]);

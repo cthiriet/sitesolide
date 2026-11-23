@@ -1,4 +1,4 @@
-import { DOMAIN_TABLE_TTL_MS } from "./config";
+import { DOMAIN_TABLE_TTL_MS, TAILNET_ONLY } from "./config";
 import { cachedFile, createZone, type Zone } from "./zone";
 
 /**
@@ -55,7 +55,7 @@ export type Table = {
  * cross the cache window without waiting. So is the zone, whose own names are
  * decided before the table is read: see src/zone.ts.
  */
-export function createTable(path: string, ttlMs: number = DOMAIN_TABLE_TTL_MS, zone: Zone = createZone({ ttlMs })): Table {
+export function createTable(path: string, ttlMs: number = DOMAIN_TABLE_TTL_MS, zone: Zone = createZone({ ttlMs }), tailnetOnly: boolean = TAILNET_ONLY): Table {
   // A missing file is an empty table, normal as long as no client has moved
   // to its own domain. A failed read keeps the previous table: the file may be
   // in the middle of being rewritten, and temporarily losing the list would
@@ -73,6 +73,12 @@ export function createTable(path: string, ttlMs: number = DOMAIN_TABLE_TTL_MS, z
     decide(raw, now) {
       const host = normalizeHost(raw);
       if (!host) return { allowed: false, reason: "invalid host name" };
+
+      // A tailnet-only machine: no authority reaches it over HTTP-01 or
+      // TLS-ALPN-01, so every issuance on demand would fail, and repeated
+      // failures get the account rate limited for the zone's wildcard too.
+      // Refused before anything is read, the zone and its www included.
+      if (tailnetOnly) return { allowed: false, reason: "a tailnet-only installation, which no certificate authority reaches" };
 
       // The main zone's names are decided before the table. The zone itself
       // and its www are allowed under any policy, the bare domain being

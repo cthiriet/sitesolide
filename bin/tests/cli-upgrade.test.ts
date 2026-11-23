@@ -29,6 +29,7 @@ import {
   withPlan,
   type UpgradeOptions,
 } from "../cli/upgrade";
+import { zoneFileMode } from "../cli/tailnet-only";
 import { scriptLabels } from "../cli/steps";
 import { EMAIL, FakeMachine, fakeKit, HOST, printed, ZONE, type Printed } from "./setup-fakes";
 
@@ -98,7 +99,7 @@ const RUN_LABELS: Record<string, string[]> = {
   "deploy-installer.sh": FINGERPRINTED["deploy-installer.sh"]!.map((path) => labelFor(path)),
   "deploy-monitor.sh": FINGERPRINTED["deploy-monitor.sh"]!.map((path) => labelFor(path)),
   "deploy-collector.sh": FINGERPRINTED["deploy-collector.sh"]!.map((path) => labelFor(path)),
-  "deploy-caddy.sh": ["caddyfile-current"],
+  "deploy-caddy.sh": ["caddyfile-current", "zone-file-mode"],
   "deploy-api.sh": ["sitesolide-api.service", "api-release"],
   "deploy dashboard": ["dashboard-code"],
   "deploy portal": ["portal-code"],
@@ -390,6 +391,19 @@ describe("components out of date", () => {
     expect(second.code).toBe(0);
     expect(second.statuses).toEqual(ORDER.map((id) => `${id}:done`));
     expect(runs(w).length).toBe(before);
+  });
+
+  test("a zone file that says another mode runs the Caddyfile's step alone, the Caddyfile itself current", async () => {
+    const w = world({ stale: ["zone-file-mode"] });
+    const first = await upgrade(w);
+    expect(first.code).toBe(0);
+    expect(runs(w)).toEqual(["kit deploy-caddy.sh"]);
+    expect(first.print.checks.find((report) => report.step === "caddy-config")!.detail).toBe("differed: zone-file-mode; ran bin/deploy-caddy.sh: validated, reloaded, verified, restored on failure");
+  });
+
+  test("the zone file's mode, as the configuration records it, one whole line", () => {
+    expect(zoneFileMode(true)).toEqual({ label: "zone-file-mode", test: "grep -qx 'SITESOLIDE_TAILNET_ONLY=1' /etc/caddy/sitesolide.env" });
+    expect(zoneFileMode(false)).toEqual({ label: "zone-file-mode", test: "grep -qx 'SITESOLIDE_TAILNET_ONLY=' /etc/caddy/sitesolide.env" });
   });
 
   test("every script and every deploy runs with the configured machine's settings, and no Cloudflare token", async () => {

@@ -79,6 +79,7 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
   function config(overrides: Partial<Config> = {}): Config {
     return {
       zone: ZONE,
+      tailnetOnly: false,
       sitesDir: sites,
       domainsFile,
       tlsZoneFile: join(D, "tls-zone.caddy"),
@@ -257,6 +258,21 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
       [`certificate:${ZONE}`, `certificate:www.${ZONE}`, `certificate:cms.${ZONE}`, `certificate:shop.${ZONE}`, "certificate:sample-agency.example"].sort(),
     );
     expect(onDemand.status.down).toEqual([]);
+  });
+
+  test("tailnet-only: the bare domain and the customer domains neither probed nor read, the wildcard read once", async () => {
+    // Nothing is certified on demand on such a machine: the bare domain
+    // answering nothing must not hold the platform down.
+    answers.set(ZONE, 502);
+    answers.set("sample-agency.example", 502);
+    await pass({ tailnetOnly: true });
+    const outcome = await pass({ tailnetOnly: true });
+    const checks = Object.keys((JSON.parse(readFileSync(join(state, "state.json"), "utf8")) as { checks: Record<string, unknown> }).checks);
+    expect(checks.filter((id) => id.startsWith("site:")).sort()).toEqual([`site:cms.${ZONE}`, `site:shop.${ZONE}`, `site:www.${ZONE}`].sort());
+    expect(checks.filter((id) => id.startsWith("certificate:"))).toEqual([`certificate:*.${ZONE}`]);
+    expect(outcome.status.down).toEqual([]);
+    expect(outcome.heartbeat).toEqual(["/ping/5a7f"]);
+    expect(outcome.status.checks).toBe(14);
   });
 
   test("an unreadable policy is said, and the wildcard read once as with a DNS provider", async () => {

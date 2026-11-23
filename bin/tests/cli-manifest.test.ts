@@ -32,7 +32,9 @@ import {
   portRangeText,
   SERVICE_PORT_RANGES,
   servicePortsProse,
+  servedTailnetOnly,
   servicesOf,
+  tailnetOnlyErrors,
   type Manifest,
 } from "../cli/manifest";
 import { RESERVED_ENV as VARIABLES_RESERVED_ENV } from "../cli/variables";
@@ -1152,5 +1154,28 @@ describe("the services' blocks", () => {
     for (const port of [3100, 3128, 19999, 30000]) {
       expect(validate(lab(port))).toEqual([expect.stringContaining("services.web.port: inside 3000 to 3099 or 21000 to 29999")]);
     }
+  });
+});
+
+describe("a tailnet-only installation", () => {
+  const site: Manifest = { slug: "vineyard", publicDir: "public" };
+
+  test("refuses a domain, the zone itself or a customer's, and names the address the project keeps", () => {
+    for (const name of ["test-zone.invalid", "sample-agency.example"]) {
+      const errors = tailnetOnlyErrors({ ...site, domain: { name } }, true, "test-zone.invalid");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain("setup --tailnet-only");
+      expect(errors[0]).toContain("vineyard.test-zone.invalid");
+    }
+  });
+
+  test("a manifest without a domain, or a public installation, has nothing to refuse", () => {
+    expect(tailnetOnlyErrors(site, true, "test-zone.invalid")).toEqual([]);
+    expect(tailnetOnlyErrors({ ...site, domain: { name: "sample-agency.example" } }, false, "test-zone.invalid")).toEqual([]);
+  });
+
+  test("read from the zone file's one value", () => {
+    expect(servedTailnetOnly({ SITESOLIDE_TAILNET_ONLY: "1" })).toBe(true);
+    for (const value of [undefined, "", "0", "true"]) expect(servedTailnetOnly({ SITESOLIDE_TAILNET_ONLY: value })).toBe(false);
   });
 });

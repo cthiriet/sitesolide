@@ -13,7 +13,7 @@
  *   collector      the collector              bin/deploy-collector.sh, after the dashboard
  *   gatekeeper     the gatekeeper             bin/deploy-gatekeeper.sh, after the dashboard
  *   installer      the installer              bin/deploy-installer.sh, after the steward
- *   caddy-config   the Caddyfile              bin/deploy-caddy.sh
+ *   caddy-config   the Caddyfile              bin/deploy-caddy.sh, also when the zone file says another mode than the configuration
  *   portal         the portal                 sitesolide deploy in portal/
  *   monitor        the monitor                bin/deploy-monitor.sh
  *   ssh            sshd's drop-in             setup's own run: sshd -t, a reload under a safety net, a new login
@@ -75,7 +75,7 @@ import { join } from "node:path";
 import { AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
 import { DASHBOARD_SLUG, REACH_FILE, reachConditions, reachRun, type DashboardReach } from "./dashboard-reach";
 import { CONFIG_DIR_VARIABLE, IncompleteConfig, mergeConfig, privateFolder, writeConfig, type Config } from "./config";
-import { tailnetOnlyFromConfig, TAILNET_INTERFACE, tailnetWebRulesRun, webRuleConditions } from "./tailnet-only";
+import { tailnetOnlyFromConfig, TAILNET_INTERFACE, tailnetWebRulesRun, webRuleConditions, zoneFileMode } from "./tailnet-only";
 import { BAN_ADVICE, closeSsh, CONNECTION_LOST, HOST_KEY_CHANGED, hostKeyAdvice, machineCheck, proveAccessPath, rootCheck, rootRun, runScript, SSHD_DROP_IN, sshCheck, webPorts, type Machine } from "./harden";
 import { ACCESS_KEYS, accessFromConfig, accessToConfig, connectionScript, describeAccess, parseInterfaces, parseNetworks, PUBLIC_SSH, readConnection, sameAccess, sshRuleConditions, sshRulesRun, type SshAccess, type SshConnection } from "./ssh-access";
 import { isCompiled, KitUnavailable, kitRoot, VERSION } from "./kit";
@@ -533,7 +533,12 @@ export function upgradeComponents(): Component[] {
       title: "the Caddyfile",
       installed: { label: "installed", test: "grep -q SITESOLIDE_ZONE /etc/caddy/Caddyfile" },
       plan: "bin/deploy-caddy.sh: validated, reloaded, verified, restored on failure",
-      check: (context) => machineState(context, "caddy-config", [...C["caddy-config"], kitFile(context, "infra/caddy/Caddyfile", "/etc/caddy/Caddyfile", "caddyfile-current")]),
+      check: (context) =>
+        machineState(context, "caddy-config", [
+          ...C["caddy-config"],
+          kitFile(context, "infra/caddy/Caddyfile", "/etc/caddy/Caddyfile", "caddyfile-current"),
+          zoneFileMode(context.tailnetOnly === true),
+        ]),
       run: (context) => script(context, "deploy-caddy.sh"),
       inspect: (context) => journal(context, "caddy"),
     },

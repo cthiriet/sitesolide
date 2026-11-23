@@ -31,7 +31,9 @@
 	# domaines.map and for those alone, for the zone itself and its www, and,
 	# when the zone's own policy is on demand (manual DNS, see tls-zone below),
 	# for the sites deployed under it; if it is stopped, no issuance takes
-	# place.
+	# place. On a tailnet-only machine (setup --tailnet-only) it refuses every
+	# name: no certificate authority reaches the machine, and each failed
+	# authorization brings the account closer to a rate limit.
 	on_demand_tls {
 		ask http://127.0.0.1:3001/interne/domaine-autorise
 	}
@@ -162,6 +164,14 @@
 # falls to that nameless block and answers 404. A block of its own here would
 # take the address from the app, and two blocks of one address fail the whole
 # configuration.
+#
+# A tailnet-only machine serves no bare domain: certified on demand, through a
+# challenge no certificate authority can complete there, it would get no
+# certificate, and its handshake would never end. The ask endpoint refuses it
+# and every customer domain, a deployment refuses a manifest that declares
+# one, and the monitor probes none of them. Giving it the zone's DNS policy
+# instead would take a block of its own here, the address an app declaring the
+# zone claims. See docs/setup.md, "A tailnet-only installation".
 
 # All client sites on a subdomain, covered by a single wildcard certificate. No
 # per-client configuration.
@@ -249,7 +259,8 @@ import /etc/caddy/sites/*.caddy
 # block, which the wildcard's precedes.
 #
 # The certificate goes through Caddy's default challenges, not through the DNS
-# challenge of the zone: the zone's DNS credentials, when it has any, can only
+# challenge of the zone, so a tailnet-only machine serves nothing here, its ask
+# endpoint refusing every name: the zone's DNS credentials, when it has any, can only
 # modify the zone served, and the client often keeps their DNS elsewhere. That
 # is why this block does not import tls-zone. Caddy enables HTTP-01 and
 # TLS-ALPN-01, picks one of them at random for each issuance, and tries the

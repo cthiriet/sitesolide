@@ -28,6 +28,27 @@ export const TEST_ZONE = "test-zone.invalid";
 /** The tests' contact address, under the same zone that does not resolve. */
 export const TEST_EMAIL = `sample@${TEST_ZONE}`;
 
+/**
+ * /etc/caddy/sitesolide.env exactly as bin/deploy-caddy.sh would write it in
+ * this environment: its own `zone_file` function, run after bin/config.sh
+ * reads the settings the way the script does. What a machine already up to
+ * date carries, so that the script finds nothing to deposit there.
+ */
+export async function zoneFileOf(environment: Record<string, string | undefined>): Promise<string> {
+  const script = await Bun.file(join(REPO, "bin", "deploy-caddy.sh")).text();
+  const start = script.indexOf("zone_file() {");
+  const end = script.indexOf("ENVFILE\n}\n", start) + "ENVFILE\n}\n".length;
+  if (start === -1 || end < start) throw new Error("bin/deploy-caddy.sh has no zone_file function");
+  const proc = Bun.spawn(["bash", "-c", `set -euo pipefail\nREPO_ROOT=${JSON.stringify(REPO)}\n. "$REPO_ROOT/bin/config.sh"\n${script.slice(start, end)}\nzone_file`], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: environment,
+  });
+  const [text, error] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+  if ((await proc.exited) !== 0) throw new Error(`zone_file failed: ${error}`);
+  return text;
+}
+
 export type Result = {
   code: number;
   output: string;

@@ -2,10 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NEW_ZONE_NAMES_CAP, NEW_ZONE_NAMES_WINDOW_MS, TLS_ZONE_FILE, ZONE_NAMES_FILE } from "../src/config";
+import { NEW_ZONE_NAMES_CAP, NEW_ZONE_NAMES_WINDOW_MS, TLS_ZONE_FILE, ZONE_NAMES_FILE, TAILNET_ONLY } from "../src/config";
 import { createTable } from "../src/domains";
 import { createZone, onDemandPolicy, parseZoneNames, type ZoneOptions } from "../src/zone";
-import { NOT_ON_DEMAND, readZoneNamesAnswer, ZONE_NAMES_COMMAND, zoneNamesScript } from "../src/zone-names";
+import { createRoutes } from "../src/routes";
+import { NOT_ON_DEMAND, readZoneNamesAnswer, tailnetOnlyFromEnvironment, ZONE_NAMES_COMMAND, zoneNamesScript } from "../src/zone-names";
 
 /**
  * The zone's own names in the ask endpoint: refused as covered by the
@@ -266,5 +267,48 @@ describe("a name outside the zone", () => {
   test("with no zone configured, no name is the zone's", () => {
     const zone = createZone({ zone: "", ...zoneFiles(ON_DEMAND_POLICY, NAMES) });
     expect(zone.decide(`kanban.${ZONE}`, T0)).toBeNull();
+  });
+});
+
+describe("a tailnet-only installation", () => {
+  /** A table as tableWith opens it, on a tailnet-only machine. */
+  function tailnetTable(policy: string): ReturnType<typeof createTable> {
+    const dir = mkdtempSync(join(tmpdir(), "sitesolide-table-"));
+    temporary.push(dir);
+    const path = join(dir, "domaines.map");
+    writeFileSync(path, `\t${ZONE} landing\n\tsample-agency.example agency`);
+    return createTable(path, 10_000, createZone({ zone: ZONE, ...zoneFiles(policy, NAMES) }), true);
+  }
+
+  test("refuses every name on demand: the zone, its www, a deployed site, a customer domain of the table", () => {
+    // No authority reaches the machine: each of these would be a failed
+    // authorization, and enough of them rate limit the account.
+    for (const policy of [DNS_POLICY, ON_DEMAND_POLICY]) {
+      const table = tailnetTable(policy);
+      for (const host of [ZONE, `www.${ZONE}`, `kanban.${ZONE}`, "sample-agency.example"]) {
+        expect(table.decide(host, T0)).toEqual({ allowed: false, reason: "a tailnet-only installation, which no certificate authority reaches" });
+      }
+    }
+  });
+
+  test("the ask endpoint answers 403 for the bare domain", async () => {
+    const routes = createRoutes(tailnetTable(DNS_POLICY), () => T0);
+    const response = routes.domainAllowed(new Request(`http://127.0.0.1:3001/interne/domaine-autorise?domain=${ZONE}`));
+    expect(response.status).toBe(403);
+    expect(await response.text()).toContain("tailnet-only");
+  });
+
+  test("a public installation still allows the zone and the table's domains", () => {
+    const table = tableWith(zoneFiles(DNS_POLICY, NAMES), `\t${ZONE} landing\n\tsample-agency.example agency`);
+    expect(table.decide(ZONE, T0).allowed).toBe(true);
+    expect(table.decide("sample-agency.example", T0).allowed).toBe(true);
+  });
+
+  test("is read from the one value the zone file writes, and is off by default here", () => {
+    expect(tailnetOnlyFromEnvironment({ SITESOLIDE_TAILNET_ONLY: "1" })).toBe(true);
+    for (const value of [undefined, "", "0", "true", "yes", " 1"]) {
+      expect(tailnetOnlyFromEnvironment({ SITESOLIDE_TAILNET_ONLY: value })).toBe(false);
+    }
+    expect(TAILNET_ONLY).toBe(false);
   });
 });

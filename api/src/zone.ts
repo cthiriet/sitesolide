@@ -7,6 +7,9 @@ import { onDemandPolicy, parseZoneNames, ZONE_LABEL } from "./zone-names";
  * The served zone's own names, `<zone>`, `www.<zone>` and `<label>.<zone>`,
  * before the table of customer domains is even read.
  *
+ * On a tailnet-only machine none of this is consulted: src/domains.ts refuses
+ * every name first, no certificate authority reaching the machine.
+ *
  * The zone itself and `www.<zone>` are allowed whatever the zone's policy.
  * The bare domain is served as a customer domain is, by the customer domains'
  * block or by the block of the app that declares it, both certified on

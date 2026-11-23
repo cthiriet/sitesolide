@@ -26,7 +26,7 @@
  * none.
  */
 import { alertUrl, webhookFormat, type WebhookFormat } from "./notify";
-import { TLS_ZONE_PATH } from "../../api/src/zone-names";
+import { tailnetOnlyFromEnvironment, TLS_ZONE_PATH } from "../../api/src/zone-names";
 
 export type ProbeConfig = {
   /** Where Caddy listens: the loopback and 443 on the machine. */
@@ -40,6 +40,12 @@ export type ProbeConfig = {
 
 export type Config = {
   zone: string;
+  /**
+   * The machine is reached over its tailnet alone: nothing is certified on
+   * demand, and neither the bare domain nor a customer domain is probed. From
+   * /etc/caddy/sitesolide.env, like the zone. See src/hosts.ts.
+   */
+  tailnetOnly: boolean;
   sitesDir: string;
   domainsFile: string;
   /** The zone's TLS policy, which says whether the zone's names are certified one by one, on demand. */
@@ -112,6 +118,7 @@ export function readConfig(
   return {
     config: {
       zone,
+      tailnetOnly: tailnetOnlyFromEnvironment(env),
       sitesDir: tree.SITES_DIR ?? "/srv/sites",
       domainsFile: tree.DOMAINS_FILE ?? "/etc/caddy/domaines.map",
       tlsZoneFile: tree.TLS_ZONE_FILE ?? TLS_ZONE_PATH,

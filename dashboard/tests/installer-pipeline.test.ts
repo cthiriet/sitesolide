@@ -1372,6 +1372,29 @@ describe("finalManifest and replaceable, pure", () => {
     expect(() => finalManifest(request({ ...APP, slug: "cms" }), new Map())).toThrow("slug");
   });
 
+  test("tailnet-only: a domain is refused, the zone itself or a customer's, whatever the token; none declared goes through", () => {
+    const EVERY: Scope = { ...PUBLIC, outbound: true, all: true };
+    for (const name of ["sample-agency.example", "test-zone.invalid"]) {
+      const asked = request({ ...APP, domain: { name } }, EVERY);
+      let caught: { code?: string; message: string } | null = null;
+      try {
+        finalManifest(asked, new Map(), true);
+      } catch (error) {
+        caught = error as { code?: string; message: string };
+      }
+      expect(caught?.code).toBe("invalid-manifest");
+      expect(caught?.message).toContain("reached over its tailnet alone");
+      expect(caught?.message).toContain('take "domain" out of sitesolide.json');
+      // A public installation judges it as before: no word of the tailnet.
+      try {
+        finalManifest(asked, new Map(), false);
+      } catch (error) {
+        expect((error as Error).message).not.toContain("tailnet");
+      }
+    }
+    expect(finalManifest(request(APP, EVERY), new Map(), true).manifest.slug).toBe("shop");
+  });
+
   test("publicPorts: refused for a limited token when added, changed or removed, accepted when unchanged or for every project", () => {
     const OUTBOUND: Scope = { ...PUBLIC, outbound: true };
     const EVERY: Scope = { ...OUTBOUND, all: true };

@@ -98,6 +98,36 @@ describe("what the machine serves", () => {
     expect(certificates[1]).toEqual({ id: `certificate:*.${ZONE}`, label: `*.${ZONE}`, sni: `www.${ZONE}`, slug: null });
   });
 
+  test("tailnet-only: neither the bare domain nor a customer domain is probed, www and the previews are", () => {
+    // Nothing is certified on demand there: the bare domain's handshake
+    // never ends, and probing it was a permanent "did not answer".
+    const table: Array<[string, string]> = [
+      [ZONE, "home"],
+      ["sample-agency.example", "cms"],
+    ];
+    expect(servedTargets(ZONE, ["cms", "home", ZONE], table, true)).toEqual([
+      { host: `www.${ZONE}`, slug: null },
+      { host: `cms.${ZONE}`, slug: "cms" },
+      { host: `home.${ZONE}`, slug: "home" },
+    ]);
+    // A public installation, as before.
+    expect(servedTargets(ZONE, ["cms"], table, false)).toEqual(servedTargets(ZONE, ["cms"], table));
+  });
+
+  test("tailnet-only: the wildcard is the one certificate read", () => {
+    const table: Array<[string, string]> = [["sample-agency.example", "cms"]];
+    const targets = servedTargets(ZONE, ["cms", ZONE], table, true);
+    const expected = [{ id: `certificate:*.${ZONE}`, label: `*.${ZONE}`, sni: `cms.${ZONE}`, slug: null }];
+    expect(certificateTargets(ZONE, targets, false, true)).toEqual(expected);
+    // setup refuses manual DNS with tailnet-only; a policy read as on demand
+    // all the same reads no name that would need it.
+    expect(certificateTargets(ZONE, targets, true, true)).toEqual(expected);
+    // With no preview, through www.
+    expect(certificateTargets(ZONE, servedTargets(ZONE, [], table, true), false, true)).toEqual([
+      { id: `certificate:*.${ZONE}`, label: `*.${ZONE}`, sni: `www.${ZONE}`, slug: null },
+    ]);
+  });
+
   test("each project's main unit, the landing's under its own name", () => {
     expect([...projectUnits(["cms", ZONE], ZONE)]).toEqual([
       ["cms", "cms"],

@@ -62,19 +62,27 @@ export function readDomainTable(text: string | null): Array<[string, string]> {
  * has to be renewed. It belongs to the project the table routes it to, the
  * one that declares the zone as its domain, or to the landing's directory of
  * a machine from before.
+ *
+ * On a tailnet-only machine, `tailnetOnly`, nothing is certified on demand,
+ * no certificate authority reaching it: the bare domain and the customer
+ * domains get no certificate, and their handshake never ends. They are not
+ * probed. www is, the wildcard block serving it, and sending it to the bare
+ * domain; it belongs to no project then. See api/src/zone-names.ts.
  */
-export function servedTargets(zone: string, folders: readonly string[], domains: ReadonlyArray<[string, string]>): Target[] {
+export function servedTargets(zone: string, folders: readonly string[], domains: ReadonlyArray<[string, string]>, tailnetOnly = false): Target[] {
   const declared = domains.find(([domain]) => domain === zone)?.[1];
-  const landing = declared !== undefined && folders.includes(declared) ? declared : folders.includes(zone) ? zone : null;
-  const targets: Target[] = [
-    { host: zone, slug: landing },
-    { host: `www.${zone}`, slug: landing },
-  ];
+  const landing = tailnetOnly ? null : declared !== undefined && folders.includes(declared) ? declared : folders.includes(zone) ? zone : null;
+  const targets: Target[] = tailnetOnly
+    ? [{ host: `www.${zone}`, slug: null }]
+    : [
+        { host: zone, slug: landing },
+        { host: `www.${zone}`, slug: landing },
+      ];
   for (const folder of folders) {
     if (folder === zone) continue;
     targets.push({ host: `${folder}.${zone}`, slug: folder });
   }
-  for (const [domain, folder] of domains) {
+  for (const [domain, folder] of tailnetOnly ? [] : domains) {
     if (domain === zone || domain.endsWith(`.${zone}`)) continue;
     targets.push({ host: domain, slug: folders.includes(folder) ? folder : null });
   }
@@ -102,15 +110,19 @@ export function servedTargets(zone: string, folders: readonly string[], domains:
  * handshake and renewed on its own, and each is read under its own name.
  * Whether the zone is, is its TLS policy's to say, read as the shared service
  * reads it (onDemandPolicy in api/src/zone-names.ts).
+ *
+ * On a tailnet-only machine, `tailnetOnly`, the wildcard is the one
+ * certificate there is: the bare domain has none to read, servedTargets
+ * leaves the customer domains out, and the wildcard is read as above.
  */
-export function certificateTargets(zone: string, targets: readonly Target[], onDemand = false): CertificateTarget[] {
-  if (onDemand) {
+export function certificateTargets(zone: string, targets: readonly Target[], onDemand = false, tailnetOnly = false): CertificateTarget[] {
+  if (onDemand && !tailnetOnly) {
     return targets.map((target) => ({ id: `certificate:${target.host}`, label: target.host, sni: target.host, slug: target.slug }));
   }
   const preview = targets.find((target) => target.host !== `www.${zone}` && target.host.endsWith(`.${zone}`));
   const landing = targets.find((target) => target.host === zone)?.slug ?? null;
   const certificates: CertificateTarget[] = [
-    { id: `certificate:${zone}`, label: zone, sni: zone, slug: landing },
+    ...(tailnetOnly ? [] : [{ id: `certificate:${zone}`, label: zone, sni: zone, slug: landing }]),
     { id: `certificate:*.${zone}`, label: `*.${zone}`, sni: preview?.host ?? `www.${zone}`, slug: null },
   ];
   for (const target of targets) {

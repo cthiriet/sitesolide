@@ -19,9 +19,18 @@
  * `"tailnetOnly": "true"`, which setup and upgrade read back: a later run
  * without the option keeps it, and no option turns it off. Leaving the mode
  * is the owner's edit of the configuration, on purpose.
+ *
+ * NOTHING ON DEMAND. No authority reaches the machine over HTTP-01 or
+ * TLS-ALPN-01, so the zone's wildcard is its one certificate: `<slug>.<zone>`
+ * is served, the bare domain and the customer domains are not.
+ * bin/deploy-caddy.sh writes the mode into /etc/caddy/sitesolide.env,
+ * SITESOLIDE_TAILNET_ONLY=1, from the configuration; there the shared
+ * service's ask endpoint refuses every name, the monitor probes none of
+ * those, and a deployment that declares a domain is refused.
  */
 import { inNetwork, sshRuleConditions, sshRulesRun, type SshAccess } from "./ssh-access";
 import type { Condition } from "./steps";
+import { TAILNET_ONLY_SET, TAILNET_ONLY_VARIABLE } from "../../api/src/zone-names";
 
 /** The interface tailscaled makes on Linux, the one the web's ports open on. */
 export const TAILNET_INTERFACE = "tailscale0";
@@ -76,4 +85,15 @@ export function webRuleConditions(port: number, tailnetOnly: boolean): Condition
  */
 export function tailnetWebRulesRun(port: number): string {
   return sshRulesRun(port, ON_TAILNET);
+}
+
+/**
+ * The zone file says the mode the configuration records, tailnet-only or
+ * public, as bin/deploy-caddy.sh writes it, one whole line. Missing or
+ * different, setup's and upgrade's Caddyfile step runs that script, which
+ * deposits it and restarts the services that read it.
+ */
+export function zoneFileMode(tailnetOnly: boolean): Condition {
+  const line = `${TAILNET_ONLY_VARIABLE}=${tailnetOnly ? TAILNET_ONLY_SET : ""}`;
+  return { label: "zone-file-mode", test: `grep -qx '${line}' /etc/caddy/sitesolide.env` };
 }

@@ -1,4 +1,4 @@
-import { TLS_ZONE_PATH, ZONE_NAMES_PATH } from "./zone-names";
+import { tailnetOnlyFromEnvironment, TLS_ZONE_PATH, ZONE_NAMES_PATH } from "./zone-names";
 
 /** Local port of the shared service. See bin/cli/loopback.ts for the allocation. */
 export const PORT = Number(process.env.PORT ?? 3001);
@@ -27,6 +27,15 @@ export const DOMAIN_TABLE_TTL_MS = 10_000;
  * the domain table alone decides.
  */
 export const MAIN_ZONE = process.env.SITESOLIDE_ZONE ?? "";
+
+/**
+ * The machine is reached over its tailnet alone, `setup --tailnet-only`: no
+ * certificate authority reaches it, so no name is certified on demand, and
+ * the endpoint refuses them all. Asked anyway, an authorization fails, and
+ * failed authorizations soon get the account rate limited. From
+ * /etc/caddy/sitesolide.env, like the zone. See src/domains.ts.
+ */
+export const TAILNET_ONLY = tailnetOnlyFromEnvironment(process.env);
 
 /**
  * The zone's TLS policy, laid on the machine by `sitesolide setup` and

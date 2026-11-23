@@ -1020,6 +1020,35 @@ export function servedZone(environment: Record<string, string | undefined> = pro
 }
 
 /**
+ * Whether the machine is reached over its tailnet alone, `setup
+ * --tailnet-only`: SITESOLIDE_TAILNET_ONLY=1 in /etc/caddy/sitesolide.env,
+ * which the installer and the steward load. The same reading as
+ * tailnetOnlyFromEnvironment in api/src/zone-names.ts, written again here
+ * because this module is borrowed on its own. Anything else, a public
+ * installation.
+ */
+export function servedTailnetOnly(environment: Record<string, string | undefined> = process.env): boolean {
+  return environment.SITESOLIDE_TAILNET_ONLY === "1";
+}
+
+/**
+ * What a tailnet-only installation refuses in a manifest a public one takes:
+ * a domain, the zone itself or a customer's. No certificate authority
+ * reaches the machine, so nothing is certified on demand, and the zone's
+ * wildcard, obtained through the DNS challenge, covers `<slug>.<zone>` alone.
+ * A domain deployed there would never get a certificate, and its visitors a
+ * handshake that never ends. Kept out of validate(), which judges the
+ * manifests already deposited too: a deployment refuses it, nothing else.
+ */
+export function tailnetOnlyErrors(manifest: Manifest, tailnetOnly = servedTailnetOnly(), zone = servedZone()): string[] {
+  if (!tailnetOnly || manifest.domain === undefined) return [];
+  const preview = zone === "" ? "its preview address" : `${manifest.slug}.${zone}`;
+  return [
+    `domain: this installation is reached over its tailnet alone (setup --tailnet-only), where no certificate authority reaches the machine, so no domain gets a certificate; the project is served at ${preview}: take "domain" out of sitesolide.json`,
+  ];
+}
+
+/**
  * The address to ask for an access code, shown by the door page of a closed
  * preview. Empty for whoever has not declared it, and the line then disappears
  * from the page.

@@ -157,8 +157,8 @@ export async function run(config: Config, machine: Machine, now: number, clock: 
   const onDemand = "value" in policy && policy.value !== null && onDemandPolicy(policy.value);
 
   if (names !== null) {
-    const targets = servedTargets(config.zone, names, table);
-    const certificates = certificateTargets(config.zone, targets, onDemand);
+    const targets = servedTargets(config.zone, names, table, config.tailnetOnly);
+    const certificates = certificateTargets(config.zone, targets, onDemand, config.tailnetOnly);
     if (caddyResult.verdict === "fail") {
       const reason = "not probed: Caddy is not running";
       for (const target of targets) results.push(notProbed(target.host, target.slug, reason));

@@ -40,6 +40,7 @@ describe.skipIf(CADDY === null || OPENSSL === null)("the probes in front of a re
   function config(overrides: Partial<Config> = {}): Config {
     return {
       zone: ZONE,
+      tailnetOnly: false,
       sitesDir: join(D, "srv", "sites"),
       domainsFile: join(D, "domaines.map"),
       tlsZoneFile: join(D, "tls-zone.caddy"),

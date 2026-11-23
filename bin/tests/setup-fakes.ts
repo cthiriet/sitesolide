@@ -196,8 +196,8 @@ export function fakeKit(machine: FakeMachine): FakeKit {
         machine.install(["zone-file", "domain-table"]);
         return { code: 1, output: "-> first install: the zone file and an empty domain table, where missing\n!! STOP: the caddy.service unit does not load /etc/caddy/sitesolide.env." };
       }
-      // The Caddyfile in service imports the zone's policy file, and Caddy runs it.
-      machine.install(["caddyfile", "tls-zone-live"]);
+      // The Caddyfile in service imports the zone's policy file, and Caddy runs it; the zone file says the mode.
+      machine.install(["caddyfile", "tls-zone-live", "zone-file-mode"]);
       return { code: 0, output: "" };
     }
     // A deploy no longer stops on a missing secret file: it warns, and the

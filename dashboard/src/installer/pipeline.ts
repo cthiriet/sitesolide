@@ -18,7 +18,8 @@
  *
  * The order, and what differs:
  *
- *   1. the manifest, re-validated with `validate()`, then the token's scope;
+ *   1. the manifest, re-validated with `validate()`, a domain refused on a
+ *      tailnet-only installation (tailnetOnlyErrors), then the token's scope;
  *      missing ports chosen here, for the public services alone, the door and
  *      the preview lock taken from the machine, as `deploy` does; then the
  *      secret files it would read or take from another site (claims.ts);
@@ -94,12 +95,14 @@ import {
   scheduledServices,
   secretsOf,
   servicePortsProse,
+  servedTailnetOnly,
   servicesOf,
   setDomainActive,
   setDisabled,
   setFormerSlugs,
   setLock,
   setPortal,
+  tailnetOnlyErrors,
   type Manifest,
 } from "../../borrowed/manifest";
 import { credentialsFailure, CREDENTIALS_EXIT_STATUS } from "../../borrowed/store";
@@ -232,6 +235,7 @@ function previousManifest(raw: string | undefined): Manifest | null {
 export function finalManifest(
   request: InstallRequest,
   deposited: ReadonlyMap<string, string>,
+  tailnetOnly = servedTailnetOnly(),
 ): { text: string; manifest: Manifest; portal: boolean; allocated: { service: string | null; port: number }[]; doorConfirmed: boolean } {
   const { slug, scope } = request;
   let object: unknown;
@@ -270,6 +274,8 @@ export function finalManifest(
   if (asked.manifest === undefined || asked.errors.length > 0) {
     throw new Stop("invalid-manifest", `sitesolide.json is refused: ${asked.errors.join("; ")}`);
   }
+  const tailnet = tailnetOnlyErrors(asked.manifest, tailnetOnly);
+  if (tailnet.length > 0) throw new Stop("invalid-manifest", `sitesolide.json is refused: ${tailnet.join("; ")}`);
   const refusals = scopeRefusals(asked.manifest, scope, slug);
   const door = decideDoor(asked.manifest, scope, onMachine.kind === "present" ? onMachine.portal : null);
   if ("refusal" in door) refusals.push(door.refusal);

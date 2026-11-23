@@ -159,6 +159,15 @@ describe("the scripts under bin/ read the same configuration", () => {
     expect(settings(MINIMUM, { SITESOLIDE_ACME: "staging" }, HOME).SITESOLIDE_ACME).toBe("staging");
   });
 
+  test("tailnet-only reaches the scripts from the file alone, never from the environment", () => {
+    expect(settings({ ...MINIMUM, tailnetOnly: "true" }, {}, HOME).SITESOLIDE_TAILNET_ONLY).toBe("1");
+    expect(settings(MINIMUM, {}, HOME).SITESOLIDE_TAILNET_ONLY).toBe("");
+    expect(settings({ ...MINIMUM, tailnetOnly: "yes" }, {}, HOME).SITESOLIDE_TAILNET_ONLY).toBe("");
+    // A variable left in a shell changes nothing either way.
+    expect(settings(MINIMUM, { SITESOLIDE_TAILNET_ONLY: "1" }, HOME).SITESOLIDE_TAILNET_ONLY).toBe("");
+    expect(settings({ ...MINIMUM, tailnetOnly: "true" }, { SITESOLIDE_TAILNET_ONLY: "" }, HOME).SITESOLIDE_TAILNET_ONLY).toBe("1");
+  });
+
   test("a single quote in a path does not break the evaluation", () => {
     // The shell recomposes the string: 'a'\''b' is a'b. Without that quoting, a
     // directory whose name carries an apostrophe would have anything at all

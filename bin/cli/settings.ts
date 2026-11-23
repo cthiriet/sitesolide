@@ -14,6 +14,8 @@
  */
 import { homedir } from "node:os";
 import { defaultPaths, deploymentAccount, expandHome, readConfigFile, type Config } from "./config";
+import { tailnetOnlyFromConfig } from "./tailnet-only";
+import { TAILNET_ONLY_SET } from "../../api/src/zone-names";
 
 
 /** A value quoted for a shell: everything but the single quote, which is recomposed. */
@@ -52,6 +54,13 @@ export function settings(
   // The certificate authority of the zone, `staging` on a test installation:
   // the scripts' probes over HTTPS then accept a certificate no browser trusts.
   output.SITESOLIDE_ACME = environment.SITESOLIDE_ACME ?? file.acme ?? "";
+
+  // The machine reached over its tailnet alone, `setup --tailnet-only`:
+  // bin/deploy-caddy.sh writes it into /etc/caddy/sitesolide.env, which the
+  // shared service, the monitor and the installer read. From the file alone,
+  // as setup and upgrade read it: a variable left in a shell must not make
+  // the machine certify on demand again, nor stop it doing so.
+  output.SITESOLIDE_TAILNET_ONLY = tailnetOnlyFromConfig(file as Record<string, unknown>) ? TAILNET_ONLY_SET : "";
 
   // The contact address is optional: left empty, it makes the line disappear
   // from the door page rather than putting a stranger's address there.
