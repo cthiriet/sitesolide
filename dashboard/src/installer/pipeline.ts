@@ -111,7 +111,6 @@ import { confirmDoorUnderLock, portalFromManifest, type DepositedRead } from "..
 import { domainConflicts, foreignUnit, laterBlockPorts, portConflicts, publicPortsChanged, secondBlockRefusal, staleUnits, unguardedWarning, unstableUnits, type UnitStanding } from "../../borrowed/services";
 import { decideUnit, earlierGenerations, generatedAs, generateUnits, runningUnits, systemUser, unitArgument, unitFileName, unitNames, watchedUnits } from "../../borrowed/unit";
 import { compareDirectives, summariseDivergence } from "../../borrowed/comparison";
-import { FIRST_CERTIFICATE_MS, readZoneNamesAnswer, ZONE_NAMES_PATH } from "../../borrowed/zone-names";
 import { isPortalReady, portalHost, fromPortal, answers, describe, type ProbeResponse } from "../gatekeeper/probe";
 import { TIMEOUTS } from "../gatekeeper/transaction";
 import { allocatePorts, decideDoor, everyProject, scopeRefusals, takenPorts } from "../control/policy";
@@ -165,25 +164,6 @@ const VERIFY_WARM_UP_MS = 30_000;
 /** Caddy's answers while the app behind it does not listen yet, or not in time. */
 function warmingUp(response: ProbeResponse): response is Extract<ProbeResponse, { code: number }> {
   return "code" in response && (response.code === 502 || response.code === 503 || response.code === 504);
-}
-
-/**
- * The zone's sites written again for the ask endpoint, see
- * api/src/zone-names.ts: whether the zone is certified on demand. An answer
- * the script never gives is said, and stops nothing: with a DNS provider the
- * list is not read, and with manual DNS the verification tells whether the
- * site got its certificate.
- */
-async function refreshZoneNames(host: Host): Promise<boolean> {
-  const listed = await host.refreshZoneNames();
-  const answer = listed.code === 0 ? readZoneNamesAnswer(listed.output) : null;
-  if (answer === null) {
-    const said = listed.output.trim().split("\n").at(-1)?.slice(0, 200) || `exit ${listed.code}`;
-    host.log(`   !! ${ZONE_NAMES_PATH} could not be written again (${said}): with manual DNS, a site it does not list gets no certificate`);
-    return false;
-  }
-  if (answer.onDemand) host.log(`   ${ZONE_NAMES_PATH}: ${answer.sites} site(s) under the zone, which the ask endpoint allows`);
-  return answer.onDemand;
 }
 
 /** A refusal that stops the pipeline: a stable code and a message that says what to do. */
@@ -634,18 +614,9 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     // apart from here: everything stays from this point on.
     served = true;
 
-    // Only now, with manual DNS, may the ask endpoint allow the site's name:
-    // the archive judged, `install` run, and everything that follows kept
-    // even if it fails, a project the owner sees. Listed any earlier, a
-    // token could open TLS to a name whose deployment it then lets fail, and
-    // spend the authority's weekly certificates on the zone one throwaway
-    // slug at a time. Before the Caddy step and the verification, whose
-    // handshakes obtain the certificate.
-    const onDemand = await refreshZoneNames(host);
-
     if (block !== null && behindPortal) {
       host.log("-> Caddy block, before the files: the restriction goes up first");
-      const outcome = await installBlock(host.machine, { slug, zone, text: block, protected: true, runFolder: options.runFolder, onDemand });
+      const outcome = await installBlock(host.machine, { slug, zone, text: block, protected: true, runFolder: options.runFolder });
       if (!outcome.ok) throw new Stop("caddy-refused", outcome.message);
       host.log(`   ${outcome.detail}`);
     }
@@ -683,7 +654,7 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
       // --- 10. an open app's block, then the verification ---------------------------
       if (block !== null && !behindPortal) {
         host.log("-> Caddy block, through the validated path");
-        const outcome = await installBlock(host.machine, { slug, zone, text: block, protected: false, runFolder: options.runFolder, onDemand });
+        const outcome = await installBlock(host.machine, { slug, zone, text: block, protected: false, runFolder: options.runFolder });
         if (!outcome.ok) throw new Stop("caddy-refused", outcome.message);
         host.log(`   ${outcome.detail}`);
       }
@@ -693,17 +664,6 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     host.log("-> verify");
     const url = `https://${slug}.${zone}/`;
     let answer = await host.machine.probe(`${slug}.${zone}`, "/", TIMEOUTS.probeConfig);
-    // With manual DNS alone, a site that does not answer at all may be
-    // obtaining its first certificate through this very handshake: asked
-    // again, bounded. Any answer is judged at once, as it always was.
-    if (onDemand && "error" in answer) {
-      host.log(`   no answer yet: the zone is certified on demand, and the site's first certificate is obtained by this handshake; asking again for up to ${FIRST_CERTIFICATE_MS / 1000} s`);
-      const until = host.machine.now() + FIRST_CERTIFICATE_MS;
-      while ("error" in answer && host.machine.now() + VERIFY_PAUSE_MS < until) {
-        await host.machine.wait(VERIFY_PAUSE_MS);
-        answer = await host.machine.probe(`${slug}.${zone}`, "/", VERIFY_PROBE_MS);
-      }
-    }
     // An app that warms up before it listens: Caddy answers 502, 503 or 504
     // until it does, the app healthy all along. Asked again, bounded; any
     // other answer is judged at once.
@@ -930,9 +890,6 @@ async function undoCreation(host: Host, slug: string, created: Created): Promise
       if (await host.removeStore(slug)) host.log("   removed    the project's store of secrets, empty");
       else host.log("   !! the project's store of secrets holds something written since: left for the owner");
     }
-    // Never listed by this run, but listed by any other writer that ran
-    // while the folder existed: it drops out with the folder.
-    await refreshZoneNames(host);
     if (!created.account) return;
     const removed = await host.removeAccount(slug);
     if (removed.code !== 0) {

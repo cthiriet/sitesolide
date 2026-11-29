@@ -44,8 +44,6 @@ export type BenchOptions = {
   /** The exit status of a unit's main process at every reading, by unit as deploy names it; 0 otherwise. */
   statuses?: Record<string, number>;
   probe?: (host: string, path: string, bench: Bench) => ProbeResponse | null;
-  /** The zone certified on demand, manual DNS: its policy laid on the bench, the zone's sites written there. */
-  onDemand?: boolean;
   /** What `nft list table` of the loopback's table answers; absent, there is no table, as on a laptop. */
   loopbackTable?: string;
   /** The kernel's ephemeral range, `ip_local_port_range`; 32768 to 60999 otherwise, as on a Debian. */
@@ -109,11 +107,8 @@ export function createBench(options: BenchOptions = {}): Bench {
   if (options.backupScript !== undefined) writeFileSync(join(root, "backup.js"), options.backupScript);
   writeFileSync(join(root, "proc", "tcp"), procNetTcp(options.listening ?? []));
   writeFileSync(join(root, "proc", "tcp6"), procNetTcp([]));
-  if (options.onDemand) writeFileSync(join(root, "tls-zone.caddy"), "tls {\n\ton_demand\n}\n");
-  // The zone's sites are written as root: a chown that does nothing stands
-  // in for it, the rest of the script runs as it is.
+  // Where a bench built on this one lays the commands it stands in for.
   mkdirSync(join(root, "stubs"));
-  writeFileSync(join(root, "stubs", "chown"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   return bench;
 }
 
@@ -129,12 +124,6 @@ export function storeMadeBy(bench: Bench, slug: string, token: string): void {
   const file = join(bench.root, "claims.json");
   const current = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { claims: Record<string, unknown> }).claims : {};
   writeFileSync(file, JSON.stringify({ version: 1, claims: { ...current, [slug]: { creator: token, deployer: null, deployment: null, at: 1 } } }));
-}
-
-/** The zone's sites the bench's script wrote, null before any. */
-export function zoneNames(bench: Bench): string | null {
-  const file = join(bench.root, "zone-names");
-  return existsSync(file) ? readFileSync(file, "utf8") : null;
 }
 
 export function machineOf(bench: Bench): Machine {
@@ -252,12 +241,6 @@ export function commandsOf(bench: Bench): Commands {
       const refused = arguments_[0] === "calendar" && (bench.options.refusedSchedules ?? []).includes(arguments_[1]!);
       return refused ? { code: 1, output: `Failed to parse calendar specification '${arguments_[1]}': Invalid argument` } : { code: 0, output: "  Original form: x\n" };
     },
-    // The script really runs, on the bench's tree.
-    async shell(script, timeoutMs) {
-      bench.events.push("zone-names");
-      const run = Bun.spawnSync(["/bin/sh", "-c", script], { env: { PATH: `${join(bench.root, "stubs")}:/usr/bin:/bin` }, timeout: timeoutMs });
-      return { code: run.exitCode ?? 1, output: `${run.stdout.toString()}${run.stderr.toString()}` };
-    },
   };
 }
 
@@ -315,8 +298,6 @@ export function hostOf(bench: Bench, log: (line: string) => void = (line) => ben
     backupScript: join(bench.root, "backup.js"),
     procNetFolder: join(bench.root, "proc"),
     procNetTcp: [join(bench.root, "proc", "tcp"), join(bench.root, "proc", "tcp6")],
-    tlsZoneFile: join(bench.root, "tls-zone.caddy"),
-    zoneNamesFile: join(bench.root, "zone-names"),
     deployAccount: null,
     dashboardAccount: null,
     extractor: [process.execPath, INSTALLER],

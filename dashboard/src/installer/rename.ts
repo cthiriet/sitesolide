@@ -51,7 +51,6 @@ import { isApp, isProtected, readManifest, setSlug, type Manifest } from "../../
 import { renameRefusal } from "../../borrowed/rename";
 import { foreignUnit } from "../../borrowed/services";
 import { generateUnits, runningUnits, systemUser, unitArgument, unitFileName, unitNames } from "../../borrowed/unit";
-import { FIRST_CERTIFICATE_MS, readZoneNamesAnswer } from "../../borrowed/zone-names";
 import type { Machine, ManifestRead } from "../gatekeeper/machine";
 import { answers, describe, regressions, servedHosts, type ProbeResponse } from "../gatekeeper/probe";
 import { TIMEOUTS, caddyExtract, errorMessage, probeAll, reloadRestored } from "../gatekeeper/transaction";
@@ -108,9 +107,6 @@ export type RenameHost = {
     /** Written atomically, root 0644; null removes it. */
     write: (text: string | null) => Promise<void>;
   };
-  /** The zone's sites for the ask endpoint, see src/installer/pipeline.ts. */
-  refreshZoneNames: () => Promise<Execution>;
-
   /** A place removed whole, links inside removed and never followed: a removal. */
   removePlace: (place: Place, slug: string) => Promise<void>;
   /**
@@ -191,11 +187,10 @@ type Undo = { what: string; run: () => Promise<void> };
 
 /**
  * The new address answers as the old one did before, and no other site
- * stopped answering. Asked again up to the probes' delay, or a first
- * certificate's when the zone is certified on demand and the new address
- * does not answer at all yet. Null when it holds, else what is wrong.
+ * stopped answering. Asked again up to the probes' delay. Null when it
+ * holds, else what is wrong.
  */
-async function judgeAfter(host: RenameHost, oldHost: string, newHost: string, before: Map<string, ProbeResponse>, onDemand: boolean): Promise<string | null> {
+async function judgeAfter(host: RenameHost, oldHost: string, newHost: string, before: Map<string, ProbeResponse>): Promise<string | null> {
   const expected = before.get(oldHost);
   const started = host.now();
   const others = [...before].filter(([name, response]) => name !== oldHost && answers(response)).map(([name]) => name);
@@ -210,8 +205,7 @@ async function judgeAfter(host: RenameHost, oldHost: string, newHost: string, be
     }
     const lost = regressions(before, seen, [oldHost, newHost]);
     if (problem === null && lost.length === 0) return null;
-    const issuing = onDemand && lost.length === 0 && "error" in got;
-    const limit = started + (issuing ? FIRST_CERTIFICATE_MS : TIMEOUTS.probes * 3);
+    const limit = started + TIMEOUTS.probes * 3;
     if (host.now() + TIMEOUTS.pause >= limit) {
       const reasons = problem === null ? [] : [problem];
       if (lost.length > 0) reasons.push(`no longer answering: ${lost.slice(0, 3).map((name) => `${name} ${describe(seen.get(name) ?? { error: "not probed" })}`).join(", ")}`);
@@ -422,9 +416,6 @@ export async function runRename(host: RenameHost, request: RenameRequest, option
         host.log(`   domain table: ${after.domain.name} -> ${to}`);
       }
     }
-    const listed = await host.refreshZoneNames();
-    const onDemand = listed.code === 0 && readZoneNamesAnswer(listed.output)?.onDemand === true;
-
     const validated = await host.machine.validateCaddy(TIMEOUTS.validate);
     if (!validated.ok) throw new RenameStop("caddy-refused", `caddy validate refuses the renamed configuration: ${caddyExtract(validated.output)}`);
     reloadAttempted = true;
@@ -441,7 +432,7 @@ export async function runRename(host: RenameHost, request: RenameRequest, option
       if (active.code !== 0) throw new RenameStop("service-failed", `${units.join(", ")} did not come back active under the new name (${active.output.trim().split("\n").join(", ") || "no answer"})`);
     }
     host.log("-> verify");
-    const problem = await judgeAfter(host, oldHost, newHost, answered, onDemand);
+    const problem = await judgeAfter(host, oldHost, newHost, answered);
     if (problem !== null) throw new RenameStop("verify-failed", problem);
     const url = `https://${newHost}/`;
     host.log(`   ${url} answers as ${oldHost} did, every other site still answers`);
@@ -469,7 +460,6 @@ export async function runRename(host: RenameHost, request: RenameRequest, option
         failed.push(`${undo.what} (${errorMessage(undoError)})`);
       }
     }
-    await host.refreshZoneNames().catch(() => undefined);
     let restored: string | null = null;
     try {
       restored = await reloadRestored(host.machine, reloadAttempted);

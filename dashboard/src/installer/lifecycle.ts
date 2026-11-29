@@ -30,7 +30,6 @@
 import { disabledFragment, generateFragment } from "../../borrowed/fragment";
 import { lifecycleRefusal, type Lifecycle } from "../../borrowed/lifecycle";
 import { isApp, isProtected, isValidSlug, readManifest, setDisabled, type Manifest } from "../../borrowed/manifest";
-import { readZoneNamesAnswer } from "../../borrowed/zone-names";
 import { runningUnits, systemUser, unitArgument } from "../../borrowed/unit";
 import { describe, regressions, servedHosts, fromPortal, type ProbeResponse } from "../gatekeeper/probe";
 import { TIMEOUTS, caddyExtract, errorMessage, probeAll, reloadRestored } from "../gatekeeper/transaction";
@@ -167,8 +166,6 @@ export async function runLifecycle(host: RenameHost, request: LifecycleRequest, 
       else await host.machine.writeBlock(slug, block);
     };
     const reload = async () => {
-      const listed = await host.refreshZoneNames();
-      void (listed.code === 0 ? readZoneNamesAnswer(listed.output) : null);
       const validated = await host.machine.validateCaddy(TIMEOUTS.validate);
       if (!validated.ok) throw new Stop("caddy-refused", `caddy validate refuses the new configuration: ${caddyExtract(validated.output)}`);
       reloadAttempted = true;
@@ -278,7 +275,6 @@ export async function runLifecycle(host: RenameHost, request: LifecycleRequest, 
           if (removed.code !== 0) throw new Error(removed.output.trim().slice(0, 200) || `exit ${removed.code}`);
         });
       }
-      await host.refreshZoneNames().catch(() => undefined);
       if (failures.length > 0) {
         await host.machine.clearBackup(slug).catch(() => undefined);
         return { ok: false, code: "removal-incomplete", message: `${slug} no longer answers, but some of it is left on the machine: ${failures.join("; ")}. The owner must remove it by hand` };
@@ -304,7 +300,6 @@ export async function runLifecycle(host: RenameHost, request: LifecycleRequest, 
         failed.push(`${undo.what} (${errorMessage(undoError)})`);
       }
     }
-    await host.refreshZoneNames().catch(() => undefined);
     let restored: string | null;
     try {
       restored = await reloadRestored(host.machine, reloadAttempted);

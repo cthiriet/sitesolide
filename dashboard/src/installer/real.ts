@@ -56,7 +56,6 @@ import { keys, parseEnvBytes } from "../../borrowed/envfile";
 import { MAX_STORE_ENV_BYTES, STORE_FOLDER_MODE, STORE_PREVIOUS_ROOT, storePaths } from "../../borrowed/store";
 import { COMPONENTS_FOLDER, GENERATOR_MARK, MARKER_DONE, readAccounts, readCurrentPairs, readListeners, readStability, type ComponentState, type Listener } from "../../borrowed/services";
 import { BIND_LINES_FEATURE, BIND_PROPERTIES, isTimerUnit, readBindStates, systemdRunArguments, systemUser, unitArgument, unitFileName, type BindState, type ProjectRun } from "../../borrowed/unit";
-import { zoneNamesScript } from "../../borrowed/zone-names";
 import { INSTALL_MARKER, INSTALL_MARKER_MAX_MS, installMarkerText, unreachableResolvers } from "../../borrowed/egress";
 import { BUNDLE_NAME, DEPLOYMENT_ID_SHAPE, MAX_BUNDLE_BYTES } from "../control/protocol";
 import type { ExtractOutcome } from "./extract";
@@ -78,8 +77,6 @@ export type Commands = {
   nft: (arguments_: string[], timeoutMs: number) => Promise<Execution>;
   /** `systemd-analyze`, for `calendar` alone: a reading of a schedule, which needs no manager. */
   systemdAnalyze: (arguments_: string[], timeoutMs: number) => Promise<Execution>;
-  /** `/bin/sh -c`, for a script of the platform's own, never one a manifest wrote: the zone's sites. */
-  shell: (script: string, timeoutMs: number) => Promise<Execution>;
 };
 
 export type HostConfig = {
@@ -108,10 +105,6 @@ export type HostConfig = {
   procNetFolder?: string;
   /** /proc/net/tcp and tcp6, the kernel's listening sockets and the uid of each. */
   procNetTcp?: string[];
-  /** /etc/caddy/tls-zone.caddy, whose policy says whether the zone is certified on demand. */
-  tlsZoneFile: string;
-  /** /etc/caddy/zone-names, the zone's sites the ask endpoint allows on demand. */
-  zoneNamesFile: string;
   /**
    * The account that owns the served trees and the manifest, as the SSH path
    * leaves them: the one `sitesolide init` names in `server`. null on the
@@ -179,7 +172,6 @@ export function realCommands(paths: { systemctl: string; useradd: string; userde
     asProject: (run) => spawn(systemdRunArguments(run, paths.systemdRun), (run.timeoutS + 30) * 1000, { stdin: run.stdin }),
     nft: (arguments_, timeoutMs) => spawn([paths.nft, ...arguments_], timeoutMs),
     systemdAnalyze: (arguments_, timeoutMs) => spawn([paths.systemdAnalyze, ...arguments_], timeoutMs),
-    shell: (script, timeoutMs) => spawn(["/bin/sh", "-c", script], timeoutMs),
   };
 }
 
@@ -435,10 +427,6 @@ export function createHost(config: HostConfig): Host {
         // Unreadable: neither mark nor project, so foreign unless absent.
       }
       return { loadState, fragmentPath, generated: text.includes(GENERATOR_MARK), project: text.includes(`/srv/sites/${slug}/`) };
-    },
-
-    refreshZoneNames() {
-      return config.commands.shell(zoneNamesScript({ sites: config.sitesDir, policy: config.tlsZoneFile, names: config.zoneNamesFile }), 30_000);
     },
 
     async refusedSchedules(schedules) {

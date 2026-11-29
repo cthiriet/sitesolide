@@ -78,7 +78,6 @@ export function createRenameHost(config: RenameHostConfig): RenameHost {
     readUnit: installer.readUnit,
     installUnit: installer.installUnit,
     unitFacts: installer.unitFacts,
-    refreshZoneNames: installer.refreshZoneNames,
     systemctl: config.systemctl,
 
     async accountExists(slug) {

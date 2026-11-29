@@ -31,7 +31,6 @@ import { fingerprintMain } from "./fingerprint";
 import { readLaunch, readRequest } from "./instance";
 import { runPipeline, type Outcome } from "./pipeline";
 import { createHost, realCommands, type Commands } from "./real";
-import { TLS_ZONE_PATH, ZONE_NAMES_PATH } from "../../borrowed/zone-names";
 import { DOMAIN_TABLE_FILE } from "../../borrowed/config";
 import { RENAMES_FOLDER, renameResultName, type RenameResult } from "../control/protocol";
 import { readRenameLaunch, readRenameRequest, runRename } from "./rename";
@@ -228,8 +227,6 @@ function hostConfig(
     spoolFolder: env.SPOOL_FOLDER ?? "/srv/sites/dashboard/data/control",
     accountsFile: env.ACCOUNTS_FILE ?? "/etc/passwd",
     projectPortsFile: env.PROJECT_PORTS_FILE ?? "/etc/sitesolide-loopback-projects.nft",
-    tlsZoneFile: env.TLS_ZONE_FILE ?? TLS_ZONE_PATH,
-    zoneNamesFile: env.ZONE_NAMES_FILE ?? ZONE_NAMES_PATH,
     deployAccount: deployAccount === "" ? null : deployAccount,
     dashboardAccount: deployAccount === "" ? null : (env.DASHBOARD_ACCOUNT ?? "site-dashboard"),
     extractor: (env.EXTRACTOR ?? "/usr/local/bin/bun /usr/local/lib/sitesolide/installer.js").split(" ").filter((part) => part !== ""),

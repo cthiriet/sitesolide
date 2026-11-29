@@ -50,9 +50,8 @@ lifecycle| ExecStart=/usr/local/bin/bun /usr/local/lib/sitesolide/installer.js -
 
 rename| # Stopping the services, the moves, a validation, a reload, the services
 lifecycle| # Stopping the services, a validation, a reload, the services
-# started and every site probed, a first certificate under manual DNS
-# included, then the same way back: ten minutes bound the worst. The steward
-# waits on it.
+# started and every site probed, then the same way back: ten minutes bound
+# the worst. The steward waits on it.
 TimeoutStartSec=10min
 TimeoutStopSec=30s
 
