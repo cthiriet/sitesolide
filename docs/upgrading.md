@@ -1069,9 +1069,10 @@ through it, and it ran only to find nothing left to do.
 - **The backups no longer import the archives written before restic**, the
   `.tar.gz` files under `/var/backups/sitesolide` and the `.enc` objects in the
   bucket, which 0.4.0 to 0.16 imported into the repositories and removed seven
-  days after each copy was verified. `bin/deploy-backup.sh install` refuses a
-  machine where an archive remains, or a copy was verified less than seven
-  days ago, before it changes anything there, and names them. `backup.js
+  days after each copy was verified. From 0.17 to 0.20,
+  `bin/deploy-backup.sh install` refused a machine where an archive remained,
+  or a copy was verified less than seven days ago, before it changed anything
+  there, and named them; a later release no longer looks. `backup.js
   decrypt` goes with them, and the run no longer writes
   `/var/backups/sitesolide`.
 - **The access registry is no longer made from the stores before it**,
@@ -1122,16 +1123,15 @@ through it, and it ran only to find nothing left to do.
   CLI no longer explains `door-changed`, an installer of 0.3's word.
 
 **What `sitesolide upgrade` brings**: every component whose build changed,
-measured as always: the backups, their code and their run's unit, after the
-refusal above; the steward, the dashboard and the portal; the Caddyfile,
+measured as always: the backups, their code and their run's unit; the steward, the dashboard and the portal; the Caddyfile,
 whose comments changed, laid again and Caddy reloaded once.
 
-**When the backups' install refuses**, the upgrade stops there, the components
-after it untouched. An archive left is one the backups in service could not
-import, their journal saying why (`journalctl -u sitesolide-backup`): move it
-off the machine, or delete it once read. A copy verified less than seven days
-ago goes on the date the refusal gives, with the archive and its object; run
-`sitesolide upgrade` again after it.
+**A machine still on 0.16 or earlier** goes through 0.17 to 0.20 first, whose
+install refuses while an archive remains or a copy is younger than seven
+days; or check by hand that none is left, `ssh <server> 'sudo find
+/var/backups/sitesolide -name "*.tar.gz"'`. An archive left is one the
+backups of 0.16 could not import, their journal saying why (`journalctl -u
+sitesolide-backup`): move it off the machine, or delete it once read.
 
 **What stays by hand.** What nothing reads any more, harmless where it lies:
 the empty folder `/var/backups/sitesolide`, `ssh <server> 'sudo rmdir

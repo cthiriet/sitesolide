@@ -22,12 +22,6 @@
 # and starts nothing: until `enable`, the machine takes no snapshot, and a
 # restore from the dashboard has nothing to restore.
 #
-# Before it changes anything, `install` refuses a machine where an archive of
-# the format before restic remains under /var/backups/sitesolide, or where
-# one's copy was verified less than seven days ago: the releases up to 0.16
-# imported them, and this one no longer does (bin/cli/backups.ts,
-# preResticRefusal).
-#
 # Run `install` BEFORE bin/deploy-steward.sh: the steward's unit makes
 # /var/lib/sitesolide-backup writable for it, which only takes effect if the
 # folder exists when the steward starts.
@@ -181,20 +175,6 @@ if ! ssh -n "$SITESOLIDE_SERVER" "test -x /usr/local/bin/bun && test -x /usr/bin
 fi
 in_progress="$(busy)"
 [ -z "$in_progress" ] || fail "a backup run or a restore is in progress, try again in a few minutes" "$in_progress"
-
-echo "-> archives of the format before restic"
-# Read as root, changing nothing, before restic or anything else is laid: the
-# command and its judgement are bin/cli/backups.ts's, tested there.
-PRE_RESTIC_COMMAND="$(cd "$REPO_ROOT" && bun -e 'import { preResticCommand } from "./bin/cli/backups"; console.log(preResticCommand())')"
-PRE_RESTIC_ANSWER="$(ssh -n "$SITESOLIDE_SERVER" "$PRE_RESTIC_COMMAND" || true)"
-PRE_RESTIC_REFUSAL="$(cd "$REPO_ROOT" && ANSWER="$PRE_RESTIC_ANSWER" bun -e 'import { preResticRefusal } from "./bin/cli/backups"; const why = preResticRefusal(process.env.ANSWER ?? ""); if (why !== null) console.log(why.join("\n"))')"
-if [ -n "$PRE_RESTIC_REFUSAL" ]; then
-  first="$(printf '%s\n' "$PRE_RESTIC_REFUSAL" | head -n 1)"
-  rest=()
-  while IFS= read -r line; do rest+=("$line"); done < <(printf '%s\n' "$PRE_RESTIC_REFUSAL" | tail -n +2)
-  fail "$first" ${rest[@]+"${rest[@]}"}
-fi
-echo "   none left, none imported in the last seven days"
 
 echo "-> restic"
 # Debian's package, from the archive the machine already trusts: this install

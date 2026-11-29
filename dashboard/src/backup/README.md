@@ -785,11 +785,7 @@ machine except reading.
    0.18.0); builds `backup.js`, installs it with the three units, draws the
    repository's key once, initialises the repository when restic says there
    is none, creates `/var/lib/sitesolide-backup`, reloads systemd. It starts
-   nothing and takes no snapshot. Before anything, it refuses a machine where
-   an archive of the format before restic remains under
-   `/var/backups/sitesolide`, or one's copy was verified less than seven days
-   ago: the releases up to 0.16 imported them into the repository and removed
-   each seven days on, and this one imports nothing. Check: it ends with *installed and verified, nothing started*,
+   nothing and takes no snapshot. Check: it ends with *installed and verified, nothing started*,
    and `systemd-analyze verify` said nothing.
 2. **`bin/deploy-steward.sh`.** The steward gains the backup routes, and its
    unit makes `/var/lib/sitesolide-backup` writable for it, which only applies
@@ -1039,10 +1035,7 @@ reading the zone after it (tests/backup-units.test.ts). The owner's restore
 recorded as `owner` alone (tests/backup-steward.test.ts). A project created
 again under a removed one's name handed its data by a restore, kept on record
 (tests/backup-audit-reuse.test.ts); the steward's refusal of such a name to a
-token is in tests/control-creations.test.ts. The install's refusal of a
-machine whose archives of the format before restic are not all imported and
-removed (bin/tests/cli-backup-install.test.ts): an archive left, a copy
-younger than seven days, an answer that does not read. `postgres-backup-proof.sh` runs the recipe
+token is in tests/control-creations.test.ts. `postgres-backup-proof.sh` runs the recipe
 of docs/manifest.md in a Debian 13 container with PostgreSQL 17 and Debian's
 restic, the real `backup.js` built as `bin/deploy-backup.sh` builds it: a
 snapshot taken while rows are written, the cluster refused without its
