@@ -96,10 +96,10 @@ nothing in a checkout. The scripts keep calling `bun`: in a binary, the kit's
 `.bin/bun` is the binary itself, run with `BUN_BE_BUN=1`.
 
 The components arrive built. `bin/build.ts` runs, in a copy of the kit's
-sources, the `build` of every manifest that has one (the dashboard's Astro
+sources, the `build` of every manifest that has one (the dashboard's
 interface and its borrowed modules, the portal's borrowed modules), packs what
 it produced, and drops `build` from the manifests it packs, so that deploying
-them from the kit needs neither the network nor Astro. The dashboard's `web/`
+them from the kit needs neither the network nor a build. The dashboard's `web/`
 stays out, its output standing in for it.
 
 The unpacked kit is read-only, a cache every run of the release shares. Each

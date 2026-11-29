@@ -1,4 +1,11 @@
-@import "tailwindcss";
+/*
+  Tailwind reads the classes in src/ and nowhere else: the components, the
+  class tables of lib/ and the document of document.ts. Left to find its
+  sources by itself it also read DESIGN.md, whose prose names classes no
+  screen uses.
+*/
+@import "tailwindcss" source(none);
+@source "../";
 @import "tw-animate-css";
 @import "./shadcn.css";
 @import "@fontsource-variable/hanken-grotesk";
@@ -247,7 +254,7 @@
     --btn-shade: rgba(0, 0, 0, 0.18);
     /*
       The sidebar's column before React mounts it: SIDEBAR_WIDTH from
-      lib/sidebar.ts, or the collapsed width below, which main.astro chooses.
+      lib/sidebar.ts, or the collapsed width below, which document.ts chooses.
     */
     --pending-sidebar-width: 14.5rem;
 }
@@ -322,7 +329,7 @@
     --btn-shade: rgba(0, 0, 0, 0.28);
 }
 
-/* The collapsed sidebar's width, read before the first render: see main.astro. */
+/* The collapsed sidebar's width, read before the first render: see document.ts. */
 :root[data-sidebar-collapsed="1"] {
     --pending-sidebar-width: 3rem;
 }

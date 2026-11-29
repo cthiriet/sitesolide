@@ -9,7 +9,7 @@
  * `localStorage.removeItem("theme")` in the console, brings back the system
  * theme: the button deliberately has no third state for that.
  *
- * The inline script in layouts/main.astro, which sets the theme before the
+ * The inline script in document.ts, which sets the theme before the
  * first render, cannot import this module. It repeats its key, its validation
  * and its resolution, and tests/theme.test.ts runs it against these functions.
  */

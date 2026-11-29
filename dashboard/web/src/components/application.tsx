@@ -5,9 +5,9 @@ import { DataProvider } from "@/components/data"
 import { Router } from "@/components/navigation"
 
 /**
- * The dashboard's single island, mounted by every Astro page with the path of
- * the served file: a reload or a direct link lands on the right file, then
- * navigation stays inside the island.
+ * The dashboard's one application, mounted by every page of the build with
+ * the path of the served file (main.tsx, document.ts): a reload or a direct
+ * link lands on the right file, then navigation stays inside the application.
  *
  * From the outside in: the shared `aria-live` region, the current address, the
  * tooltips, the session and the data, the shell.

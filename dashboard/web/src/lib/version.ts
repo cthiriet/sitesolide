@@ -1,4 +1,4 @@
-/** Replaced by astro.config.mjs with what the page was built from; undeclared, hence `dev`, in the tests. */
+/** Replaced by scripts/build.ts with what the page was built from; undeclared, hence `dev`, in the tests. */
 declare const SITESOLIDE_BUILD_VERSION: string | undefined
 
 /**

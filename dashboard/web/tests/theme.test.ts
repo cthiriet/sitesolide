@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { THEME_SCRIPT } from "../src/document"
 import {
   NO_TRANSITION_CLASS,
   THEME_KEY,
@@ -157,14 +158,14 @@ describe("document root", () => {
 })
 
 /**
- * The inline script in main.astro cannot import the module: it is therefore run
- * here against a fake window, and each of its decisions compared with the pure
- * functions'. A key or a value that diverged would show in these results.
+ * The document's inline script (src/document.ts) cannot import the module: it
+ * is therefore run here against a fake window, and each of its decisions
+ * compared with the pure functions'. A key or a value that diverged would show
+ * in these results.
  */
-const MAIN = await Bun.file(new URL("../src/layouts/main.astro", import.meta.url)).text()
-const SCRIPT = MAIN.match(/<script is:inline>([\s\S]*?)<\/script>/)?.[1] ?? ""
+const SCRIPT = THEME_SCRIPT
 
-describe("inline script in main.astro", () => {
+describe("the document's inline script", () => {
   function openPage({ stored, dark, blocked: storageBlocked = false }: {
     stored: string | null
     dark: boolean

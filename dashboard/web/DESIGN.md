@@ -1609,6 +1609,15 @@ screenshot: every service runs, every name is set, no run or deployment
 failed, so that no page says red under *All clear*). After `bun run
 web:build`, a reload is enough.
 
+The page is built by Bun alone, `web/scripts/build.ts`: `bun build` for the
+script, Tailwind's own compiler for the stylesheet, and one `index.html` per
+address holding the shell React renders before the session is known. While
+working on a screen, `bun run web:dev` in a second terminal builds again at
+every change under `web/src`, in under a second; there is no hot reload, the
+page is reloaded by hand. Tailwind reads classes in `web/src` only
+(`@source` in `styles/global.css`): a class named in this document or in a
+test generates nothing.
+
 **The pattern gallery**, for whoever builds a screen: every shared pattern
 drawn by the real components with fictitious rows, inside the real shell
 and signed in against the bench, its sheet's *Recent*, its History links and

@@ -8,12 +8,13 @@
  *
  * `--unwrap` is for two builds that load the same page differently. It
  * compares the DOM with three things set aside, and says so with their
- * count: the element that holds the application (`<astro-island>` in one
- * build, `<div id="root">` in the other, both `display: contents`), whose
- * children are compared in its place; the elements that load the page
- * (`<script>`, `<link rel="stylesheet">`, `<link rel="modulepreload">`); and
- * the one `<style>` that gives the island its `display: contents`. Nothing of
- * that is set aside in the pictures, which are compared whole either way.
+ * count: the name and the own attributes of the element that holds the
+ * application (`<astro-island>` in one build, `<div id="root">` in the
+ * other, both `display: contents`), its place, its other attributes and its
+ * children being compared; the elements that load the page (`<script>`,
+ * `<link rel="stylesheet">`, `<link rel="modulepreload">`); and the one
+ * `<style>` that gives the island its `display: contents`. Nothing of that
+ * is set aside in the pictures, which are compared whole either way.
  *
  * Exits non-zero on any difference, and on any capture one of the sets
  * could not take cleanly.
@@ -48,28 +49,38 @@ async function pixelDiff(key: string): Promise<PixelDiff> {
 // --- The DOM ---------------------------------------------------------------------
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
-const WRAPPERS = [/^<astro-island /, /^<div id="root" style="display: ?contents;?">$/];
+const ATTRIBUTE = / ([^\s=>]+)="((?:\\.|[^"\\])*)"/g;
+/** The holder of each build, and the attributes that are its own: what else it carries is compared. */
+const HOLDERS = [
+  { name: "astro-island", is: (text: string) => text.startsWith("<astro-island"), own: ["await-children", "client", "component-export", "component-url", "opts", "prefix", "props", "renderer-url", "ssr", "uid"] },
+  { name: 'div id="root"', is: (text: string) => /^<div [^>]*\bid="root"/.test(text), own: ["data-path", "id", "style"] },
+];
 const LOADERS = [/^<script[ >]/, /^<link [^>]*rel="(stylesheet|modulepreload)"/];
-const ISLAND_STYLE = /^<style>$/;
+// With a modal open, Base UI marks the body's other children as hidden: the attributes it adds are still this element's.
+const ISLAND_STYLE = /^<style[ >]/;
 const ISLAND_RULE = /^"astro-island,astro-slot,astro-static-slot\{display:contents\}"$/;
 
 const setAside = new Map<string, number>();
 const note = (what: string) => setAside.set(what, (setAside.get(what) ?? 0) + 1);
 
-/** The DOM with the application's holder replaced by its children and the loading elements removed. */
+/**
+ * The DOM with the application's holder written the same in both builds,
+ * `<holder>` and the attributes that are not its own, and with the loading
+ * elements removed.
+ */
 function unwrap(dom: string): string {
   const out: string[] = [];
   const lines = dom.split("\n");
-  // The indents of the holders we are inside of: their descendants move up a level each.
-  const holders: number[] = [];
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
     const indent = indentOf(line);
     const text = line.trimStart();
-    while (holders.length > 0 && text !== "" && indent <= holders[holders.length - 1]!) holders.pop();
-    if (WRAPPERS.some((one) => one.test(text))) {
-      note(`holder ${text.replace(/ (props|opts|uid|component-url|renderer-url|prefix|component-export)="(\\.|[^"\\])*"/g, "").replace(/ ssr=""/, "")}`);
-      holders.push(indent);
+    const holder = HOLDERS.find((one) => one.is(text));
+    if (holder !== undefined) {
+      const kept = [...text.matchAll(ATTRIBUTE)].filter(([, name]) => !holder.own.includes(name!)).map(([whole]) => whole);
+      const own = [...text.matchAll(ATTRIBUTE)].filter(([, name]) => holder.own.includes(name!)).map(([, name, value]) => (name === "style" || name === "id" || name === "client" ? `${name}="${value}"` : name));
+      note(`holder <${holder.name}>, its own attributes set aside: ${own.join(" ")}`);
+      out.push(`${" ".repeat(indent)}<holder${kept.join("")}>`);
       continue;
     }
     const next = lines[index + 1];
@@ -84,7 +95,7 @@ function unwrap(dom: string): string {
       index++;
       continue;
     }
-    out.push(line.slice(2 * holders.length));
+    out.push(line);
   }
   return out.join("\n");
 }

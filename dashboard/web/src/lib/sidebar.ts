@@ -18,7 +18,7 @@ export const SIDEBAR_WIDTH = "14.5rem"
 
 /**
  * The collapse key, `"1"` when the sidebar is collapsed, absent otherwise. The
- * inline script in layouts/main.astro reads it back before the first render,
+ * inline script in document.ts reads it back before the first render,
  * and tests/sidebar.test.ts runs it against these functions.
  */
 export const SIDEBAR_KEY = "sidebar-collapsed"

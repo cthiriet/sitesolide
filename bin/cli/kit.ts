@@ -55,7 +55,7 @@
  * Its components arrive built: bin/build.ts ran, at release time, the build
  * of every component whose manifest has one, packed what it produced, and
  * dropped `build` from the manifest it packed. Deploying the dashboard from
- * the kit fetches no package and runs no Astro.
+ * the kit fetches no package and builds no page.
  *
  * BUN WITHOUT BUN. The scripts call `bun` some seventy times on the
  * workstation, to read the configuration, to bundle the components, to draw a

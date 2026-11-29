@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { INLINE_SCRIPTS } from "../src/document"
 import {
   SIDEBAR_KEY,
   machineIndicators,
@@ -51,13 +52,13 @@ describe("remembered collapse", () => {
 })
 
 /**
- * The inline script in main.astro reads the collapsed state back before the
- * first render, so that the sidebar's column already has its width. It cannot
- * import lib/sidebar.ts: it is run here against the same values.
+ * The document's second inline script (src/document.ts) reads the collapsed
+ * state back before the first render, so that the sidebar's column already
+ * has its width. It cannot import lib/sidebar.ts: it is run here against the
+ * same values.
  */
-describe("inline script in main.astro", async () => {
-  const template = await Bun.file(new URL("../src/layouts/main.astro", import.meta.url)).text()
-  const scripts = [...template.matchAll(/<script is:inline>([\s\S]*?)<\/script>/g)].map((found) => found[1] ?? "")
+describe("the document's inline script", () => {
+  const scripts = INLINE_SCRIPTS
   const script = scripts.find((content) => content.includes(SIDEBAR_KEY)) ?? ""
 
   function openWith(value: string | null, storageBlocked = false) {

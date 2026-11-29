@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { DOCUMENTS } from "../src/document"
 import {
   LEGACY_PATHS,
   MACHINE_PAGES,
@@ -194,9 +195,8 @@ describe("the address of a page", () => {
   })
 
   test("every built file has a page, older addresses included", async () => {
-    const root = new URL("../src/pages/", import.meta.url)
-    const glob = new Bun.Glob("**/index.astro")
-    const paths = [...glob.scanSync(root.pathname)].map((file) => `/${file.replace(/index\.astro$/, "")}`)
+    const paths = DOCUMENTS.map((entry) => entry.path)
+    expect(new Set(paths).size).toBe(paths.length)
     const expected = [
       ...MACHINE_PAGES.map((entry) => entry.path),
       ...SECTIONS.map((entry) => entry.path),

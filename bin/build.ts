@@ -131,8 +131,8 @@ function walk(folder: string, prefix = ""): string[] {
  * `build` built, and the shims.
  *
  * THE BUILDS RUN AT RELEASE TIME, NOT ON THE WORKSTATION. The dashboard's
- * fetches Astro and some fifteen packages from npm, then compiles its
- * interface: run by `sitesolide setup` on every workstation, that was a
+ * fetches React, Tailwind and some fifteen packages from npm, then compiles
+ * its interface: run by `sitesolide setup` on every workstation, that was a
  * network and a toolchain each install needed, for an output that is the same
  * everywhere. Each runs once, here, in a copy of the kit's sources laid out as
  * the repository, since a borrow script reaches above its folder: nothing of

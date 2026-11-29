@@ -65,7 +65,7 @@ function CurrentPage({ page }: { page: Page }) {
  * It is only mounted after the session has been checked, so never at build
  * time: the sidebar's collapsed state can be read straight from storage, with
  * no hydration mismatch. Before it, `PendingShell` holds the place at the
- * same width, read by the inline script in layouts/main.astro.
+ * same width, read by the inline script in document.ts.
  */
 export function Shell() {
   const { page, fromHistory } = useNavigation()

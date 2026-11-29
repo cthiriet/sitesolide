@@ -13,7 +13,7 @@ import {
 
 /**
  * Every button reads the class on <html>, not a React state: the inline script
- * in layouts/main.astro sets it before the first render, then changes it when
+ * in document.ts sets it before the first render, then changes it when
  * the system or another tab changes, knowing nothing about React. An observe
  * on that attribute is enough to keep the header, the sign-in page and its
  * overlay in agreement.

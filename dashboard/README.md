@@ -365,17 +365,28 @@ without ever waking Bun, as for any `publicDir`. The fragment routes only
 
 ## The page
 
-`web/` holds an Astro project with shadcn/ui: Astro 7, React 19, Tailwind 4 and
-Base UI. The build drops the page into `../public`, the manifest's `publicDir`,
-and **`web/` is excluded from the rsync**: neither Astro, nor React, nor any of
-their dependencies go up to the machine, which receives only HTML, CSS and
+`web/` holds the page: React 19, Base UI, shadcn/ui components and Tailwind 4,
+built by Bun alone. `web/scripts/build.ts` bundles the application with
+`bun build`, compiles the stylesheet with Tailwind's own compiler, and writes
+one `index.html` per address, each holding the shell React renders before the
+session is known. The build drops the page into `../public`, the manifest's
+`publicDir`, and **`web/` is excluded from the rsync**: neither React nor any
+of its dependencies go up to the machine, which receives only HTML, CSS and
 JavaScript. The production surface does not grow by one executable byte.
+
+A built file is named after its content, `application.4f3a9c2b.js`: the
+Caddyfile freezes such a name for a year, and the pages, which revalidate,
+name the new file after a release.
+
+To work on it, two terminals: `bun run web:dev` rebuilds `public/` at every
+change under `web/src`, in under a second, and `bun run page-bench` serves it on
+fictitious data; reload the page to see the change. There is no hot reload.
 
 The page renders no data at build time: it calls `/api/*` once open, which is
 the only way to put content behind a session while Caddy serves the files in the
 clear. The one thing written into it is the release it was built from, at the
 foot of the sidebar: the tag a release build hands it, `git describe` from a
-checkout, see `web/astro.config.mjs`. A new release therefore changes the page,
+checkout, see `web/scripts/build.ts`. A new release therefore changes the page,
 and `sitesolide upgrade` redeploys the dashboard each time, which keeps that
 line the release the machine was last upgraded to. Its design rules, tokens, primitives, vocabulary and layout, are in
 [web/DESIGN.md](web/DESIGN.md).

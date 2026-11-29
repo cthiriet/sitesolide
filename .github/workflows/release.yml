@@ -6,8 +6,8 @@
 #   git tag v0.3.0 && git push origin v0.3.0
 #
 # TWO JOBS, AND ONLY THE SECOND MAY WRITE. `build` runs the tests and the
-# build, which execute code from npm (the dashboard's Astro, Vite, React and
-# their plugins), with a token that reads the repository and nothing else: a
+# build, which execute code from npm (the dashboard's React, Tailwind and
+# their dependencies), with a token that reads the repository and nothing else: a
 # compromised package there can make a bad build, never touch a release.
 # `publish` runs no code of the repository nor of npm. It takes the files
 # `build` uploaded, checks them against SHA256SUMS, attests them with GitHub's
