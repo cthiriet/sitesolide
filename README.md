@@ -2,7 +2,7 @@
   <img alt="sitesolide" src="docs/assets/logo.svg" height="56">
 </h1>
 
-**One server that hosts my sites and apps, most of them written by AI agents.**
+**One server for the sites and apps my AI agents build.**
 
 sitesolide is a personal project. I run `sitesolide deploy` in a folder, or an
 agent does, and the project is live on HTTPS. Everything runs on one Debian
