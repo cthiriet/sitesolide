@@ -2,117 +2,85 @@
   <img alt="sitesolide" src="docs/assets/logo.svg" height="56">
 </h1>
 
-**A small cloud for the software your company and its agents write, on one
-server you own.**
+**One server that hosts my sites and apps, most of them written by AI agents.**
 
-Internal tools, dashboards, prototypes: `sitesolide deploy` in a folder, typed
-by you or run by an agent, puts it live on HTTPS, public, behind a preview
-code, or restricted to you and the guests you give a password. One machine,
-no containers, no per-seat pricing.
+sitesolide is a personal project. I run `sitesolide deploy` in a folder, or an
+agent does, and the project is live on HTTPS. Everything runs on one Debian
+machine with Caddy, systemd and SQLite. No containers.
+
+It is open source in case it is useful to you. It is built for one person and
+one machine, not for a team or a company.
 
 <img alt="The dashboard: every site on the machine, one line each, with its address, its access, its memory against its limit and when it was deployed" src="docs/assets/screenshots/dashboard.png">
 
 ## Quick start
 
-You need a domain whose DNS Cloudflare serves, and a fresh Debian 13 machine,
-from any provider, that you reach over SSH.
+You need a domain whose DNS Cloudflare serves, and a fresh Debian 13 machine
+that you reach over SSH.
 
 ```bash
 curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh
-```
-
-```bash
 sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
-```
-
-```bash
-sitesolide login --owner            # your deploy token, minted over SSH into the vault
+sitesolide login --owner
 cd your-project && sitesolide deploy
 ```
 
-One executable, no Bun and no clone. `sitesolide setup` hardens the machine,
-creates the DNS records through Cloudflare's API, and installs everything; it
-can be run again at any time.
+`sitesolide setup` hardens the machine, creates the DNS records and installs
+everything. It can be run again at any time. [docs/install.md](docs/install.md)
+explains each step.
 
-[docs/install.md](docs/install.md) explains each step and the tokens they read.
-A new release later: install it the same way, then `sitesolide upgrade`
-redeploys what changed, see [docs/upgrading.md](docs/upgrading.md).
+## What it does
 
-## What you get
-
-- **HTTPS for every project**, at `<project>.example.com`, and on a client's own
-  domain once its DNS points at your machine.
-- **Apps in any language.** A static site, or anything that listens on a port:
-  Node, Python, Go, Ruby, a binary, each confined to its own user and folder.
-- **Background work.** Workers that run for good and jobs on a schedule,
-  beside a site or on their own, confined the same way and yielding the
-  processor to the sites.
-- **Access per site.** Public, *Anyone with the code* for a client's preview,
-  or Restricted: the owner signs in with a passkey, and a guest with a
-  password drawn for them, for that one site and nothing more:
-  `sitesolide share alice@example.com`. See
-  [portal/README.md](portal/README.md).
-- **Every deploy through a token, never root SSH.** The owner deploys with
-  their own token for every project, agents and CI with a scoped, revocable
-  one the owner mints, which never gives anyone access. The machine
-  judges each, and installs it without the deployer ever holding root; only
-  the owner holds SSH, to install and upgrade the machine. An agent needs
+- **HTTPS for every project**, at `<project>.example.com` or on its own domain.
+- **Static sites and apps in any language**: anything that listens on a port,
+  each under its own user and folder.
+- **Background work**: workers and scheduled jobs.
+- **Access per site**: public, behind a preview code, or restricted to the
+  owner and the guests they invite.
+- **Deploys through a token, never root SSH.** An agent needs
   [llms.txt](llms.txt) and two variables, `SITESOLIDE_API` and
   `SITESOLIDE_TOKEN`.
-- **Secrets on the server**, never in git: `sitesolide.json` lists their
-  names, the server keeps each project's values in its own store, set from
-  the dashboard or with `sitesolide secrets set API_KEY`, typed at a prompt,
-  or drawn on the server with `sitesolide secrets generate`. Only the owner
-  reads a value back, in the dashboard; a deploy never stops on a missing
-  one, it asks for it or says so.
-- **Backups.** Every project's data snapshotted hourly into restic, SQLite
-  copied consistently, restored from the dashboard, and copied encrypted to a
-  bucket once you configure one.
-- **A monitor** that checks every site each minute; give it a heartbeat and it
-  notices the machine itself dying. See [monitor/README.md](monitor/README.md).
-- **Agents first-class.** The CLI speaks `--json`, every error carrying a hint,
-  for Claude Code, Codex or Cursor to deploy, read the logs and give access as
-  you would, and a skill teaches them the workflow.
+- **Secrets on the server**, never in git.
+- **Hourly backups**, restored from the dashboard, copied to a bucket if you
+  give one.
+- **A monitor** that checks every site each minute.
+- **A CLI made for agents**: `--json` output, and a hint with every error.
 
 ## What it does not do
 
-- **Zero-downtime deploys.** A deploy sends the new code over the running
-  version and restarts the service: a visitor gets a 502 until the new process
-  listens. Nothing keeps the previous version, and the way back is a deploy of
-  the previous commit. See
+- **Zero-downtime deploys.** A deploy restarts the service, and a visitor gets
+  a 502 until the new process listens. See
   [what a deploy costs](docs/concepts.md#what-a-deploy-costs).
-- **Backups off the machine, by default.** The snapshots stay on the server's
-  disk until you give it a bucket, and a lost server takes them with it.
-- **Reboots.** Security updates install every day, but nothing reboots for a
-  new kernel: that is yours to do, see
-  [updates and reboots](docs/concepts.md#updates-and-reboots).
-- **Failover.** One machine; when it is down, every site is.
+- **Failover.** One machine: when it is down, every site is.
+- **Backups off the machine, by default.** They stay on the server's disk
+  until you give it a bucket.
+- **Reboots.** Security updates install every day, but a new kernel waits for
+  you. See [updates and reboots](docs/concepts.md#updates-and-reboots).
 
 ## Documentation
 
 - [Install](docs/install.md): from nothing to a first deployment
-- [Setup](docs/setup.md): what `sitesolide setup` checks and changes, step by step
+- [Setup](docs/setup.md): what `sitesolide setup` checks and changes
 - [How it works](docs/concepts.md): the parts, and who may touch what
 - [The manifest](docs/manifest.md): every key of `sitesolide.json`
 - [Commands](docs/commands.md): everything the CLI does
-- [Access and tokens](docs/access.md): who opens a site, the owner's token, and deploying with a token
-- [Secrets](docs/secrets.md): what goes in `env`, in the server's store, in a file, or with whoever deploys, and why never in git
+- [Access and tokens](docs/access.md): who opens a site, and deploying with a token
+- [Secrets](docs/secrets.md): where each value lives
 - [Custom domains](docs/domains.md): serve a project on its own domain
-- [Backups and restore](docs/backups.md): hourly snapshots, restore, and the copy to a bucket
+- [Backups and restore](docs/backups.md): snapshots, restore, and the copy to a bucket
 - [Monitoring](docs/monitoring.md): the checks, the heartbeat and the alert webhook
 - [Agents](docs/agents.md): `--json` and the skill
 - [SSH](docs/ssh.md): who reaches port 22, and a tailnet
-- [Upgrading](docs/upgrading.md): from one release to the next on a running machine
+- [Upgrading](docs/upgrading.md): from one release to the next
 
 An agent starts with [llms.txt](llms.txt).
 
 ## Security
 
 Report a vulnerability privately, never in a public issue: see
-[SECURITY.md](SECURITY.md), which also says what is in scope and what the
-design does not protect.
+[SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Contributions welcome, see
+MIT, see [LICENSE](LICENSE). To contribute, see
 [CONTRIBUTING.md](CONTRIBUTING.md).
