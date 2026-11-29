@@ -88,7 +88,7 @@ import {
   type SshConnection,
 } from "./ssh-access";
 import { machineTailnetOnlyRefusal, MACHINE_MODE_COMMAND, tailnetAddresses, TAILNET_FILTER, tailnetOnlyFromConfig, tailnetOnlyToConfig, TAILNET_INTERFACE, TAILNET_IPV4, TAILNET_ONLY_KEY, zoneFileMode } from "./tailnet-only";
-import { AUTH_KEY, AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
+import { AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
 import {
   APT,
   BAN_ADVICE,

@@ -17,7 +17,6 @@ export const COMMANDS: ReadonlySet<string> = new Set([
   "setup",
   "upgrade",
   "init",
-  "machine",
   "login",
   "detect",
   "deploy",
@@ -45,6 +44,11 @@ export const REMOVED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "sitesolide people is gone, with company sign-in: the owner alone signs in to the dashboard",
     "a guest opens one site with a password: sitesolide share <email>, in the project's folder",
     "an agent or a CI deploys with a token the owner mints on the dashboard's Tokens page",
+  ],
+  machine: [
+    "sitesolide machine is gone: sitesolide no longer orders a machine, nor edits a provider's firewall",
+    "order a Debian 13 machine at its provider, then: sitesolide setup <user@host> --zone <dns.zone> --email <address>",
+    "a machine it ordered is listed, resized and deleted at the provider, and so is its firewall",
   ],
 };
 

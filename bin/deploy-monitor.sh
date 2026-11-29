@@ -77,9 +77,8 @@ echo "-> preliminary check"
 # The zone file has no dash in the unit: missing, the unit would fail at every
 # start. It is the one bin/deploy-caddy.sh places for Caddy.
 if ! ssh -n "$SITESOLIDE_SERVER" "test -x /usr/local/bin/bun && test -x /usr/bin/systemctl && test -f /etc/caddy/sitesolide.env"; then
-  echo "!! /usr/local/bin/bun, /usr/bin/systemctl or /etc/caddy/sitesolide.env missing from the machine" >&2
-  echo "   /etc/caddy/sitesolide.env is placed by bin/deploy-caddy.sh" >&2
-  exit 1
+  fail "/usr/local/bin/bun, /usr/bin/systemctl or /etc/caddy/sitesolide.env missing from the machine" \
+    "/etc/caddy/sitesolide.env is placed by bin/deploy-caddy.sh"
 fi
 
 # The alerting file, when there is one, is root's alone: PID 1 reads it before
@@ -95,9 +94,8 @@ case "$alerting" in
     echo "   alerting set in $ALERTING"
     ;;
   *)
-    echo "!! $ALERTING is '$alerting', expected 0 600 regular file (root:root 0600)" >&2
-    echo "   to run yourself, after checking: ssh $SITESOLIDE_SERVER 'sudo chown root:root $ALERTING && sudo chmod 600 $ALERTING'" >&2
-    exit 1
+    fail "$ALERTING is '$alerting', expected 0 600 regular file (root:root 0600)" \
+      "to run yourself, after checking: ssh $SITESOLIDE_SERVER 'sudo chown root:root $ALERTING && sudo chmod 600 $ALERTING'"
     ;;
 esac
 

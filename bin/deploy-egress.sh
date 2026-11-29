@@ -61,16 +61,13 @@ fi
 
 echo "-> preliminary check"
 if ! ssh -n "$SITESOLIDE_SERVER" "test -x /usr/local/bin/bun && test -d /srv/sites"; then
-  echo "!! /usr/local/bin/bun or /srv/sites missing from the machine" >&2
-  exit 1
+  fail "/usr/local/bin/bun or /srv/sites missing from the machine"
 fi
 # The two ports must be free, or already the proxy's: anything else listening
 # there would receive every restricted project's traffic.
 listening="$(ssh -n "$SITESOLIDE_SERVER" "ss -ltnH '( sport = :$PROXY_PORT or sport = :$STATUS_PORT )'" || true)"
 if [ -n "$listening" ] && ! ssh -n "$SITESOLIDE_SERVER" "systemctl is-active --quiet $UNIT"; then
-  echo "!! something already listens on $PROXY_PORT or $STATUS_PORT, and it is not $UNIT:" >&2
-  echo "$listening" >&2
-  exit 1
+  fail "something already listens on $PROXY_PORT or $STATUS_PORT, and it is not $UNIT:" "$listening"
 fi
 
 echo "-> sending"

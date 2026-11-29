@@ -33,6 +33,11 @@ describe("a command the CLI does not run", () => {
     const people = commandRefusal("people")!;
     expect(people.message).toBe("unknown command: people");
     expect(people.details.join(" ")).toContain("sitesolide share <email>");
+    // `machine` stayed among the known commands after its code left: it read
+    // the configuration, then fell to the usage.
+    expect(COMMANDS.has("machine")).toBe(false);
+    expect(commandRefusal("machine")).toMatchObject({ message: "unknown command: machine", removed: true });
+    expect(commandRefusal("machine")!.details.join(" ")).toContain("sitesolide setup <user@host>");
   });
 
   test("before any configuration is read: never missing settings", async () => {
@@ -41,6 +46,12 @@ describe("a command the CLI does not run", () => {
     expect(people.error.split("\n")[0]).toBe("!! unknown command: people");
     expect(people.error).toContain("sitesolide share <email>");
     expect(people.error).not.toContain("missing settings");
+
+    const machine = await bare(["machine", "create"]);
+    expect(machine.code).toBe(1);
+    expect(machine.error.split("\n")[0]).toBe("!! unknown command: machine");
+    expect(machine.error).toContain("sitesolide machine is gone");
+    expect(machine.error).not.toContain("missing settings");
 
     const typo = await bare(["deplyo"]);
     expect(typo.code).toBe(1);
