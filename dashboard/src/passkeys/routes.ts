@@ -20,7 +20,7 @@
  */
 import { clientKey } from "../auth";
 import type { SessionReader } from "../routes";
-import { reach, relay } from "../secrets/routes";
+import { reach, readBody, relay } from "../secrets/routes";
 import type { Tokens } from "../secrets/tokens";
 import { isAcceptableOrigin } from "../sessions";
 import type { PasskeyStewardClient } from "./client";
@@ -61,27 +61,6 @@ const missingSession = () => json({ error: "no-session" }, 401);
 const locked = () => json({ error: "locked", message: "Unlock first." }, 423);
 const invalid = (message: string) => json({ error: "invalid", message }, 400);
 
-async function readBody(req: Request): Promise<Record<string, unknown> | null> {
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES || req.body === null) return null;
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  try {
-    for (let part = await reader.read(); !part.done; part = await reader.read()) {
-      bytes += part.value.byteLength;
-      if (bytes > MAX_BODY_BYTES) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(part.value);
-    }
-    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Bun.concatArrayBuffers(chunks)));
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
-
 const isText = (value: unknown, max = 256): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 
 export function createPasskeyRoutes(dependencies: PasskeyRoutesDependencies, clock: () => number = Date.now): PasskeyRoutes {
@@ -90,7 +69,7 @@ export function createPasskeyRoutes(dependencies: PasskeyRoutesDependencies, clo
   /** The Origin, then the body: what stands in for an anti-CSRF token (src/sessions.ts). */
   async function posted(req: Request): Promise<Record<string, unknown> | Response> {
     if (!isAcceptableOrigin(req.headers.get("origin"), dependencies.publicUrl)) return refusedOrigin();
-    const body = await readBody(req);
+    const body = await readBody(req, MAX_BODY_BYTES);
     return body === null ? invalid("Unreadable request body.") : body;
   }
 

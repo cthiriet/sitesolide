@@ -83,6 +83,23 @@ export function createTeamRoutes(dependencies: TeamDependencies, clock: () => nu
     return json({ error: reached.body.error, message: reached.body.message }, reached.status);
   }
 
+  /**
+   * A call under the session's unlock, the token never back in the answer.
+   * Without a live unlock, the 423 `refused` words, without disturbing the
+   * steward; so too when the steward forgot the token before the dashboard,
+   * which then forgets it, if it is still the one that served.
+   */
+  async function underUnlock(open: Session, refused: string, call: (token: string) => Promise<Response>): Promise<Awaited<ReturnType<typeof reach>> | Response> {
+    const kept = tokens.read(open.hash);
+    if (kept === null) return error(423, "locked", refused);
+    const reached = await reach(() => call(kept.token), [kept.token]);
+    if (reached.kind === "received" && reached.status === 401 && reached.body.error === "locked") {
+      if (tokens.read(open.hash)?.token === kept.token) tokens.forget(open.hash);
+      return error(423, "locked", refused);
+    }
+    return reached;
+  }
+
   return {
     /** The tokens, and the end of this session's unlock. */
     async team(req) {
@@ -103,18 +120,11 @@ export function createTeamRoutes(dependencies: TeamDependencies, clock: () => nu
       if (open instanceof Response) return open;
       const body = await readBody(req);
       if (body === null) return error(400, "invalid", "Unreadable request body.");
-      const kept = tokens.read(open.hash);
-      if (kept === null) return error(423, "locked", "Unlock first: creating a token needs the dashboard password.");
-
       const { label, expiresAt, scope } = body;
-      const reached = await reach(
-        () => steward.createToken({ token: kept.token, label: label as string, expiresAt: expiresAt as number | null, scope: scope as Scope }),
-        [kept.token],
+      const reached = await underUnlock(open, "Unlock first: creating a token needs the dashboard password.", (token) =>
+        steward.createToken({ token, label: label as string, expiresAt: expiresAt as number | null, scope: scope as Scope }),
       );
-      if (reached.kind === "received" && reached.status === 401 && reached.body.error === "locked") {
-        if (tokens.read(open.hash)?.token === kept.token) tokens.forget(open.hash);
-        return error(423, "locked", "Unlock first: creating a token needs the dashboard password.");
-      }
+      if (reached instanceof Response) return reached;
       if (reached.kind !== "received" || reached.status !== 201) return relayRefusal(reached);
       const created = reached.body.token as TokenView;
       store.recordAudit({
@@ -137,13 +147,10 @@ export function createTeamRoutes(dependencies: TeamDependencies, clock: () => nu
       if (open instanceof Response) return open;
       const body = await readBody(req);
       if (body === null || typeof body.slug !== "string" || typeof body.to !== "string") return error(400, "invalid", "Missing or non-text field: slug, to.");
-      const kept = tokens.read(open.hash);
-      if (kept === null) return error(423, "locked", "Unlock first: renaming a project needs the dashboard password.");
-      const reached = await reach(() => steward.rename({ token: kept.token, slug: body.slug as string, to: body.to as string }), [kept.token]);
-      if (reached.kind === "received" && reached.status === 401 && reached.body.error === "locked") {
-        if (tokens.read(open.hash)?.token === kept.token) tokens.forget(open.hash);
-        return error(423, "locked", "Unlock first: renaming a project needs the dashboard password.");
-      }
+      const reached = await underUnlock(open, "Unlock first: renaming a project needs the dashboard password.", (token) =>
+        steward.rename({ token, slug: body.slug as string, to: body.to as string }),
+      );
+      if (reached instanceof Response) return reached;
       if (reached.kind === "received" && reached.status !== 200) {
         return json({ error: reached.body.error, message: reached.body.message, log: Array.isArray(reached.body.details) ? reached.body.details : [] }, reached.status);
       }
@@ -158,14 +165,11 @@ export function createTeamRoutes(dependencies: TeamDependencies, clock: () => nu
       if (open instanceof Response) return open;
       const body = await readBody(req);
       if (body === null || typeof body.slug !== "string" || typeof body.action !== "string") return error(400, "invalid", "Missing or non-text field: slug, action.");
-      const kept = tokens.read(open.hash);
-      if (kept === null) return error(423, "locked", "Unlock first: this needs the dashboard password.");
       const confirmation = typeof body.confirmation === "string" ? body.confirmation : "";
-      const reached = await reach(() => steward.lifecycle({ token: kept.token, slug: body.slug as string, action: body.action as string, confirmation }), [kept.token]);
-      if (reached.kind === "received" && reached.status === 401 && reached.body.error === "locked") {
-        if (tokens.read(open.hash)?.token === kept.token) tokens.forget(open.hash);
-        return error(423, "locked", "Unlock first: this needs the dashboard password.");
-      }
+      const reached = await underUnlock(open, "Unlock first: this needs the dashboard password.", (token) =>
+        steward.lifecycle({ token, slug: body.slug as string, action: body.action as string, confirmation }),
+      );
+      if (reached instanceof Response) return reached;
       if (reached.kind === "received" && reached.status !== 200) {
         return json({ error: reached.body.error, message: reached.body.message, log: Array.isArray(reached.body.details) ? reached.body.details : [] }, reached.status);
       }

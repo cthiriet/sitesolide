@@ -167,7 +167,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * or not an object. Read piece by piece: `req.json()` would read everything
  * before one could count, and `Content-Length` is missing on a chunked send.
  */
-async function readBody(req: Request, max = MAX_BODY_BYTES): Promise<Record<string, unknown> | null> {
+export async function readBody(req: Request, max = MAX_BODY_BYTES): Promise<Record<string, unknown> | null> {
   if (Number(req.headers.get("content-length") ?? 0) > max) return null;
   if (req.body === null) return null;
 
