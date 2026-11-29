@@ -18,7 +18,7 @@
  * by `openDatabase` of src/database.ts.
  */
 import type { Database } from "bun:sqlite";
-import { MAX_RUNNING, type AuditEntry, type DeploymentState } from "./protocol";
+import { MAX_RUNNING, type DeploymentState } from "./protocol";
 
 export const CONTROL_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS audit (
@@ -41,12 +41,12 @@ export const CONTROL_SCHEMA = [
      created_at INTEGER NOT NULL,
      started_at INTEGER,
      finished_at INTEGER,
-     message TEXT,
-     -- Once the person whose own token asked for the deployment, when
-     -- people held tokens; null since. Kept, the databases in service
-     -- carry it. Last: those made before it gained it by ALTER TABLE.
-     member TEXT
+     message TEXT
    )`,
+  // A database made while this table declared it carries one more column,
+  // `member`, last: once the person whose own token asked for the
+  // deployment, when people held tokens. Nothing reads or writes it, and
+  // nothing drops it.
   `CREATE INDEX IF NOT EXISTS deployments_state ON deployments (state)`,
   // What a deployment asked beyond its manifest, `--force` alone so far: a
   // table of its own, created if missing, so that the deployments' table
@@ -65,8 +65,6 @@ export const CONTROL_SCHEMA = [
      label TEXT NOT NULL
    )`,
 ] as const;
-
-export type { AuditEntry };
 
 export type DeploymentRow = {
   id: string;
@@ -112,9 +110,6 @@ export function createControlStore(db: Database) {
     audit: db.query<undefined, [string, string, string, string | null, string | null]>(
       "INSERT INTO audit (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)",
     ),
-    listAudit: db.query<{ id: number; at: string; actor: string; action: string; target: string | null; detail: string | null }, [string, number]>(
-      "SELECT id, at, actor, action, target, detail FROM audit WHERE action LIKE ? ORDER BY at DESC, id DESC LIMIT ?",
-    ),
     // By id rather than by date: the Activity page pages through it by the
     // last id it read, like the portal's and the egress proxy's audits.
     pageAudit: db.query<RawAuditRow, [number, number]>(
@@ -144,7 +139,6 @@ export function createControlStore(db: Database) {
     finish: db.query<undefined, [string, number, string | null, string]>(
       "UPDATE deployments SET state = ?, finished_at = ?, message = ? WHERE id = ? AND state IN ('awaiting-bundle', 'running')",
     ),
-    recent: db.query<RawRow, [number]>(`SELECT ${COLUMNS} FROM ${FROM} ORDER BY created_at DESC LIMIT ?`),
   };
 
   return {
@@ -161,20 +155,6 @@ export function createControlStore(db: Database) {
       } catch (error) {
         console.error(`audit: not written (${(error as Error).name})`);
       }
-    },
-
-    /** The latest entries, newest first, of the actions starting with `prefix`. */
-    listAudit(limit: number, prefix = ""): AuditEntry[] {
-      const like = `${prefix.replace(/[%_\\]/g, "")}%`;
-      return queries.listAudit.all(like, limit).map((entry) => {
-        let detail: Record<string, unknown> | null = null;
-        try {
-          detail = entry.detail === null ? null : (JSON.parse(entry.detail) as Record<string, unknown>);
-        } catch {
-          detail = null;
-        }
-        return { ...entry, detail };
-      });
     },
 
     /**
@@ -234,10 +214,6 @@ export function createControlStore(db: Database) {
     /** True only for the transition itself: a final state is never rewritten, so its audit is recorded once. */
     finish(id: string, state: "succeeded" | "failed" | "expired", at: number, message: string | null): boolean {
       return queries.finish.run(state, at, message, id).changes === 1;
-    },
-
-    recent(limit: number): DeploymentRow[] {
-      return queries.recent.all(limit).map((raw) => row(raw)!);
     },
   };
 }

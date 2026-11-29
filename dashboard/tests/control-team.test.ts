@@ -70,8 +70,9 @@ describe("the Team page's routes", () => {
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ token: view, secret: "sst_the-value-shown-once" });
     expect(s.sent).toEqual([{ token: "unlock-token", ...REQUEST }]);
-    const [entry] = s.store.listAudit(5);
-    expect(entry).toMatchObject({ actor: "owner", action: "token.create", detail: { id: view.id, email: view.email } });
+    const [entry] = s.store.readAudit(null, 5);
+    expect(entry).toMatchObject({ actor: "owner", action: "token.create" });
+    expect(JSON.parse(entry!.detail!)).toMatchObject({ id: view.id, email: view.email });
     expect(JSON.stringify(entry)).not.toContain("sst_");
   });
 
@@ -87,7 +88,9 @@ describe("the Team page's routes", () => {
     expect((await s.routes.revokeToken(post("/api/tokens/revoke", { id: view.id }, "null"))).status).toBe(403);
     const response = await s.routes.revokeToken(post("/api/tokens/revoke", { id: view.id }));
     expect(response.status).toBe(200);
-    expect(s.store.listAudit(5)[0]).toMatchObject({ actor: "owner", action: "token.revoke", detail: { id: view.id } });
+    const [entry] = s.store.readAudit(null, 5);
+    expect(entry).toMatchObject({ actor: "owner", action: "token.revoke" });
+    expect(JSON.parse(entry!.detail!)).toMatchObject({ id: view.id });
   });
 
   test("what the Activity page reads of a creation and a revocation carries neither the token nor the unlock", async () => {

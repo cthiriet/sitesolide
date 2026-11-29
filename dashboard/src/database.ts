@@ -39,14 +39,10 @@ export const SCHEMA = [
      identity  TEXT NOT NULL DEFAULT 'owner'
    )`,
 
-  // A single row, read by nothing since the sign-in counts its failures per
-  // client, in memory (src/auth.ts): kept so that a database is never
-  // altered on the way. An empty table costs nothing.
-  `CREATE TABLE IF NOT EXISTS essais (
-     id     INTEGER PRIMARY KEY CHECK (id = 1),
-     echecs INTEGER NOT NULL,
-     dernier_a INTEGER NOT NULL
-   )`,
+  // A database made while this schema declared it carries one more table,
+  // `essais`, a single row of failed sign-ins: the sign-in counts its
+  // failures per client, in memory (src/auth.ts). Nothing reads or writes
+  // it, and nothing drops it.
 
   // What the service remembers from one startup to the next: the hash of the
   // password in force, which makes the sessions fall the day it changes, and

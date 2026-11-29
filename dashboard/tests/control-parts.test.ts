@@ -158,11 +158,11 @@ describe("the store", () => {
     const s = store();
     s.recordAudit({ at: Date.UTC(2026, 9, 4), actor: "owner", action: "token.create", target: null, detail: { id: "x" } });
     s.recordAudit({ at: Date.UTC(2026, 9, 5), actor: "token:x", action: "deploy.start", target: "shop", detail: null });
-    expect(s.listAudit(10)).toEqual([
+    expect(s.readAudit(null, 10)).toEqual([
       { id: 2, at: "2026-10-05T00:00:00.000Z", actor: "token:x", action: "deploy.start", target: "shop", detail: null },
-      { id: 1, at: "2026-10-04T00:00:00.000Z", actor: "owner", action: "token.create", target: null, detail: { id: "x" } },
+      { id: 1, at: "2026-10-04T00:00:00.000Z", actor: "owner", action: "token.create", target: null, detail: '{"id":"x"}' },
     ]);
-    expect(s.listAudit(10, "token.").map((entry) => entry.id)).toEqual([1]);
+    expect(s.readAudit(2, 10).map((entry) => entry.id)).toEqual([1]);
   });
 });
 
@@ -264,7 +264,7 @@ describe("the tracker", () => {
     await t.tracker.tick();
     await t.tracker.tick();
     expect(t.store.deployment(ID)).toMatchObject({ state: "failed", message: "install-failed: boom" });
-    expect(t.store.listAudit(10).map((entry) => `${entry.action} ${entry.actor}`)).toEqual(["deploy.failure token:aaaaaaaaaaaa"]);
+    expect(t.store.readAudit(null, 10).map((entry) => `${entry.action} ${entry.actor}`)).toEqual(["deploy.failure token:aaaaaaaaaaaa"]);
     expect(t.spool.list()).toEqual([]);
   });
 

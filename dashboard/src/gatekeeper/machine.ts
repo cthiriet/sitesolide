@@ -127,9 +127,6 @@ export type GeneralMachine = Machine & LockFiles;
  */
 export const STALE_LOCK_MS = 15 * 60 * 1000;
 
-/** Who may hold the lock: the gatekeeper and the workstation's tools. */
-export const HOLDERS = ["gatekeeper", "installer", "deploy-caddy", "lock", "deploy", "generate-domains", "deploy-gatekeeper"] as const;
-
 /**
  * The content of `caddy.lock/holder`, one line:
  * `<who> <pid> <ms since the epoch>`, for example `deploy-caddy 4242 1789650000000`.

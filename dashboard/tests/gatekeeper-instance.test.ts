@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ACTIONS, actionFor, backupFolder, readLaunch, gatekeeperUnit, targetOf } from "../src/gatekeeper/instance";
-import { HOLDERS, STALE_LOCK_MS, judgeLock, readHolder, holderText } from "../src/gatekeeper/machine";
+import { STALE_LOCK_MS, judgeLock, readHolder, holderText } from "../src/gatekeeper/machine";
 
 /**
  * The start is the gatekeeper's only input, and its slug ends up in paths
@@ -95,7 +97,21 @@ describe("readLaunch", () => {
   });
 });
 
+/**
+ * Who may hold the lock: the machine's two, and the workstation's tools as
+ * the CLI lists them (bin/cli/caddy-lock.ts), read from its source, the
+ * dashboard borrowing nothing of that module.
+ */
+const WORKSTATION_HOLDERS = /^export const HOLDERS = \[([^\]]+)\] as const;$/m.exec(readFileSync(join(import.meta.dir, "..", "..", "bin", "cli", "caddy-lock.ts"), "utf8"))![1]!;
+const HOLDERS = ["gatekeeper", "installer", ...WORKSTATION_HOLDERS.split(",").map((name) => name.trim().replace(/^"|"$/g, ""))];
+
 describe("the holder of Caddy's lock", () => {
+  test("the list covers every tool of the workstation", () => {
+    // Read, not copied: the two a copy kept here had come to lack.
+    for (const who of ["deploy-caddy", "deploy-gatekeeper", "refresh", "setup"]) expect(HOLDERS).toContain(who);
+    for (const who of HOLDERS) expect(who).toMatch(/^[a-z-]+$/);
+  });
+
   test("one line `<who> <pid> <ms>`, read as it is written", () => {
     for (const who of HOLDERS) {
       const holder = { who, pid: 4242, a: 1_789_650_000_000 };
