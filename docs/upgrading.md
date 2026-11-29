@@ -202,6 +202,68 @@ first, with that release's binary and [its
 notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
 which go back to 0.1; this release converts nothing an earlier one left.
 
+## The dashboard's service no longer holds the password hash
+
+**What the release brings.** The owner's argon2id hash stays in
+`/etc/sitesolide/dashboard.env`, root's, and reaches the steward alone. The
+dashboard's service, the process that faces the internet, used to receive it
+in its environment, where a compromise of it read it and cracked it offline:
+its unit no longer names the file, and the service asks the steward for what
+it used the hash for. The steward verifies every sign-in, as it has since
+[sign-ins were verified as they stand](#sign-ins-verified-as-they-stand-and-protected-sites-framed-by-themselves-alone),
+and answers `GET /signin/state` on the dashboard's socket: whether a password
+is configured, and a SHA-256 of the hash, by which the dashboard notices at
+its start that the password changed and closes the sessions opened under the
+old one. See [dashboard/README.md](../dashboard/README.md#the-password).
+
+**What `sitesolide upgrade` brings**: the steward, with its route, then the
+dashboard, in the usual order. The dashboard's unit in service is recognised
+as the generator's own and replaced without `--force`, the one 0.20 laid and
+the one a deployment from `main` laid since; the service restarts without
+the hash. The owner stays signed in: the fingerprint the steward answers is
+the value the dashboard's database already kept. The file is not touched,
+and neither is the portal, which verifies its own password in its own
+process. Nothing differs on a tailnet-only machine. To check, on the machine:
+
+```bash
+systemctl show dashboard -p EnvironmentFiles     # EnvironmentFiles=
+sudo cat /proc/$(systemctl show dashboard -p MainPID --value)/environ | tr '\0' '\n' | grep -c PASSWORD_HASH   # 0
+```
+
+**What changes for you.** *Change password* on the dashboard's password says
+that it applies at once, and no longer offers a restart, which applied
+nothing since the steward verifies the sign-in. A dashboard that restarts
+while the steward is down, or before it at boot, does not honour the
+sessions opened before that restart until the steward answers, a few
+seconds at boot: it used to have the answer in its environment, and cannot
+tell meanwhile whether the password changed. The page asks to sign in, and
+the session comes back by itself once the steward is up, the password
+unchanged.
+
+**What stays by hand.** A dashboard unit edited on the machine is kept and
+reported, as any other, and goes on handing the hash over: read it, then
+`sitesolide deploy --force` in `dashboard/`. And the password itself: the
+hash was within the service's reach until this release. A password the
+platform drew, twenty-four random characters, is out of reach of any
+cracking; one you chose is worth changing, with *Change password*, if you
+doubt that service was ever read.
+
+**The order, and a dashboard ahead of its steward.** `upgrade` brings the
+steward first and stops there if that fails, so the dashboard never runs
+ahead of it. Deployed by hand before the steward, it fails closed: in front
+of a steward of 0.20, which has no `/signin`, nobody signs in until the
+steward follows, the dashboard having no hash to fall back on any more; in
+front of one that has `/signin` and not `/signin/state`, the
+password signs in, and the sessions opened before the dashboard restarted
+wait for the steward's upgrade. The steward of this release in front of the
+dashboard of 0.20 changes nothing: that dashboard keeps its unit and its
+hash until it is deployed.
+
+**Going back.** `sitesolide deploy --force` in `dashboard/` with the
+previous release: it reads this release's unit as edited by hand and would
+keep it, and its dashboard, started without the file, finds no hash and
+disables the password sign-in. The steward's route is left unused.
+
 ## Steward routes nothing calls removed
 
 **What changes**: the steward no longer answers `POST /portal` on the
@@ -771,7 +833,8 @@ frame. See [dashboard/README.md](../dashboard/README.md) and
 dashboard; the portal; the gatekeeper, whose next locks' fragment carries
 the door page's headers. No project is redeployed. The order is the usual
 one, the steward first; a dashboard ahead of its steward finds no `/signin`
-and verifies with the hash it started with, as before.
+and signs nobody in with the password until the steward follows, see
+[The dashboard's service no longer holds the password hash](#the-dashboards-service-no-longer-holds-the-password-hash).
 
 **What changes for you.** A protected site shown inside a page of another
 site of the zone, on purpose, now shows the portal's refusal instead: no
@@ -779,8 +842,8 @@ setting brings it back, the site has to be opened in its own tab. A public
 site is untouched.
 
 **Going back.** The previous dashboard verifies with its own hash again,
-the previous portal lets frames through; the steward's route is left
-unused.
+once its unit hands it one (see the same section), the previous portal lets
+frames through; the steward's route is left unused.
 
 ## Preview codes of ten characters
 

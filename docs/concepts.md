@@ -377,11 +377,11 @@ before the units, or that is not a folder root owns.
 
 Two guard rails do not bend. Any `PASSWORD_HASH`, in any file, changes only
 through *Change password*: the hash is never read back and never restored. And
-`dashboard.env` is owned by root, so the dashboard's own service cannot rewrite
-the hash that unlocks the secrets. The dashboard and the portal have no store:
-their hashes stay in their own files, `/etc/sitesolide/dashboard.env` and
-`/etc/sitesolide/portal.env`, which their units read without their manifests
-declaring them.
+`dashboard.env` is owned by root and read by the steward alone, so the
+dashboard's own service can neither rewrite nor read the hash that unlocks the
+secrets. The dashboard and the portal have no store: their hashes stay in their
+own files, `/etc/sitesolide/dashboard.env` and `/etc/sitesolide/portal.env`,
+the second read by the portal's unit, without their manifests declaring them.
 
 ## Backups
 

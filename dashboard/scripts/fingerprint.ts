@@ -14,7 +14,8 @@
  * bin/dashboard-password.sh does exactly that, and puts it on the machine, in
  * /etc/sitesolide/dashboard.env, without writing it anywhere on the way.
  *
- * The service holds only the hash, never the password.
+ * The machine holds only the hash, never the password, and the steward
+ * alone reads it: the dashboard's service is handed neither.
  *
  * `--typed` exists for a password you have already chosen. It is then typed
  * without echo and never passed as an argument: an argument lands in the

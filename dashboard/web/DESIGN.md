@@ -1291,10 +1291,10 @@ owner's alone, as one **Files** list: each file a heading line (its name,
 variable* under the pointer, *Restore previous version* in its menu, *Create
 file* while it is missing), then its variables, one line each, with *Reveal*,
 *Copy* and *Change* under the pointer; a password variable offers only
-*Change password*. Only a project's own file, `dashboard.env` or `portal.env`,
-waits for a restart and offers *Save & restart*. The monitor's and the
-backups' files, which the dashboard's site lists beside its own, are read by
-units of their own: their dialogs, their intro and the announcement of a
+*Change password*. Only the portal's own file, `portal.env`, waits for a
+restart and offers *Save & restart*. The dashboard's hash file is read by the
+steward at every sign-in, and the monitor's and the backups' files, which the
+dashboard's site lists beside it, by units of their own: their dialogs, their intro and the announcement of a
 restore say so instead, "The monitor uses it at its next pass, within a
 minute. Nothing to restart.", and `lib/machine-settings.ts` is where each of
 the server's own settings, its file, its reader and that sentence are named.

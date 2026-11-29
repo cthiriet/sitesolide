@@ -853,9 +853,9 @@ build secret does, before anything is sent.
 under `secrets`, never a value, and those of a static site's build under
 `secrets.build`.
 
-`dashboard` and `portal` declare no secret: their units read
-`/etc/sitesolide/dashboard.env` and `/etc/sitesolide/portal.env`, which hold
-their password hashes, by themselves, and `secrets` is refused for them.
+`dashboard` and `portal` declare no secret: `/etc/sitesolide/dashboard.env` and
+`/etc/sitesolide/portal.env` hold their password hashes, the first read by the
+steward, the second by the portal's unit, and `secrets` is refused for them.
 
 ### `domain`
 

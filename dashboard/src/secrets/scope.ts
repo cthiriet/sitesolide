@@ -50,9 +50,9 @@ export const ACCOUNT_PREFIX = "site-";
  * The files allowed to belong to root, and expected so. Any other file
  * belonging to root is not a site's file.
  *
- * - `dashboard.env`, the dashboard's hash: its service receives it through
- *   `EnvironmentFile=`, which PID 1 reads as root, but must not be able to
- *   rewrite it.
+ * - `dashboard.env`, the dashboard's hash: its service must be able neither
+ *   to rewrite it nor to read it, and is handed nothing of it. This steward
+ *   verifies a password against it (`/signin`, `/unlock`).
  * - `dashboard-monitor.env`, the monitor's alerting addresses
  *   (monitor/README.md). Listed under the dashboard's site, where it is
  *   managed with the others, but neither the dashboard's service nor the
@@ -69,9 +69,9 @@ export const ROOT_FILES = ["dashboard.env", "dashboard-monitor.env", "dashboard-
 
 /**
  * The platform's own flat files, by the site that lists them. The first of
- * each is `<slug>.env`, which the site's unit reads (platformFile in
- * bin/cli/unit.ts): listed whether present or not, so that a missing one says
- * so. The others are listed once present: each is created by hand, once, on
+ * each is `<slug>.env` (platformFile in bin/cli/unit.ts), which the portal's
+ * unit reads and, for the dashboard, this steward: listed whether present or
+ * not, so that a missing one says so. The others are listed once present: each is created by hand, once, on
  * the machine (monitor/README.md, dashboard/src/backup/README.md).
  */
 export const PLATFORM_FILES: Readonly<Record<string, readonly string[]>> = {
@@ -102,12 +102,13 @@ export { PASSWORD_VARIABLE };
  * dashboard's and the portal's.
  *
  * Their services read all their configuration in the environment, and one more
- * variable there would change what they do rather than add a secret. In
- * `dashboard.env`, `STEWARD_SOCKET` would send the relay towards another
- * socket, which would receive the password of the next Unlock; `PORTAL_URL` or
- * `STATE_FILE` would break the sign-in through the portal or the snapshot.
- * Another variable is therefore refused when set, and a file that already
- * carries one is out of management.
+ * variable there would change what they do rather than add a secret. The
+ * dashboard's unit no longer loads `dashboard.env`, but one from before the
+ * upgrade still does until it is replaced: there, `STEWARD_SOCKET` would send
+ * the relay towards another socket, which would receive the password of the
+ * next Unlock; `PORTAL_URL` or `STATE_FILE` would break the sign-in through
+ * the portal or the snapshot. Another variable is therefore refused when set,
+ * and a file that already carries one is out of management.
  */
 export const HASH_ONLY: readonly string[] = ["dashboard.env", "portal.env"];
 

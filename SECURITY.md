@@ -142,6 +142,17 @@ proving them:
 - **Root's passkey link is the owner's credential for fifteen minutes.**
   Whoever reads it from the terminal before it is used registers a passkey
   and signs in as the owner; root over SSH already holds the machine.
+- **A compromised dashboard sees the passwords typed into it, never their
+  hash.** The owner's argon2id hash stays in root's file, which the steward
+  alone reads: the dashboard's process, the one that faces the internet, is
+  told whether a password is configured and a SHA-256 of the hash's text,
+  by which it notices a password change, and holds nothing to crack
+  offline. That digest gives no test of a guessed password: the salt a
+  guess is checked with is inside what it hides. What a dashboard taken
+  over does see is every password typed while it is, at sign-in, unlock
+  and *Change password*, as it carries them to the steward; a passkey
+  leaves it nothing to carry. Up to 0.20 the hash was in that process's
+  environment: after a compromise of that time, change the password.
 - **A compromised dashboard turns any passkey prompt the owner answers into
   an unlock.** What an authenticator signs names the challenge, the origin
   and the relying party, not what the challenge was issued for: the steward

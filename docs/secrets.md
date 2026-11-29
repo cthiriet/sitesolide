@@ -371,11 +371,11 @@ see `.claude/settings.json`.
 
 Beside the stores, `/etc/sitesolide` holds the platform's own files, flat,
 and nothing else: `dashboard.env` and `portal.env` hold the hash of a
-password, read by their own unit, and the dashboard and the portal have no
-store. Their manifests declare no secret: each unit reads
-`/etc/sitesolide/<slug>.env` by itself, and a `secrets` field there is
-refused, `dashboard keeps its password hash in dashboard.env, which its unit
-reads: it declares no secret`. `dashboard-monitor.env` and
+password, and the dashboard and the portal have no store. Their manifests
+declare no secret: the portal's unit reads `/etc/sitesolide/portal.env` by
+itself, the steward reads `dashboard.env`, which no unit is handed, and a
+`secrets` field there is refused, `dashboard keeps its password hash in
+dashboard.env, which the steward reads: it declares no secret`. `dashboard-monitor.env` and
 `dashboard-backup.env`, the machine's, stay where they are. The dashboard
 manages the four from the dashboard's and the portal's own *Secrets*, the
 owner alone:
@@ -398,10 +398,13 @@ account.
 
 ## The dashboard's own password
 
-`dashboard.env` belongs to root, `0600`, not to `site-dashboard`. The
-dashboard's service still receives it, since `EnvironmentFile=` is read by
-PID 1 as root before the service takes its identity. In exchange, a
-compromised dashboard cannot rewrite the hash that unlocks the secrets.
+`dashboard.env` belongs to root, `0600`, not to `site-dashboard`, and the
+dashboard's service never receives it: its unit names no file. The steward
+reads it, verifies a password against it for the sign-in and the unlock,
+and tells the dashboard whether a password is configured and a fingerprint
+of the hash, by which the dashboard notices at its start that the password
+changed. A compromised dashboard can therefore neither rewrite the hash
+that unlocks the secrets nor read it to crack it offline.
 
 `dashboard-backup.env`, the bucket's settings and keys, is root's `0600` too,
 handed by PID 1 to the backup run, which reads there the bucket, the

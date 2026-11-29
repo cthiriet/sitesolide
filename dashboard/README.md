@@ -317,7 +317,8 @@ writing it anywhere on the way.
 
 `--typed` hashes a password you have already chosen. It is then typed without
 echo and never passed as an argument, which would land in the shell history and
-in the process list. The service holds only the hash, never the password.
+in the process list. The machine holds only the hash, never the password, and
+the dashboard's service is handed neither: see below.
 
 **After that it changes from the dashboard**, in the `dashboard` site's
 *Secrets*: *Change password* on `PASSWORD_HASH`, the current password retyped, a
@@ -334,12 +335,36 @@ the same backoff, in memory: a restart of the dashboard forgets its count, not
 the steward's. The steward adds neither the unlock's counter nor a journal
 line for them, which would hand a stranger the owner's unlock, and runs the
 verification in the queue its unlock and *Change password* share, one
-argon2id at a time. A steward from before that route answers 404, and the
-dashboard then verifies with the hash it started with; one from before the
-client's name refuses it, and is asked again without it: no upgrade order
-locks the owner out.
-At the next restart the service still sees the hash has changed and closes
-every session ([tests/rotation.test.ts](tests/rotation.test.ts)).
+argon2id at a time. A steward from before the client's name refuses it, and
+is asked again without it.
+
+**The service holds no hash.** It faces the internet with no privilege, and a
+hash in its environment was one a compromise of it read, to crack offline
+with neither rate limiting nor log. Its unit names no file of
+`/etc/sitesolide`, and it verifies nothing itself: a steward that does not
+answer, or one from before `/signin`, verifies nothing, and the sign-in says
+it is unavailable. For the two things it used the hash for besides, it asks
+the steward once at its start, `GET /signin/state`
+([src/password-state.ts](src/password-state.ts)): whether a password is
+configured, and a fingerprint of the hash, the SHA-256 of its text, which
+gives no test of a guessed password since the salt is inside what it hides.
+The database keeps that fingerprint from one start to the next, as it
+always did: when it differs, the password changed while the service was not
+looking, by `bin/dashboard-password.sh --replace` for instance, and the
+sessions opened before this start close
+([tests/rotation.test.ts](tests/rotation.test.ts),
+[tests/password-state.test.ts](tests/password-state.test.ts)).
+
+Until the steward has answered, down or from before the route, nothing says
+whether the password changed: a session opened before this start is not
+honoured meanwhile, without being closed, the steward is asked again every
+two seconds, and the session comes back with its answer. A session opened
+since the start is honoured, the steward having verified its password or
+its passkey. So a dashboard restarted while the steward is down signs the
+owner out until the steward is back, where it used to open on the snapshot:
+the price of not leaving a stolen session alive past the password change
+meant to end it. Whether a password is configured reads as yes until then,
+so the page does not announce a missing hash for a steward that restarts.
 
 The rest of what guards it:
 
@@ -350,7 +375,7 @@ The rest of what guards it:
 | `Origin` | compared to the literal `PUBLIC_URL`, on sign-in, sign-out, every change of access and every non-`GET` secrets route, general access included. Behind Caddy, `req.url` announces `127.0.0.1:3022` and cannot serve as a reference. With `SameSite=Strict` it stands in for a CSRF token: `src/sessions.ts` says why a token would add nothing |
 | Sign-in body | read piece by piece, 8 KiB at most, `413 too-large` past it, a longer announced length refused unread: the one body read before there is a session, by anyone who writes the Origin, which a script does. Read whole, a hundred megabytes of it took the service past its `MemoryMax` of 128M, and the owner's dashboard with it |
 | Framing | `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on every answer, from the manifest's `headers`. `SameSite` and the Origin do not stop a page on a sibling subdomain, the same site to a browser, from showing the dashboard in a frame and having the owner click through it |
-| With no hash | the service starts, says so in its log, and refuses everyone. It never opens |
+| With no hash | the steward says so, the service says so in its log, the page under its form, and the steward refuses every password. It never opens |
 
 **What this password does not protect.** The dashboard shows the lock codes,
 which are not cryptographic secrets: they live in clear text in the Caddy
@@ -532,11 +557,10 @@ comment.
 - **Without one, the password is the dashboard's**, retyped, and **checked by the steward**
   against `PASSWORD_HASH` in `/etc/sitesolide/dashboard.env`, re-read on every
   attempt. The dashboard's service checks only its shape.
-- **`dashboard.env` belongs to root**, `0600`. The dashboard's service still
-  receives it through `EnvironmentFile`, which PID 1 reads as root before giving
-  it its identity, but cannot rewrite the hash that opens every secret, and that
-  no longer rests on `ProtectSystem=strict` alone. **The steward refuses a hash
-  that does not belong to root**: nobody unlocks then.
+- **`dashboard.env` belongs to root**, `0600`, and the dashboard's service is
+  not handed it: it can neither read nor rewrite the hash that opens every
+  secret, and that no longer rests on `ProtectSystem=strict` alone. **The
+  steward refuses a hash that does not belong to root**: nobody unlocks then.
 - **A fixed ten-minute token**, which use does not extend, the owner's
   alone: unlocking from another of their sessions replaces it. The steward
   keeps only its hash.
@@ -720,8 +744,10 @@ unlocked session grants: during the owner's unlock, reading and writing the
 secrets of every project, for ten minutes, and giving guests password
 access. Without an unlock, it can restrict a site and take a guest's access
 away, through the steward, which records each under the owner's name (see the [threat model of access](#threat-model)). It never touches Caddy itself, the
-gatekeeper refuses everything its own rules refuse, and restores. It cannot
-rewrite the hash that unlocks the secrets, which belongs to root, nor register
+gatekeeper refuses everything its own rules refuse, and restores. It can
+neither read nor rewrite the hash that unlocks the secrets, which belongs to
+root and reaches the steward alone: it holds a fingerprint of it, and sees the
+passwords typed into it as it carries them to the steward. Nor can it register
 a passkey of its own outside an owner's unlock: a registration is bound to
 that unlock or to root's link. During one, it could, as it could already
 read every secret; the passkey then shows on the *Server* page and in the
@@ -1712,7 +1738,7 @@ bun run page-bench       # the whole dashboard with plausible fake data
 ```
 
 The bench runs the real `server.ts` in a temporary directory, with a fake
-steward on a Unix socket, a simulated gatekeeper and a state file rewritten
+steward on a Unix socket, which verifies the sign-in as the real one does, a simulated gatekeeper and a state file rewritten
 every thirty seconds. Nothing in it touches a machine, a real portal or a real
 vault. Its steward carries the real access routes, its registry written in
 the temporary directory: five guests with password access across `brand`,
