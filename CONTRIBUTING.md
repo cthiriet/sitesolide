@@ -102,7 +102,9 @@ it produced, and drops `build` from the manifests it packs, so that deploying
 them from the kit needs neither the network nor Astro. The dashboard's `web/`
 stays out, its output standing in for it.
 
-The unpacked kit is read-only, a cache every run of the release shares. A
+The unpacked kit is read-only, a cache every run of the release shares. Each
+run checks it, file by file, against the hashes its binary carries before
+running anything from it, and unpacks again a kit that differs. A
 command run in one of its components works on a writable copy
 (`kitComponent()`, `workingFolder()`), a script that uploads from it sends a
 writable copy (rsync carries modes), and the scripts skip the borrow step a

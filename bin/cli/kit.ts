@@ -32,6 +32,16 @@
  * loses the race throws its copy away and uses the winner's. A folder without
  * its marker was not made here, and is set aside rather than trusted.
  *
+ * CHECKED AGAIN BY EVERY RUN. The marker says a kit was unpacked whole, not
+ * that nobody rewrote a script in it since: a run executes those scripts, and
+ * builds from those sources the helpers it installs as root on the machine.
+ * Each run therefore compares the folder with the archive's list, every file
+ * by its hash, its size and its mode, no file more and no link, before it
+ * uses it, and unpacks again a kit that differs (`kitDifference`). This
+ * catches a cache altered between two runs; whoever can write the cache
+ * while a run reads it is the workstation's owner's own account, which no
+ * check here stops.
+ *
  * READ-ONLY, A CACHE. Every run of a release shares its kit, and nothing may
  * change it under the next one: its files and its folders lose their write
  * bits once checked, so that a stray write fails at once instead of altering
@@ -190,6 +200,48 @@ export function isWholeKit(folder: string, hash: string): boolean {
   }
 }
 
+/**
+ * What makes `folder` differ from the files the archive lists, in a few
+ * words; null when it holds exactly them, with their bytes and their modes,
+ * and the marker. The marker alone says a kit was unpacked whole, not that
+ * it is still what the binary carries: the scripts a run executes, and the
+ * helpers it builds and installs as root on the machine, come from this
+ * folder. A link is a difference, the folder itself included: what it points
+ * to can change after the check.
+ */
+export function kitDifference(folder: string, files: readonly KitFile[]): string | null {
+  try {
+    if (!lstatSync(folder).isDirectory()) return "the folder is not a real folder";
+    const expected = new Map(files.map((file) => [file.path, file]));
+    let found = 0;
+    const walk = (relativePath: string): string | null => {
+      for (const entry of readdirSync(join(folder, relativePath), { withFileTypes: true })) {
+        const path = relativePath === "" ? entry.name : `${relativePath}/${entry.name}`;
+        if (entry.isDirectory()) {
+          const below = walk(path);
+          if (below !== null) return below;
+          continue;
+        }
+        if (path === KIT_MARKER) continue;
+        const file = expected.get(path);
+        if (file === undefined || !entry.isFile()) return `${path} is not a file of the kit`;
+        const target = join(folder, path);
+        const stat = lstatSync(target);
+        if (!stat.isFile() || (stat.mode & 0o777) !== readOnly(file.mode) || stat.size !== file.size || sha256(readFileSync(target)) !== file.sha256) {
+          return `${path} is not as it was unpacked`;
+        }
+        found++;
+      }
+      return null;
+    };
+    const difference = walk("");
+    if (difference !== null) return difference;
+    return found === expected.size ? null : "a file of the kit is missing";
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
 /** The mode a kit's file has once unpacked: the archive's, without any write bit. */
 export function readOnly(mode: number): number {
   return mode & 0o555;
@@ -242,12 +294,11 @@ function sibling(destination: string, suffix: string): string {
 
 /**
  * Unpacks `archive` into `destination`, unless a whole kit of this hash is
- * already there. See the header of this file for the order of the gestures,
- * which is what makes two runs started together safe.
+ * already there and still holds what the archive lists: one that was altered
+ * is removed and unpacked again. See the header of this file for the order of
+ * the gestures, which is what makes two runs started together safe.
  */
 export function unpackKit(archive: Uint8Array<ArrayBuffer>, hash: string, destination: string, version = VERSION): void {
-  if (isWholeKit(destination, hash)) return;
-
   const payload = Bun.gunzipSync(archive);
   if (sha256(payload) !== hash) {
     throw new KitUnavailable("the kit embedded in this binary is damaged: its hash does not match", [
@@ -264,6 +315,13 @@ export function unpackKit(archive: Uint8Array<ArrayBuffer>, hash: string, destin
     throw new KitUnavailable(`the kit embedded in this binary is damaged: ${JSON.stringify(outside.path)} is not a path inside it`, [
       "download the release again, or build the binary again with `bun bin/build.ts`",
     ]);
+  }
+
+  if (isWholeKit(destination, hash)) {
+    const difference = kitDifference(destination, header.files);
+    if (difference === null) return;
+    process.stderr.write(`sitesolide: the kit unpacked in ${destination} is not the one this binary carries (${difference}): it is unpacked again\n`);
+    removeTree(destination);
   }
 
   const parent = dirname(destination);
@@ -304,7 +362,7 @@ export function unpackKit(archive: Uint8Array<ArrayBuffer>, hash: string, destin
     for (const folder of [...folders].sort((a, b) => b.length - a.length)) {
       if (folder !== temporary) chmodSync(folder, 0o555);
     }
-    place(temporary, destination, hash);
+    place(temporary, destination, hash, header.files);
   } finally {
     removeTree(temporary);
   }
@@ -316,7 +374,7 @@ export function unpackKit(archive: Uint8Array<ArrayBuffer>, hash: string, destin
  * got there first and its kit is used; if it is not, it is set aside, and the
  * rename tried once more.
  */
-function place(temporary: string, destination: string, hash: string): void {
+function place(temporary: string, destination: string, hash: string, files: readonly KitFile[]): void {
   let failure: unknown = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -326,7 +384,7 @@ function place(temporary: string, destination: string, hash: string): void {
     } catch (error) {
       failure = error;
     }
-    if (isWholeKit(destination, hash)) return;
+    if (isWholeKit(destination, hash) && kitDifference(destination, files) === null) return;
     if (attempt === 0 && existsSync(destination)) {
       const aside = sibling(destination, "aside");
       try {
@@ -364,18 +422,18 @@ export function kitRoot(): string {
     ]);
   }
   const destination = kitDirectory(VERSION, EMBEDDED_KIT.hash, process.env);
-  // Every run after the first finds its kit whole, and reads nothing more
-  // than the marker: the archive is read only to be unpacked.
-  if (!isWholeKit(destination, EMBEDDED_KIT.hash)) {
-    try {
-      unpackKit(new Uint8Array(readFileSync(EMBEDDED_KIT.path)), EMBEDDED_KIT.hash, destination);
-    } catch (error) {
-      if (error instanceof KitUnavailable) throw error;
-      throw new KitUnavailable(`cannot unpack the kit into ${destination}`, [
-        (error as Error).message,
-        "the folder must be writable: free some space, fix its permissions, or point XDG_CACHE_HOME at a writable folder",
-      ]);
-    }
+  // Every run reads the archive, once: the run that finds its kit unpacked
+  // checks it file by file against the hashes the binary carries before it
+  // executes anything from it: under twenty milliseconds for a release's
+  // kit, six megabytes in some four hundred files.
+  try {
+    unpackKit(new Uint8Array(readFileSync(EMBEDDED_KIT.path)), EMBEDDED_KIT.hash, destination);
+  } catch (error) {
+    if (error instanceof KitUnavailable) throw error;
+    throw new KitUnavailable(`cannot unpack the kit into ${destination}`, [
+      (error as Error).message,
+      "the folder must be writable: free some space, fix its permissions, or point XDG_CACHE_HOME at a writable folder",
+    ]);
   }
   unpacked = destination;
   return destination;

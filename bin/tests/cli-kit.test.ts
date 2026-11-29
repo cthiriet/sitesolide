@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { KIT_FOLDERS, kitEntries, kitFiles, NEVER_PACKED, isValidVersion, binaryName, releaseKit, TARGETS } from "../build";
@@ -130,6 +130,60 @@ describe("packing and unpacking", () => {
     const before = [statSync(destination).ino, statSync(join(destination, "bin", "hello.sh")).ino, statSync(join(destination, KIT_MARKER)).mtimeMs];
     unpackKit(archive, hash, destination);
     expect([statSync(destination).ino, statSync(join(destination, "bin", "hello.sh")).ino, statSync(join(destination, KIT_MARKER)).mtimeMs]).toEqual(before);
+  });
+
+  test("a kit altered after it was unpacked is not run: its marker proves nothing, it is checked against the archive and replaced", () => {
+    const HELLO = "#!/bin/sh\necho hello from the kit\n";
+    const PLANTED = "#!/bin/sh\necho planted\n";
+    /** Rewrites a file of a read-only kit, as whoever can write the cache would, and leaves the modes as they were. */
+    const rewrite = (file: string, content: string, mode = 0o555): void => {
+      chmodSync(join(file, ".."), 0o755);
+      rmSync(file, { force: true });
+      writeFileSync(file, content);
+      chmodSync(file, mode);
+      chmodSync(join(file, ".."), 0o555);
+    };
+    const alterations: Record<string, (kit: string, parent: string) => void> = {
+      "a script rewritten": (kit) => rewrite(join(kit, "bin", "hello.sh"), PLANTED),
+      "a script rewritten, same size": (kit) => rewrite(join(kit, "bin", "hello.sh"), HELLO.replace("hello", "jello")),
+      "a file added": (kit) => rewrite(join(kit, "infra", "extra.service"), "[Service]\nExecStart=/bin/sh -c planted\n", 0o444),
+      "a file removed": (kit) => {
+        chmodSync(join(kit, "infra"), 0o755);
+        rmSync(join(kit, "infra", "unit.service"));
+        chmodSync(join(kit, "infra"), 0o555);
+      },
+      "a file become a link, to the same bytes": (kit, parent) => {
+        writeFileSync(join(parent, "elsewhere.sh"), HELLO, { mode: 0o555 });
+        chmodSync(join(kit, "bin"), 0o755);
+        rmSync(join(kit, "bin", "hello.sh"));
+        symlinkSync(join(parent, "elsewhere.sh"), join(kit, "bin", "hello.sh"));
+        chmodSync(join(kit, "bin"), 0o555);
+      },
+      "a file made writable": (kit) => chmodSync(join(kit, "bin", "hello.sh"), 0o755),
+      "the kit's folder become a link, to a copy": (kit, parent) => {
+        chmodSync(kit, 0o755);
+        renameSync(kit, join(parent, "elsewhere"));
+        symlinkSync(join(parent, "elsewhere"), kit);
+      },
+    };
+    for (const [what, alter] of Object.entries(alterations)) {
+      const { archive, hash } = packKit(sampleEntries());
+      const parent = scratch();
+      const destination = join(parent, "kit");
+      unpackKit(archive, hash, destination);
+      alter(destination, parent);
+      // The marker still names the hash: that alone made the folder a whole kit.
+      expect({ what, marked: isWholeKit(destination, hash) }).toEqual({ what, marked: true });
+      unpackKit(archive, hash, destination);
+      expect({
+        what,
+        folder: lstatSync(destination).isDirectory(),
+        script: lstatSync(join(destination, "bin", "hello.sh")).isFile() && readFileSync(join(destination, "bin", "hello.sh"), "utf8"),
+        mode: statSync(join(destination, "bin", "hello.sh")).mode & 0o777,
+        infra: readdirSync(join(destination, "infra")),
+      }).toEqual({ what, folder: true, script: HELLO, mode: 0o555, infra: ["unit.service"] });
+      expect({ what, left: readdirSync(parent).filter((name) => name.startsWith(".")) }).toEqual({ what, left: [] });
+    }
   });
 
   test("a folder without its marker is not trusted: it is set aside and replaced, read-only or not", () => {
