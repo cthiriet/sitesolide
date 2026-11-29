@@ -881,7 +881,7 @@ carry no session: the dashboard calls them for the owner's sessions alone.
 | owner's, dashboard's | `PUT /access/entry` `{ slug, who, expiresInS? }` | gives password access, the password once when one is drawn; on the dashboard's, `token`, the owner's live unlock |
 | owner's, dashboard's | `DELETE /access/entry` `{ slug, who }` | takes access away, never an unlock |
 | owner's | `POST /general` `{ slug, access, renew? }` | root's general access, `sitesolide lock` and `unlock`: no unlock, no retyping, journaled under `owner`; the code in the answer |
-| dashboard's | `POST /general` `{ token?, slug, access, renew?, confirmation }`, `POST /portal` | the owner's session's general access; `/portal`, `{ active }`, the route before the code, still answers in its shape |
+| dashboard's | `POST /general` `{ token?, slug, access, renew?, confirmation }` | the owner's session's general access |
 | dashboard's | `POST /control/store/list` `{ bearer, slug }`, `PATCH /control/store` `{ bearer, slug, set, remove }`, `POST /control/store/generate`, `PUT` and `DELETE /control/store/file`, `POST /control/restart` `{ bearer, slug }` | a token's, see [Secrets by token](#secrets-by-token) |
 | dashboard's | `GET /tokens/list`, `POST /tokens/create`, `POST /tokens/revoke` | the owner's tokens, see [Tokens](#tokens) |
 | owner's | `DELETE /tokens/project` `{ slug }` | a project removed: the name its token owned free again, and its guests dropped, once the machine no longer carries it; a token creates that name again only once the machine keeps none of its snapshots |

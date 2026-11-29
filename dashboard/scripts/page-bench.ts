@@ -33,7 +33,7 @@
  *   name set but the last, which shows as missing, one the manifest no
  *   longer declares, and builder's declared file present (`storeOf`). The
  *   store's writes are not simulated;
- * - a simulated gatekeeper behind `/portal`, which takes six seconds: it
+ * - a simulated gatekeeper behind `/general`, which takes six seconds: it
  *   restricts `blog` or `docs` and makes them public again, always
  *   fails on `brand` and restores, refuses `hiring` because Caddy's
  *   lock is held from the workstation, and refuses `inventory`, for which a
@@ -1424,64 +1424,6 @@ const steward =
               f.wait = waitsForRestart(project, f);
               record({ operation: "password", result: "ok", slug: project.slug, file: f.name, variable: name, detail: null });
               return Response.json({ file: fileView(f), password: chosen === null ? password : null });
-            },
-          },
-          "/portal": {
-            POST: async (req) => {
-              const requested = await readBody(req);
-              // Restricting a site takes no unlock, making it public does: the steward's rule.
-              if (requested.active !== true && !isValidToken(requested)) return refusal(401, "locked", "Locked.");
-              const project = projectOf(requested);
-              if (project instanceof Response) return project;
-              if (typeof requested.active !== "boolean") return refusal(400, "invalid", "active must be a boolean");
-              const active = requested.active;
-              const direction = active ? "on" : "off";
-              const trace = (result: "ok" | "rejects" | "failure", detail: string) =>
-                record({ operation: "portal", result, slug: project.slug, file: null, variable: null, detail });
-              // The real steward, before launching the gatekeeper: the rule, then the confirmation.
-              if (!project.modifiable) {
-                trace("rejects", "out-of-scope");
-                return refusal(403, "out-of-scope", project.reason ?? "the portal of this site cannot be changed");
-              }
-              if (!active && requested.confirmation !== project.slug) {
-                trace("rejects", "invalid");
-                return refusal(400, "invalid", `type ${project.slug} to confirm removing the portal`);
-              }
-
-              // The gatekeeper, from here on: the refusals and failures are its own.
-              const address = `${project.slug}.example.com`;
-              if (project.slug === LOCK_HELD_SITE) {
-                await Bun.sleep(400);
-                trace("rejects", `${direction}, rejects`);
-                return refusal(409, "unmanaged", lockHeldMessage("deploy-caddy", Date.now() - 40_000));
-              }
-              const before = portalOf(project.slug);
-              if (before.requested === active && before.installed === active) {
-                await Bun.sleep(400);
-                trace("ok", `${direction}, ok`);
-                const detail = active ? "already behind the portal" : "already open, no portal";
-                return Response.json({ portal: { ...before, modifiable: true, reason: null }, detail });
-              }
-              await Bun.sleep(6000);
-              if (project.slug === FAILING_SITE) {
-                trace("failure", `${direction}, failed`);
-                const problem = active ? `${address} should answer the portal's 401, got 502` : `${address} does not answer, got 502`;
-                return refusal(500, "failure", `probe: ${problem}; previous configuration restored`);
-              }
-              const folder = FOLDERS.find((candidate) => candidate.slug === project.slug);
-              if (folder !== undefined) {
-                folder.portal = active;
-                if (folder.manifest !== null) {
-                  if (active) folder.manifest.portal = true;
-                  else delete folder.manifest.portal;
-                }
-                await writeState();
-              }
-              trace("ok", `${direction}, ok`);
-              const others = FOLDERS.length - 1;
-              const checked = active ? `${address} answers the portal's 401` : `${address} answers without the portal`;
-              const detail = `${active ? "portal set" : "portal removed"}: validated, reloaded, ${checked}, ${others} other site(s) still answer`;
-              return Response.json({ portal: { ...portalOf(project.slug), modifiable: true, reason: null }, detail });
             },
           },
           // General access, the three of it and a new code, as the real

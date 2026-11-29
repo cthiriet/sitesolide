@@ -32,7 +32,6 @@ import type {
   LogResponse,
   MissingResponse,
   PasswordResponse,
-  PortalResponse,
   ProjectsResponse,
   RestartResponse,
   ValueResponse,
@@ -426,7 +425,7 @@ describe("routing and the shape of requests", () => {
     expect(refused.headers.get("Allow")).toBe("GET");
     expect((await bench.call("GET", "/variable")).headers.get("Allow")).toBe("PUT, DELETE");
     expect((await bench.call("GET", "/restore")).headers.get("Allow")).toBe("POST");
-    expect((await bench.call("GET", "/portal")).headers.get("Allow")).toBe("POST");
+    expect((await bench.call("GET", "/general")).headers.get("Allow")).toBe("POST");
   });
 
   test("unreadable body, array, unexpected field, wrongly typed field, body too big", async () => {
@@ -1026,8 +1025,8 @@ describe("the scope of requests", () => {
       ["POST", "/file", { slug: "dashboard", file: "dashboard.env" }],
       ["POST", "/restore", { slug: "dashboard", file: "dashboard-monitor.env" }],
       ["POST", "/password", { slug: "portal", file: "portal.env", variable: "PASSWORD_HASH", dashboardPassword: PASSWORD, newPassword: null }],
-      // Making a site public; restricting one takes no token (POST /portal's own tests).
-      ["POST", "/portal", { slug: "cms", active: false, confirmation: "cms" }],
+      // Making a site public; restricting one takes no token (POST /general's own tests).
+      ["POST", "/general", { slug: "cms", access: "public", confirmation: "cms" }],
       ["POST", "/restart", { slug: "cms" }],
     ];
     for (const [method, path, body] of wanted) {
@@ -2016,16 +2015,9 @@ describe("POST /general", () => {
     // A token field is no part of it: the owner's socket takes the three fields alone.
     expect((await bench.owner("POST", "/general", { slug: "cms", access: "code", token: "x" })).status).toBe(400);
   });
-
-  test("the old route keeps its answer's shape for a dashboard deployed before", async () => {
-    const bench = await mount();
-    bench.simulatedGatekeeper.current = gatekeeperThatDoes(bench);
-    const response = await bench.call("POST", "/portal", { slug: "cms", active: true, confirmation: "" });
-    expect(Object.keys((await response.json()) as object).sort()).toEqual(["detail", "portal"]);
-  });
 });
 
-describe("POST /portal", () => {
+describe("POST /general, what the gatekeeper answers", () => {
   const writeResult = (bench: Bench, slug: string, object: Record<string, unknown>) =>
     writeFileSync(join(bench.gatekeeper, `${slug}.json`), `${JSON.stringify(object)}\n`, { mode: 0o644 });
 
@@ -2046,11 +2038,13 @@ describe("POST /portal", () => {
     const bench = await mount();
     const token = await unlock(bench);
     bench.simulatedGatekeeper.current = gatekeeperThatSucceeds(bench);
-    const response = await bench.call("POST", "/portal", { token, slug: "cms", active: true, confirmation: "" });
+    const response = await bench.call("POST", "/general", { token, slug: "cms", access: "restricted", confirmation: "" });
     expect(response.status).toBe(200);
-    expect((await response.json()) as PortalResponse).toEqual({
+    expect(await response.json()).toMatchObject({
       portal: { requested: true, installed: true, modifiable: true, reason: null },
+      general: { access: "restricted" },
       detail: "portal on, caddy reloaded, checked",
+      code: null,
     });
     expect(bench.systemctlCalls.filter((call) => call[0] === "start")).toEqual([["start", "sitesolide-gatekeeper-on@cms.service"]]);
     // A change of general access: kept 180 days in the access log, not rotated with the journal.
@@ -2062,11 +2056,11 @@ describe("POST /portal", () => {
     bench.simulatedGatekeeper.current = gatekeeperThatSucceeds(bench);
     // No token at all, or a wrong one: restricting goes through all the same.
     for (const extra of [{}, { token: "wrong" }]) {
-      const restricted = await bench.call("POST", "/portal", { ...extra, slug: "cms", active: true, confirmation: "" });
+      const restricted = await bench.call("POST", "/general", { ...extra, slug: "cms", access: "restricted", confirmation: "" });
       expect(restricted.status).toBe(200);
     }
     expect(accessLogOf(bench).at(-1)).toMatchObject({ operation: "portal", result: "ok", actor: "owner", detail: "on, ok" });
-    const opened = await bench.call("POST", "/portal", { slug: "cms", active: false, confirmation: "cms" });
+    const opened = await bench.call("POST", "/general", { slug: "cms", access: "public", confirmation: "cms" });
     expect(opened.status).toBe(401);
     // Restricted already the second time: nothing started again, nothing logged again.
     expect(bench.systemctlCalls.filter((call) => call[0] === "start")).toEqual([["start", "sitesolide-gatekeeper-on@cms.service"]]);
@@ -2078,13 +2072,13 @@ describe("POST /portal", () => {
     const token = await unlock(bench);
     bench.simulatedGatekeeper.current = gatekeeperThatSucceeds(bench);
     for (const confirmation of ["", "CMS", "cms ", "calendar"]) {
-      const response = await bench.call("POST", "/portal", { token, slug: "cms", active: false, confirmation });
+      const response = await bench.call("POST", "/general", { token, slug: "cms", access: "public", confirmation });
       expect(response.status).toBe(400);
       expect((await errorOf(response)).message).toContain("type cms to confirm");
     }
     expect(bench.systemctlCalls.filter((call) => call[0] === "start")).toEqual([]);
 
-    const confirmed = await bench.call("POST", "/portal", { token, slug: "cms", active: false, confirmation: "cms" });
+    const confirmed = await bench.call("POST", "/general", { token, slug: "cms", access: "public", confirmation: "cms" });
     expect(confirmed.status).toBe(200);
     expect(bench.systemctlCalls.filter((call) => call[0] === "start")).toEqual([["start", "sitesolide-gatekeeper-off@cms.service"]]);
     expect(accessLogOf(bench).at(-1)).toMatchObject({ detail: "off, ok" });
@@ -2094,22 +2088,21 @@ describe("POST /portal", () => {
     const bench = await mount();
     const token = await unlock(bench);
     const cas: [Record<string, unknown>, number, string][] = [
-      [{ slug: "portal", active: true, confirmation: "" }, 403, "itself"],
-      [{ slug: "dashboard", active: true, confirmation: "" }, 403, "dashboard"],
-      [{ slug: "test-zone.invalid", active: false, confirmation: "test-zone.invalid" }, 403, "sitesolide.json"],
-      [{ slug: "unknown", active: true, confirmation: "" }, 403, "not a site"],
-      [{ slug: "../cms", active: true, confirmation: "" }, 403, "not a site"],
-      [{ slug: "cms", active: "yes", confirmation: "" }, 400, "boolean"],
-      [{ slug: "cms", active: true }, 400, "confirmation"],
+      [{ slug: "portal", access: "restricted", confirmation: "" }, 403, "itself"],
+      [{ slug: "dashboard", access: "restricted", confirmation: "" }, 403, "dashboard"],
+      [{ slug: "test-zone.invalid", access: "public", confirmation: "test-zone.invalid" }, 403, "sitesolide.json"],
+      [{ slug: "unknown", access: "restricted", confirmation: "" }, 403, "not a site"],
+      [{ slug: "../cms", access: "restricted", confirmation: "" }, 403, "not a site"],
+      [{ slug: "cms", access: "restricted", confirmation: 1 }, 400, "confirmation"],
     ];
     for (const [others, status, message] of cas) {
-      const response = await bench.call("POST", "/portal", { token, ...others });
+      const response = await bench.call("POST", "/general", { token, ...others });
       expect(response.status).toBe(status);
       expect((await errorOf(response)).message).toContain(message);
     }
     // An invalid manifest on the machine: the gatekeeper would not rewrite it.
     writeFileSync(join(bench.sites, "calendar", "sitesolide.json"), JSON.stringify({ slug: "calendar", start: "x", unknown: 1 }));
-    expect((await bench.call("POST", "/portal", { token, slug: "calendar", active: true, confirmation: "" })).status).toBe(403);
+    expect((await bench.call("POST", "/general", { token, slug: "calendar", access: "restricted", confirmation: "" })).status).toBe(403);
     expect(bench.systemctlCalls.filter((call) => call[0] === "start")).toEqual([]);
   });
 
@@ -2120,7 +2113,7 @@ describe("POST /portal", () => {
       writeResult(bench, "cms", { a: bench.clock.t, result: "rejects", message: "caddy validate rejected the new block", requested: false, installed: false });
       return 1;
     };
-    const response = await bench.call("POST", "/portal", { token, slug: "cms", active: true, confirmation: "" });
+    const response = await bench.call("POST", "/general", { token, slug: "cms", access: "restricted", confirmation: "" });
     expect(response.status).toBe(409);
     expect(await errorOf(response)).toEqual({ error: "unmanaged", message: "caddy validate rejected the new block" });
     expect(log(bench).at(-1)).toMatchObject({ operation: "portal", result: "rejects", detail: "on, rejects" });
@@ -2133,7 +2126,7 @@ describe("POST /portal", () => {
       writeResult(bench, "cms", { a: bench.clock.t, result: "failure", message: "the site did not answer, previous block restored", requested: false, installed: false });
       return 0;
     };
-    const response = await bench.call("POST", "/portal", { token, slug: "cms", active: true, confirmation: "" });
+    const response = await bench.call("POST", "/general", { token, slug: "cms", access: "restricted", confirmation: "" });
     expect(response.status).toBe(500);
     expect((await errorOf(response)).message).toBe("the site did not answer, previous block restored");
   });
@@ -2142,7 +2135,7 @@ describe("POST /portal", () => {
     const bench = await mount();
     const token = await unlock(bench);
     const essayer = async () => {
-      const response = await bench.call("POST", "/portal", { token, slug: "cms", active: true, confirmation: "" });
+      const response = await bench.call("POST", "/general", { token, slug: "cms", access: "restricted", confirmation: "" });
       expect(response.status).toBe(500);
       return (await errorOf(response)).message;
     };
@@ -2196,7 +2189,7 @@ describe("POST /portal", () => {
       reason: "an interrupted portal change on cms blocks portal changes on every site: check Caddy on the server",
     });
 
-    const response = await bench.call("POST", "/portal", { token, slug: "cms", active: true, confirmation: "" });
+    const response = await bench.call("POST", "/general", { token, slug: "cms", access: "restricted", confirmation: "" });
     expect(response.status).toBe(403);
     expect((await errorOf(response)).message).toContain("an interrupted portal change");
     expect(bench.systemctlCalls.filter((call) => call[0] === "start")).toEqual([]);
@@ -2245,7 +2238,7 @@ describe("POST /portal", () => {
       },
     });
     const token = await unlock(bench);
-    const portal = bench.call("POST", "/portal", { token, slug: "cms", active: true, confirmation: "" });
+    const portal = bench.call("POST", "/general", { token, slug: "cms", access: "restricted", confirmation: "" });
     await settle();
     expect(existsSync(backup())).toBe(true);
     expect((await projects(bench)).find((project) => project.slug === "cms")!.portal).toMatchObject({
@@ -2270,7 +2263,7 @@ describe("POST /portal", () => {
     });
     const token = await unlock(bench);
     bench.simulatedGatekeeper.current = gatekeeperThatSucceeds(bench);
-    const response = await bench.call("POST", "/portal", { token, slug: "cms", active: true, confirmation: "" }, { signal: abandon.signal });
+    const response = await bench.call("POST", "/general", { token, slug: "cms", access: "restricted", confirmation: "" }, { signal: abandon.signal });
     expect(response.status).toBe(500);
     expect((await errorOf(response)).message).toBe("request abandoned");
     expect(bench.systemctlCalls.filter((call) => call[0] === "start")).toEqual([]);
@@ -2287,7 +2280,7 @@ describe("POST /portal", () => {
       writeResult(bench, "cms", { a: bench.clock.t, result: "rejects", message, requested: false, installed: false });
       return 1;
     };
-    const response = await bench.call("POST", "/portal", { token, slug: "cms", active: true, confirmation: "" });
+    const response = await bench.call("POST", "/general", { token, slug: "cms", access: "restricted", confirmation: "" });
     expect(response.status).toBe(409);
     expect(await errorOf(response)).toEqual({ error: "unmanaged", message });
     expect(lancees).toEqual(["sitesolide-gatekeeper-on@cms.service"]);
@@ -2322,7 +2315,7 @@ describe("POST /portal", () => {
     });
     real = createSystem(bench.config);
     const token = await unlock(bench);
-    const portal = bench.call("POST", "/portal", { token, slug: "cms", active: true, confirmation: "" });
+    const portal = bench.call("POST", "/general", { token, slug: "cms", access: "restricted", confirmation: "" });
     const set = bench.call("PUT", "/variable", { token, slug: "dashboard", file: "dashboard-monitor.env", variable: "A", value: "1" });
     await settle();
     release();
@@ -2484,9 +2477,9 @@ describe("owners checked", () => {
       chmodSync(path, mode);
       return 0;
     };
-    expect((await bench.call("POST", "/portal", { token, slug: "cms", active: true, confirmation: "" })).status).toBe(200);
+    expect((await bench.call("POST", "/general", { token, slug: "cms", access: "restricted", confirmation: "" })).status).toBe(200);
     mode = 0o666;
-    const refuse = await bench.call("POST", "/portal", { token, slug: "cms", active: true, confirmation: "" });
+    const refuse = await bench.call("POST", "/general", { token, slug: "cms", access: "restricted", confirmation: "" });
     expect(refuse.status).toBe(500);
     expect((await errorOf(refuse)).message).toContain("writable by other accounts");
   });

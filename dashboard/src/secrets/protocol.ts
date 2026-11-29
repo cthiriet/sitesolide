@@ -38,7 +38,7 @@ export const RESTART_TIMEOUT_MS = 30_000;
 export const MAX_RESTART_MS = 50_000;
 
 /**
- * The longest answer to `/portal`: the gatekeeper validates Caddy's whole
+ * The longest answer to `/general`: the gatekeeper validates Caddy's whole
  * configuration, reloads it, checks that the site answers as it must, and
  * restores the previous state at the slightest failure. Same reason as above:
  * the relay and the dashboard's server wait as long.
@@ -288,7 +288,7 @@ export type Failure = { error: ErrorCode; message: string; wait?: number };
 //   POST   /file        FileRequest        -> FileResponse
 //   POST   /restore      FileRequest        -> FileResponse
 //   POST   /password     PasswordRequest     -> PasswordResponse
-//   POST   /portal        PortalRequest        -> PortalResponse
+//   POST   /general      { token?, slug, access, renew?, confirmation } -> GeneralResponse (src/access/protocol.ts)
 //   POST   /restart     ProjectRequest         -> RestartResponse
 //
 // A project's store, `/etc/sitesolide/projects/<slug>/`, its shapes in
@@ -330,12 +330,6 @@ export type SetRequest = VariableRequest & { value: string };
 export type PasswordProof = { dashboardPassword: string } | { challengeId: string; credential: unknown };
 export type PasswordRequest = VariableRequest & PasswordProof & { newPassword: string | null };
 
-/**
- * `confirmation`: the slug, retyped. Required to take the portal away, which
- * makes the site public; ignored to put it up.
- */
-export type PortalRequest = ProjectRequest & { active: boolean; confirmation: string };
-
 export type ProjectsResponse = { projects: ProjectView[] };
 /** The projects whose store lacks a declared name, and which: what `storeMissing` reads from each one's listing. */
 export type MissingResponse = { projects: { slug: string; missing: StoreMissing }[] };
@@ -350,8 +344,6 @@ export type ValueResponse = { value: string };
 export type FileResponse = { file: FileView };
 /** `password`: the one the steward drew, null if the request carried one. */
 export type PasswordResponse = { file: FileView; password: string | null };
-/** `detail`: what the gatekeeper did and checked, in English, for the page. */
-export type PortalResponse = { portal: PortalView; detail: string };
 export type RestartResponse = { verdict: Verdict };
 
 // --- The dashboard's routes, under /api/secrets ------------------------------

@@ -67,7 +67,7 @@ export type Timeouts = {
    * after five seconds would return a 502 for a request the steward still
    * carries through. Unlocking is one of them too: its verification waits in
    * the same queue as the argon2id of `/password`, one hash and one
-   * verification each. The longest action under the lock, `/portal`, sets this
+   * verification each. The longest action under the lock, `/general`, sets this
    * delay.
    */
   longMs: number;

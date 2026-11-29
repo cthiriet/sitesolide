@@ -135,7 +135,6 @@ import type {
   FileResponse,
   LogResponse,
   PasswordResponse,
-  PortalResponse,
   MissingResponse,
   ProjectsResponse,
   RestartResponse,
@@ -1526,30 +1525,6 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   }
 
   /**
-   * Restricts a site or makes it public, through the gatekeeper: the route the
-   * dashboard called before the three general accesses, kept for a dashboard
-   * deployed before this steward. Its answer keeps its shape.
-   */
-  async function togglePortal(req: Request): Promise<Response> {
-    const body = await readBody(req, ["token", "slug", "confirmation", "active"]);
-    if (body instanceof Response) return body;
-    if (typeof body.active !== "boolean") return error("invalid", "active must be a boolean");
-    for (const field of ["slug", "confirmation"]) if (typeof body[field] !== "string") return error("invalid", `${field} must be a string`);
-    if (body.active) return underLockWith(req, async () => null, () => portalTask(req, body, OWNER));
-    if (!(await isValidToken(state, body.token, system.now()))) return error("locked", "locked, unlock again");
-    return underLock(req, body, () => portalTask(req, body, OWNER));
-  }
-
-  /** `POST /portal`'s body read as a general access, answered in its shape. */
-  async function portalTask(req: Request, body: Body, who: Who): Promise<Response> {
-    const { active, ...rest } = body;
-    const changed = await generalChange(req, { ...rest, access: active === true ? "restricted" : "public" }, who, "dashboard");
-    if (changed instanceof Response) return changed;
-    const response: PortalResponse = { portal: changed.portal, detail: changed.detail };
-    return Response.json(response);
-  }
-
-  /**
    * A site's general access, any of the three, or a new code, for the owner's
    * session: the unlock for everything but Restricted, which lets nobody new
    * in, and is never refused for want of a password.
@@ -2690,7 +2665,6 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     "/file": { POST: lockedRoute(["slug", "file"], createFileTask) },
     "/restore": { POST: lockedRoute(["slug", "file"], restoreTask) },
     "/password": { POST: changePassword },
-    "/portal": { POST: togglePortal },
     "/general": { POST: setGeneral },
     "/restart": { POST: restart },
     "/backups": { GET: backups.list },

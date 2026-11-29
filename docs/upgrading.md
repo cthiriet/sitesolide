@@ -202,6 +202,20 @@ first, with that release's binary and [its
 notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
 which go back to 0.1; this release converts nothing an earlier one left.
 
+## Steward routes nothing calls removed
+
+**What changes**: the steward no longer answers `POST /portal` on the
+dashboard's socket, the route a dashboard from before 0.4 called to set or
+remove a portal. Every dashboard since 0.4 asks `POST /general`, and nothing
+else ever called the old one.
+
+**What `sitesolide upgrade` brings**: the steward.
+
+**What to do by hand**: nothing. These notes begin at 0.14, whose dashboard
+already asks `POST /general`: the steward of this release in front of the
+dashboard of any release they cover changes a site's general access as
+before.
+
 ## The zone file's values, quoted and checked
 
 **What changes**: `/etc/caddy/sitesolide.env` is read by systemd and sourced
