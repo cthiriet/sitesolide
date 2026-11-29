@@ -61,7 +61,6 @@ fi
 
 echo "-> generating from the sitesolide.json files"
 ssh "$SITESOLIDE_SERVER" "/usr/local/bin/bun run /srv/api/current/scripts/generate-domains.ts" > "$TABLE"
-rsync -a "$TABLE" "$SITESOLIDE_SERVER:/tmp/domaines.map"
 
 echo "-> table produced"
 sed 's/^/   /' "$TABLE"
@@ -75,17 +74,36 @@ sed 's/^/   /' "$TABLE"
 # of the Caddyfile was then empty, the validation failed whatever the table,
 # and no domain could be activated on a machine that keeps its zone in
 # /etc/caddy/sitesolide.env. Met activating a domain on 5 October 2026.
+#
+# The table arrives on standard input and waits, with the copy of the one in
+# service, in a folder mktemp makes for this run, removed on every exit, as
+# bin/deploy-caddy.sh does. Both used to have a fixed name in /tmp, which any
+# account of the machine could lay first: root then installed that file, or,
+# its own copy failing over it unnoticed, restored it as the previous table.
+# Only the copy this run made is ever restored, and a copy that fails stops
+# the run before the table is touched.
 ssh "$SITESOLIDE_SERVER" '
   set -e
-  sudo cp /etc/caddy/domaines.map /tmp/domaines.map.before 2>/dev/null || true
-  sudo install -m 644 -o root -g root /tmp/domaines.map /etc/caddy/domaines.map
+  WORK="$(mktemp -d /tmp/domaines.XXXXXXXX)"
+  trap "rm -rf \"$WORK\"" EXIT
+  cat > "$WORK/domaines.map"
+  BEFORE=""
+  if sudo test -e /etc/caddy/domaines.map; then
+    sudo cat /etc/caddy/domaines.map > "$WORK/before"
+    BEFORE="yes"
+  fi
+  sudo install -m 644 -o root -g root "$WORK/domaines.map" /etc/caddy/domaines.map
   if ! sudo bash -c "set -a; . /etc/caddy/cloudflare.env; . /etc/caddy/sitesolide.env; set +a; caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile" >/dev/null 2>&1; then
-    [ -f /tmp/domaines.map.before ] && sudo install -m 644 -o root -g root /tmp/domaines.map.before /etc/caddy/domaines.map
-    echo "invalid configuration, previous table restored" >&2
+    if [ -n "$BEFORE" ]; then
+      sudo install -m 644 -o root -g root "$WORK/before" /etc/caddy/domaines.map
+      echo "invalid configuration, previous table restored" >&2
+    else
+      echo "invalid configuration, and there was no previous table to restore" >&2
+    fi
     exit 1
   fi
   sudo systemctl reload caddy
-'
+' < "$TABLE"
 
 echo "-> Caddy reloaded"
 # Caddy is reloaded: the check that follows changes nothing, and has no reason

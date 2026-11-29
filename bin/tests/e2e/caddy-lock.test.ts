@@ -463,14 +463,14 @@ describe("sitesolide domain deposits its manifest under the lock", () => {
       "LOCK verify deploy",
       "LOCK release deploy",
     ]);
-    expect(logs.some((line) => line.includes("sudo install -m 644 -o root -g root /tmp/domaines.map /etc/caddy/domaines.map"))).toBe(true);
+    expect(logs.some((line) => line.includes('sudo install -m 644 -o root -g root "$WORK/domaines.map" /etc/caddy/domaines.map'))).toBe(true);
     expect(logs.at(-1)).toBe("LOCK release deploy");
     expect(vm.lock()).toBeNull();
   });
 });
 
 describe("bin/generate-domains.sh holds the lock from the reading of the manifests to the reload", () => {
-  const INSTALL = "sudo install -m 644 -o root -g root /tmp/domaines.map /etc/caddy/domaines.map";
+  const INSTALL = 'sudo install -m 644 -o root -g root "$WORK/domaines.map" /etc/caddy/domaines.map';
   const GENERATE = "ACCEPTED /usr/local/bin/bun run /srv/api/current/scripts/generate-domains.ts";
   const HEALTH = "ACCEPTED sudo curl -fsS http://127.0.0.1:3001/health && echo";
 
