@@ -32,12 +32,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 sitesolide_require_config
 UNIT="sitesolide-installer@.service"
 UNIT_SOURCE="$REPO_ROOT/infra/installer/$UNIT"
-# The rename, the same installer.js under its own template and walls.
+# The rename, the same installer.js under its own template and walls, and a
+# project turned off, on or removed, the same installer.js again: one source
+# for the two templates, rendered once per name by infra/render-unit.sh.
 RENAME_UNIT="sitesolide-rename@.service"
-RENAME_SOURCE="$REPO_ROOT/infra/installer/$RENAME_UNIT"
-# A project turned off, on or removed: the same installer.js again.
 LIFECYCLE_UNIT="sitesolide-lifecycle@.service"
-LIFECYCLE_SOURCE="$REPO_ROOT/infra/installer/$LIFECYCLE_UNIT"
+VARIANTS_SOURCE="$REPO_ROOT/infra/installer/sitesolide-rename-lifecycle@.service.in"
 TARGET_JS="/usr/local/lib/sitesolide/installer.js"
 UNITS_FOLDER="/etc/systemd/system"
 ENV_FILE="/etc/sitesolide-installer.env"
@@ -59,8 +59,7 @@ case "${1:-}" in
 esac
 
 [ -f "$UNIT_SOURCE" ] || fail "unit not found: $UNIT_SOURCE"
-[ -f "$RENAME_SOURCE" ] || fail "unit not found: $RENAME_SOURCE"
-[ -f "$LIFECYCLE_SOURCE" ] || fail "unit not found: $LIFECYCLE_SOURCE"
+[ -f "$VARIANTS_SOURCE" ] || fail "unit not found: $VARIANTS_SOURCE"
 # The account that owns the served trees, the one the SSH path deploys as: the
 # installer hands every tree it places to it, so that an owner deploying the
 # same project over SSH afterwards finds files it can replace.
@@ -78,6 +77,10 @@ sitesolide_borrow dashboard
 FINGERPRINT="$(shasum -a 256 < "$LOCAL/installer.js" | cut -d' ' -f1)"
 echo "   installer.js, fingerprint ${FINGERPRINT:0:12}"
 printf 'DEPLOY_ACCOUNT=%s\n' "$DEPLOY_USER" > "$LOCAL/sitesolide-installer.env"
+RENAME_SOURCE="$LOCAL/$RENAME_UNIT"
+LIFECYCLE_SOURCE="$LOCAL/$LIFECYCLE_UNIT"
+bash "$REPO_ROOT/infra/render-unit.sh" "$VARIANTS_SOURCE" rename > "$RENAME_SOURCE"
+bash "$REPO_ROOT/infra/render-unit.sh" "$VARIANTS_SOURCE" lifecycle > "$LIFECYCLE_SOURCE"
 
 # --fingerprint: builds, prints what it would install as sha256sum prints it,
 # the local fingerprint then the path on the machine, and stops there, before

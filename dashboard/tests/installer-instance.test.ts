@@ -428,3 +428,34 @@ describe("a staged folder swapped for a link", () => {
     expect(lstatSync(join(root, "shop", "public", "aside")).isSymbolicLink()).toBe(true);
   });
 });
+
+describe("the rename's and the lifecycle's units, one source", () => {
+  const SOURCE = join(REPO, "infra", "installer", "sitesolide-rename-lifecycle@.service.in");
+  /** The unit bin/deploy-installer.sh installs as `sitesolide-<mode>@.service`, its directives alone. */
+  function directives(mode: string): string[] {
+    const run = Bun.spawnSync(["bash", join(REPO, "infra", "render-unit.sh"), SOURCE, mode], { stdout: "pipe", stderr: "pipe" });
+    expect({ mode, code: run.exitCode }).toEqual({ mode, code: 0 });
+    const text = run.stdout.toString();
+    expect(text).not.toMatch(/^[a-z]+\| /m);
+    return text.split("\n").filter((line) => line !== "" && !line.startsWith("#"));
+  }
+
+  test("each starts the installer in its own mode, and the walls are the same", () => {
+    const rename = directives("rename");
+    const lifecycle = directives("lifecycle");
+    expect(rename).toHaveLength(lifecycle.length);
+    expect(rename.map((line, i) => [line, lifecycle[i]!]).filter(([a, b]) => a !== b)).toEqual([
+      ["Description=Rename of %i", "Description=Turning off, on or removing %i"],
+      [
+        "ExecStart=/usr/local/bin/bun /usr/local/lib/sitesolide/installer.js --rename %n",
+        "ExecStart=/usr/local/bin/bun /usr/local/lib/sitesolide/installer.js --lifecycle %n",
+      ],
+    ]);
+  });
+
+  test("bin/deploy-installer.sh installs what the source renders for each", () => {
+    const script = readFileSync(join(REPO, "bin", "deploy-installer.sh"), "utf8");
+    expect(script).toContain('bash "$REPO_ROOT/infra/render-unit.sh" "$VARIANTS_SOURCE" rename > "$RENAME_SOURCE"');
+    expect(script).toContain('bash "$REPO_ROOT/infra/render-unit.sh" "$VARIANTS_SOURCE" lifecycle > "$LIFECYCLE_SOURCE"');
+  });
+});
