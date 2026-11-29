@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { STORAGE_INDEX } from "../borrowed/storage";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decideSlug, everyProject, scopeRefusals } from "../src/control/policy";
@@ -183,5 +184,36 @@ describe("the steward", () => {
     const other = await call(s, "POST", "/tokens/create", { token: UNLOCK, label: "CI", holder: "owner", expiresAt: null, scope: { ...NONE, slugs: ["blog"] } });
     const { secret: ci } = (await other.json()) as { secret: string };
     expect(await (await call(s, "POST", "/control/plan", { bearer: ci, slug: "blog", manifest, force: true })).json()).toMatchObject({ error: "out-of-scope" });
+  });
+
+  test("a plan answers the storage folder's index for a manifest with storage, and nothing of it otherwise", async () => {
+    const s = setup();
+    const created = await call(s, "POST", "/tokens/create", { token: UNLOCK, label: "Laptop", holder: "owner", expiresAt: null, scope: { ...NONE, all: true } });
+    const { secret } = (await created.json()) as { secret: string };
+    deployed(s, "library", { publicDir: "public", storage: "files" });
+    const manifest = JSON.stringify({ slug: "library", publicDir: "public", storage: "files" });
+    const plan = async (text = manifest) => (await (await call(s, "POST", "/control/plan", { bearer: secret, slug: "library", manifest: text })).json()) as PlanResponse;
+    // No folder yet, then a folder without an index: nothing held.
+    expect((await plan()).storage).toEqual([]);
+    const folder = join(s.root, "sites", "library", "public", "files");
+    mkdirSync(folder, { recursive: true });
+    expect((await plan()).storage).toEqual([]);
+    const files = [{ path: "a.pdf", size: 3, sha256: "a".repeat(64) }];
+    // An index is the installer's, mode 0600: a file of that name an archive brought, 0644, is none.
+    writeFileSync(join(folder, STORAGE_INDEX), JSON.stringify({ version: 1, files }), { mode: 0o644 });
+    expect((await plan()).storage).toEqual([]);
+    rmSync(join(folder, STORAGE_INDEX));
+    writeFileSync(join(folder, STORAGE_INDEX), JSON.stringify({ version: 1, files }), { mode: 0o600 });
+    expect((await plan()).storage).toEqual(files);
+    expect("storage" in (await plan(JSON.stringify({ slug: "library", publicDir: "public" })))).toBe(false);
+    // An index that does not read, or stands behind a link, is no index: everything is sent again.
+    writeFileSync(join(folder, STORAGE_INDEX), JSON.stringify({ version: 1, files: [{ path: "../x", size: 1, sha256: "a".repeat(64) }] }), { mode: 0o600 });
+    expect((await plan()).storage).toEqual([]);
+    rmSync(folder, { recursive: true });
+    const elsewhere = join(s.root, "elsewhere");
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, STORAGE_INDEX), JSON.stringify({ version: 1, files }), { mode: 0o600 });
+    symlinkSync(elsewhere, folder);
+    expect((await plan()).storage).toEqual([]);
   });
 });

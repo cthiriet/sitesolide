@@ -383,6 +383,10 @@ slug="$(field slug)"
 build="$(field build)"
 public_dir="$(field publicDir)"
 source_dir="$(field source)"
+# A storage folder is sent file by file, only what the machine lacks, by the
+# sitesolide CLI: this script sends publicDir whole and writes no listing,
+# and the machine would refuse the archive.
+[ -z "$(field storage)" ] || fail "sitesolide.json declares storage, which deploy.sh does not carry: deploy with the sitesolide CLI; nothing was sent"
 exclude=()
 while IFS= read -r pattern; do exclude+=("$pattern"); done < <(field exclude)
 # The build secrets the manifest names, `"secrets": { "build": [...] }`:

@@ -104,6 +104,11 @@ export type Manifest = {
    * machine's installer: see dashboard/src/installer/fingerprint.ts.
    */
   fingerprint?: boolean;
+  /**
+   * A folder of `publicDir` whose files stay on the machine between
+   * deployments, sent only when new or changed: see bin/cli/storage.ts.
+   */
+  storage?: string;
   build?: string;
   install?: string;
   start?: string;
@@ -166,6 +171,7 @@ export const KNOWN_KEYS = [
   "source",
   "publicDir",
   "fingerprint",
+  "storage",
   "build",
   "install",
   "start",
@@ -356,6 +362,15 @@ export function isValidDomain(domain: string): boolean {
     domain.length <= 253 &&
     /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)
   );
+}
+
+/**
+ * The storage folder's name: one folder directly inside `publicDir`, a plain
+ * name, so that it is one component of a path on the machine and never a
+ * pattern in an exclusion.
+ */
+export function isStorageName(name: unknown): name is string {
+  return typeof name === "string" && name.length <= 64 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name);
 }
 
 /**
@@ -1166,6 +1181,14 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
     // Like lock: its absence is the shape of a site served under the names it was built with.
     if (manifest.fingerprint !== true) errors.push("fingerprint: true, or absent");
     else if (manifest.publicDir === undefined) errors.push("fingerprint: the fingerprints are laid in publicDir, which this project does not declare");
+  }
+
+  if (manifest.storage !== undefined) {
+    if (!isStorageName(manifest.storage)) errors.push("storage: the name of one folder of publicDir, letters, digits, `.`, `_` and `-`, such as files");
+    else if (manifest.publicDir === undefined) errors.push("storage: the storage folder is one of publicDir, which this project does not declare");
+    // The fingerprints rename the public files after their content, and the
+    // storage folder's files keep their names from one deployment to the next.
+    else if (manifest.fingerprint === true) errors.push("storage: not with fingerprint, which renames the files of publicDir");
   }
 
   if (!isApplication && manifest.publicDir === undefined) {

@@ -28,6 +28,7 @@
 import type { ServiceKind } from "../../borrowed/manifest";
 import type { Verdict } from "../secrets/protocol";
 import type { StoreMissing } from "../../borrowed/store-protocol";
+import type { StoredFile } from "../../borrowed/storage";
 
 // --- Tokens --------------------------------------------------------------------
 
@@ -460,6 +461,12 @@ export type PlanResponse = {
   allocated: { service: string | null; port: number }[];
   manifest: string;
   placeholders: { zone: string; contact: string };
+  /**
+   * For a manifest with `storage`: the files the machine holds in that
+   * folder, which a deployment need not send again. Absent otherwise, and
+   * from a steward before the storage folder.
+   */
+  storage?: StoredFile[];
 };
 
 /**

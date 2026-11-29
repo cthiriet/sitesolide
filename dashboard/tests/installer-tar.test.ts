@@ -155,6 +155,17 @@ describe("what is refused, never skipped", () => {
     expect(await refused(archive(...entryBlocks(file("app"))))).toContain("must be a directory");
   });
 
+  test("storage.json, the storage folder's listing, is the one file at the top; a folder of that name, or any other file there, is refused", async () => {
+    const destination = folder();
+    const outcome = await extract(stream(bundle([file("public/index.html"), file("storage.json", "{}")])), destination, LIMITS);
+    expect(outcome.ok).toBe(true);
+    expect(readFileSync(join(destination, "storage.json"), "utf8")).toBe("{}");
+    expect(await refused(archive(...entryBlocks(dir("storage.json"))))).toContain("must be a file");
+    expect(await refused(archive(...entryBlocks(file("storage.json/x"))))).toContain("app/ and public/");
+    expect(await refused(archive(...entryBlocks(file("storage.json")), ...entryBlocks(file("storage.json"))))).toContain("appears twice");
+    expect(await refused(archive(...entryBlocks(file("storage.txt"))))).toContain("app/ and public/");
+  });
+
   test("more data than allowed once extracted, counted before it is written", async () => {
     const destination = folder();
     const big = { kind: "file" as const, path: "app/big", mtime: MTIME, executable: false, content: new Uint8Array(2048) };

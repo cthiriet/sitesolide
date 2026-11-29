@@ -29,21 +29,25 @@ import {
   chownSync,
   closeSync,
   constants,
+  copyFileSync,
   existsSync,
   fchmodSync,
   fchownSync,
   fstatSync,
   lchownSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmdirSync,
   rmSync,
   statSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
   type Stats,
 } from "node:fs";
@@ -51,7 +55,8 @@ import { join } from "node:path";
 import type { Machine } from "../gatekeeper/machine";
 import { readAccount, readBounded, writeAtomically } from "../secrets/system";
 import { autobindReachesBlocks, LOOPBACK_TABLE, PROJECT_PORTS_SET, reservesEveryBlock } from "../../borrowed/loopback";
-import { isValidFileName, isValidSchedule, isValidSlug } from "../../borrowed/manifest";
+import { isStorageName, isValidFileName, isValidSchedule, isValidSlug } from "../../borrowed/manifest";
+import { listingText, MAX_STORAGE_LISTING_BYTES, parseListing, STORAGE_INDEX, STORAGE_INDEX_MODE, STORAGE_LISTING, type StoredFile } from "../../borrowed/storage";
 import { keys, parseEnvBytes } from "../../borrowed/envfile";
 import { MAX_STORE_ENV_BYTES, STORE_FOLDER_MODE, STORE_PREVIOUS_ROOT, storePaths } from "../../borrowed/store";
 import { COMPONENTS_FOLDER, GENERATOR_MARK, MARKER_DONE, readAccounts, readCurrentPairs, readListeners, readStability, type ComponentState, type Listener } from "../../borrowed/services";
@@ -60,7 +65,7 @@ import { INSTALL_MARKER, INSTALL_MARKER_MAX_MS, installMarkerText, unreachableRe
 import { BUNDLE_NAME, DEPLOYMENT_ID_SHAPE, MAX_BUNDLE_BYTES } from "../control/protocol";
 import type { ExtractOutcome } from "./extract";
 import type { FingerprintOutcome } from "./fingerprint";
-import type { Execution, Host, InstallNetwork, Standing } from "./host";
+import type { Execution, Host, InstallNetwork, Standing, StorageOutcome } from "./host";
 
 /**
  * One program run as the project's account, and the `systemd-run` line that
@@ -216,8 +221,12 @@ function isPlainDirectory(path: string): boolean {
  * account cannot add, remove or swap a name in it, so the entry judged a
  * directory is the one entered. `root` itself must sit in a directory the
  * account cannot write, and be a directory: the caller checks both.
+ *
+ * `linked: "leave"` is for a tree about to be removed: a file with a second
+ * name is left to its owner. The storage folder's files are hard links of
+ * the ones in service, and taking them here would take the served files too.
  */
-function handOver(root: string, uid: number, gid: number, max = MAX_TREE_ENTRIES): void {
+function handOver(root: string, uid: number, gid: number, linked: "take" | "leave" = "take", max = MAX_TREE_ENTRIES): void {
   let count = 0;
   lchownSync(root, uid, gid);
   chmodSync(root, lstatSync(root).mode & 0o755);
@@ -229,12 +238,85 @@ function handOver(root: string, uid: number, gid: number, max = MAX_TREE_ENTRIES
       count++;
       if (count > max) throw new Error(`more than ${max} entries in the staged tree`);
       const stat = lstatSync(path);
+      if (linked === "leave" && !stat.isDirectory() && stat.nlink > 1) continue;
       lchownSync(path, uid, gid);
       if (!stat.isDirectory()) continue;
       chmodSync(path, stat.mode & 0o755);
       pending.push(path);
     }
   }
+}
+
+/** Why a storage folder is refused, said to whoever deploys. */
+class StorageRefusal extends Error {}
+
+/**
+ * A storage folder's index, read without following a link and within its
+ * bound: null when missing, not a plain file, not a listing, or not laid as
+ * the installer lays it, mode 0600. An archive's files arrive 0644 or 0755:
+ * one of that name sent in a deployment without `storage` is no index.
+ */
+function readIndex(path: string): StoredFile[] | null {
+  const examination = readBounded(path, MAX_STORAGE_LISTING_BYTES);
+  if (examination.kind !== "present" || examination.bytes === null || (examination.info.mode & 0o777) !== STORAGE_INDEX_MODE) return null;
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(examination.bytes);
+  } catch {
+    return null;
+  }
+  const parsed = parseListing(text);
+  return "error" in parsed ? null : parsed.files;
+}
+
+/**
+ * The SHA-256 of a regular file of exactly `size` bytes, opened without
+ * following a link; null for anything else. Never read past `size`: a file
+ * its writer still holds open may have grown since, to any length.
+ */
+function digest(path: string, size: number): string | null {
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch {
+    return null;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size !== size) return null;
+    const hasher = new Bun.CryptoHasher("sha256");
+    const buffer = new Uint8Array(1024 * 1024);
+    let left = size;
+    while (left > 0) {
+      const read = readSync(fd, buffer, 0, Math.min(buffer.length, left), null);
+      if (read === 0) return null;
+      hasher.update(buffer.subarray(0, read));
+      left -= read;
+    }
+    return hasher.digest("hex");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * A file of a served storage folder, reached one component at a time: every
+ * folder on the way a directory itself, the file a regular one of the size
+ * expected. null otherwise, a link anywhere included.
+ */
+function servedFile(folder: string, relative: string, size: number): string | null {
+  const parts = relative.split("/");
+  let path = folder;
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      path = join(path, parts[i]!);
+      const stat = lstatSync(path);
+      if (i < parts.length - 1 ? !stat.isDirectory() : !stat.isFile() || stat.size !== size) return null;
+    }
+  } catch {
+    return null;
+  }
+  return path;
 }
 
 /**
@@ -295,7 +377,7 @@ export function createHost(config: HostConfig): Host {
    * removes what nobody else can change any more.
    */
   function removeStaged(staging: string): void {
-    if (isPlainDirectory(staging) && process.getuid!() === 0) handOver(staging, 0, 0);
+    if (isPlainDirectory(staging) && process.getuid!() === 0) handOver(staging, 0, 0, "leave");
     rmSync(staging, { recursive: true, force: true });
   }
 
@@ -710,6 +792,136 @@ export function createHost(config: HostConfig): Host {
       }
       if (outcome.ok && ran.code !== 0) return { ok: false, reason: `the fingerprinting exited ${ran.code}` };
       return outcome;
+    },
+
+    async storage(slug, staging, name): Promise<StorageOutcome> {
+      if (!isStorageName(name)) return { ok: false, reason: "not a storage folder's name" };
+      // The listing is the project's account's file: read once, within a
+      // bound, without following a link, and judged whole before anything.
+      const listing = join(staging, STORAGE_LISTING);
+      if (!existsSync(listing)) {
+        return { ok: false, reason: `the archive carries no ${STORAGE_LISTING}, the listing of the storage folder: deploy with the sitesolide CLI of this release, which writes it` };
+      }
+      const examination = readBounded(listing, MAX_STORAGE_LISTING_BYTES);
+      if (examination.kind !== "present" || examination.bytes === null) return { ok: false, reason: `${STORAGE_LISTING} is not a plain file of a reasonable size` };
+      let text: string;
+      try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(examination.bytes);
+      } catch {
+        return { ok: false, reason: `${STORAGE_LISTING} is not UTF-8` };
+      }
+      const parsed = parseListing(text);
+      if ("error" in parsed) return { ok: false, reason: `${STORAGE_LISTING}: ${parsed.error}` };
+      const files = parsed.files;
+
+      const staged = join(staging, "public");
+      // An archive that brings nothing but the listing has no public/: made
+      // here, in the staging directory, which is root's, as `place` does.
+      if (!existsSync(staged)) mkdirSync(staged, { mode: 0o755 });
+      if (!isPlainDirectory(staged)) return { ok: false, reason: "the staged public/ is not a plain directory" };
+      // From here on the staged public/ is the deployment account's: the
+      // project's account can no longer add, swap or rename anything in the
+      // tree root is about to read and link into. `place` hands it over
+      // again, which then changes nothing.
+      const deploy = deployIds();
+      const own = (path: string) => {
+        if (deploy !== null) lchownSync(path, deploy.uid, deploy.gid);
+      };
+      if (deploy !== null) handOver(staged, deploy.uid, deploy.gid);
+      const folder = join(staged, name);
+      if (!existsSync(folder)) {
+        mkdirSync(folder, { mode: 0o755 });
+        own(folder);
+      }
+      if (!isPlainDirectory(folder)) return { ok: false, reason: `the staged public/${name} is not a plain directory` };
+
+      try {
+        // What the archive brought: every file listed, of the size and the
+        // content the listing gives.
+        const wanted = new Map(files.map((file) => [file.path, file]));
+        const brought = new Set<string>();
+        walk(folder, (path) => {
+          const stat = lstatSync(path);
+          if (stat.isDirectory()) return;
+          const relative = path.slice(folder.length + 1);
+          if (!stat.isFile()) throw new StorageRefusal(`${name}/${relative} is not a regular file`);
+          if (relative === STORAGE_INDEX) throw new StorageRefusal(`${name}/${STORAGE_INDEX} is the machine's own index: remove it from the folder`);
+          if (!wanted.has(relative)) throw new StorageRefusal(`${name}/${relative} is in the archive and not in ${STORAGE_LISTING}`);
+          brought.add(relative);
+        });
+        for (const relative of brought) {
+          const file = wanted.get(relative)!;
+          if (digest(join(folder, relative), file.size) !== file.sha256) {
+            throw new StorageRefusal(`${name}/${relative} arrived with another content than ${STORAGE_LISTING} gives: deploy again`);
+          }
+        }
+
+        // The others: linked from the folder in service, when its index,
+        // written by an earlier deployment, gives them the same content.
+        const served = join(root(slug), "public", name);
+        const held = new Map<string, StoredFile>();
+        if (isPlainDirectory(join(root(slug), "public")) && isPlainDirectory(served)) {
+          for (const file of readIndex(join(served, STORAGE_INDEX)) ?? []) held.set(file.path, file);
+        }
+        const missing: string[] = [];
+        let kept = 0;
+        for (const file of files) {
+          if (brought.has(file.path)) continue;
+          const there = held.get(file.path);
+          const source = there !== undefined && there.size === file.size && there.sha256 === file.sha256 ? servedFile(served, file.path, file.size) : null;
+          if (source === null) {
+            missing.push(file.path);
+            continue;
+          }
+          const parts = file.path.split("/");
+          let parent = folder;
+          for (const part of parts.slice(0, -1)) {
+            parent = join(parent, part);
+            if (!existsSync(parent)) {
+              mkdirSync(parent, { mode: 0o755 });
+              own(parent);
+            } else if (!isPlainDirectory(parent)) throw new StorageRefusal(`${name}/${file.path} sits under a file`);
+          }
+          const destination = join(folder, file.path);
+          try {
+            // A second name for the same file: nothing is copied, and the
+            // folder in service keeps its own until it is set aside.
+            linkSync(source, destination);
+          } catch (error) {
+            if (!["EXDEV", "EPERM", "EMLINK", "ENOTSUP"].includes(code(error) ?? "")) throw error;
+            copyFileSync(source, destination, constants.COPYFILE_EXCL);
+            const stat = lstatSync(source);
+            utimesSync(destination, stat.atime, stat.mtime);
+            chmodSync(destination, 0o644);
+            own(destination);
+          }
+          kept++;
+        }
+        if (missing.length > 0) {
+          const shown = missing.slice(0, 5).join(", ");
+          return {
+            ok: false,
+            reason: `${missing.length} file(s) of ${STORAGE_LISTING} are neither in the archive nor on the machine (${shown}${missing.length > 5 ? ", ..." : ""}): deploy again, the CLI sends what the machine lacks`,
+          };
+        }
+
+        // The index, beside the files it describes: swapped in with them.
+        // The deployment account's alone, 0600: root reads it, for the next
+        // plan and the next deployment, and Caddy, which runs as neither,
+        // answers 403 for it rather than listing a folder's every file.
+        const fd = openSync(join(folder, STORAGE_INDEX), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, STORAGE_INDEX_MODE);
+        try {
+          writeFileSync(fd, listingText(files));
+          fchmodSync(fd, STORAGE_INDEX_MODE);
+          if (deploy !== null) fchownSync(fd, deploy.uid, deploy.gid);
+        } finally {
+          closeSync(fd);
+        }
+        return { ok: true, files: files.length, bytes: files.reduce((sum, file) => sum + file.size, 0), sent: brought.size, kept };
+      } catch (error) {
+        if (error instanceof StorageRefusal) return { ok: false, reason: error.message };
+        throw error;
+      }
     },
 
     async install(slug, staging, command, network: InstallNetwork) {

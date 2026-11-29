@@ -11,7 +11,9 @@
  *     that tried says so;
  *   - a path is relative, has no `..`, no `.`, no empty component, no
  *     backslash, and starts with `app/` or `public/`, the two trees a
- *     deployment carries;
+ *     deployment carries; the one file beside them is `storage.json`, the
+ *     listing of the project's storage folder (borrowed/storage.ts), which
+ *     the installer reads within a bound and never trusts;
  *   - a path appears once: a file given twice, or a file then a directory of
  *     the same name, is the classic way of writing through what the first
  *     entry created;
@@ -27,6 +29,8 @@
  *
  * Pure: chunks in, events out to a sink. The sink writes; see extract.ts.
  */
+
+import { STORAGE_LISTING } from "../../borrowed/storage";
 
 export type TarLimits = { maxBytes: number; maxEntries: number; maxPathBytes: number };
 
@@ -122,7 +126,7 @@ export function checkPath(raw: string, limits: TarLimits): string | null {
     if (part === "" || part === ".") throw new TarRefusal(`path with an empty or "." component refused: ${shown}`);
     if (new TextEncoder().encode(part).length > 255) throw new TarRefusal(`path component too long: ${shown}`);
   }
-  if (!(TOP_LEVEL as readonly string[]).includes(parts[0]!)) {
+  if (!(TOP_LEVEL as readonly string[]).includes(parts[0]!) && path !== STORAGE_LISTING) {
     throw new TarRefusal(`unexpected entry ${shown}: the archive holds app/ and public/ and nothing else`);
   }
   return path;
@@ -225,6 +229,7 @@ export function createTarReader(sink: TarSink, limits: TarLimits): TarReader {
     if (type === "5") {
       if (size !== 0) throw new TarRefusal("corrupt archive: a directory with a size");
       if (path === null) return;
+      if (path === STORAGE_LISTING) throw new TarRefusal(`${STORAGE_LISTING} must be a file`);
       ancestors(path);
       const kind = kinds.get(path);
       if (kind === "file") throw new TarRefusal(`${JSON.stringify(path.slice(0, 80))} is both a file and a directory`);
@@ -238,7 +243,7 @@ export function createTarReader(sink: TarSink, limits: TarLimits): TarReader {
     }
 
     if (path === null) throw new TarRefusal("corrupt archive: a file without a name");
-    if (!path.includes("/")) throw new TarRefusal(`${path} must be a directory`);
+    if (!path.includes("/") && path !== STORAGE_LISTING) throw new TarRefusal(`${path} must be a directory`);
     ancestors(path);
     if (kinds.has(path)) throw new TarRefusal(`${JSON.stringify(path.slice(0, 80))} appears twice`);
     count();

@@ -31,7 +31,8 @@
  *   4. the account and the directories, the project's store of secrets for
  *      an app, then the archive extracted as the project's account into a
  *      staging directory, the content fingerprints laid in its `public/` when
- *      the manifest asks for them, and `install` run there.
+ *      the manifest asks for them, the storage folder completed from the
+ *      served one when it declares one, and `install` run there.
  *      Over SSH, `install` runs after the code is in place; here it runs
  *      before, in the staging directory, because the project's account may
  *      write there and not in `app/`: a failing install changes nothing served;
@@ -486,7 +487,10 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     const parts: Part[] = [];
     if (application) parts.push("app");
     if (manifest.publicDir !== undefined) {
-      if (!(await host.hasFiles(staging, "public"))) {
+      // A project whose publicDir is its storage folder alone sends no file
+      // when nothing changed: what the listing keeps is judged below.
+      const arrived = await host.hasFiles(staging, "public");
+      if (manifest.storage === undefined && !arrived) {
         throw new Stop("public-empty", `publicDir ${manifest.publicDir} arrived empty: the live site would be wiped; did the build run?`);
       }
       parts.push("public");
@@ -495,6 +499,15 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
         const fingerprinted = await host.fingerprint(slug, staging, siteOrigins(manifest, zone));
         if (!fingerprinted.ok) throw new Stop("fingerprint-failed", `the fingerprints could not be laid: ${fingerprinted.reason}; nothing served was changed`);
         host.log(`   ${fingerprinted.files} file(s) renamed after their content`);
+      }
+      if (manifest.storage !== undefined) {
+        host.log(`-> storage, public/${manifest.storage}/: what the machine already holds is kept`);
+        const stored = await host.storage(slug, staging, manifest.storage);
+        if (!stored.ok) throw new Stop("storage-refused", `the storage folder is refused: ${stored.reason}; nothing served was changed`);
+        if (stored.files === 0 && !arrived) {
+          throw new Stop("public-empty", `publicDir ${manifest.publicDir} arrived empty, its storage folder too: the live site would be wiped; did the build run?`);
+        }
+        host.log(`   ${stored.files} file(s), ${stored.bytes} bytes: ${stored.sent} from the archive, ${stored.kept} kept from the machine`);
       }
     }
 
