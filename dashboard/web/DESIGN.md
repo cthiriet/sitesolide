@@ -475,9 +475,12 @@ on screen.
 
 shadcn components available in `src/components/ui/`: `alert-dialog`,
 `button`, `card`, `dialog`, `dropdown-menu`, `input`, `label`, `popover`,
-`progress`, `select`, `separator`, `sheet`, `sidebar`, `skeleton`,
-`tooltip`. The sheet's scrim is light and unblurred, a list being read
-beside its sheet.
+`progress`, `select`, `sheet`, `sidebar`, `skeleton`, `tooltip`. Each file
+keeps only the parts a screen uses: those nothing imported were removed
+(the menu's sub-menus and checkbox items, the sidebar's rail, input,
+sub-menu and skeleton, the separator), and come back with the command below
+when a screen needs one. The sheet's scrim is light and unblurred, a list
+being read beside its sheet.
 Add with `bunx --bun shadcn@latest add <name>`. The Ledger look lives in their
 own class strings, which were edited for it (the pressable and raised
 buttons, the sunk fields and selects, the floating menus and dialogs, the

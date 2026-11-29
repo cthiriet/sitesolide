@@ -46,18 +46,4 @@ function PopoverContent({
   )
 }
 
-function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Props) {
-  return <PopoverPrimitive.Title data-slot="popover-title" className={cn("text-heading", className)} {...props} />
-}
-
-function PopoverDescription({ className, ...props }: PopoverPrimitive.Description.Props) {
-  return (
-    <PopoverPrimitive.Description
-      data-slot="popover-description"
-      className={cn("text-sm text-pretty text-muted-foreground", className)}
-      {...props}
-    />
-  )
-}
-
-export { Popover, PopoverTrigger, PopoverContent, PopoverTitle, PopoverDescription }
+export { Popover, PopoverTrigger, PopoverContent }

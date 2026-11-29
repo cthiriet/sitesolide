@@ -74,16 +74,8 @@ function SelectItem({ className, children, description, ...props }: SelectPrimit
   )
 }
 
-function SelectGroup({ ...props }: SelectPrimitive.Group.Props) {
-  return <SelectPrimitive.Group data-slot="select-group" {...props} />
-}
-
-function SelectGroupLabel({ className, ...props }: SelectPrimitive.GroupLabel.Props) {
-  return <SelectPrimitive.GroupLabel data-slot="select-group-label" className={cn("px-2 py-1 mono-label", className)} {...props} />
-}
-
 function SelectSeparator({ className, ...props }: SelectPrimitive.Separator.Props) {
   return <SelectPrimitive.Separator data-slot="select-separator" className={cn("-mx-1 my-1 h-px bg-border", className)} {...props} />
 }
 
-export { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectSeparator, SelectTrigger, SelectValue }
+export { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue }

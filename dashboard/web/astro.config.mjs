@@ -44,6 +44,23 @@ const gallery = {
 }
 
 /**
+ * The fonts' packages offer each face as WOFF2 and, behind it, as WOFF. Every
+ * browser that runs this page reads WOFF2, so the second file is never
+ * fetched: its source is dropped from the stylesheet, and the build then has
+ * no reason to copy the file. Listed after Tailwind, which is what inlines
+ * the packages' stylesheets into ours.
+ */
+const woff2Only = {
+  name: "sitesolide-woff2-only",
+  enforce: /** @type {"pre"} */ ("pre"),
+  /** @param {string} code @param {string} id */
+  transform(code, id) {
+    if (!/\.css(\?.*)?$/.test(id)) return null
+    return code.replace(/,\s*url\([^)]*\.woff\)\s*format\((['"])woff\1\)/g, "")
+  },
+}
+
+/**
  * The page is built here and dropped into ../public, the manifest's
  * `publicDir`: the platform sends it with its own rsync and Caddy serves it
  * without ever waking Bun. This `web/` directory never goes up to the VM,
@@ -67,7 +84,7 @@ export default defineConfig({
   build: { assets: "_assets", format: "directory" },
   trailingSlash: "always",
   vite: {
-    plugins: [tailwindcss()],
+    plugins: [tailwindcss(), woff2Only],
     // Read by src/lib/version.ts.
     define: { SITESOLIDE_BUILD_VERSION: JSON.stringify(buildVersion()) },
   },
