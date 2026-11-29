@@ -9,6 +9,9 @@
  * a deposited manifest or a unit, read as `deploy --compare` reads them, the
  * listing of a project's units, and the schedules and the services' standing
  * a deployment asks systemd for.
+ * It refuses a command that does not carry the options that share one
+ * connection (bin/cli/ssh.ts), and the fake rsync beside it one whose
+ * RSYNC_RSH does not: a call that forgot them fails here.
  * **All the rest is refused**, writes included, and recorded: a code path that
  * forgot the dry run mode fails loudly instead of speaking to anything at all,
  * and the test reads the log back to make sure that not a single write was
@@ -73,8 +76,10 @@
  * input, are writes like any other: refused, or accepted and answered from
  * `answers.json`, their input read and never recorded.
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { controlFolder, controlOptions } from "../../cli/ssh";
 import { readManifestsCommand, readManifestsScript } from "../../cli/portal-vm";
 import {
   lockCommand,
@@ -282,6 +287,7 @@ if (import.meta.main) {
   }
   const host = arguments_[i] ?? "";
   const command = arguments_.slice(i + 1).join(" ");
+  const options = arguments_.slice(0, i);
 
   const record = (line: string): void => {
     if (vm !== "") appendFileSync(join(vm, "logs"), `${line}\n`);
@@ -308,6 +314,26 @@ if (import.meta.main) {
 
   if (vm === "" || !existsSync(vm)) refuse("FAKE_VM is not a directory");
   if (host !== TEST_HOST) refuse(`${host} is not the test host`);
+
+  // Every ssh of the CLI and of the scripts shares one connection: the
+  // options of bin/cli/ssh.ts come first, naming a socket in a folder that
+  // exists and is its account's alone. A command that connects on its own is
+  // one that forgot them. But a command that bounds its connection with
+  // ConnectTimeout, which bounds nothing on a shared one: the Caddy lock's,
+  // released from an exit trap, and setup's and upgrade's own machine,
+  // SSH_OPTIONS of bin/cli/setup.ts, which connects anew at every command to
+  // prove the access it changes. Those name no socket.
+  const bounded = options.some((word) => word.startsWith("ConnectTimeout="));
+  if (bounded && options.some((word) => word.startsWith("Control"))) refuse(`a bounded command shares a connection (${options.join(" ")})`);
+  if (!bounded) {
+    const shared = controlOptions(controlFolder(process.env, homedir()));
+    const folder = (shared.at(-1) ?? "").replace(/^ControlPath=/, "").replace(/\/%C$/, "");
+    // No option to expect where no socket fits, a test's workstation whose
+    // every path is long: the command then connects on its own, as designed.
+    if (!shared.every((word, at) => options[at] === word)) refuse(`the connection is not shared (${options.join(" ") || "no option"})`);
+    if (shared.length > 0 && (!existsSync(folder) || (statSync(folder).mode & 0o777) !== 0o700)) refuse(`the control sockets' folder ${folder} is not a folder of mode 0700`);
+    if (shared.length === 0 && options.some((word) => word.startsWith("Control"))) refuse(`a socket named where none fits (${options.join(" ")})`);
+  }
 
   const pattern = /^sudo sh -c 'for f in \/srv\/sites\/([a-z0-9*-]+)\/sitesolide\.json;/.exec(command)?.[1];
   let expected = "";

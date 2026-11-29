@@ -55,6 +55,28 @@ fi
 
 eval "$(bun "$REPO_ROOT/bin/cli/settings.ts")"
 
+# One connection for the whole run: every `ssh` of a script that sources this
+# file, and the ssh rsync starts, carry SITESOLIDE_SSH_OPTIONS, which name a
+# control socket in a folder of this account alone. The first command opens
+# the connection, the next ones go through it, and it closes by itself a
+# minute after the last. Empty when the connection cannot be shared, and each
+# command then connects on its own. Unquoted on purpose: plain words, no space
+# in any of them. See bin/cli/ssh.ts, which the CLI's own ssh goes by too.
+#
+# A command that gives itself a ConnectTimeout connects on its own as well:
+# that option bounds the opening of a connection, and would bound nothing on
+# a shared one whose network died.
+if [ -n "${SITESOLIDE_SSH_OPTIONS:-}" ]; then
+  ssh() {
+    case " $* " in
+      *" ConnectTimeout="*) command ssh "$@" ;;
+      # shellcheck disable=SC2086
+      *) command ssh $SITESOLIDE_SSH_OPTIONS "$@" ;;
+    esac
+  }
+  export RSYNC_RSH="ssh $SITESOLIDE_SSH_OPTIONS"
+fi
+
 # The copies a component's bundles import, <component>/borrowed/, made by its
 # `borrow` script from the modules it shares with the rest of the repository.
 # A checkout makes them before each bundle. A kit carries them made at release

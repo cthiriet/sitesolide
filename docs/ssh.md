@@ -114,6 +114,44 @@ such keys only; a plain key is not affected. For sshd to demand the PIN as
 well as the touch, write `verify-required` before the key on its line of
 `authorized_keys`.
 
+### One connection for a run
+
+`sitesolide upgrade` and `deploy` of a component run `ssh` and `rsync` some
+two hundred times. They share one connection: the first command opens it and
+logs in as `ssh` always does, with your configuration, your agent, the keys
+it offers and the host key checked against `known_hosts`; the next ones go
+through it without logging in again, and it closes by itself 60 seconds after
+the last one (`ControlMaster=auto`, `ControlPersist=60`, set in
+`bin/cli/ssh.ts` for the CLI and the scripts of `bin/` alike). Thirty commands
+in a row took 2.3 s on their own and 0.3 s shared, against a server on the
+same machine, where a connection costs the least.
+
+What it means for you:
+
+- **A security key is touched once a run**, and once more after a pause of
+  over a minute, not at every command.
+- **For those 60 seconds the connection stays open**: a process of your
+  account can reach the machine through it without the key or the agent. Its
+  socket is in a folder of your account alone, mode 0700,
+  `$XDG_RUNTIME_DIR/sitesolide-ssh`, or `~/.cache/sitesolide/ssh` where there
+  is no runtime directory. To close it at once:
+  `ssh -O exit -o ControlPath=<folder>/%C <server>`.
+- **Nothing depends on it.** A socket whose connection died is found dead and
+  the command connects on its own. Where the folder cannot be made, or its
+  path is too long for a socket, past 45 characters, every command connects
+  on its own, as before.
+
+`sitesolide setup`, and the steps of `upgrade` that change sshd or the
+firewall, do not share it: each of their commands logs in anew, which is how
+they prove that a new login is still accepted. Nor do the commands of the
+Caddy lock, which give themselves ten seconds to connect: that bound holds
+on a connection of their own, not on a shared one whose network died.
+
+If the network drops in the middle of a run, the commands that follow wait on
+the shared connection until it gives up, as a command of its own would wait
+to connect; the connection is gone a minute after the last of them, and the
+next run opens a new one.
+
 ## A tailnet
 
 A tailnet is the way to close port 22 to the internet altogether: Tailscale

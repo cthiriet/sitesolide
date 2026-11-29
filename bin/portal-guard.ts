@@ -36,6 +36,7 @@
  */
 import { basename } from "node:path";
 import { fragmentIsProtected } from "./cli/portal";
+import { sshOptions } from "./cli/ssh";
 import {
   takeLock,
   releaseLock,
@@ -67,7 +68,7 @@ if (server === "") die(["SITESOLIDE_SERVER is not set"], 2);
  * readManifestsCommand.
  */
 async function read(pattern: string): Promise<string> {
-  const proc = Bun.spawn(["ssh", server, readManifestsCommand(pattern)], {
+  const proc = Bun.spawn(["ssh", ...sshOptions(), server, readManifestsCommand(pattern)], {
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -88,6 +89,8 @@ async function read(pattern: string): Promise<string> {
 async function remote(command: string): Promise<Execution> {
   // Bounded and without a prompt: `release` runs from an exit trap, after a
   // Ctrl-C included, and must neither wait for a passphrase nor hang.
+  // On a connection of its own, which ConnectTimeout bounds; it would not
+  // bound a wait on the shared one, see bin/cli/ssh.ts.
   const proc = Bun.spawn(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", server, command], {
     stdout: "pipe",
     stderr: "pipe",

@@ -26,6 +26,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HOLDER_NAME, LOCK_NAME } from "../../cli/caddy-lock";
+import { controlOptions } from "../../cli/ssh";
 import { addAccount, DEFAULT_ACCESS, DEFAULT_STORE, readAccounts, SWITCHES, TEST_HOST, type AccessRegistry, type ClaimsState, type Standing, type StoreState } from "./fake-ssh";
 
 export type FakeVm = {
@@ -102,6 +103,11 @@ export function createFakeVm(): FakeVm {
   mkdirSync(bin, { recursive: true });
   const logs = join(root, "logs");
   const lockDir = join(root, "run", "sitesolide-gatekeeper", LOCK_NAME);
+  // The session's runtime directory, where the control sockets' folder goes:
+  // this machine's root, or a folder of /tmp by name where the root is too
+  // long a path for a socket, as a temporary directory of macOS is, which
+  // would leave the connection unshared and untested.
+  const runtime = controlOptions(join(root, "sitesolide-ssh")).length > 0 ? root : mkdtempSync("/tmp/fake-run-");
 
   const ssh = join(bin, "ssh");
   // The Bun running the tests, by its path: a test may hand the CLI a PATH
@@ -112,6 +118,9 @@ export function createFakeVm(): FakeVm {
     rsync,
     [
       "#!/bin/sh",
+      // The ssh rsync starts shares the commands' connection, bin/cli/ssh.ts,
+      // wherever the run was given this machine's runtime directory.
+      `if [ "$XDG_RUNTIME_DIR" = "${runtime}" ] && [ "$RSYNC_RSH" != "ssh -o ControlMaster=auto -o ControlPersist=60 -o ControlPath=${runtime}/sitesolide-ssh/%C" ]; then echo "REFUSED rsync $*" >> "${logs}"; echo "fake rsync: the connection is not shared (RSYNC_RSH=$RSYNC_RSH)" >&2; exit 1; fi`,
       `if [ -e "${join(root, SWITCHES.accept)}" ]; then echo "ACCEPTED rsync $*" >> "${logs}"; exit 0; fi`,
       `echo "REFUSED rsync $*" >> "${logs}"`,
       'echo "fake rsync: refused" >&2',
@@ -134,6 +143,7 @@ export function createFakeVm(): FakeVm {
       PATH: `${bin}:${process.env.PATH ?? ""}`,
       SITESOLIDE_SERVER: TEST_HOST,
       FAKE_VM: root,
+      XDG_RUNTIME_DIR: runtime,
     },
     writeManifest(slug, content) {
       put(join("srv", "sites", slug, "sitesolide.json"), content);
@@ -236,6 +246,7 @@ export function createFakeVm(): FakeVm {
     },
     cleanup() {
       rmSync(root, { recursive: true, force: true });
+      if (runtime !== root) rmSync(runtime, { recursive: true, force: true });
     },
   };
 }

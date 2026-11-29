@@ -14,6 +14,7 @@
  */
 import { homedir } from "node:os";
 import { defaultPaths, deploymentAccount, expandHome, readConfigFile, type Config } from "./config";
+import { sshOptions } from "./ssh";
 import { tailnetOnlyFromConfig } from "./tailnet-only";
 import { TAILNET_ONLY_SET } from "../../api/src/zone-names";
 
@@ -81,5 +82,8 @@ export function printSettings(values: Record<string, string>): string {
 }
 
 if (import.meta.main) {
-  console.log(printSettings(settings(readConfigFile(), process.env)));
+  // The options that share one connection between the scripts' ssh and rsync,
+  // see ./ssh.ts; empty when it cannot be shared. Read here and not in
+  // `settings`, which touches no disk: the socket's folder is made on the way.
+  console.log(printSettings({ ...settings(readConfigFile(), process.env), SITESOLIDE_SSH_OPTIONS: sshOptions().join(" ") }));
 }

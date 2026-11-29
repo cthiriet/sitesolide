@@ -43,7 +43,10 @@ on the machine, the source of truth, and refuses a door, a former name or a
 directory standing in for `/srv/sites` and `/etc/caddy/sites`, and a `PATH` in
 which `ssh` and `rsync` are fakes. The fake ssh (`fake-ssh.ts`) answers only the
 test host and only the reads it recognises word for word; it refuses everything
-else, and logs every request into a journal the tests read back. Both barriers
+else, and logs every request into a journal the tests read back. It also
+refuses a command that does not carry the options that share one connection
+(`bin/cli/ssh.ts`), as the fake rsync refuses one whose `RSYNC_RSH` does not:
+a call that forgot them fails every test that reaches it. Both barriers
 still hold: a forgotten write is refused, and it would be aimed at a name that
 does not resolve.
 

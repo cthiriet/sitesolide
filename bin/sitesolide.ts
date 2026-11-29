@@ -246,6 +246,7 @@ import { ownerLogin } from "./cli/owner-token";
 import { buildEnv, KitUnavailable, kitEnv, kitRoot, projectEnv, VERSION, workingFolder } from "./cli/kit";
 import { ownerGeneralCommand, ownerWriteCommand, readShareArguments, SHARE_USAGE, share, sshAccess, sshGeneral, sshLifecycle, sshRename } from "./cli/access";
 import { commandRefusal } from "./cli/commands";
+import { remoteShell, sshOptions } from "./cli/ssh";
 import { PASSKEY_USAGE, passkeys, sshPasskeys } from "./cli/passkeys";
 import {
   foreignUnit,
@@ -432,7 +433,8 @@ function chooseOutput(arguments_: string[]): void {
 
 /**
  * The environment of a launched command: this process's, `extra` on top.
- * Undefined in human mode without `extra`, which leaves Bun.spawn as it was.
+ * Undefined in human mode without `extra` and without a shared connection,
+ * which leaves Bun.spawn as it was.
  *
  * Under --json, ssh never waits for a keyboard: a passphrase or a host key to
  * confirm fails the connection at once, through an askpass that answers
@@ -442,9 +444,29 @@ function chooseOutput(arguments_: string[]): void {
  * what was assigned to process.env since.
  */
 function childEnvironment(extra?: Record<string, string>): Record<string, string | undefined> | undefined {
-  if (!jsonOutput && (extra === undefined || Object.keys(extra).length === 0)) return undefined;
+  const shared = sshOptions();
+  if (!jsonOutput && shared.length === 0 && (extra === undefined || Object.keys(extra).length === 0)) return undefined;
   const silent = jsonOutput ? { SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: Bun.which("false") ?? "/usr/bin/false" } : {};
-  return { ...process.env, ...silent, ...extra };
+  // rsync starts its own ssh: RSYNC_RSH gives it the options of sshTo, so
+  // that it goes through the connection the commands share.
+  const rsync = shared.length === 0 ? {} : { RSYNC_RSH: remoteShell(shared) };
+  return { ...process.env, ...rsync, ...silent, ...extra };
+}
+
+/**
+ * ssh towards the machine, as every command of this file starts it: the
+ * options that share one connection between them (cli/ssh.ts), then
+ * `options`, the server, and the command as one string for the remote shell.
+ */
+function sshTo(server: string, command: string, options: readonly string[] = []): string[] {
+  return ["ssh", ...sshOptions(), ...options, server, command];
+}
+
+/** A command as it is shown, in a dry run or when it failed: without the options that share the connection, which say nothing of what it does. */
+function shown(command: readonly string[]): string {
+  const shared = sshOptions();
+  const plain = command[0] === "ssh" && shared.length > 0 && shared.every((word, i) => command[i + 1] === word);
+  return (plain ? ["ssh", ...command.slice(1 + shared.length)] : command).join(" ");
 }
 
 // --- the kit -----------------------------------------------------------------
@@ -523,7 +545,10 @@ export function releaseCaddyLock(): void {
   let execution: Execution;
   try {
     // Bounded and without a prompt: this release can run after a Ctrl-C, and
-    // must neither wait for a passphrase nor hang on a dead connection.
+    // must neither wait for a passphrase nor hang on a dead connection. On a
+    // connection of its own for that reason, not sshTo's shared one, which
+    // ConnectTimeout does not bound: a master whose network died would hold
+    // the release for as long as TCP takes to give up.
     const proc = Bun.spawnSync(
       ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", server, lockCommand(releaseScript(line))],
       {
@@ -632,7 +657,7 @@ class Executor {
     options: { cwd?: string; quiet?: boolean; env?: Record<string, string> } = {},
   ): Promise<string> {
     if (this.dryRun) {
-      say(`   [dry-run] ${command.join(" ")}`);
+      say(`   [dry-run] ${shown(command)}`);
       return "";
     }
     const proc = Bun.spawn(command, {
@@ -661,7 +686,7 @@ class Executor {
       running--;
     }
     stopIfInterrupted();
-    if (code !== 0) die(`failed (${code}): ${command.join(" ")}`);
+    if (code !== 0) die(`failed (${code}): ${shown(command)}`);
     return output;
   }
 
@@ -672,7 +697,7 @@ class Executor {
    * `input` goes to the command's standard input, never into its arguments.
    */
   async execute(config: Config, command: string, input?: string): Promise<Execution> {
-    const proc = Bun.spawn(["ssh", config.server, command], {
+    const proc = Bun.spawn(sshTo(config.server, command), {
       env: childEnvironment(),
       ...(input === undefined ? {} : { stdin: new TextEncoder().encode(input) }),
       stdout: "pipe",
@@ -692,7 +717,7 @@ class Executor {
 
   /** A command on the VM. The remote shell receives one single string, quoted here. */
   ssh(config: Config, command: string, quiet = false): Promise<string> {
-    return this.run(["ssh", config.server, command], { quiet });
+    return this.run(sshTo(config.server, command), { quiet });
   }
 
   /**
@@ -701,7 +726,7 @@ class Executor {
    * callers say what a dry run does instead, and what a failure means.
    */
   async pipe(config: Config, command: string, input: string): Promise<number> {
-    const proc = Bun.spawn(["ssh", config.server, command], {
+    const proc = Bun.spawn(sshTo(config.server, command), {
       env: childEnvironment(),
       stdin: new TextEncoder().encode(input),
       stdout: childOutput(),
@@ -723,7 +748,7 @@ class Executor {
    * its syntax.
    */
   async read(config: Config, command: string): Promise<string> {
-    const proc = Bun.spawn(["ssh", config.server, command], {
+    const proc = Bun.spawn(sshTo(config.server, command), {
       env: childEnvironment(),
       stdout: "pipe",
       stderr: "pipe",
@@ -2183,12 +2208,7 @@ async function logs(
   const units = servicesOf(project.manifest).map((service) => `-u ${unitArgument(service.unit)}`);
   const selection = units.length > 0 ? units.join(" ") : `-u ${project.manifest.slug}`;
   if (jsonOutput) return journalEvents(project.manifest.slug, selection, config, follow, lines, executor);
-  await executor.run([
-    "ssh",
-    ...(follow ? ["-t"] : []),
-    config.server,
-    `${JOURNAL} ${selection} -n ${lines} --no-pager${follow ? " -f" : ""}`,
-  ]);
+  await executor.run(sshTo(config.server, `${JOURNAL} ${selection} -n ${lines} --no-pager${follow ? " -f" : ""}`, follow ? ["-t"] : []));
 }
 
 /**
@@ -2225,7 +2245,7 @@ async function journalEvents(
     say(`   [dry-run] ssh ${config.server} ${command}`);
     return;
   }
-  const proc = Bun.spawn(["ssh", config.server, command], { env: childEnvironment(), stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(sshTo(config.server, command), { env: childEnvironment(), stdout: "pipe", stderr: "pipe" });
   let entries = 0;
   await Promise.all([
     forEachLine(proc.stdout, (line) => {
