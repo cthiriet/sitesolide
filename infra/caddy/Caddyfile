@@ -32,9 +32,8 @@
 	# obtained on the first request. The "ask" endpoint is not optional:
 	# without it, anyone pointing their DNS at this machine would trigger
 	# issuances in our name. It answers 200 for the domains present in
-	# domaines.map and for those alone, for the zone itself and its www, and,
-	# when the zone's own policy is on demand (manual DNS, see tls-zone below),
-	# for the sites deployed under it; if it is stopped, no issuance takes
+	# domaines.map and for those alone, and for the zone itself and its www;
+	# if it is stopped, no issuance takes
 	# place. On a tailnet-only machine (setup --tailnet-only) it refuses every
 	# name: no certificate authority reaches the machine, and each failed
 	# authorization brings the account closer to a rate limit.
@@ -47,7 +46,7 @@
 #
 # The policy itself is a file of the machine, /etc/caddy/tls-zone.caddy, a whole
 # tls block: it depends on who holds the zone's DNS, which this file does not
-# know. `sitesolide setup` lays it (bin/cli/tls.ts), one of two kinds:
+# know. `sitesolide setup` lays it (bin/cli/tls.ts), of one kind:
 #
 #   a DNS provider   `dns <module> {env.<CREDENTIAL>}`. The DNS-01 challenge
 #                    obtains the certificate without exposing a port, and it is
@@ -61,13 +60,6 @@
 #                    the zone itself, the bare domain, served there or by the
 #                    block of the app that declares it. Cloudflare's
 #                    is the policy this snippet carried inline up to 0.6.
-#   manual DNS       `on_demand`. No DNS API at all: the records are made by
-#                    hand, and each name gets its own certificate at its first
-#                    handshake, through HTTP-01 or TLS-ALPN-01, once the ask
-#                    endpoint above agrees. It agrees to the zone, its www,
-#                    the sites deployed under it, and to nothing else: the
-#                    wildcard record points every name here, and an allowed
-#                    random name would spend the authority's weekly limit.
 #
 # A named import, not a glob: a missing file fails the whole configuration,
 # which is the point. A zone without its policy would fall back to Caddy's
