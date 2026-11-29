@@ -487,7 +487,10 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     const parts: Part[] = [];
     if (application) parts.push("app");
     if (manifest.publicDir !== undefined) {
-      if (!(await host.hasFiles(staging, "public"))) {
+      // A project whose publicDir is its storage folder alone sends no file
+      // when nothing changed: what the listing keeps is judged below.
+      const arrived = await host.hasFiles(staging, "public");
+      if (manifest.storage === undefined && !arrived) {
         throw new Stop("public-empty", `publicDir ${manifest.publicDir} arrived empty: the live site would be wiped; did the build run?`);
       }
       parts.push("public");
@@ -501,6 +504,9 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
         host.log(`-> storage, public/${manifest.storage}/: what the machine already holds is kept`);
         const stored = await host.storage(slug, staging, manifest.storage);
         if (!stored.ok) throw new Stop("storage-refused", `the storage folder is refused: ${stored.reason}; nothing served was changed`);
+        if (stored.files === 0 && !arrived) {
+          throw new Stop("public-empty", `publicDir ${manifest.publicDir} arrived empty, its storage folder too: the live site would be wiped; did the build run?`);
+        }
         host.log(`   ${stored.files} file(s), ${stored.bytes} bytes: ${stored.sent} from the archive, ${stored.kept} kept from the machine`);
       }
     }

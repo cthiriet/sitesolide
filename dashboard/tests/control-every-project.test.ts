@@ -199,16 +199,20 @@ describe("the steward", () => {
     mkdirSync(folder, { recursive: true });
     expect((await plan()).storage).toEqual([]);
     const files = [{ path: "a.pdf", size: 3, sha256: "a".repeat(64) }];
-    writeFileSync(join(folder, STORAGE_INDEX), JSON.stringify({ version: 1, files }));
+    // An index is the installer's, mode 0600: a file of that name an archive brought, 0644, is none.
+    writeFileSync(join(folder, STORAGE_INDEX), JSON.stringify({ version: 1, files }), { mode: 0o644 });
+    expect((await plan()).storage).toEqual([]);
+    rmSync(join(folder, STORAGE_INDEX));
+    writeFileSync(join(folder, STORAGE_INDEX), JSON.stringify({ version: 1, files }), { mode: 0o600 });
     expect((await plan()).storage).toEqual(files);
     expect("storage" in (await plan(JSON.stringify({ slug: "library", publicDir: "public" })))).toBe(false);
     // An index that does not read, or stands behind a link, is no index: everything is sent again.
-    writeFileSync(join(folder, STORAGE_INDEX), JSON.stringify({ version: 1, files: [{ path: "../x", size: 1, sha256: "a".repeat(64) }] }));
+    writeFileSync(join(folder, STORAGE_INDEX), JSON.stringify({ version: 1, files: [{ path: "../x", size: 1, sha256: "a".repeat(64) }] }), { mode: 0o600 });
     expect((await plan()).storage).toEqual([]);
     rmSync(folder, { recursive: true });
     const elsewhere = join(s.root, "elsewhere");
     mkdirSync(elsewhere);
-    writeFileSync(join(elsewhere, STORAGE_INDEX), JSON.stringify({ version: 1, files }));
+    writeFileSync(join(elsewhere, STORAGE_INDEX), JSON.stringify({ version: 1, files }), { mode: 0o600 });
     symlinkSync(elsewhere, folder);
     expect((await plan()).storage).toEqual([]);
   });

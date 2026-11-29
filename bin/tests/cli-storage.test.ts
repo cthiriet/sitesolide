@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isStorageName, validate, type Manifest } from "../cli/manifest";
 import { planStorage, projectEntries, readRemoteProject, scanStorage, type RemoteProject } from "../cli/remote";
-import { checkFiles, isStoragePath, listingText, MAX_STORAGE_FILES, parseListing, roundListing, STORAGE_INDEX, storageDiff, storageRounds, type StoredFile } from "../cli/storage";
+import { checkFiles, isStoragePath, listingText, MAX_STORAGE_FILES, parseListing, STORAGE_INDEX, storageDiff, storageRounds, type StoredFile } from "../cli/storage";
 
 const toClean: string[] = [];
 afterEach(() => {
@@ -88,15 +88,6 @@ describe("what a deployment sends", () => {
     const many = storageRounds([file("a", 1), file("b", 1), file("c", 1)], 1_000_000, 2);
     expect("rounds" in many && many.rounds.map((round) => round.length)).toEqual([2, 1]);
   });
-
-  test("a round that is not the last keeps what the machine holds, but what a batch lays a folder or a file over", () => {
-    const remote = [stored("kept"), stored("changed", "old"), stored("was-file"), stored("was-folder/x")];
-    const sent = [stored("changed", "new"), stored("was-file/inside"), stored("was-folder")];
-    const listing = roundListing(remote, sent);
-    expect(listing.map((file) => file.path).sort()).toEqual(["changed", "kept", "was-file/inside", "was-folder"]);
-    expect(listing.find((file) => file.path === "changed")).toEqual(stored("changed", "new"));
-    expect("files" in checkFiles(listing)).toBe(true);
-  });
 });
 
 describe("the folder on the workstation", () => {
@@ -142,14 +133,15 @@ describe("the folder on the workstation", () => {
     expect(planStorage({ ...read, manifest }, [], 1_000_000)).toBeNull();
   });
 
-  test("the last round's listing is the folder itself, the ones before it what the machine holds so far", () => {
-    const { project: read } = project();
-    const remote = [stored("old.pdf")];
+  test("a round's listing is what the machine keeps with the batches so far: the last one is the folder itself", () => {
+    const { folder, project: read } = project();
+    writeFileSync(join(folder, "public", "files", "kept.pdf"), "kept");
+    const remote = [stored("old.pdf"), stored("kept.pdf", "kept"), stored("a.pdf", "an earlier version")];
     const planned = planStorage(read, remote, 2_060);
     if (planned === null || "error" in planned) throw new Error("expected a plan");
-    expect(planned.rounds).toHaveLength(2);
-    expect(planned.rounds[0]!.listing.map((file) => file.path).sort()).toEqual(["a.pdf", "old.pdf"]);
-    expect(planned.rounds[1]!.listing.map((file) => file.path)).toEqual(["a.pdf", "deep/b.pdf"]);
-    expect(planned).toMatchObject({ files: 2, kept: 0, removed: 1 });
+    expect(planned.rounds.map((round) => round.send.map((file) => file.path))).toEqual([["a.pdf"], ["deep/b.pdf"]]);
+    expect(planned.rounds[0]!.listing.map((file) => file.path).sort()).toEqual(["a.pdf", "kept.pdf"]);
+    expect(planned.rounds[1]!.listing.map((file) => file.path).sort()).toEqual(["a.pdf", "deep/b.pdf", "kept.pdf"]);
+    expect(planned).toMatchObject({ files: 3, kept: 1, removed: 1 });
   });
 });

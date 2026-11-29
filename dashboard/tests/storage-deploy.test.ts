@@ -178,7 +178,7 @@ describe("sitesolide deploy with a storage folder, against the installer", () =>
     expect(first.failure).toBeNull();
     expect(first.code).toBe(0);
     expect(first.result!.storage).toEqual({ folder: "files", files: 3, bytes: 300_000 + 15 + 14, sent: 3, kept: 0, removed: 0, deployments: 1 });
-    expect(new Uint8Array(readFileSync(served(target.bench, "files", "letter.pdf")))).toEqual(big);
+    expect(readFileSync(served(target.bench, "files", "letter.pdf")).equals(big)).toBe(true);
     expect(readFileSync(served(target.bench, "files", "site", "index.html"), "utf8")).toBe("an offline copy");
     expect(index(target.bench).map((file) => file.path)).toEqual(["letter.pdf", "site/app.js", "site/index.html"]);
     const inode = lstatSync(served(target.bench, "files", "letter.pdf")).ino;
@@ -222,7 +222,7 @@ describe("sitesolide deploy with a storage folder, against the installer", () =>
     expect(target.uploads).toHaveLength(3);
     for (const size of target.uploads) expect(size).toBeLessThan(LIMITS.bundleBytes);
     expect(run.lines.some((line) => line.includes("sent in 3 deployments"))).toBe(true);
-    for (let i = 0; i < 5; i++) expect(new Uint8Array(readFileSync(served(target.bench, "files", `part-${i}.bin`)))).toEqual(files[`part-${i}.bin`]!);
+    for (let i = 0; i < 5; i++) expect(readFileSync(served(target.bench, "files", `part-${i}.bin`)).equals(files[`part-${i}.bin`]!)).toBe(true);
     expect(index(target.bench)).toHaveLength(5);
 
     // Nothing more to send afterwards.

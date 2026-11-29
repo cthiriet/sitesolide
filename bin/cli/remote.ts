@@ -87,7 +87,7 @@ import {
 import { eventFor, formatEvent, runsOf, type OutputEvent } from "./output";
 import { sourceRefusal } from "./source";
 import { workstationSecretsPath } from "./store";
-import { listingText, MAX_STORAGE_BYTES, MAX_STORAGE_FILES, roundListing, STORAGE_INDEX, STORAGE_LISTING, storageDiff, storageRounds, type StoredFile } from "./storage";
+import { listingText, MAX_STORAGE_BYTES, MAX_STORAGE_FILES, STORAGE_INDEX, STORAGE_LISTING, storageDiff, storageRounds, type StoredFile } from "./storage";
 import type { MissingIo, StoreTransport } from "./store-cli";
 import type { StoreMissing } from "./store-protocol";
 
@@ -552,10 +552,12 @@ export function planStorage(project: RemoteProject, remote: readonly StoredFile[
       details: ["an archive is 100 MiB at most, compressed: split the file, or host it elsewhere"],
     };
   }
+  // A round's listing: what the machine keeps, and every batch up to this
+  // one. The last is the folder itself.
   const sent: StoredFile[] = [];
-  const rounds = batches.rounds.map((batch, index) => {
+  const rounds = batches.rounds.map((batch) => {
     sent.push(...batch);
-    return { send: batch, listing: index === batches.rounds.length - 1 ? files : roundListing(remote, sent) };
+    return { send: batch, listing: [...kept, ...sent] };
   });
   return { name, files: files.length, bytes, send, kept: kept.length, removed: removed.length, rounds };
 }

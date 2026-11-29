@@ -112,6 +112,27 @@ describe("a storage folder, from one deployment to the next", () => {
     expect(readdirSync(served(bench, "files"))).toEqual([STORAGE_INDEX]);
   });
 
+  test("a publicDir that is its storage folder alone redeploys with nothing to send; one with nothing at all is refused", async () => {
+    const bench = createBench();
+    const files = [stored("index.html", "<h1>stored</h1>")];
+    expect((await deploy(bench, [file("public/files/index.html", "<h1>stored</h1>"), listing(files)])).ok).toBe(true);
+    const inode = lstatSync(served(bench, "files", "index.html")).ino;
+    expect((await deploy(bench, [listing(files)])).ok).toBe(true);
+    expect(lstatSync(served(bench, "files", "index.html")).ino).toBe(inode);
+    const empty = await deploy(bench, [listing([])]);
+    expect(empty).toMatchObject({ ok: false, code: "public-empty" });
+    expect(index(bench)).toEqual(files);
+  });
+
+  test("a file of the index's name that an archive brought earlier, without storage, is no index", async () => {
+    const bench = createBench();
+    const forged = listingText([stored("a.pdf", A)]);
+    expect((await deploy(bench, [PAGE, file("public/files/a.pdf", A), file(`public/files/${STORAGE_INDEX}`, forged)], { slug: "library", publicDir: "public" })).ok).toBe(true);
+    const outcome = await deploy(bench, [PAGE, listing([stored("a.pdf", A)])]);
+    expect(outcome).toMatchObject({ ok: false, code: "storage-refused" });
+    expect(outcome.ok ? "" : outcome.message).toContain("neither in the archive nor on the machine (a.pdf)");
+  });
+
   test("a manifest that stops declaring storage serves public/ as it is sent, the index gone with the folder", async () => {
     const bench = createBench();
     expect((await deploy(bench, [PAGE, file("public/files/a.pdf", A), listing([stored("a.pdf", A)])])).ok).toBe(true);
@@ -150,6 +171,9 @@ describe("what the machine refuses, nothing served changed", () => {
   test("a file whose content is not the one the listing gives", async () => {
     const bench = await withFirst();
     expect(await refused(bench, [file("public/index.html", "new"), file("public/files/c.pdf", "tampered"), listing([stored("a.pdf", A), stored("c.pdf", "announced")])])).toContain("files/c.pdf arrived with another content");
+    // The same size, another content; and a longer file than announced, never read past what the listing gives.
+    expect(await refused(bench, [file("public/index.html", "new"), file("public/files/c.pdf", "tampered!"), listing([stored("a.pdf", A), stored("c.pdf", "announced")])])).toContain("files/c.pdf arrived with another content");
+    expect(await refused(bench, [file("public/index.html", "new"), file("public/files/c.pdf", "announced and more"), listing([stored("a.pdf", A), stored("c.pdf", "announced")])])).toContain("files/c.pdf arrived with another content");
     untouched(bench);
   });
 
@@ -194,6 +218,7 @@ describe("what the machine refuses, nothing served changed", () => {
     writeFileSync(secret, A);
     const folder = served(bench, "files");
     writeFileSync(join(folder, STORAGE_INDEX), listingText([stored("a.pdf", A), stored("link.pdf", A), stored("inside/a.pdf", A)]));
+    expect(lstatSync(join(folder, STORAGE_INDEX)).mode & 0o777).toBe(0o600);
     symlinkSync(secret, join(folder, "link.pdf"));
     mkdirSync(join(bench.sites, "elsewhere"));
     writeFileSync(join(bench.sites, "elsewhere", "a.pdf"), A);

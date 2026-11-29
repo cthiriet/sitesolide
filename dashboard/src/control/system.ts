@@ -18,7 +18,7 @@
  * holds.
  */
 import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { MAX_STORAGE_LISTING_BYTES, parseListing, STORAGE_INDEX, type StoredFile } from "../../borrowed/storage";
+import { MAX_STORAGE_LISTING_BYTES, parseListing, STORAGE_INDEX, STORAGE_INDEX_MODE, type StoredFile } from "../../borrowed/storage";
 import { join } from "node:path";
 import { readBounded, writeAtomically, type Command, type Examination } from "../secrets/system";
 import { DEPLOYMENT_ID_SHAPE, INSTALLER_TEMPLATE, LIFECYCLE_FOLDER, LIFECYCLE_TEMPLATE, lifecycleResultName, RENAME_TEMPLATE, RENAMES_FOLDER, renameResultName } from "./protocol";
@@ -242,7 +242,8 @@ export function createControlSystem(config: ControlSystemConfig): ControlSystem 
           if (!lstatSync(path).isDirectory()) return [];
         }
         const examination = readBounded(join(path, STORAGE_INDEX), MAX_STORAGE_LISTING_BYTES);
-        if (examination.kind !== "present" || examination.bytes === null) return [];
+        // Mode 0600, as the installer lays it: a file of that name an archive brought is 0644.
+        if (examination.kind !== "present" || examination.bytes === null || (examination.info.mode & 0o777) !== STORAGE_INDEX_MODE) return [];
         const parsed = parseListing(decoder.decode(examination.bytes));
         return "error" in parsed ? [] : parsed.files;
       } catch {

@@ -24,7 +24,10 @@
  *     describes files that are not there.
  *
  * A folder bigger than one archive goes up in several deployments, each one
- * carrying a batch: see `storageRounds`.
+ * carrying a batch: see `storageRounds`. The listing of a round is what the
+ * machine keeps with the batches sent so far, always a part of the folder
+ * itself and so within its bounds; a file that changed is absent between the
+ * first round and the one that brings it.
  *
  * The index is the deployment account's alone, mode 0600: root reads it, and
  * Caddy answers 403 for it, so that a folder's files are not listed to
@@ -38,6 +41,8 @@
 export const STORAGE_LISTING = "storage.json";
 /** The index's name in the storage folder, written by the machine alone. */
 export const STORAGE_INDEX = ".sitesolide-storage.json";
+/** Its mode, which no file an archive brings has: what tells the machine's index from a file of that name. */
+export const STORAGE_INDEX_MODE = 0o600;
 
 /** What a storage folder may hold in all. */
 export const MAX_STORAGE_BYTES = 2 * 1024 * 1024 * 1024;
@@ -156,23 +161,4 @@ export function storageRounds(send: readonly StoredFile[], budget: number, maxFi
     used += cost;
   }
   return { rounds };
-}
-
-/**
- * The listing of a round that is not the last: what the machine holds, with
- * the batches sent so far laid over it. Nothing is removed before the last
- * round, whose listing is the folder itself.
- */
-export function roundListing(remote: readonly StoredFile[], sent: readonly StoredFile[]): StoredFile[] {
-  const paths = new Set(sent.map((file) => file.path));
-  const folders = new Set<string>();
-  const ancestors = (path: string): string[] => {
-    const parts = path.split("/");
-    return parts.slice(1).map((_, index) => parts.slice(0, index + 1).join("/"));
-  };
-  for (const path of paths) for (const folder of ancestors(path)) folders.add(folder);
-  // A file the machine holds where a batch now lays a folder, or under what
-  // a batch now lays as a file, goes at once: both cannot be listed.
-  const held = remote.filter((file) => !paths.has(file.path) && !folders.has(file.path) && !ancestors(file.path).some((folder) => paths.has(folder)));
-  return [...held, ...sent];
 }
