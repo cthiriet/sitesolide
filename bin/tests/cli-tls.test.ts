@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseZoneNames } from "../../api/src/zone";
 import { CLOUDFLARE } from "../cli/dns/cloudflare";
 import { HOLDER_NAME, LOCK_NAME, RUN_DIR } from "../cli/caddy-lock";
 import { SCRIPT_PATH } from "../cli/harden";
@@ -22,8 +21,6 @@ import {
   tlsZoneContent,
   tlsZoneRun,
   policyPending,
-  ZONE_NAMES_COMMAND,
-  ZONE_NAMES_FILE,
   type TlsZoneMode,
 } from "../cli/tls";
 
@@ -461,62 +458,6 @@ describe("caddyRestartScript", () => {
   });
 });
 
-describe("ZONE_NAMES_COMMAND", () => {
-  /** Folders of every kind /srv/sites may hold, the landing's named after the zone. */
-  function lay(sites: string): void {
-    for (const site of ["portal", "kanban", "dashboard", "test-zone.invalid", "Upper", "under_score", "-dash", "dash-", "a1", "x".repeat(64)]) mkdirSync(join(sites, site));
-    writeFileSync(join(sites, "file-not-a-folder"), "");
-    // A name holding a newline is skipped whole, never split into two labels,
-    // and a link is no site, whatever it points at.
-    mkdirSync(join(sites, "evil\nstolen"));
-    symlinkSync(join(sites, "kanban"), join(sites, "linked"));
-  }
-
-  test("with manual DNS, lists every folder that is one DNS label, sorted, in a file renamed into place", () => {
-    const m = machine();
-    lay(m.sites);
-    writeFileSync(join(m.etc, "tls-zone.caddy"), ON_DEMAND);
-    const r = shCommand(m, ZONE_NAMES_COMMAND);
-    expect(r.error).toBe("");
-    expect(r.code).toBe(0);
-    expect(r.output).toBe("zone-names: 4 site(s) under the zone\n");
-    const written = readFileSync(join(m.etc, "zone-names"), "utf8");
-    expect(written.split("\n").filter((line) => line !== "" && !line.startsWith("#"))).toEqual(["a1", "dashboard", "kanban", "portal"]);
-    expect([...parseZoneNames(written)]).toEqual(["a1", "dashboard", "kanban", "portal"]);
-    expect(m.calls()).toEqual([`chown root:root ${join(m.etc, ".zone-names.new")}`]);
-    expect(existsSync(join(m.etc, ".zone-names.new"))).toBe(false);
-    // Again, the same file: nothing else accumulates.
-    expect(shCommand(m, ZONE_NAMES_COMMAND).code).toBe(0);
-    expect(readFileSync(join(m.etc, "zone-names"), "utf8")).toBe(written);
-  });
-
-  test("with a provider's policy, or none, writes nothing and says so", () => {
-    for (const policy of [CLOUDFLARE_CONTENT, null]) {
-      const m = machine();
-      lay(m.sites);
-      if (policy !== null) writeFileSync(join(m.etc, "tls-zone.caddy"), policy);
-      const r = shCommand(m, ZONE_NAMES_COMMAND);
-      expect(r.code).toBe(0);
-      expect(r.output).toBe("zone-names: the zone is not certified on demand, nothing written\n");
-      expect(existsSync(join(m.etc, "zone-names"))).toBe(false);
-    }
-  });
-
-  test("an empty /srv/sites gives an empty list, not a failure", () => {
-    const m = machine();
-    writeFileSync(join(m.etc, "tls-zone.caddy"), ON_DEMAND);
-    const r = shCommand(m, ZONE_NAMES_COMMAND);
-    expect(r.code).toBe(0);
-    expect(r.output).toBe("zone-names: 0 site(s) under the zone\n");
-    expect(parseZoneNames(readFileSync(join(m.etc, "zone-names"), "utf8")).size).toBe(0);
-  });
-
-  test("travels as one line with no single quote inside, as an ssh argument", () => {
-    expect(ZONE_NAMES_COMMAND).not.toContain("\n");
-    expect(ZONE_NAMES_COMMAND.slice("sudo sh -c '".length, -1)).not.toContain("'");
-  });
-});
-
 describe("TLS_ZONE_STATE_COMMAND", () => {
   function state(policy: string | null, credentials: string | null): string {
     const m = machine();
@@ -526,8 +467,8 @@ describe("TLS_ZONE_STATE_COMMAND", () => {
   }
 
   test("tells the states apart, and only reads", () => {
-    expect(state(ON_DEMAND, null)).toBe(TLS_ZONE_STATES.onDemand);
     expect(state(CLOUDFLARE_CONTENT, "CLOUDFLARE_API_TOKEN=x\n")).toBe(TLS_ZONE_STATES.dns);
+    expect(state(tlsZoneContent(CLOUDFLARE_POLICY, true), "CLOUDFLARE_API_TOKEN=x\n")).toBe(TLS_ZONE_STATES.dns);
     // No file is no policy, whatever token the machine holds: setup lays it.
     expect(state(null, "CLOUDFLARE_API_TOKEN=a-token\n")).toBe(TLS_ZONE_STATES.none);
     expect(state(null, "")).toBe(TLS_ZONE_STATES.none);
@@ -544,8 +485,11 @@ describe("a policy file that is there but holds no policy", () => {
     ["empty", ""],
     ["its header alone", header],
     ["cut short before its closing brace", CLOUDFLARE_CONTENT.slice(0, CLOUDFLARE_CONTENT.lastIndexOf("}"))],
-    ["a tls block with neither dns nor on_demand", `${header}tls {\n\tkey_type p384\n}\n`],
+    ["a tls block with no dns line", `${header}tls {\n\tkey_type p384\n}\n`],
     ["on_demand outside any tls block", "on_demand\n"],
+    // What a machine set up with manual DNS still holds: nothing is deposited on it.
+    ["the on_demand policy of manual DNS, removed", ON_DEMAND],
+    ["that policy on a test installation", ON_DEMAND.replace("\ton_demand\n", "\ton_demand\n\tca https://acme-staging-v02.api.letsencrypt.org/directory\n")],
   ];
   for (const [what, content] of broken) {
     test(`${what}: unrecognised, by the machine's reading and by recognisedPolicy`, () => {
@@ -559,7 +503,6 @@ describe("a policy file that is there but holds no policy", () => {
 
   test("every policy tlsZoneContent writes is recognised, as what it is, and a provider's since removed, which a machine set up with one still carries", () => {
     expect(recognisedPolicy(CLOUDFLARE_CONTENT)).toBe("dns");
-    expect(recognisedPolicy(ON_DEMAND)).toBe("on-demand");
     const azure = tlsZoneContent({ kind: "dns", title: "Azure DNS", directive: ["dns azure {", "tenant_id {env.AZURE_TENANT_ID}", "}"] });
     expect(recognisedPolicy(azure)).toBe("dns");
     const m = machine();
@@ -572,14 +515,12 @@ describe("what the scripts evaluate", () => {
   test("gives back every value to the byte", () => {
     const dir = folder("tls-shell-");
     writeFileSync(join(dir, "assignments"), shellAssignments());
-    const run = Bun.spawnSync(["bash", "-c", `eval "$(cat ${join(dir, "assignments")})"; printf '%s' "$TLS_ZONE_STATE_COMMAND"; printf '\\0%s' "$ZONE_NAMES_COMMAND" "$TLS_ZONE_FILE"`], { stdout: "pipe" });
-    expect(run.stdout.toString().split("\0")).toEqual([TLS_ZONE_STATE_COMMAND, ZONE_NAMES_COMMAND, TLS_ZONE_FILE]);
+    const run = Bun.spawnSync(["bash", "-c", `eval "$(cat ${join(dir, "assignments")})"; printf '%s' "$TLS_ZONE_STATE_COMMAND"; printf '\\0%s' "$TLS_ZONE_FILE" "$TLS_ZONE_DNS" "$TLS_ZONE_UNRECOGNISED" "$TLS_ZONE_NONE" "$FIRST_CERTIFICATE_S"`], { stdout: "pipe" });
+    expect(run.stdout.toString().split("\0")).toEqual([TLS_ZONE_STATE_COMMAND, TLS_ZONE_FILE, TLS_ZONE_STATES.dns, TLS_ZONE_STATES.unrecognised, TLS_ZONE_STATES.none, "90"]);
   });
 
-  test("bin/deploy-caddy.sh and bin/generate-domains.sh read them from the module, and the module runs", () => {
-    for (const name of ["deploy-caddy.sh", "generate-domains.sh"]) {
-      expect(readFileSync(join(REPO_ROOT, "bin", name), "utf8")).toContain('eval "$(bun "$REPO_ROOT/bin/cli/tls.ts")"');
-    }
+  test("bin/deploy-caddy.sh reads them from the module, and the module runs", () => {
+    expect(readFileSync(join(REPO_ROOT, "bin", "deploy-caddy.sh"), "utf8")).toContain('eval "$(bun "$REPO_ROOT/bin/cli/tls.ts")"');
     const run = Bun.spawnSync(["bun", join(REPO_ROOT, "bin", "cli", "tls.ts")], { stdout: "pipe", stderr: "pipe" });
     expect(run.exitCode).toBe(0);
     expect(run.stdout.toString()).toBe(`${shellAssignments()}\n`);

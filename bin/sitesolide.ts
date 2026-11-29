@@ -236,7 +236,6 @@ import {
   type RefreshOptions,
 } from "./cli/refresh";
 import { PROJECT_PORTS_FILE, projectPortPairs, projectPortsFile, reachesOwnPorts, type ProjectAccount } from "./cli/loopback";
-import { FIRST_CERTIFICATE_MS, readZoneNamesAnswer, ZONE_NAMES_COMMAND, ZONE_NAMES_FILE } from "./cli/tls";
 import { shellQuote } from "./cli/harden";
 import { askAddress, WARM_UP_MS } from "./cli/verify";
 import { realClock } from "./cli/credentials";
@@ -1219,11 +1218,7 @@ async function deploy(rawProject: Project, config: Config, executor: Executor, r
   // The end of the Caddy step. The release is also guaranteed by the `exit`
   // event on every failure path, `die` unwinding no finally.
   releaseCaddyLock();
-  // The component's folder exists: with manual DNS, the ask endpoint must
-  // find it before the verification's handshake obtains its first
-  // certificate, which is then given the time an issuance takes.
-  const onDemand = await refreshZoneNames(config, executor);
-  await verify(manifest, config, executor, note, onDemand === true ? FIRST_CERTIFICATE_MS : 0);
+  await verify(manifest, config, executor, note);
   if (stability !== null) await checkStability(stability, config, executor);
   if (executor.simulated) say("-> dry run, nothing was installed");
 }
@@ -1559,35 +1554,6 @@ async function depositText(
 }
 
 /**
- * With manual DNS, the ask endpoint allows the zone's sites from
- * /etc/caddy/zone-names, which only its writers keep up: a site deployed
- * without it is refused its first certificate, and a site removed without it
- * stays certifiable (api/src/zone-names.ts). Written again from /srv/sites,
- * as root; on a zone with a DNS provider the command writes nothing, and this
- * says nothing either. Whether the zone is certified on demand; null in a dry
- * run, or when the answer is not one the command gives, which is said and
- * stops nothing: the verification that follows tells whether the site
- * answers.
- */
-async function refreshZoneNames(config: Config, executor: Executor): Promise<boolean | null> {
-  if (executor.simulated) {
-    say(`   [dry-run] ${ZONE_NAMES_FILE}, the zone's sites for the ask endpoint, written again if the zone is certified on demand`);
-    return null;
-  }
-  const execution = await executor.execute(config, ZONE_NAMES_COMMAND);
-  const answer = execution.code === 0 ? readZoneNamesAnswer(execution.output) : null;
-  if (answer === null) {
-    warn(`${ZONE_NAMES_FILE} could not be written again`, [
-      execution.error.trim().split("\n").at(-1) || execution.output.trim().split("\n").at(-1) || `exit code ${execution.code}`,
-      "with manual DNS, the ask endpoint allows only the sites it lists: a site missing there gets no certificate",
-    ]);
-    return null;
-  }
-  if (answer.onDemand) say(`   ${ZONE_NAMES_FILE}: ${answer.sites} site(s) under the zone, which the ask endpoint allows`);
-  return answer.onDemand;
-}
-
-/**
  * 200 and 401 only: the 401 is the intended behaviour of a locked preview, and
  * taking it for an error would make a perfectly healthy deployment fail.
  *
@@ -1597,8 +1563,8 @@ async function refreshZoneNames(config: Config, executor: Executor): Promise<boo
  * answers only its routes, so it says so plainly, with what to do, as
  * docs/manifest.md does under `start`.
  *
- * When to ask again rather than judge, a first certificate or an app still
- * starting, is askAddress's, in cli/verify.ts.
+ * When to ask again rather than judge, an app still starting, is
+ * askAddress's, in cli/verify.ts.
  *
  * What it learns, the address and its answer, goes to `record`: the run's
  * result for deploy, the project's own entry for refresh, which checks
@@ -1609,7 +1575,6 @@ async function verify(
   config: Config,
   executor: Executor,
   record: (fields: Record<string, unknown>) => void = note,
-  patienceMs = 0,
 ): Promise<void> {
   const address = `https://${manifest.slug}.${config.zone}/`;
   // `headless`: the address answers a line saying the project serves no
@@ -1632,16 +1597,10 @@ async function verify(
       });
       return { status: response.status, door: response.headers.get("x-portal") };
     },
-    patienceMs,
     realClock,
     say,
   );
-  if ("error" in asked) {
-    die(
-      `${address} unreachable: ${asked.error.message}`,
-      patienceMs > 0 ? [`still no answer after ${patienceMs / 1000} s: is ${ZONE_NAMES_FILE} listing ${manifest.slug}, and do the zone's records point at the machine?`] : [],
-    );
-  }
+  if ("error" in asked) die(`${address} unreachable: ${asked.error.message}`);
   const { status: code, door } = asked;
   say(`   ${address} ${code}`);
   record({ status: code });
@@ -2891,11 +2850,6 @@ async function remove(
       env: envUnderLock(config),
     });
   }
-
-  // Its folder gone, its label drops out of the zone's sites: with manual
-  // DNS, the ask endpoint would otherwise go on allowing a certificate for a
-  // name that serves nothing.
-  await refreshZoneNames(config, executor);
 
   // Its manifest gone with its folder, the project drops out of the set: its
   // ports go back to being Caddy's alone, before another project takes them.

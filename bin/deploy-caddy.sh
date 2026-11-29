@@ -22,8 +22,6 @@
 # WHAT IS NEVER LAID HERE: /etc/caddy/tls-zone.caddy, the zone's TLS policy,
 # which the Caddyfile imports by name and `sitesolide setup` lays from the DNS
 # it was given (bin/cli/tls.ts). A machine without it stops before any write.
-# With manual DNS, /etc/caddy/zone-names, the zone's sites the ask endpoint
-# allows, is written again from /srv/sites before each deposit.
 #
 # WHAT STOPS THE SCRIPT BEFORE ANY WRITE: a block given whose door contradicts
 # the manifest the VM carries for its site. The portal of a deployed site is set
@@ -284,9 +282,7 @@ fi
 # that stops too. An answer that is none of these, a connection that failed,
 # stops here as well, before the slightest write.
 TLS_ZONE_STATE="$(ssh "$SITESOLIDE_SERVER" "$TLS_ZONE_STATE_COMMAND" || true)"
-ZONE_ON_DEMAND=""
 case "$TLS_ZONE_STATE" in
-  "$TLS_ZONE_ON_DEMAND") ZONE_ON_DEMAND="yes" ;;
   "$TLS_ZONE_DNS") ;;
   "$TLS_ZONE_UNRECOGNISED")
     cat >&2 <<EOF
@@ -294,6 +290,8 @@ case "$TLS_ZONE_STATE" in
    cut short, or edited. Caddy would validate it all the same and put the zone
    under its default issuers, where the wildcard cannot renew.
    sitesolide setup lays it again from the DNS it is given. Nothing was changed.
+   A machine set up with manual DNS, removed, holds its on_demand policy there:
+   this release deposits nothing on it, see docs/upgrading.md.
 EOF
     exit 1
     ;;
@@ -480,16 +478,6 @@ ssh "$SITESOLIDE_SERVER" "sudo mkdir -p $BACKUP/sites \
 # verification further down has to give the authority time to issue them.
 FIRST_INSTALL=""
 ssh "$SITESOLIDE_SERVER" "sudo grep -q SITESOLIDE_ZONE $BACKUP/Caddyfile" || FIRST_INSTALL=1
-
-# With manual DNS, the ask endpoint allows the zone's sites from a list it
-# reads in /etc/caddy, its unit hiding /srv/sites: written again here, before
-# anything is deposited, so that a site whose block arrives now gets its
-# certificate at the verification's first handshake. A failure stops the run
-# with nothing deposited. See bin/cli/tls.ts.
-if [ -n "$ZONE_ON_DEMAND" ]; then
-  echo "-> the zone's sites, for the ask endpoint"
-  ssh "$SITESOLIDE_SERVER" "$ZONE_NAMES_COMMAND" | sed 's/^/   /'
-fi
 
 echo "-> deposit"
 WORK="$(ssh "$SITESOLIDE_SERVER" 'mktemp -d /tmp/caddy.XXXXXXXX')"
@@ -683,21 +671,18 @@ probe() {
   fi
 }
 
-# With manual DNS, a site whose block this run deposits may have no
-# certificate yet: the probe's handshake is the one that obtains it, through
-# HTTP-01 or TLS-ALPN-01, and the authority may take longer than a probe
-# waits. Those addresses are probed last, and a 000 there is waited for
-# FIRST_CERTIFICATE_S, from bin/cli/tls.ts, but only while every other address
-# has answered: a configuration that broke the sites already served is
-# restored without waiting for anything.
+# A name certified on demand may have no certificate yet: the probe's
+# handshake is the one that obtains it, through HTTP-01 or TLS-ALPN-01, and
+# the authority may take longer than a probe waits. Those addresses are probed
+# last, and a 000 there is waited for FIRST_CERTIFICATE_S, from
+# bin/cli/tls.ts, but only while every other address has answered: a
+# configuration that broke the sites already served is restored without
+# waiting for anything.
 FRESH=" "
-if [ -n "$ZONE_ON_DEMAND" ]; then
-  for block in ${BLOCKS[@]+"${BLOCKS[@]}"}; do FRESH="${FRESH}https://$(basename "$block" .caddy).$SITESOLIDE_ZONE/ "; done
-fi
 # The bare domain's certificate moved from the zone's policy to on demand with
 # 0.14: deposited over a Caddyfile from before, this one may leave the first
-# handshake after the reload to obtain it, as for a fresh site's name. Its www
-# too, which an app's block certifies on demand. Waited for the same way.
+# handshake after the reload to obtain it. Its www too, which an app's block
+# certifies on demand. Waited for the same way.
 if [ -n "$CADDYFILE_TO_DEPOSIT" ]; then
   FRESH="${FRESH}https://$SITESOLIDE_ZONE/ https://www.$SITESOLIDE_ZONE/ "
 fi

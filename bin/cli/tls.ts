@@ -20,29 +20,13 @@
  * evaluated by it, the way bin/config.sh evaluates bin/cli/settings.ts, so
  * that what it recognises is this module's.
  */
-import {
-  FIRST_CERTIFICATE_MS,
-  NOT_ON_DEMAND,
-  ON_DEMAND_GREP,
-  readZoneNamesAnswer,
-  TLS_ZONE_PATH,
-  ZONE_NAMES_COMMAND,
-  ZONE_NAMES_PATH,
-} from "../../api/src/zone-names";
+import { FIRST_CERTIFICATE_MS, TLS_ZONE_PATH } from "../../api/src/zone-names";
 import { MARKERS, releaseHeldScript, takeScript } from "./caddy-lock";
 import { machineCheck, runScript, shellQuote } from "./harden";
 
-/**
- * The rules of the zone's sites live with the shared service that decides
- * with them, api/src/zone-names.ts, which the dashboard borrows and the
- * monitor bundles: one writing of them, read from here too.
- */
-export { FIRST_CERTIFICATE_MS, NOT_ON_DEMAND, ON_DEMAND_GREP, readZoneNamesAnswer, ZONE_NAMES_COMMAND };
+export { FIRST_CERTIFICATE_MS };
 
 export const TLS_ZONE_FILE = TLS_ZONE_PATH;
-
-/** The labels of the sites deployed under the zone, for the ask endpoint. */
-export const ZONE_NAMES_FILE = ZONE_NAMES_PATH;
 
 /** Where the DNS credentials live on the machine, whatever the provider: see bin/cli/dns/dns.ts. */
 export const DNS_CREDENTIALS_FILE = "/etc/caddy/cloudflare.env";
@@ -174,15 +158,15 @@ export function tlsZoneContent(mode: TlsZoneMode, staging = false): string {
 
 /** What TLS_ZONE_STATE_COMMAND answers, one line. */
 export const TLS_ZONE_STATES = {
-  /** The file is there, and certifies on demand: the zone's sites are listed with each deposit. */
-  onDemand: "tls-zone: on-demand",
   /** The file is there, a provider's. */
   dns: "tls-zone: dns",
   /**
    * The file is there and holds no policy this release recognises: empty, cut
    * short by a full disk, or edited. Caddy would validate it all the same and
    * put the zone under its default issuers, where the wildcard cannot renew:
-   * nothing is written on such a machine until setup lays it again.
+   * nothing is written on such a machine until setup lays it again. So reads
+   * the `on_demand` policy of manual DNS, removed, which a machine set up
+   * with it still holds: nothing of this release is deposited there.
    */
   unrecognised: "tls-zone: unrecognised",
   /** No file: setup lays it. */
@@ -191,19 +175,17 @@ export const TLS_ZONE_STATES = {
 
 /**
  * A policy this release recognises, in grep's words: a `tls {` line, a line
- * that closes it, and either an `on_demand` line or a `dns <module>` one. What
- * tlsZoneContent writes always is; an empty file, one cut short, or one with
- * only its comments, never.
+ * that closes it, and a `dns <module>` one. What tlsZoneContent writes always
+ * is; an empty file, one cut short, or one with only its comments, never.
  */
 const TLS_OPEN_GREP = "^[[:space:]]*tls[[:space:]]*\\{[[:space:]]*$";
 const BLOCK_CLOSE_GREP = "^[[:space:]]*\\}[[:space:]]*$";
 const DNS_LINE_GREP = "^[[:space:]]*dns[[:space:]]+[a-z0-9_]+([[:space:]]|$)";
 
 /** The same recognition, for the tests and for whoever reads a file here. */
-export function recognisedPolicy(content: string): "on-demand" | "dns" | null {
+export function recognisedPolicy(content: string): "dns" | null {
   const lines = content.split("\n").map((line) => line.trim());
   if (!lines.some((line) => /^tls\s*\{$/.test(line)) || !lines.includes("}")) return null;
-  if (lines.includes("on_demand")) return "on-demand";
   return lines.some((line) => /^dns\s+[a-z0-9_]+(\s|$)/.test(line)) ? "dns" : null;
 }
 
@@ -211,22 +193,19 @@ export function recognisedPolicy(content: string): "on-demand" | "dns" | null {
 export const TLS_ZONE_STATE_COMMAND = [
   `if sudo test -f ${TLS_ZONE_FILE}; then`,
   `if ! sudo grep -Eq '${TLS_OPEN_GREP}' ${TLS_ZONE_FILE} || ! sudo grep -Eq '${BLOCK_CLOSE_GREP}' ${TLS_ZONE_FILE}; then echo '${TLS_ZONE_STATES.unrecognised}';`,
-  `elif sudo grep -Eq '${ON_DEMAND_GREP}' ${TLS_ZONE_FILE}; then echo '${TLS_ZONE_STATES.onDemand}';`,
   `elif sudo grep -Eq '${DNS_LINE_GREP}' ${TLS_ZONE_FILE}; then echo '${TLS_ZONE_STATES.dns}';`,
   `else echo '${TLS_ZONE_STATES.unrecognised}'; fi;`,
   `else echo '${TLS_ZONE_STATES.none}'; fi`,
 ].join(" ");
 
-/** The assignments bin/deploy-caddy.sh and bin/generate-domains.sh evaluate. */
+/** The assignments bin/deploy-caddy.sh evaluates. */
 export function shellAssignments(): string {
   const values: Record<string, string> = {
     TLS_ZONE_FILE,
     TLS_ZONE_STATE_COMMAND,
-    TLS_ZONE_ON_DEMAND: TLS_ZONE_STATES.onDemand,
     TLS_ZONE_DNS: TLS_ZONE_STATES.dns,
     TLS_ZONE_UNRECOGNISED: TLS_ZONE_STATES.unrecognised,
     TLS_ZONE_NONE: TLS_ZONE_STATES.none,
-    ZONE_NAMES_COMMAND,
     FIRST_CERTIFICATE_S: String(FIRST_CERTIFICATE_MS / 1000),
   };
   return Object.entries(values)

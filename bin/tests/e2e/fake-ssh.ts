@@ -96,8 +96,7 @@ import { loopbackRule } from "../../cli/loopback";
 import { ownerGeneralCommand, ownerReadCommand, ownerWriteCommand, type EntryView } from "../../cli/access";
 import { ownershipReleaseCommand } from "../../cli/removal";
 import { STORE_READY, STORE_REFUSED, storePaths, storePrepareCommand } from "../../cli/store";
-import { NOT_ON_DEMAND, TLS_ZONE_STATE_COMMAND, TLS_ZONE_STATES, ZONE_NAMES_COMMAND } from "../../cli/tls";
-import { ZONE_LABEL } from "../../../api/src/zone-names";
+import { TLS_ZONE_STATE_COMMAND, TLS_ZONE_STATES } from "../../cli/tls";
 import { MACHINE_MODE_COMMAND } from "../../cli/tailnet-only";
 
 export const TEST_HOST = "sample@host.invalid";
@@ -852,16 +851,6 @@ if (import.meta.main) {
         for (const [answerPattern, output] of pairs) {
           if (command.includes(answerPattern)) process.stdout.write(output);
         }
-      }
-      // The zone's sites written again for the ask endpoint: the line the
-      // machine's script ends on, by the policy the test lays, the sites
-      // counted in the tree. Nothing is written.
-      if (command === ZONE_NAMES_COMMAND) {
-        const laid = join(vm, SWITCHES.tlsZoneState);
-        const onDemand = existsSync(laid) && readFileSync(laid, "utf8").trim() === TLS_ZONE_STATES.onDemand;
-        const sites = join(vm, "srv", "sites");
-        const count = existsSync(sites) ? readdirSync(sites, { withFileTypes: true }).filter((entry) => entry.isDirectory() && ZONE_LABEL.test(entry.name)).length : 0;
-        process.stdout.write(`${onDemand ? `zone-names: ${count} site(s) under the zone` : NOT_ON_DEMAND}\n`);
       }
       const action = join(vm, SWITCHES.onFirstAccepted);
       if (existsSync(action)) {

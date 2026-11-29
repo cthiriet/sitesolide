@@ -3,13 +3,11 @@
  * `deploy` and `refresh` before the stability check: when to ask again, and
  * when to hand the answer over to be judged.
  *
- * Two waits, each bounded, each said once. `patienceMs`, with manual DNS
- * alone: a site that does not answer at all is asked again until then, its
- * first certificate being obtained by the handshake itself; without patience,
- * a site that does not answer fails at once, as it always did. WARM_UP_MS: a
- * 502, 503 or 504 is Caddy saying the app behind it does not answer yet,
- * which an app that warms up before it listens does for a few seconds after
- * its restart, healthy all along. Any other answer is judged at once.
+ * One wait, bounded, said once. WARM_UP_MS: a 502, 503 or 504 is Caddy
+ * saying the app behind it does not answer yet, which an app that warms up
+ * before it listens does for a few seconds after its restart, healthy all
+ * along. Any other answer is judged at once, and a site that does not answer
+ * at all fails at once: the zone's wildcard certificate is already there.
  */
 import type { Clock } from "./credentials";
 
@@ -37,21 +35,13 @@ export type Answer = { status: number; door: string | null };
  */
 export type Asked = (Answer & { warmedUp: boolean }) | { error: Error };
 
-export async function askAddress(ask: () => Promise<Answer>, patienceMs: number, clock: Clock, say: (line: string) => void): Promise<Asked> {
-  const deadline = clock.now() + patienceMs;
-  let certificateSaid = false;
+export async function askAddress(ask: () => Promise<Answer>, clock: Clock, say: (line: string) => void): Promise<Asked> {
   let warmUpDeadline: number | null = null;
   for (;;) {
     let answer: Answer;
     try {
       answer = await ask();
     } catch (err) {
-      if (clock.now() + VERIFY_RETRY_MS < deadline) {
-        if (!certificateSaid) say(`   no answer yet: the zone is certified on demand, and the site's first certificate is obtained by this handshake; asking again for up to ${patienceMs / 1000} s`);
-        certificateSaid = true;
-        await clock.sleep(VERIFY_RETRY_MS);
-        continue;
-      }
       return { error: err as Error };
     }
     if (!NOT_READY.has(answer.status)) return { ...answer, warmedUp: false };

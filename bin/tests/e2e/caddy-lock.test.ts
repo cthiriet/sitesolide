@@ -16,7 +16,6 @@ import { join } from "node:path";
 import { generateFragment } from "../../cli/fragment";
 import type { Manifest } from "../../cli/manifest";
 import { utcTime } from "../../cli/caddy-lock";
-import { ZONE_NAMES_COMMAND } from "../../cli/tls";
 import { CLI, REPO, run, TEST_EMAIL, TEST_ZONE, zoneFileOf } from "./run";
 import { createFakeVm, type FakeVm } from "./fake-vm";
 
@@ -332,9 +331,8 @@ describe("sitesolide deploy takes the lock before its first deposit", () => {
     expect(taken).toBeLessThan(reread);
     expect(reread).toBeLessThan(repo);
     expect(repo).toBeLessThan(release);
-    // Then only the zone's sites for the ask endpoint, which Caddy does not
-    // read and the lock does not cover, before the final check.
-    expect(logs.slice(release)).toEqual(["LOCK release deploy", `ACCEPTED ${ZONE_NAMES_COMMAND}`]);
+    // Then nothing more reaches the machine before the final check.
+    expect(logs.slice(release)).toEqual(["LOCK release deploy"]);
     expect(vm.lock()).toBeNull();
   });
 
