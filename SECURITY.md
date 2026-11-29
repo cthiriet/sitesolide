@@ -142,10 +142,17 @@ proving them:
 - **Root's passkey link is the owner's credential for fifteen minutes.**
   Whoever reads it from the terminal before it is used registers a passkey
   and signs in as the owner; root over SSH already holds the machine.
-- **A compromised dashboard, during the owner's unlock, can register a
-  passkey of its own**, as it can read every secret then. It shows on the
-  *Server* page and in the steward's journal; root removes it with
-  `sitesolide passkey remove`.
+- **A compromised dashboard turns any passkey prompt the owner answers into
+  an unlock.** What an authenticator signs names the challenge, the origin
+  and the relying party, not what the challenge was issued for: the steward
+  binds a challenge to sign-in or to unlock by its id, and the dashboard is
+  what asks for it and shows it to the browser. A dashboard taken over
+  therefore asks the steward for an unlock's challenge and presents it at
+  the owner's next sign-in: the exposure is every passkey ceremony the owner
+  completes on it, a plain sign-in included, not the unlock alone. With that
+  unlock it reads every secret and registers a passkey of its own. The
+  unlock and the passkey are in the steward's journal, the passkey on the
+  *Server* page; root removes it with `sitesolide passkey remove`.
 - **What sitesolide trusts**: Cloudflare and its DNS
   token, the cloud provider and its console, the bucket's provider for
   availability (not for confidentiality: restic encrypts on the machine).
