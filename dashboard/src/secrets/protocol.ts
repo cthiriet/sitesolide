@@ -12,7 +12,7 @@
  * A value travels in a body, never in a URL: a URL ends up in a log, a body
  * does not.
  */
-import type { StoreView } from "../../borrowed/store-protocol";
+import type { StoreMissing, StoreView } from "../../borrowed/store-protocol";
 
 /** The steward's Unix socket. The directory is 0750 root:site-dashboard. */
 export const DEFAULT_SOCKET = "/run/sitesolide-steward/secretaire.sock";
@@ -275,6 +275,7 @@ export type Failure = { error: ErrorCode; message: string; wait?: number };
 // --- The steward's routes, on its socket -------------------------------------
 //
 //   GET    /projects              -> ProjectsResponse
+//   GET    /projects/missing      -> MissingResponse, the names the stores lack, read without any unit
 //   GET    /log[?slug=<s>]   -> LogResponse, the last 50, of the site if named
 //          [&limit=<n>[&before=<ms>]] -> LogResponse with `paged`, a page of `n`, dated before `ms`
 //          the journal and the access log read as one history, by date (src/secrets/log.ts)
@@ -336,6 +337,8 @@ export type PasswordRequest = VariableRequest & PasswordProof & { newPassword: s
 export type PortalRequest = ProjectRequest & { active: boolean; confirmation: string };
 
 export type ProjectsResponse = { projects: ProjectView[] };
+/** The projects whose store lacks a declared name, and which: what `storeMissing` reads from each one's listing. */
+export type MissingResponse = { projects: { slug: string; missing: StoreMissing }[] };
 /**
  * `paged`: the answer to `limit`, which a steward that predates pages ignores,
  * answering its latest fifty without this flag. The reader tells the two apart

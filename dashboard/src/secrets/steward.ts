@@ -35,6 +35,7 @@ import type {
   StoreRevealResponse,
   StoreView,
 } from "../../borrowed/store-protocol";
+import { storeMissing } from "../../borrowed/store-protocol";
 import { fragmentIsProtected } from "../../borrowed/portal";
 import { createClientLimiter, isPasswordValid, isAcceptableSubmission } from "../auth";
 import { addressOf, codeAddress, unitOf } from "../state";
@@ -135,6 +136,7 @@ import type {
   LogResponse,
   PasswordResponse,
   PortalResponse,
+  MissingResponse,
   ProjectsResponse,
   RestartResponse,
   ValueResponse,
@@ -1011,6 +1013,33 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   async function listProjects(): Promise<Response> {
     const seen = await Promise.all([...(await sites()).values()].map((site) => projectView(site)));
     const body: ProjectsResponse = { projects: seen };
+    return Response.json(body);
+  }
+
+  /**
+   * What each store lacks of what its manifest declares, the names alone: the
+   * listing's `missing` and missing files, by the same functions, for the
+   * dashboard's snapshot, which asks at every poll of every open tab. Those
+   * names come from the manifest and the store's folder, so no unit is read
+   * and no `systemctl` runs, which the listing costs once per app for a
+   * state the snapshot does not show. Projects that lack nothing are left out.
+   */
+  async function listMissing(): Promise<Response> {
+    const projects: MissingResponse["projects"] = [];
+    for (const site of (await sites()).values()) {
+      const { manifest } = site;
+      if (manifest === null || manifest.slug !== site.folder || !hasStore(manifest)) continue;
+      try {
+        const store = storeState(await readStore(site.folder));
+        const view = storeView({ slug: site.folder, manifest, store, unitReadsStore: null, startedUs: null, may: storeMay(OWNER_STORE.kind), owner: false });
+        const missing = storeMissing(view);
+        if (missing.runtime.length + missing.files.length > 0) projects.push({ slug: site.folder, missing });
+      } catch (e) {
+        // As in the listing: a store that cannot be read does not bring the others down.
+        console.error(`projects: the store of ${site.folder} unreadable (${errorName(e)})`);
+      }
+    }
+    const body: MissingResponse = { projects };
     return Response.json(body);
   }
 
@@ -2651,6 +2680,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     ...(access?.dashboard ?? {}),
     ...(passkeys?.dashboard ?? {}),
     "/projects": { GET: listProjects },
+    "/projects/missing": { GET: listMissing },
     "/log": { GET: readLog },
     "/unlock": { POST: unlock },
     "/signin": { POST: signInWithPassword },

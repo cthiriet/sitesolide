@@ -99,6 +99,7 @@ import { lockHeldMessage } from "../src/gatekeeper/transaction";
 import { HASH_ONLY, PASSWORD_VARIABLE, MIN_PASSWORD, outsideHashRefusal } from "../src/secrets/scope";
 import { storeMay, storeView } from "../src/secrets/store";
 import { hasStore, secretsOf, type Manifest } from "../borrowed/manifest";
+import { missingByProject } from "../src/secrets/missing";
 import { PLATFORM_PORTS } from "../borrowed/services";
 import { INTERRUPTED_TRANSACTION_REASON } from "../src/secrets/portal";
 import { benchBackupRoutes } from "./bench-backups";
@@ -1219,6 +1220,8 @@ const steward =
           // The backups, their troubles and a simulated restore: scripts/bench-backups.ts.
           ...benchBackupRoutes({ start, folders: FOLDERS, isValidToken }),
           "/projects": { GET: () => Response.json({ projects: PROJECTS.map(projectView) }) },
+          // The names the stores lack, alone: what the state route asks at every poll.
+          "/projects/missing": { GET: () => Response.json({ projects: [...missingByProject(PROJECTS.map(projectView))].map(([slug, missing]) => ({ slug, missing })) }) },
           "/tokens/list": {
             GET: () => Response.json({ tokens: [...teamTokens].sort((a, b) => b.createdAt - a.createdAt) }),
           },

@@ -160,8 +160,14 @@ project's manifest declares and its store lacks, a runtime name with no value
 or a declared file absent or empty, comes instead from the steward's own
 listing, `GET /projects`, which the dashboard already reads with the session
 alone for the Secrets section and which carries names, never a value. The
-state route reads it beside the collector's reading, two seconds at most, and
-adds one discrepancy per site, "Secret not set" or "2 secrets not set"
+state route asks for those names alone, `GET /projects/missing`: every open
+tab polls it every thirty seconds, and the listing reads each app's unit, one
+`systemctl show` per app, for a state the snapshot does not show, where the
+names need the manifests and the stores' folders only, and no process. The
+answer is the listing's, cut down by the same functions, and opens nothing the
+listing did not; a steward that predates the route answers 404 and the listing
+is read as before. The state route reads it beside the collector's reading,
+two seconds at most, and adds one discrepancy per site, "Secret not set" or "2 secrets not set"
 (`withMissingSecrets` in [src/state.ts](src/state.ts), from
 [src/secrets/missing.ts](src/secrets/missing.ts)), by the rule and the
 severity of `bin/cli/store-protocol.ts`, which the page's Secrets and

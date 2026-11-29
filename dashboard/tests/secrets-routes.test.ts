@@ -90,6 +90,7 @@ function fakeSteward() {
 
   const defaults: Record<Method, Responder> = {
     readProjects: () => Response.json({ projects: PROJECTS }),
+    readMissing: () => Response.json({ projects: [] }),
     readLog: () =>
       Response.json({
         entries: [{ a: NOW, operation: "set", result: "ok", slug: "cms", file: "store", variable: "API_KEY", detail: null }],
@@ -123,6 +124,7 @@ function fakeSteward() {
 
   const steward: Steward = {
     readProjects: () => call("readProjects", null),
+    readMissing: () => call("readMissing", null),
     readLog: (slug) => call("readLog", slug),
     unlock: (requested) => call("unlock", requested),
     lock: (requested) => call("lock", requested),

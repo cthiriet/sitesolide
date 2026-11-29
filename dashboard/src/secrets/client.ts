@@ -30,6 +30,8 @@ import type {
 
 export type Steward = {
   readProjects: () => Promise<Response>;
+  /** The names the stores lack, alone: what the snapshot needs of the listing, at none of its cost. */
+  readMissing: () => Promise<Response>;
   /**
    * `slug` null: the log of every site. `page`: `limit` entries dated before
    * `before`, which a steward that predates pages ignores.
@@ -105,6 +107,7 @@ export function localSteward(socket: string, timeouts: Timeouts = DEFAULT_TIMEOU
 
   return {
     readProjects: () => call("GET", "/projects"),
+    readMissing: () => call("GET", "/projects/missing"),
     // The slug goes out encoded in the request: the steward judges it, the
     // relay only keeps it from changing the path.
     readLog: (slug, page) => {

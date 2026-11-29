@@ -30,6 +30,7 @@ import type {
   UnlockResponse,
   FileResponse,
   LogResponse,
+  MissingResponse,
   PasswordResponse,
   PortalResponse,
   ProjectsResponse,
@@ -37,6 +38,7 @@ import type {
   ValueResponse,
 } from "../src/secrets/protocol";
 import { UNLOCK_DURATION_MS } from "../src/secrets/protocol";
+import { missingByProject } from "../src/secrets/missing";
 import { fromJournal } from "../src/audit/normalize";
 import {
   MAX_BODY_BYTES,
@@ -3938,6 +3940,87 @@ describe("GET /projects carries each project's store", () => {
     expect(store("shop")).toMatchObject({ slug: "shop", exists: false, missing: ["API_KEY", "SESSION_KEY"] });
     expect(store("cms")).toMatchObject({ slug: "cms", exists: false, unitReadsStore: true, missing: ["SID", "TOKEN"] });
     for (const slug of ["showcase", "dashboard", "portal", "test-zone.invalid"]) expect([slug, store(slug)]).toEqual([slug, null]);
+  });
+});
+
+describe("GET /projects/missing: the names the stores lack, for the snapshot", () => {
+  /** A bench that says which units were read from the units' folder. */
+  async function counted(): Promise<{ bench: Bench; unitsRead: string[] }> {
+    const unitsRead: string[] = [];
+    const bench: Bench = await mount({
+      overrides: {
+        readUnit: async (unit) => {
+          unitsRead.push(unit);
+          return createSystem(bench.config).readUnit(unit);
+        },
+      },
+    });
+    return { bench, unitsRead };
+  }
+
+  const names = async (bench: Bench) => ((await (await bench.call("GET", "/projects/missing")).json()) as MissingResponse).projects;
+
+  test("what storeMissing reads from the listing, project for project, those that lack nothing left out", async () => {
+    const bench = await mount();
+    addStoreProject(bench);
+    // shop: one name set, one declared file empty; calendar: everything set.
+    const shop = storeOf(bench, "shop");
+    mkdirSync(shop.files, { recursive: true, mode: 0o700 });
+    writeFileSync(shop.env, "API_KEY=bench-fake-value\n", { mode: 0o600 });
+    writeFileSync(join(shop.files, "gcp.json"), "", { mode: 0o600 });
+    const calendar = storeOf(bench, "calendar");
+    mkdirSync(calendar.files, { recursive: true, mode: 0o700 });
+    writeFileSync(calendar.env, "API_KEY=bench-fake-value\n", { mode: 0o600 });
+
+    const listed = [...missingByProject(await projects(bench))].map(([slug, missing]) => ({ slug, missing }));
+    expect(await names(bench)).toEqual(listed);
+    expect(Object.fromEntries(listed.map((one) => [one.slug, one.missing]))).toEqual({
+      builder: { runtime: ["BUILDER"], files: [] },
+      cms: { runtime: ["SID", "TOKEN"], files: [] },
+      library: { runtime: ["KEY"], files: [] },
+      shop: { runtime: ["SESSION_KEY"], files: ["gcp.json"] },
+    });
+  });
+
+  test("starts no systemctl and reads no unit, poll after poll, where the listing reads every app's", async () => {
+    const { bench, unitsRead } = await counted();
+    addStoreProject(bench);
+    for (let poll = 0; poll < 3; poll++) {
+      expect((await bench.call("GET", "/projects/missing")).status).toBe(200);
+      bench.clock.t += 30_000;
+    }
+    expect(bench.systemctlCalls).toEqual([]);
+    expect(unitsRead).toEqual([]);
+
+    await bench.call("GET", "/projects");
+    expect(bench.systemctlCalls.filter((call) => call[0] === "show").length).toBe(8);
+    expect(unitsRead.length).toBeGreaterThan(0);
+  });
+
+  test("carries names alone: no value, no size, no date, no unit's state", async () => {
+    const bench = await mount();
+    addStoreProject(bench);
+    const shop = storeOf(bench, "shop");
+    mkdirSync(shop.files, { recursive: true, mode: 0o700 });
+    writeFileSync(shop.env, `API_KEY=${SECRET_TOKEN}\n`, { mode: 0o600 });
+    const answer = await bench.call("GET", "/projects/missing");
+    const text = await answer.clone().text();
+    expect(text).not.toContain(SECRET_TOKEN);
+    for (const project of ((await answer.json()) as MissingResponse).projects) {
+      expect(Object.keys(project)).toEqual(["slug", "missing"]);
+      expect(Object.keys(project.missing)).toEqual(["runtime", "files"]);
+    }
+  });
+
+  test("a store that cannot be read costs its own names, as in the listing", async () => {
+    const bench = await mount();
+    addStoreProject(bench);
+    // A link where the store's folder goes: refused, the others read.
+    mkdirSync(join(bench.secrets, "projects"), { recursive: true, mode: 0o700 });
+    symlinkSync(bench.sites, storeOf(bench, "shop").folder);
+    const listed = [...missingByProject(await projects(bench))].map(([slug, missing]) => ({ slug, missing }));
+    expect(await names(bench)).toEqual(listed);
+    expect(listed.map((one) => one.slug)).toContain("cms");
   });
 });
 
