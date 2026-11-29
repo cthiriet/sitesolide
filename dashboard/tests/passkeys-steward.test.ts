@@ -5,7 +5,7 @@ import { SoftAuthenticator } from "../../portal/tests/authenticator";
 import { readPasskeyProjection } from "../borrowed/passkeys";
 import { OWNER_USER_HANDLE } from "../borrowed/webauthn";
 import { LINK_DURATION_MS, type ChallengeResponse, type LinkResponse, type PasskeysResponse, type RegisterResponse } from "../src/passkeys/protocol";
-import { VERIFICATIONS_PER_CLIENT } from "../src/passkeys/steward";
+import { CHALLENGES_IN_FLIGHT, CHALLENGES_PER_CLIENT, VERIFICATIONS_PER_CLIENT } from "../src/passkeys/steward";
 import type { LogEntry, UnlockResponse } from "../src/secrets/protocol";
 import { DASHBOARD, json, mount, PASSWORD, ZONE, type Bench } from "./passkeys-bench";
 
@@ -216,6 +216,71 @@ describe("once the owner holds a passkey", () => {
     expect((await bench.call("POST", "/passkeys/signin", { challengeId: "x", credential: null, client: "198.51.100.9" })).status).toBe(429);
     const owner = await assertion(bench, key, "signin", DASHBOARD, undefined, "203.0.113.1");
     expect((await bench.call("POST", "/passkeys/signin", { ...owner.body, client: "203.0.113.1" })).status).toBe(200);
+  });
+
+  /** `clients` addresses, each asking for all the sign-in challenges one address gets in a minute. */
+  async function challengeFlood(bench: Bench, clients: number, block: number): Promise<void> {
+    for (let c = 0; c < clients; c += 1) {
+      for (let i = 0; i < CHALLENGES_PER_CLIENT; i += 1) {
+        await bench.call("POST", "/passkeys/challenge", { purpose: "signin", client: `198.51.${block}.${c}` });
+      }
+    }
+  }
+
+  test("a flood from many addresses, each within its own bound, keeps the owner out of neither sign-in nor unlock", async () => {
+    const { bench, key } = await withPasskey();
+    // Thirty addresses, 600 challenges and 300 verifications within the
+    // minute: what the ceilings for everyone together once stopped at.
+    await challengeFlood(bench, 30, 100);
+    for (let c = 0; c < 30; c += 1) {
+      for (let i = 0; i < VERIFICATIONS_PER_CLIENT; i += 1) {
+        await bench.call("POST", "/passkeys/signin", { challengeId: "x", credential: null, client: `198.51.100.${c}` });
+      }
+    }
+    expect((await bench.call("POST", "/passkeys/signin", { challengeId: "x", credential: null, client: "198.51.100.0" })).status).toBe(429);
+
+    const signIn = await assertion(bench, key, "signin", DASHBOARD, undefined, "203.0.113.1");
+    expect((await bench.call("POST", "/passkeys/signin", { ...signIn.body, client: "203.0.113.1" })).status).toBe(200);
+    const unlock = await assertion(bench, key, "unlock", DASHBOARD, undefined, "203.0.113.1");
+    expect((await bench.call("POST", "/unlock", unlock.body)).status).toBe(200);
+  });
+
+  test("a stranger behind the owner's own address spends neither the unlock's challenges nor a registration's", async () => {
+    const { bench, key } = await withPasskey();
+    const shared = "203.0.113.1";
+    for (let i = 0; i < CHALLENGES_PER_CLIENT; i += 1) {
+      await bench.call("POST", "/passkeys/challenge", { purpose: "signin", client: shared });
+    }
+    expect((await bench.call("POST", "/passkeys/challenge", { purpose: "signin", client: shared })).status).toBe(429);
+    // A registration asked for with no live unlock nor link is the stranger's too.
+    expect((await bench.call("POST", "/passkeys/challenge", { purpose: "register", client: shared, token: "made-up" })).status).toBe(429);
+    for (let i = 0; i < VERIFICATIONS_PER_CLIENT; i += 1) {
+      await bench.call("POST", "/passkeys/register", { challengeId: "x", credential: null, name: "Mine", client: shared, link: "made-up" });
+    }
+    expect((await bench.call("POST", "/passkeys/register", { challengeId: "x", credential: null, name: "Mine", client: shared, link: "made-up" })).status).toBe(429);
+
+    const unlock = await assertion(bench, key, "unlock", DASHBOARD, undefined, shared);
+    const token = await tokenOf(await bench.call("POST", "/unlock", unlock.body));
+    expect((await register(bench, await SoftAuthenticator.create(-7), "Phone", { token })).status).toBe(200);
+    const { link } = await json<LinkResponse>(await bench.owner("POST", "/passkeys/link", {}));
+    expect((await register(bench, await SoftAuthenticator.create(-7), "Tablet", { link })).status).toBe(200);
+  });
+
+  test("sign-in challenges past what the table holds evict neither an unlock's challenge nor a registration's", async () => {
+    const { bench, key, token } = await withPasskey();
+    const unlock = await assertion(bench, key, "unlock");
+    const phone = await SoftAuthenticator.create(-7);
+    const asked = await json<ChallengeResponse>(await bench.call("POST", "/passkeys/challenge", { purpose: "register", client: "203.0.113.1", token }));
+
+    // Two bursts a minute apart, both inside a challenge's two minutes.
+    const clients = Math.ceil(CHALLENGES_IN_FLIGHT / CHALLENGES_PER_CLIENT / 2) + 1;
+    await challengeFlood(bench, clients, 100);
+    bench.clock.t += 61_000;
+    await challengeFlood(bench, clients, 100);
+
+    const credential = await phone.register({ challenge: asked.publicKey.challenge as string, origin: DASHBOARD, rpId: ZONE });
+    expect((await bench.call("POST", "/passkeys/register", { challengeId: asked.challengeId, credential, name: "Phone", client: "203.0.113.1", token })).status).toBe(200);
+    expect((await bench.call("POST", "/unlock", unlock.body)).status).toBe(200);
   });
 
   test("a second passkey is registered from the unlocked dashboard, and either may then be removed but the last", async () => {

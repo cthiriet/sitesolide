@@ -36,9 +36,14 @@
  * the link is the recovery, and the last passkey is removed by root alone.
  *
  * **Bounded per client**: challenges and verifications per minute for each
- * address the dashboard read from Caddy, a far higher ceiling for everyone
- * together, and the failures journaled thirty a minute at most. A stranger's
- * flood never keeps the owner out.
+ * address the dashboard read from Caddy, and the failures journaled thirty a
+ * minute at most. No ceiling for everyone together: a few dozen addresses
+ * reached it, and the owner was refused with them. What the owner's session
+ * or root's link carries, an unlock and a registration, is counted apart
+ * from every address and keeps its challenges in a table of its own, so that
+ * a stranger's flood neither spends nor evicts them. A sign-in has no
+ * session to tell the owner by: its challenges share one table, large enough
+ * that evicting one inside its two minutes takes hundreds of addresses.
  */
 import { MAX_PASSKEYS } from "../../borrowed/passkeys";
 import {
@@ -115,11 +120,16 @@ export type PasskeySteward = {
 /** Per client and per minute. */
 export const CHALLENGES_PER_CLIENT = 20;
 export const VERIFICATIONS_PER_CLIENT = 10;
-/** Everyone together, per minute: the work bounded, out of one stranger's reach. */
-export const CHALLENGES_PER_MINUTE = 600;
-export const VERIFICATIONS_PER_MINUTE = 300;
-/** In flight at once: enough that a flood within the bounds above does not evict the owner's. */
-const CHALLENGES_IN_FLIGHT = 1_000;
+/**
+ * Sign-in challenges in flight at once, a few megabytes at most: 250
+ * addresses asking all they may for two minutes fit, and past it the oldest
+ * goes.
+ */
+export const CHALLENGES_IN_FLIGHT = 10_000;
+/** The owner's in flight at once, unlocks and registrations: one person's. */
+const OWNER_CHALLENGES_IN_FLIGHT = 100;
+/** What the owner's session or root's link carries is counted under this key, whatever address it came from. */
+const OWNER = "owner";
 /** Failures journaled per minute at most: the journal is not the flood's. */
 const FAILURES_PER_MINUTE = 30;
 
@@ -133,7 +143,8 @@ function error(code: Code, message: string, wait?: number): Response {
 /** What the owner reads for every refused ceremony: the reason goes to the journal. */
 const REFUSED = "This passkey can't be used here. Try again, or use a passkey registered on this server.";
 
-const clientOf = (body: Body): string => (typeof body.client === "string" && body.client.length > 0 && body.client.length <= 64 ? body.client : "unknown");
+/** The key an address is counted under: prefixed, so that none spells the owner's. */
+const clientOf = (body: Body): string => `client:${typeof body.client === "string" && body.client.length > 0 && body.client.length <= 64 ? body.client : "unknown"}`;
 
 export function createPasskeySteward(options: PasskeyStewardOptions): PasskeySteward {
   const { system } = options;
@@ -142,9 +153,11 @@ export function createPasskeySteward(options: PasskeyStewardOptions): PasskeySte
   const offered = rpId !== "" && origin !== "";
   const drawLink = options.drawLink ?? (() => b64url(crypto.getRandomValues(new Uint8Array(32))));
 
-  const challenges = new Challenges(CHALLENGES_IN_FLIGHT);
-  const challengeRate = new RateLimit(CHALLENGES_PER_CLIENT, CHALLENGES_PER_MINUTE);
-  const verifyRate = new RateLimit(VERIFICATIONS_PER_CLIENT, VERIFICATIONS_PER_MINUTE);
+  const signInChallenges = new Challenges(CHALLENGES_IN_FLIGHT);
+  const ownerChallenges = new Challenges(OWNER_CHALLENGES_IN_FLIGHT);
+  // No total: the limiter's ceiling for everybody refuses the owner with the flood.
+  const challengeRate = new RateLimit(CHALLENGES_PER_CLIENT, Infinity);
+  const verifyRate = new RateLimit(VERIFICATIONS_PER_CLIENT, Infinity);
   let link: { hash: string; expiresAt: number } | null = null;
   let failures = { minute: -1, count: 0 };
 
@@ -218,7 +231,7 @@ export function createPasskeySteward(options: PasskeyStewardOptions): PasskeySte
   /** The assertion verified against the registry, its counter kept, or why not. */
   async function verified(purpose: Purpose, body: Body): Promise<{ passkey: StoredPasskey } | { reason: string }> {
     const now = system.now();
-    const challenge = challenges.take(body.challengeId, purpose, now);
+    const challenge = (purpose === "signin" ? signInChallenges : ownerChallenges).take(body.challengeId, purpose, now);
     if (challenge === null) return { reason: "no such challenge, or expired" };
     const posted = readPostedAssertion(body.credential);
     if (posted === null) return { reason: "malformed assertion" };
@@ -259,24 +272,27 @@ export function createPasskeySteward(options: PasskeyStewardOptions): PasskeySte
     const body = await options.readBody(req, ["purpose", "client", "token", "link"]);
     if (body instanceof Response) return body;
     const now = system.now();
-    const wait = challengeRate.hit(clientOf(body), now);
+    // An unlock's challenge is asked for under the owner's session, which
+    // the dashboard checked; a registration's under the live unlock or
+    // root's link, checked here. Anything else is counted against its address.
+    const bound = body.purpose === "register" ? await registrationBound(body, now) : null;
+    const proven = body.purpose === "unlock" || typeof bound === "string";
+    const wait = challengeRate.hit(proven ? OWNER : clientOf(body), now);
     if (wait > 0) return tooMany(wait);
     const registry = await load();
     if (registry === "unreadable") return error("failure", "the passkey registry cannot be read: see the steward's log");
 
     if (body.purpose === "signin" || body.purpose === "unlock") {
       if (registry.credentials.length === 0) return error("not-found", "no passkey is registered yet");
-      const issued = challenges.issue(body.purpose, now);
+      const issued = (body.purpose === "signin" ? signInChallenges : ownerChallenges).issue(body.purpose, now);
       // A sign-in names no passkey: anybody may ask, and the authenticator
       // offers those it holds for the zone. An unlock is the owner's session.
       return Response.json({ challengeId: issued.id, publicKey: assertionOptions(issued.challenge, body.purpose === "unlock" ? registry.credentials : []) });
     }
-    if (body.purpose !== "register") return error("invalid", "purpose must be signin, unlock or register");
-
-    const bound = await registrationBound(body, now);
+    if (bound === null) return error("invalid", "purpose must be signin, unlock or register");
     if (bound instanceof Response) return bound;
     if (registry.credentials.length >= MAX_PASSKEYS) return error("out-of-scope", `${MAX_PASSKEYS} passkeys at most: remove one first`);
-    const issued = challenges.issue("register", now, bound);
+    const issued = ownerChallenges.issue("register", now, bound);
     return Response.json({
       challengeId: issued.id,
       publicKey: {
@@ -315,15 +331,17 @@ export function createPasskeySteward(options: PasskeyStewardOptions): PasskeySte
     const body = await options.readBody(req, ["challengeId", "credential", "name", "client", "token", "link"]);
     if (body instanceof Response) return body;
     const now = system.now();
-    const wait = verifyRate.hit(clientOf(body), now);
+    // As for its challenge: with neither the live unlock nor root's link,
+    // the attempt is its address's, and the owner's are counted apart.
+    const bound = await registrationBound(body, now);
+    const wait = verifyRate.hit(bound instanceof Response ? clientOf(body) : OWNER, now);
     if (wait > 0) return tooMany(wait);
     const name = cleanName(body.name);
     if (name === null) return error("invalid", "give the passkey a name of 60 characters at most");
-    const bound = await registrationBound(body, now);
     if (bound instanceof Response) return bound;
     const viaLink = bound.startsWith("link:");
 
-    const challenge = challenges.take(body.challengeId, "register", now, bound);
+    const challenge = ownerChallenges.take(body.challengeId, "register", now, bound);
     const posted = readPostedRegistration(body.credential);
     const refuse = async (reason: string): Promise<Response> => {
       await refusal("passkey.add", reason);
@@ -434,9 +452,9 @@ export function createPasskeySteward(options: PasskeyStewardOptions): PasskeySte
     },
     async unlock(body, operation = "unlock") {
       if (!offered) return { ok: false, response: notOffered() };
-      // One bucket for the owner's unlocks and confirmations: the same
-      // challenges, the same passkeys, the same user.
-      const wait = verifyRate.hit("unlock", system.now());
+      // One bucket for the owner's unlocks, confirmations and registrations:
+      // the same session, the same user, and no address spends it.
+      const wait = verifyRate.hit(OWNER, system.now());
       if (wait > 0) return { ok: false, response: tooMany(wait) };
       const result = await verified("unlock", body);
       if ("reason" in result) {
