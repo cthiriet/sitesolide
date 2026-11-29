@@ -24,7 +24,6 @@ export const STORE_ROOT = "/etc/sitesolide/projects";
 /** One previous version of the store's env and of each file, kept by the steward before each write. */
 export const STORE_PREVIOUS_ROOT = "/var/lib/sitesolide-steward/precedents/projects";
 export const STORE_FOLDER_MODE = 0o700;
-export const STORE_FILE_MODE = 0o600;
 
 /** The env file, the steward's `MAX_FILE_BYTES`: a value is 8 KiB at most, see MAX_VALUE_BYTES in ./variables. */
 export const MAX_STORE_ENV_BYTES = 256 * 1024;

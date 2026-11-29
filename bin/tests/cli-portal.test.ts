@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { knownManifests } from "./manifests";
 import { generateFragment } from "../cli/fragment";
 import { readManifest, type Manifest } from "../cli/manifest";
-import { fragmentIsProtected, IDENTITY_HEADERS, IDENTITY_PREFIX, PORTAL_PORT } from "../cli/portal";
+import { fragmentIsProtected, IDENTITY_HEADERS, PORTAL_PORT } from "../cli/portal";
 
 /**
  * The portal's port is written in three places: its manifest, which decides
@@ -38,7 +38,6 @@ test("the portal only exposes /sante and the passkey ceremony on its own host", 
 test("the portal announces the identity headers the CLI copies, under the same names", async () => {
   const { IDENTITY_HEADERS: announced } = await import("../../portal/src/gate");
   expect(Object.values(announced)).toEqual([...IDENTITY_HEADERS]);
-  for (const name of IDENTITY_HEADERS) expect(name.startsWith(IDENTITY_PREFIX)).toBe(true);
 });
 
 test("no fragment relays anything to the portal beyond its door, its login and /sante", () => {

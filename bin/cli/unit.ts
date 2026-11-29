@@ -720,16 +720,6 @@ export function earlierDeniedBinds(): string[] {
 }
 
 /**
- * The `SocketBindDeny=` lines of DENIED_BINDS a unit file lacks, read as the
- * generator writes them: none for a unit of this release. It reads the unit
- * on the machine, whoever wrote it.
- */
-export function missingDeniedBinds(text: string): string[] {
-  const lines = new Set(text.split("\n").map((line) => line.trim()));
-  return deniedBindLines().filter((line) => !lines.has(line));
-}
-
-/**
  * Where a service may listen. The loopback rule judges who connects to a
  * port, never who answers on it, and a project's account may bind any port
  * left free: Caddy, which reaches the whole range, then connects to whoever

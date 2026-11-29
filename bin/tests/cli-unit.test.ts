@@ -33,7 +33,6 @@ import {
   UNDECLARED_BIND_LINE,
   BIND_LINES_FEATURE,
   earlierDeniedBinds,
-  missingDeniedBinds,
   readBindStates,
   unboundStates,
 } from "../cli/unit";
@@ -1027,14 +1026,6 @@ describe("the ports a service may listen on", () => {
     expect(units["lab.sync"]).not.toInclude("SocketBindAllow=");
     // The line stays out of DENIED_BINDS, which the monitor and the loopback gate read.
     expect(DENIED_BINDS).not.toContain("1-65535");
-  });
-
-  test("the bind lines a generated unit lacks, as the generator writes them", () => {
-    const current = generateUnit(APP);
-    expect(missingDeniedBinds(current)).toEqual([]);
-    const without = (text: string, dropped: (line: string) => boolean) => text.split("\n").filter((line) => !dropped(line)).join("\n");
-    expect(missingDeniedBinds(without(current, (line) => line === "SocketBindDeny=21000-29999"))).toEqual(["SocketBindDeny=21000-29999"]);
-    expect(missingDeniedBinds(without(current, (line) => line.startsWith("SocketBind")))).toEqual(DENIED);
   });
 
   test("the marker a build with these lines carries is the very list it denies", () => {

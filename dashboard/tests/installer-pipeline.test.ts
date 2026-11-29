@@ -5,7 +5,7 @@ import { bundle, entryBlocks, header } from "../borrowed/bundle";
 import { generateFragment, HEADLESS_ANSWER } from "../borrowed/fragment";
 import { readManifest, type Manifest } from "../borrowed/manifest";
 import { fragmentIsProtected } from "../borrowed/portal";
-import { BIND_LINES_FEATURE, earlierGenerations, generatedAs, generateUnits, missingDeniedBinds, UNDECLARED_BIND_LINE } from "../borrowed/unit";
+import { BIND_LINES_FEATURE, earlierGenerations, generatedAs, deniedBindLines, generateUnits, UNDECLARED_BIND_LINE } from "../borrowed/unit";
 import type { InstallRequest, Scope } from "../src/control/protocol";
 import { finalManifest, replaceable, runPipeline, STABILITY_WINDOW_MS, type Outcome } from "../src/installer/pipeline";
 import { FIRST_CERTIFICATE_MS, parseZoneNames, ZONE_NAMES_PATH } from "../borrowed/zone-names";
@@ -632,7 +632,7 @@ describe("a port of the second block, once the machine has opened it", () => {
     const unit = readFileSync(join(bench.units, "shop.service"), "utf8");
     expect(unit).toContain("\nSocketBindAllow=tcp:21000\n");
     expect(unit).toContain("\nSocketBindDeny=21000-29999\n");
-    expect(missingDeniedBinds(unit)).toEqual([]);
+    expect(deniedBindLines().filter((line) => !unit.split("\n").includes(line))).toEqual([]);
   });
 
   test("a port of the first block asks nothing of the sort, on any machine", async () => {

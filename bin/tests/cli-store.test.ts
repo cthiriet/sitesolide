@@ -26,7 +26,6 @@ import {
   readStorePrepareAnswer,
   SECRETS_FOLDER,
   slugHasStore,
-  STORE_FILE_MODE,
   STORE_FOLDER_MODE,
   STORE_PREVIOUS_ROOT,
   STORE_READY,
@@ -50,7 +49,7 @@ describe("where the store lives", () => {
       "/etc/sitesolide/projects",
       "/var/lib/sitesolide-steward/precedents/projects",
     ]);
-    expect([STORE_FOLDER_MODE, STORE_FILE_MODE]).toEqual([0o700, 0o600]);
+    expect(STORE_FOLDER_MODE).toBe(0o700);
     expect(storePaths("shop")).toEqual({
       folder: "/etc/sitesolide/projects/shop",
       env: "/etc/sitesolide/projects/shop/env",

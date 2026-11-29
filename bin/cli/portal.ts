@@ -39,9 +39,6 @@ const AMBIGUOUS_GUARD = [
  */
 export const IDENTITY_HEADERS = ["X-Sitesolide-User", "X-Sitesolide-User-Name", "X-Sitesolide-Role"] as const;
 
-/** The family the portal's headers belong to, the names a later version adds included. */
-export const IDENTITY_PREFIX = "X-Sitesolide-";
-
 /**
  * What `request_header` takes off before anything reaches an app, one line
  * each: every name that an app could read as one of the portal's headers.
