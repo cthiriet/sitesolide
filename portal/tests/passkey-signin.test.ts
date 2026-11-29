@@ -298,6 +298,23 @@ describe("a passkey sign-in, site to portal and back", () => {
       projection.done();
     }
   });
+
+  test("a flood from many addresses, each within its own bound, leaves the owner's address free", async () => {
+    const projection = projectionFile([]);
+    try {
+      const b = bench(projection.file, () => START);
+      const flow = issuePasskeyFlow(KEY, { host: HOST, returnTo: "/", binding: "e".repeat(43) }, START / 1000);
+      const verify = (from: string) =>
+        b.signIn.verify(new Request(`${PORTAL}/passkey/verify`, { method: "POST", headers: { Origin: PORTAL, "X-Forwarded-For": from }, body: JSON.stringify({ flow }) }));
+      // Seventy addresses, each spending all it may: more than any ceiling for everyone together ever was.
+      for (let address = 1; address <= 70; address += 1) {
+        for (let i = 0; i < VERIFICATIONS_PER_CLIENT; i += 1) await verify(`203.0.113.${address}`);
+      }
+      expect((await verify("198.51.100.7")).status).toBe(401);
+    } finally {
+      projection.done();
+    }
+  });
 });
 
 describe("the flow and the cookie", () => {

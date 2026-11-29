@@ -322,16 +322,18 @@ export const PASSKEY_BINDING_SUFFIX = "-passkey";
 
 /**
  * Challenges asked for and assertions verified, per minute and per client: a
- * sign-in takes one of each. The ceilings for everyone together only bound
- * the work, and take a flood from dozens of addresses to reach.
+ * sign-in takes one of each. No ceiling for everyone together: sixty
+ * addresses reached it, and the owner was refused with them, as on the
+ * dashboard (dashboard/src/passkeys/steward.ts).
  */
 export const OPTIONS_PER_CLIENT = 20;
 export const VERIFICATIONS_PER_CLIENT = 10;
-export const OPTIONS_PER_MINUTE = 1_200;
-export const VERIFICATIONS_PER_MINUTE = 600;
 
-/** Challenges in flight at once: enough that a flood within the bounds above does not evict the owner's. */
-const CHALLENGES_IN_FLIGHT = 2_000;
+/**
+ * Challenges in flight at once, a few megabytes at most: 250 addresses asking
+ * all they may for two minutes fit, and past it the oldest goes.
+ */
+const CHALLENGES_IN_FLIGHT = 10_000;
 
 /** Failures recorded in the audit per minute, at most. */
 const FAILURES_PER_MINUTE = 30;
@@ -371,8 +373,9 @@ async function readSmallJson(req: Request): Promise<Record<string, unknown> | nu
 export function createPasskeySignIn(options: PasskeySignInOptions, clock: () => number = Date.now): PasskeySignIn {
   const { online } = options;
   const challenges = new Challenges(CHALLENGES_IN_FLIGHT);
-  const optionsRate = new RateLimit(OPTIONS_PER_CLIENT, OPTIONS_PER_MINUTE);
-  const verifyRate = new RateLimit(VERIFICATIONS_PER_CLIENT, VERIFICATIONS_PER_MINUTE);
+  // No total: the limiter's ceiling for everybody refuses the owner with the flood.
+  const optionsRate = new RateLimit(OPTIONS_PER_CLIENT, Infinity);
+  const verifyRate = new RateLimit(VERIFICATIONS_PER_CLIENT, Infinity);
   let failures = { minute: -1, count: 0 };
 
   function audit(event: NewEvent, now: number): void {
