@@ -43,14 +43,18 @@ afterEach(() => {
   while (temporary.length > 0) rmSync(temporary.pop()!, { recursive: true, force: true });
 });
 
-/** The machine's /etc/caddy as far as the service reads it, a list of sites left over from another release included. */
+/**
+ * The machine's /etc/caddy as it stands, the zone's policy and a list of
+ * sites left over from a release that had manual DNS included: the service
+ * reads the domain table alone, and neither of the two changes an answer.
+ */
 function machine(tailnetOnly: boolean): ReturnType<typeof createTable> {
   const dir = mkdtempSync(join(tmpdir(), "sitesolide-golden-"));
   temporary.push(dir);
   writeFileSync(join(dir, "domaines.map"), TABLE);
   writeFileSync(join(dir, "tls-zone.caddy"), CLOUDFLARE_POLICY);
   writeFileSync(join(dir, "zone-names"), "kanban\n");
-  return createTable(join(dir, "domaines.map"), 10_000, createZone({ zone: ZONE, policyFile: join(dir, "tls-zone.caddy"), namesFile: join(dir, "zone-names") }), tailnetOnly);
+  return createTable(join(dir, "domaines.map"), 10_000, createZone({ zone: ZONE }), tailnetOnly);
 }
 
 const ASKED = [

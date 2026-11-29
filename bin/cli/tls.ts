@@ -20,13 +20,21 @@
  * evaluated by it, the way bin/config.sh evaluates bin/cli/settings.ts, so
  * that what it recognises is this module's.
  */
-import { FIRST_CERTIFICATE_MS, TLS_ZONE_PATH } from "../../api/src/zone-names";
 import { MARKERS, releaseHeldScript, takeScript } from "./caddy-lock";
 import { machineCheck, runScript, shellQuote } from "./harden";
 
-export { FIRST_CERTIFICATE_MS };
+/** The zone's TLS policy, laid by `sitesolide setup`, imported by the Caddyfile's `(tls-zone)` snippet. */
+export const TLS_ZONE_FILE = "/etc/caddy/tls-zone.caddy";
 
-export const TLS_ZONE_FILE = TLS_ZONE_PATH;
+/**
+ * How long bin/deploy-caddy.sh waits for the first certificate of a name
+ * certified on demand, the bare domain and its www once a new Caddyfile is in
+ * service: the first handshake is the one that obtains it, through HTTP-01 or
+ * TLS-ALPN-01, and the authority may take longer than one request waits. A
+ * site under the zone is never waited for: the wildcard is already there, and
+ * one that does not answer is a failure at once.
+ */
+export const FIRST_CERTIFICATE_MS = 90_000;
 
 /** Where the DNS credentials live on the machine, whatever the provider: see bin/cli/dns/dns.ts. */
 export const DNS_CREDENTIALS_FILE = "/etc/caddy/cloudflare.env";

@@ -41,7 +41,7 @@
  */
 import { inNetwork, sshRuleConditions, sshRulesRun, type SshAccess } from "./ssh-access";
 import type { Condition } from "./steps";
-import { TAILNET_ONLY_SET, TAILNET_ONLY_VARIABLE } from "../../api/src/zone-names";
+import { TAILNET_ONLY_SET, TAILNET_ONLY_VARIABLE } from "../../api/src/tailnet-only";
 
 /** The interface tailscaled makes on Linux, the one the web's ports open on. */
 export const TAILNET_INTERFACE = "tailscale0";

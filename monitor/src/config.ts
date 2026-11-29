@@ -26,7 +26,7 @@
  * none.
  */
 import { alertUrl, webhookFormat, type WebhookFormat } from "./notify";
-import { tailnetOnlyFromEnvironment } from "../../api/src/zone-names";
+import { tailnetOnlyFromEnvironment } from "../../api/src/tailnet-only";
 
 export type ProbeConfig = {
   /** Where Caddy listens: the loopback and 443 on the machine. */

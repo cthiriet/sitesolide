@@ -100,6 +100,14 @@ fi
 # made of letters, digits and `_ - . / : + = @ % ,` alone, which means the same
 # to both readers, whatever wrote it into the configuration, and is
 # single-quoted on top of that, which both read literally.
+#
+# The text of the file is what a machine in service already holds: one
+# character changed in it, a comment's included, and the next run deposits it
+# everywhere, reloads Caddy and restarts the shared service and the steward.
+# That is why its last comment still names api/src/zone-names.ts, the file
+# that held the tailnet-only variable until manual DNS was removed, which is
+# api/src/tailnet-only.ts now: bin/tests/cloudflare-golden.test.ts holds the
+# text to the byte.
 zone_file() {
   local name
   for name in SITESOLIDE_ZONE SITESOLIDE_EMAIL SITESOLIDE_CONTACT; do

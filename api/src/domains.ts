@@ -55,7 +55,7 @@ export type Table = {
  * cross the cache window without waiting. So is the zone, whose own names are
  * decided before the table is read: see src/zone.ts.
  */
-export function createTable(path: string, ttlMs: number = DOMAIN_TABLE_TTL_MS, zone: Zone = createZone({ ttlMs }), tailnetOnly: boolean = TAILNET_ONLY): Table {
+export function createTable(path: string, ttlMs: number = DOMAIN_TABLE_TTL_MS, zone: Zone = createZone(), tailnetOnly: boolean = TAILNET_ONLY): Table {
   // A missing file is an empty table, normal as long as no client has moved
   // to its own domain. A failed read keeps the previous table: the file may be
   // in the middle of being rewritten, and temporarily losing the list would
@@ -81,13 +81,11 @@ export function createTable(path: string, ttlMs: number = DOMAIN_TABLE_TTL_MS, z
       if (tailnetOnly) return { allowed: false, reason: "a tailnet-only installation, which no certificate authority reaches" };
 
       // The main zone's names are decided before the table. The zone itself
-      // and its www are allowed under any policy, the bare domain being
-      // certified on demand like a customer domain. With a DNS provider, the
-      // other names are the wildcard's, obtained through DNS-01, and
-      // authorizing one on demand would issue a second certificate for a name
-      // already covered. With manual DNS, the sites deployed under the zone
-      // are allowed, and nothing else.
-      const zoned = zone.decide(host, now);
+      // and its www are allowed, the bare domain being certified on demand
+      // like a customer domain. The other names are the wildcard's, obtained
+      // through DNS-01, and authorizing one on demand would issue a second
+      // certificate for a name already covered.
+      const zoned = zone.decide(host);
       if (zoned !== null) return zoned;
 
       if (!table.get(now).has(host)) return { allowed: false, reason: "unknown domain" };

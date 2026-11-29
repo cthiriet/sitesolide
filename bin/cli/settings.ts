@@ -16,7 +16,7 @@ import { homedir } from "node:os";
 import { defaultPaths, deploymentAccount, expandHome, readConfigFile, type Config } from "./config";
 import { sshOptions } from "./ssh";
 import { tailnetOnlyFromConfig } from "./tailnet-only";
-import { TAILNET_ONLY_SET } from "../../api/src/zone-names";
+import { TAILNET_ONLY_SET } from "../../api/src/tailnet-only";
 
 
 /** A value quoted for a shell: everything but the single quote, which is recomposed. */

@@ -68,7 +68,7 @@ export function readDomainTable(text: string | null): Array<[string, string]> {
  * domains get no certificate, and their handshake never ends. They are not
  * probed. www is, the wildcard block serving it, and answering 404 there
  * rather than sending to a bare domain that never answers, which the probe
- * counts as an answer; it belongs to no project then. See api/src/zone-names.ts.
+ * counts as an answer; it belongs to no project then. See api/src/tailnet-only.ts.
  */
 export function servedTargets(zone: string, folders: readonly string[], domains: ReadonlyArray<[string, string]>, tailnetOnly = false): Target[] {
   const declared = domains.find(([domain]) => domain === zone)?.[1];

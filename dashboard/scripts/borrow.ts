@@ -47,10 +47,9 @@ const BORROWINGS = [
   "api/src/locks.ts",
   "api/src/config.ts",
   "api/src/table.ts",
-  // The zone's sites for the ask endpoint, and how a TLS policy says the zone
-  // is certified on demand: config.ts reads its paths there, and the
-  // installer writes the list with its script, as `sitesolide deploy` does.
-  "api/src/zone-names.ts",
+  // How the machine says it is reached over its tailnet alone: config.ts
+  // reads it there.
+  "api/src/tailnet-only.ts",
   // The shape of an email, which names a guest: the steward, the portal and
   // the page judge it with this one copy.
   "portal/src/email.ts",

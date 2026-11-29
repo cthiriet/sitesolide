@@ -1019,7 +1019,7 @@ export function servedZone(environment: Record<string, string | undefined> = pro
  * Whether the machine is reached over its tailnet alone, `setup
  * --tailnet-only`: SITESOLIDE_TAILNET_ONLY=1 in /etc/caddy/sitesolide.env,
  * which the installer and the steward load. The same reading as
- * tailnetOnlyFromEnvironment in api/src/zone-names.ts, written again here
+ * tailnetOnlyFromEnvironment in api/src/tailnet-only.ts, written again here
  * because this module is borrowed on its own. Anything else, a public
  * installation.
  */
