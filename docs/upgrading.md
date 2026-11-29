@@ -202,6 +202,22 @@ first, with that release's binary and [its
 notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
 which go back to 0.1; this release converts nothing an earlier one left.
 
+## The zone file's values, quoted and checked
+
+**What changes**: `/etc/caddy/sitesolide.env` is read by systemd and sourced
+by bash as root, to validate Caddy's configuration. `bin/deploy-caddy.sh`
+wrote the zone, the email and the contact address raw, so one holding `;` or
+`$(...)` was a command there. It now refuses any of the three unless made of
+letters, digits and `_ - . / : + = @ % ,` alone, and writes them
+single-quoted; `setup` refuses such an `--email` or `--contact`.
+
+**What `sitesolide upgrade` brings**: the file's text changed, so the
+Caddyfile's component runs once, deposits it, reloads Caddy and restarts the
+shared service and the steward. The values are the same.
+
+**What to do by hand**: nothing, unless the run stops on a value it names:
+correct it in `config.json`.
+
 ## LLMNR off, and the tailnet-only mode read from the machine
 
 **What changes**: a new component, `resolver`, runs after `monitor`, and

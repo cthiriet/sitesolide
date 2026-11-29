@@ -186,7 +186,12 @@ export const HOST_KEY_FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
 export const ACCOUNT = /^[a-z_][a-z0-9_-]{0,31}$/;
 export const HOST = /^[A-Za-z0-9][A-Za-z0-9.:-]*$/;
 export const ZONE = /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
-export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/**
+ * The address of the certificate authority's account and the contact address:
+ * both go into /etc/caddy/sitesolide.env, which bash sources as root, so the
+ * characters are those a shell reads literally, not any that are not a space.
+ */
+export const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 
 export type Refusal = { message: string; details: string[] };
 
@@ -562,7 +567,8 @@ export function preflightScript(): string {
     "local_address=$(printf '%s\\n' \"${SSH_CONNECTION:-}\" | cut -d' ' -f3)",
     "echo \"sshdev=$(ip -o addr show 2>/dev/null | awk -v a=\"$local_address\" '{ split($4, p, \"/\"); if (p[1] == a) { print $2; exit } }')\"",
     'if [ "$(id -u)" = 0 ]; then echo "sudo=root"; elif sudo -n true >/dev/null 2>&1 </dev/null; then echo "sudo=yes"; else echo "sudo=no"; fi',
-    "echo \"zone=$(sed -n 's/^SITESOLIDE_ZONE=//p' /etc/caddy/sitesolide.env 2>/dev/null | head -n 1)\"",
+    // The value single-quoted, as bin/deploy-caddy.sh writes it, or bare, as it wrote it before.
+    "echo \"zone=$(sed -n \"s/^SITESOLIDE_ZONE='\\{0,1\\}\\([^']*\\)'\\{0,1\\}$/\\1/p\" /etc/caddy/sitesolide.env 2>/dev/null | head -n 1)\"",
     `echo "mode=$(${MACHINE_MODE_COMMAND})"`,
     'echo "route4=$(ip -j -4 route show default 2>/dev/null)"',
     'echo "route6=$(ip -j -6 route show default 2>/dev/null)"',

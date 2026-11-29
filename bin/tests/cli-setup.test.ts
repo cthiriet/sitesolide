@@ -1100,6 +1100,30 @@ describe("the command line", () => {
     expect(refusal(`root@${HOST}`, "--zone", ZONE, "--email", EMAIL, "--cloudflare-token", TOKEN)).toContain("unknown option: --cloudflare-token");
   });
 
+  test("an email or a contact address a shell would run is refused: both end in a file bash sources as root", () => {
+    for (const hostile of ["a@b.c;reboot", "x@$(reboot).y", "x@`reboot`.y", "a'b@c.d", "a@b.c&reboot", "a@b.c|x", "a\\b@c.d", "a@b.c>x", "a@b..c", "a@-b.c"]) {
+      expect(parseSetupArguments([`root@${HOST}`, "--zone", ZONE, "--email", hostile])).toMatchObject({ message: expect.stringContaining("--email is not valid") });
+      expect(parseSetupArguments([`root@${HOST}`, "--zone", ZONE, "--email", EMAIL, "--contact", hostile])).toMatchObject({ message: expect.stringContaining("--contact is not valid") });
+    }
+    for (const fine of ["me@example.com", "first.last+tag@sub.example.co.uk", "o_o-1%x@a-b.example"]) {
+      expect(parseSetupArguments([`root@${HOST}`, "--zone", ZONE, "--email", fine, "--contact", fine])).toMatchObject({ email: fine, contact: fine });
+    }
+  });
+
+  test("the preflight reads the served zone from a zone file written bare or single-quoted", () => {
+    const line = preflightScript().split("\n").find((one) => one.startsWith('echo "zone='))!;
+    const folder = mkdtempSync(join(tmpdir(), "zone-line-"));
+    try {
+      for (const text of [`SITESOLIDE_ZONE=${ZONE}\n`, `# comment\nSITESOLIDE_ZONE='${ZONE}'\nSITESOLIDE_ACME_EMAIL='${EMAIL}'\n`]) {
+        writeFileSync(join(folder, "sitesolide.env"), text);
+        const read = Bun.spawnSync(["sh", "-c", line.replace("/etc/caddy/sitesolide.env", join(folder, "sitesolide.env"))]);
+        expect(read.stdout.toString()).toBe(`zone=${ZONE}\n`);
+      }
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   test("every refusal setup can print has a hint of its own", () => {
     const samples = [
       REFUSALS.usage("x"),
