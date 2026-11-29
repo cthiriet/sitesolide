@@ -2,7 +2,7 @@
 #
 # State of the preview codes, measured on the VM, without touching anything.
 #
-#   bin/lock.sh state [slug]     what each site wants, installs and serves
+#   bin/lock.sh state <slug>     what the site wants, installs and serves
 #
 # A preview subdomain is publicly reachable: the noindex keeps it out of Google,
 # it closes it to nobody. A site whose general access is Anyone with the code
@@ -30,10 +30,6 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$REPO_ROOT/bin/config.sh"
 sitesolide_require_config
-# The repository that carries the projects' code, if there is one:
-# SITESOLIDE_SITES_REPO, set by bin/config.sh from the configuration. An
-# installation that has none leaves it empty, and the state then reads the
-# current project's folder.
 
 # The folder of locks is the one the Caddyfile imports by glob. The fragment
 # keeps the name the machine carries, verrous.caddy.
@@ -118,20 +114,9 @@ case "$SUBCOMMAND" in
       "SITE" "WANTED" "INSTALLED" "NO CODE" "WITH CODE" "FINAL DOMAIN"
     FRAGMENT="$(ssh "$SITESOLIDE_SERVER" "sudo cat $LOCKS_DIR/verrous.caddy 2>/dev/null || true")"
 
-    # The sites to measure: the one "sitesolide lock --status" names, whose
-    # folder may live outside the sites repository and not carry its slug, or
-    # every folder of the sites repository.
-    NAMES=()
-    if [ -n "${SITESOLIDE_PROJECT_DIR:-}" ]; then
-      [ -n "$FILTER" ] || usage
-      NAMES=("$FILTER")
-    else
-      for folder in "${SITESOLIDE_SITES_REPO:-}"/*/; do
-        name="$(basename "$folder")"
-        [ -z "$FILTER" ] || [ "$FILTER" = "$name" ] || continue
-        NAMES+=("$name")
-      done
-    fi
+    # The site to measure: the one "sitesolide lock --status" names.
+    [ -n "$FILTER" ] || usage
+    NAMES=("$FILTER")
 
     for name in "${NAMES[@]}"; do
       # The landing has neither a preview nor a manifest. Without this skip, the
@@ -170,19 +155,6 @@ case "$SUBCOMMAND" in
       printf '%-22s %-7s %-9s %-10s %-10s %s\n' \
         "$name" "$wanted" "$installed" "$(http_code)" "$with_code" "$column"
     done
-    ;;
-
-  enable | code | disable)
-    cat >&2 <<EOF
-bin/lock.sh $SUBCOMMAND is gone: a site's preview code is set, replaced and
-removed through the gatekeeper, from the site's Access section in the
-dashboard, or from the project's folder:
-
-  sitesolide lock              Anyone with the code, and the code
-  sitesolide lock --new-code   a new code, the old one no longer opens
-  sitesolide unlock            Public again
-EOF
-    exit 2
     ;;
 
   *)

@@ -2404,7 +2404,7 @@ async function lockPreview(
   note({ slug });
   if (subcommand === "state") {
     const command = [script("lock.sh"), "state", slug];
-    const env = { SITESOLIDE_SERVER: config.server, SITESOLIDE_PROJECT_DIR: project.folder };
+    const env = { SITESOLIDE_SERVER: config.server };
     // `--status --json` hands the table over as data, this project's row of it.
     if (jsonOutput) {
       note({ lock: readLockState(await executor.run(command, { env, quiet: true }), slug) });
