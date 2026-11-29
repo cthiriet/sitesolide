@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -58,31 +58,14 @@ export function domainForms(domain: string): string[] {
   return labels.length === 2 ? [domain, `www.${domain}`] : [domain];
 }
 
-/**
- * A `site.json` left on the VM alongside a site never redeployed since the
- * switch. Its presence without a manifest is a stop, never an ignored site:
- * the client's domain would drop out of the table silently, and Caddy would
- * stop routing it as well as renewing its certificate.
- */
-function requireMigration(sitesDir: string, slug: string): void {
-  if (!existsSync(join(sitesDir, slug, "site.json"))) return;
-  throw new Error(
-    `${slug}: site.json is still there and ${MANIFEST_NAME} is missing. ` +
-      `Redeploy this site with "sitesolide deploy", which drops the manifest and removes the old descriptor.`,
-  );
-}
-
 function readSite(sitesDir: string, slug: string): string[] {
   let raw: string;
   try {
     raw = readFileSync(join(sitesDir, slug, MANIFEST_NAME), "utf8");
   } catch (err) {
     // A site without a manifest is a showcase in preview: that is not an
-    // error, unless it still carries the old descriptor.
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      requireMigration(sitesDir, slug);
-      return [];
-    }
+    // error.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw err;
   }
 

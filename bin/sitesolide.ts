@@ -2357,16 +2357,14 @@ async function depositManifest(
     "644",
   );
 
-  // Two leftovers from before the switch, removed here because nothing else
-  // will remove them. The descriptor drifts first: nobody reads it any more,
-  // and as long as it lies around the table refuses to regenerate itself. The
-  // copy of the manifest in app/ next, deposited by the rsync of the code
-  // before it excludes it: an --exclude protects the file at the destination
-  // instead of erasing it, so the exclusion alone would freeze it there for
-  // ever, drifting from the one the machine really reads.
+  // A leftover, removed here because nothing else will remove it: the copy
+  // of the manifest in app/, deposited by the rsync of the code before it
+  // excluded it. An --exclude protects the file at the destination instead of
+  // erasing it, so the exclusion alone would freeze it there for ever,
+  // drifting from the one the machine really reads.
   await executor.ssh(
     config,
-    `sudo rm -f ${paths.root}/site.json ${paths.app}/${MANIFEST_NAME}`,
+    `sudo rm -f ${paths.app}/${MANIFEST_NAME}`,
   );
 }
 

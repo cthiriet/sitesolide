@@ -54,16 +54,6 @@ describe("buildTable", () => {
     expect(buildTable(root).size).toBe(0);
   });
 
-  test("stops on a site.json left over from before the switch", () => {
-    // The most dangerous case of the migration: the manifest has not gone up
-    // onto the VM yet, the old descriptor is still there. Ignoring it would
-    // drop the client's domain out of the table, therefore out of Caddy and out
-    // of its certificate renewal, without a word.
-    const root = sites({ agency: null });
-    writeFileSync(join(root, "agency", "site.json"), '{"domain":"sample-agency.example","actif":true}');
-    expect(() => buildTable(root)).toThrow(/sitesolide deploy/);
-  });
-
   test("keeps the declared aliases", () => {
     const root = sites({ agency: domain("new.test", true, ["old.test"]) });
     expect([...buildTable(root).keys()].sort()).toEqual([

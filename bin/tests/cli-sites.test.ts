@@ -105,13 +105,6 @@ describe.each(WITH_MANIFEST)("sites/%s/sitesolide.json", (slug) => {
     // would deploy the site at an address other than its own.
     expect(manifest?.slug).toBe(SLUG_OF[slug] ?? slug);
   });
-
-  test("leaves no site.json beside it", () => {
-    // A site has only one configuration file. A `site.json` back here would
-    // carry a domain or a lock that nobody reads any more, and api/src/table.ts
-    // would refuse to regenerate the table as long as it lingers on the VM.
-    expect(existsSync(join(SITES as string, slug, "site.json"))).toBe(false);
-  });
 });
 
 describe.skipIf(!SITES_PRESENT)("what a deployment would install", () => {

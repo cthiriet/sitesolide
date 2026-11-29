@@ -203,7 +203,7 @@ describe("a platform component", () => {
     const r = await run("projects/component", ["deploy", "--dry-run"]);
     expect(r.output).toContain("write /srv/sites/dashboard/sitesolide.json");
     expect(r.output).toMatch(/rsync -a --delete[^\n]*--exclude sitesolide\.json/);
-    expect(r.output).toContain("rm -f /srv/sites/dashboard/site.json /srv/sites/dashboard/app/sitesolide.json");
+    expect(r.output).toContain("rm -f /srv/sites/dashboard/app/sitesolide.json");
   });
 
   test("its block is installed after the restart and before the check", async () => {
