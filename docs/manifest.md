@@ -945,7 +945,10 @@ and a rename. See [docs/commands.md](commands.md#turning-a-project-off-and-delet
 `portal` makes the project's general access Restricted: Caddy asks the portal
 before every request. `portalExempt` lists the paths that stay open to anyone,
 guarded by the app alone: signed webhooks, mostly, which carry their own proof
-and have no cookie.
+and have no cookie. A path is exact, `/callbacks/state`, or everything under a
+folder, `/webhook/*`: a star is accepted nowhere but in a final `/*` after a
+named folder, so `/a*`, `/*.json` and `/hooks/*/state` are refused, as `/` and
+`/*` are.
 
 **Who gets in** is not in the manifest: the owner, with a passkey or the
 owner's password, and the project's guests with password access, given from

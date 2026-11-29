@@ -754,6 +754,19 @@ describe("portal", () => {
     }
   });
 
+  test("refuses a wildcard anywhere but a final /* after a literal segment: a few of them would open everything", () => {
+    // Caddy's `path` matches by prefix, suffix or substring wherever the star
+    // sits: a list of /a* to /z* and /0* to /9* exempts nearly every path.
+    const letters = [..."abcdefghijklmnopqrstuvwxyz0123456789"].map((letter) => `/${letter}*`);
+    expect(validate({ ...PROTECTED, portalExempt: letters }).filter((error) => error.includes("portalExempt"))).toHaveLength(letters.length);
+    for (const path of ["/a*", "/webhook*", "/*.*", "/*e*", "/*/x", "/hooks/*/state", "/hooks/**", "/hooks/*x", "/hooks/*/", "/**", "//*", "/hooks//*", "/./*", "/hooks/./*"]) {
+      expect({ path, errors: validate({ ...PROTECTED, portalExempt: [path] }).filter((error) => error.includes("portalExempt")).length }).toEqual({ path, errors: 1 });
+    }
+    for (const path of ["/webhook/*", "/api/webhooks/*", "/v1/*", "/hook", "/callbacks/state", "/.well-known/thing", "/a_b~c/d-e.f/*"]) {
+      expect({ path, errors: validate({ ...PROTECTED, portalExempt: [path] }) }).toEqual({ path, errors: [] });
+    }
+  });
+
   test("an unknown key is refused: a typo would open the site", () => {
     const errors = validate({ ...APP, portall: true } as unknown as Manifest);
     expect(errors).toContainEqual(expect.stringContaining("portall"));

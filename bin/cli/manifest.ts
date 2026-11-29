@@ -715,13 +715,19 @@ export function domainHosts(domain: { name: string; aliases?: string[] }): strin
 
 /**
  * An exemption goes as is into a Caddy `path` matcher: a path, with no space,
- * quote or brace that would cut the line, and with no `..`.
+ * quote or brace that would cut the line, and with no `.` or `..` segment.
+ *
+ * A star is accepted in one place, a final `/*` after literal segments:
+ * everything under a folder. Caddy reads it anywhere else as a prefix, a
+ * suffix or a substring, and `/a*` to `/z*` with `/0*` to `/9*`, or `/*e*`
+ * and a few more, exempted nearly every path while `/*` alone was refused.
  */
 export function isValidExemption(path: unknown): path is string {
   if (typeof path !== "string" || !/^\/[A-Za-z0-9._~\/*-]*$/.test(path)) return false;
-  if (path.split("/").includes("..")) return false;
+  if (path.split("/").some((segment) => segment === ".." || segment === ".")) return false;
   // Exempting everything amounts to protecting nothing.
-  if (["/", "/*", "*"].includes(path)) return false;
+  if (path === "/") return false;
+  if (path.includes("*") && !/^(\/[A-Za-z0-9._~-]+)+\/\*$/.test(path)) return false;
   // Those paths belong to the portal, which Caddy routes before the site.
   return !path.startsWith("/_portal");
 }
@@ -1331,7 +1337,7 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
     } else {
       for (const path of manifest.portalExempt) {
         if (!isValidExemption(path)) {
-          errors.push(`portalExempt: "${String(path)}" must be a path such as /webhook/*, not everything, not /_portal`);
+          errors.push(`portalExempt: "${String(path)}" must be a path such as /webhook/*, a star only as a final /*, not everything, not /_portal`);
         }
       }
     }
