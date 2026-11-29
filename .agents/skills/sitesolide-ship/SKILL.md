@@ -8,7 +8,7 @@ when_to_use: Requests such as "commit, push, release et update", "commit push re
 
 The author's routine, in this order, stopping at the first step that fails
 and saying what failed, with its output: nothing after a failed step is
-attempted. Every step runs from `~/Code/sitesolide`, on `main`.
+attempted. Every step runs from the repository's checkout, on `main`.
 
 To upgrade production to a release already published, without a new one,
 start at step 4, once `sitesolide --version` reads that release's tag (if it
@@ -64,6 +64,10 @@ sitesolide status
 ssh "$(jq -r .server ~/.config/sitesolide/config.json)" \
   "sudo journalctl -u sitesolide-monitor -n 20 -o cat | grep -E '^[0-9]+ checks, ' | tail -n 1"
 ```
+
+With a second installation, run the same commands again with
+`SITESOLIDE_CONFIG_DIR` naming its configuration, and read the zone in the
+first output line before going on.
 
 No failed unit, `0 down` at the monitor's next pass (it runs every minute:
 wait for one after the upgrade), the sites answering. Anything else: say it,

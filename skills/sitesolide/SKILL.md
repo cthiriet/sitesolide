@@ -1,7 +1,7 @@
 ---
 name: sitesolide
-description: Deploy a project folder to the user's own sitesolide server, and check on it afterwards. Use when the user asks to deploy, publish, ship or put online a site, an app or a tool, to give colleagues access to it, to see whether it is up, or to read its logs. Needs a sitesolide token and nothing installed, deploy.sh doing it with bash and curl, or the sitesolide CLI when it is there.
-when_to_use: Requests such as "deploy this", "put it online", "publish the site", "run this every hour on the server", "keep this bot running", "share this tool with my colleagues", "give alice access", "is it up?", "why does the site return 500?" or "show me the logs", and any folder holding a sitesolide.json.
+description: Deploy a project folder to the user's own sitesolide server, and check on it afterwards. Use when the user asks to deploy, publish, ship or put online a site, an app or a tool, to give someone access to it, to see whether it is up, or to read its logs. Needs a sitesolide token and nothing installed, deploy.sh doing it with bash and curl, or the sitesolide CLI when it is there.
+when_to_use: Requests such as "deploy this", "put it online", "publish the site", "run this every hour on the server", "keep this bot running", "share this tool with a friend", "give alice access", "is it up?", "why does the site return 500?" or "show me the logs", and any folder holding a sitesolide.json.
 ---
 
 # Deploying with sitesolide
@@ -88,6 +88,11 @@ address than the one the user gave.
      `$CREDENTIALS_DIRECTORY/files_gcp.json`; `"secrets": { "build":
      ["CMS_TOKEN"] }` for a value only the build needs, taken from the
      environment of whoever deploys;
+   - `"storage": "files"` for a folder of `publicDir` holding large files
+     that seldom change, PDFs or an offline copy of a site: its files stay on
+     the machine, and a deployment sends only the new and changed ones. It
+     needs the CLI: deploy.sh refuses a manifest that names it, and it does
+     not go with `fingerprint`;
    - a folder of dependencies (`node_modules`, `.venv`) under `exclude`: the
      machine installs its own, and one present and not excluded is refused;
    - a `backup` command for a service that runs a server database in the
