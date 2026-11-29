@@ -9,23 +9,32 @@
  * ahead of its steward locks nobody out. Any other failure of the steward
  * (down, restarting, busy) verifies nothing, and the client is not counted
  * a failure for it.
+ *
+ * The steward is told which client asks, and counts its failures as this
+ * process does (src/auth.ts): its count outlives a restart of this one. A
+ * steward from before that refuses the field with a 400, and is asked
+ * again without it, for the same reason as the 404 above. A wait the
+ * steward imposes is no failure either: this process imposes the same.
  */
 import { isPasswordValid } from "./auth";
 import { callSteward } from "./secrets/client";
 import type { PasswordVerdict } from "./routes";
 
-export type PasswordCall = (submitted: string) => Promise<Response>;
+/** `client`: who asks, as src/auth.ts keys it; null for a steward that does not take it. */
+export type PasswordCall = (submitted: string, client: string | null) => Promise<Response>;
 
 /** As long as an unlock may wait in the steward's queue of verifications. */
 export function stewardPasswordCall(socket: string, timeoutMs: number): PasswordCall {
-  return (submitted) => callSteward(socket, "POST", "/signin", { password: submitted }, timeoutMs);
+  return (submitted, client) => callSteward(socket, "POST", "/signin", client === null ? { password: submitted } : { password: submitted, client }, timeoutMs);
 }
 
-export function createPasswordVerifier(call: PasswordCall, fallbackHash: string): (submitted: string) => Promise<PasswordVerdict> {
-  return async (submitted) => {
+export function createPasswordVerifier(call: PasswordCall, fallbackHash: string): (submitted: string, client: string) => Promise<PasswordVerdict> {
+  return async (submitted, client) => {
     let response: Response;
     try {
-      response = await call(submitted);
+      response = await call(submitted, client);
+      // A steward from before `client`: it refuses the field it does not know.
+      if (response.status === 400) response = await call(submitted, null);
     } catch {
       return "unavailable";
     }

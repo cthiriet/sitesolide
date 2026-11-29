@@ -331,6 +331,13 @@ describe("sign-in", () => {
     expect(failuresOf(STRANGER)).toBe(0);
   });
 
+  test("the verification is told which client asks", async () => {
+    const seen: string[] = [];
+    const told = createRoutes(store, options({ verifyPassword: async (_submitted, client) => (seen.push(client), "refused") }), () => clock);
+    await told.signIn(signIn({ password: "wrong" }, PUBLIC_URL, STRANGER));
+    expect(seen).toEqual([STRANGER]);
+  });
+
   test("with no hash, nobody gets in", async () => {
     const without = createRoutes(store, options({ hash: "" }), () => clock);
     const response = await without.signIn(signIn({ password: PASSWORD }));

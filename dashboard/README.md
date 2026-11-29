@@ -309,12 +309,16 @@ attempt, and it verifies the sign-in too (`POST /signin` on its socket,
 [src/password-check.ts](src/password-check.ts)): a new password counts at once
 for both, and the old one stops signing in without a restart. The change
 closes every other session of the owner's on the spot, the one it was made
-from staying open. The sign-in failures stay counted by the dashboard, per
-client; the steward adds neither a counter nor a journal line for them, which
-would hand a stranger the owner's unlock, and runs the verification in the
-queue its unlock and *Change password* share, one argon2id at a time. A
-steward from before that route answers 404, and the dashboard then verifies
-with the hash it started with, so that no upgrade order locks the owner out.
+from staying open. The sign-in failures are counted by the dashboard, per
+client, and again by the steward, for the client the dashboard names and with
+the same backoff, in memory: a restart of the dashboard forgets its count, not
+the steward's. The steward adds neither the unlock's counter nor a journal
+line for them, which would hand a stranger the owner's unlock, and runs the
+verification in the queue its unlock and *Change password* share, one
+argon2id at a time. A steward from before that route answers 404, and the
+dashboard then verifies with the hash it started with; one from before the
+client's name refuses it, and is asked again without it: no upgrade order
+locks the owner out.
 At the next restart the service still sees the hash has changed and closes
 every session ([tests/rotation.test.ts](tests/rotation.test.ts)).
 

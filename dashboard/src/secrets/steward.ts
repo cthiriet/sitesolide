@@ -36,7 +36,7 @@ import type {
   StoreView,
 } from "../../borrowed/store-protocol";
 import { fragmentIsProtected } from "../../borrowed/portal";
-import { isPasswordValid, isAcceptableSubmission } from "../auth";
+import { createClientLimiter, isPasswordValid, isAcceptableSubmission } from "../auth";
 import { addressOf, codeAddress, unitOf } from "../state";
 import { reservedReason } from "../control/policy";
 import { generatePassword } from "../password";
@@ -470,6 +470,8 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   // through in its entirety before the first failure is counted.
   const exclusive = createLock(options.maxQueued ?? MAX_QUEUED);
   const oneAtATime = createLock(options.maxQueued ?? MAX_QUEUED);
+  /** The failed sign-ins with the password, per client the dashboard names. */
+  const signInFailures = createClientLimiter();
   const showLimit = createLimit(options.maxParallelShow ?? MAX_PARALLEL_SHOW);
   const cacheShow = new Map<string, { at: number; response: Promise<Command | null> }>();
 
@@ -1173,10 +1175,18 @@ export function createSteward(system: System, options: StewardOptions): StewardH
    * the one-at-a-time queue all the same, beside the unlock's and the
    * password's: two argon2id at once never run in this process, and the
    * dashboard sends its sign-ins one at a time.
+   *
+   * The failures are counted here too, per client as the dashboard names
+   * it and with the dashboard's own backoff, in memory: the dashboard's
+   * count is lost each time it restarts, and this one is not the web
+   * process's to forget. A dashboard from before `client` names none, and
+   * nothing is counted for it: one counter for everybody is the stranger's
+   * way to keep the owner out.
    */
   async function signInWithPassword(req: Request): Promise<Response> {
-    const body = await readBody(req, ["password"]);
+    const body = await readBody(req, ["password", "client"]);
     if (body instanceof Response) return body;
+    const client = typeof body.client === "string" && body.client.length > 0 && body.client.length <= 64 ? body.client : null;
     // Once the owner holds a passkey, the password signs nobody in, which the
     // dashboard checks first; checked again here, where the registry is.
     if (passkeys !== null && (await passkeys.count()) !== 0) {
@@ -1184,12 +1194,23 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     }
     const submitted = body.password;
     if (!isAcceptableSubmission(submitted)) return error("invalid", "password missing or too long");
+    // Before the queue: a client made to wait costs no verification.
+    const remaining = client === null ? 0 : signInFailures.wait(client, system.now());
+    if (remaining > 0) return tooManyAttempts(remaining);
 
     const taken = oneAtATime(async () => {
       if (req.signal.aborted) return abandoned();
+      // Checked again when its turn comes, as the unlock's is.
+      const now = system.now();
+      const waiting = client === null ? 0 : signInFailures.wait(client, now);
+      if (waiting > 0) return tooManyAttempts(waiting);
       const hash = await safeHash(null);
       if (hash instanceof Response) return hash;
-      if (!(await check(submitted, hash))) return error("refused", "wrong password");
+      if (!(await check(submitted, hash))) {
+        if (client !== null) signInFailures.failed(client, now);
+        return error("refused", "wrong password");
+      }
+      if (client !== null) signInFailures.succeeded(client);
       return new Response(null, { status: 204 });
     });
     return taken ?? busy();

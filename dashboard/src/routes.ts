@@ -40,9 +40,10 @@ export type Options = {
   hash: string;
   /**
    * Who verifies a submitted password: the steward, against the hash as its
-   * file holds it now (src/password-check.ts). Absent, `hash` above.
+   * file holds it now (src/password-check.ts), told which client asks.
+   * Absent, `hash` above.
    */
-  verifyPassword?: (submitted: string) => Promise<PasswordVerdict>;
+  verifyPassword?: (submitted: string, client: string) => Promise<PasswordVerdict>;
   publicUrl: string;
   online: boolean;
   sessionDurationMs: number;
@@ -300,7 +301,7 @@ export function createRoutes(store: Store, options: Options, clock: () => number
         const wait = limiter.wait(client, now);
         if (wait > 0) return tooManyAttempts(wait);
 
-        const verdict = await verify(submitted);
+        const verdict = await verify(submitted, client);
         if (verdict === "passkey-only") {
           return Response.json({ error: "passkey-only", message: "This dashboard signs in with a passkey." }, { status: 403 });
         }
