@@ -98,6 +98,26 @@ export function hashFrom(text: string | null): string {
   return envValue(parsed.document, "PASSWORD_HASH") ?? "";
 }
 
+/**
+ * What the dashboard is told of the hash, for the one thing it needs it for:
+ * noticing, when it starts, that the password changed since its last start,
+ * and closing the sessions opened under the old one. The dashboard never
+ * holds the hash itself: its process faces the Internet, and a hash is
+ * cracked offline, with neither rate limiting nor log.
+ *
+ * SHA-256 of the hash's text, with no key. It opens no offline attack on the
+ * password: a guess is checked by computing argon2id with the salt, and the
+ * salt, 128 random bits at least, is inside the text this digest hides, as
+ * is the 256-bit result. Finding either from the digest is inverting SHA-256
+ * on a random input. A key would add a file to keep and nothing to that.
+ * And it is exactly what the dashboard's database already kept of the hash
+ * while it held it (src/database.ts): its first start without the hash
+ * compares like with like, and closes nobody's session.
+ */
+export function hashFingerprint(hash: string): Promise<string> {
+  return tokenHash(hash);
+}
+
 // --- Rate limiting on disk ---------------------------------------------------
 
 export type RateLimitRead = { kind: "absent" } | { kind: "read"; text: string } | { kind: "unreadable" };
@@ -146,8 +166,9 @@ export function readRateLimit(reading: RateLimitRead, now: number): { failures: 
  * The hash opens every secret of the scope. Readable by site-dashboard, a
  * compromised dashboard would read it and try offline, with neither rate
  * limiting nor log. It must therefore belong to root alone, with no bit at all
- * for the group nor for the others: the dashboard does not need it, systemd
- * passes it to it through its environment by reading the file under root.
+ * for the group nor for the others: the dashboard does not need it, this
+ * process verifies a password for it and tells it a fingerprint alone
+ * (hashFingerprint).
  */
 export function hashFileRefusal(info: FileInfo, expectedUid: number): string | null {
   if (info.link || !info.regular) return "not a regular file";

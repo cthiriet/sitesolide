@@ -281,6 +281,7 @@ export type Failure = { error: ErrorCode; message: string; wait?: number };
 //          the journal and the access log read as one history, by date (src/secrets/log.ts)
 //   POST   /unlock  UnlockRequest -> UnlockResponse
 //   POST   /signin  { password }  -> 204, the owner's sign-in to the dashboard
+//   GET    /signin/state         -> SignInStateResponse, whether a password is set and its hash's fingerprint
 //   POST   /lock    WithToken             -> 204
 //   POST   /value         VariableRequest       -> ValueResponse
 //   PUT    /variable       SetRequest           -> FileResponse
@@ -340,6 +341,12 @@ export type MissingResponse = { projects: { slug: string; missing: StoreMissing 
  */
 export type LogResponse = { entries: LogEntry[]; paged?: true };
 export type UnlockResponse = { token: string; expiresAt: number };
+/**
+ * `fingerprint`: of the hash in force, null without one. Never the hash, and
+ * of no use against the password (hashFingerprint in ./unlock): the
+ * dashboard compares it with the one it kept at its last start.
+ */
+export type SignInStateResponse = { configured: boolean; fingerprint: string | null };
 export type ValueResponse = { value: string };
 export type FileResponse = { file: FileView };
 /** `password`: the one the steward drew, null if the request carried one. */

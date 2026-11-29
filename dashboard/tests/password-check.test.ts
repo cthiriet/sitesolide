@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { SoftAuthenticator } from "../../portal/tests/authenticator";
 import { INITIAL_BACKOFF_MS, TOLERATED_FAILURES } from "../src/auth";
 import { createPasswordVerifier } from "../src/password-check";
 import type { ChallengeResponse } from "../src/passkeys/protocol";
-import type { UnlockResponse } from "../src/secrets/protocol";
+import type { SignInStateResponse, UnlockResponse } from "../src/secrets/protocol";
+import { tokenHash } from "../src/sessions";
 import { DASHBOARD, json, mount, PASSWORD, ZONE } from "./passkeys-bench";
 
 describe("the steward's /signin", () => {
@@ -66,6 +67,56 @@ describe("the steward's /signin", () => {
     const refused = await bench.call("POST", "/signin", { password: PASSWORD });
     expect(refused.status).toBe(403);
     expect(await json(refused)).toMatchObject({ error: "out-of-scope" });
+  });
+});
+
+describe("the steward's /signin/state", () => {
+  const hashFile = (bench: { state: string }) => join(dirname(bench.state), "secrets", "dashboard.env");
+
+  test("says a password is configured, and a fingerprint of its hash that is not the hash", async () => {
+    const bench = await mount();
+    const response = await bench.call("GET", "/signin/state");
+    expect(response.status).toBe(200);
+    const body = await json<SignInStateResponse>(response);
+    const hash = readFileSync(hashFile(bench), "utf8").trim().slice("PASSWORD_HASH=".length);
+    // What the dashboard kept in its database when it held the hash: the
+    // same value, so that the first start without it closes no session.
+    expect(body).toEqual({ configured: true, fingerprint: await tokenHash(hash) });
+    expect(JSON.stringify(body)).not.toContain(hash);
+    expect(JSON.stringify(body)).not.toContain("$");
+    expect(await json<SignInStateResponse>(await bench.call("GET", "/signin/state"))).toEqual(body);
+  });
+
+  test("the fingerprint changes with the password, with no restart of anything", async () => {
+    const bench = await mount();
+    const before = await json<SignInStateResponse>(await bench.call("GET", "/signin/state"));
+    const hash = await Bun.password.hash("the new one", { algorithm: "bcrypt", cost: 4 });
+    writeFileSync(hashFile(bench), `PASSWORD_HASH=${hash}\n`, { mode: 0o600 });
+    const after = await json<SignInStateResponse>(await bench.call("GET", "/signin/state"));
+    expect(after.configured).toBe(true);
+    expect(after.fingerprint).not.toBe(before.fingerprint);
+  });
+
+  test("no file, or a file without a hash: not configured, and no fingerprint", async () => {
+    const bench = await mount();
+    writeFileSync(hashFile(bench), "", { mode: 0o600 });
+    expect(await json<SignInStateResponse>(await bench.call("GET", "/signin/state"))).toEqual({ configured: false, fingerprint: null });
+    rmSync(hashFile(bench));
+    expect(await json<SignInStateResponse>(await bench.call("GET", "/signin/state"))).toEqual({ configured: false, fingerprint: null });
+  });
+
+  test("reads only: no other method, nothing counted against the unlock, nothing in the journal", async () => {
+    const bench = await mount();
+    expect((await bench.call("POST", "/signin/state", {})).status).toBe(405);
+    for (let i = 0; i < 20; i++) expect((await bench.call("GET", "/signin/state")).status).toBe(200);
+    expect((await bench.call("POST", "/unlock", { password: PASSWORD })).status).toBe(200);
+    const log = await json<{ entries: { operation: string }[] }>(await bench.call("GET", "/log"));
+    expect(log.entries.map((entry) => entry.operation)).toEqual(["unlock"]);
+  });
+
+  test("the owner's socket does not answer it", async () => {
+    const bench = await mount();
+    expect((await bench.owner("GET", "/signin/state")).status).toBe(404);
   });
 });
 

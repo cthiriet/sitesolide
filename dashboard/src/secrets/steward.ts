@@ -49,6 +49,7 @@ import {
   INITIAL_STATE,
   wait,
   hashFrom,
+  hashFingerprint,
   encodeRateLimit,
   attemptAccepted,
   attemptRefused,
@@ -132,6 +133,7 @@ import type {
   PortalView,
   ProjectView,
   UnlockResponse,
+  SignInStateResponse,
   FileResponse,
   LogResponse,
   PasswordResponse,
@@ -1226,6 +1228,24 @@ export function createSteward(system: System, options: StewardOptions): StewardH
       return new Response(null, { status: 204 });
     });
     return taken ?? busy();
+  }
+
+  /**
+   * What the dashboard needs of the hash without holding it: whether a
+   * password is configured, and a fingerprint of the hash in force, by
+   * which it notices at its start that the password changed and closes the
+   * sessions opened under the old one (hashFingerprint in ./unlock says why
+   * it helps nobody to the password). Read only, neither counted nor
+   * journalled, and no argon2id: nothing here waits in the queue.
+   *
+   * A hash file that is not root's alone answers the failure the sign-in
+   * answers: neither "configured" nor a fingerprint is read from it.
+   */
+  async function signInState(): Promise<Response> {
+    const hash = await safeHash(null);
+    if (hash instanceof Response) return hash;
+    const body: SignInStateResponse = hash === "" ? { configured: false, fingerprint: null } : { configured: true, fingerprint: await hashFingerprint(hash) };
+    return Response.json(body);
   }
 
   /**
@@ -2643,6 +2663,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     "/log": { GET: readLog },
     "/unlock": { POST: unlock },
     "/signin": { POST: signInWithPassword },
+    "/signin/state": { GET: signInState },
     "/lock": { POST: lock },
     "/value": { POST: lockedRoute(["slug", "file", "variable"], readValueTask) },
     "/variable": { PUT: lockedRoute(["slug", "file", "variable", "value"], setVariableTask), DELETE: lockedRoute(["slug", "file", "variable"], removeVariableTask) },
