@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ownerLogin, ownerTokenLabel } from "../cli/owner-token";
@@ -112,5 +112,25 @@ describe("sitesolide login --owner", () => {
   test("the label names the workstation, in the characters a label takes", () => {
     expect(ownerTokenLabel("laptop.local")).toBe("Owner, laptop.local");
     expect(ownerTokenLabel("\u0007")).toBe("Owner's workstation");
+  });
+});
+
+describe("the configuration keepToken writes the dashboard's address into", () => {
+  const mode = (path: string) => statSync(path).mode & 0o777;
+
+  test("is private: the folder 0700 and the file 0600, a looser one closed on the way", () => {
+    const fresh = home();
+    keepToken({}, fresh, API, OLD);
+    const folder = join(fresh, ".config", "sitesolide");
+    expect({ folder: mode(folder), file: mode(join(folder, "config.json")) }).toEqual({ folder: 0o700, file: 0o600 });
+
+    const loose = home();
+    const looseFolder = join(loose, ".config", "sitesolide");
+    mkdirSync(looseFolder, { recursive: true });
+    writeFileSync(join(looseFolder, "config.json"), "{}\n");
+    chmodSync(looseFolder, 0o755);
+    chmodSync(join(looseFolder, "config.json"), 0o644);
+    keepToken({}, loose, API, OLD);
+    expect({ folder: mode(looseFolder), file: mode(join(looseFolder, "config.json")) }).toEqual({ folder: 0o700, file: 0o600 });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -12,6 +12,7 @@ import {
   IncompleteConfig,
   mergeConfig,
   privateFolder,
+  writeConfig,
 } from "../cli/config";
 import { printSettings, settings } from "../cli/settings";
 
@@ -295,3 +296,35 @@ describe("the dashboard's password", () => {
 });
 
 
+
+describe("the configuration file is private, like the folder that holds the secrets", () => {
+  const mode = (path: string) => statSync(path).mode & 0o777;
+
+  test("a new folder is 0700 and a new file 0600, whatever the umask", async () => {
+    const home = mkdtempSync(join(tmpdir(), "config-private-"));
+    const previous = process.umask(0o022);
+    try {
+      const folder = join(home, ".config", "sitesolide");
+      await writeConfig(join(folder, "config.json"), { server: "sample@host.invalid" });
+      expect({ folder: mode(folder), file: mode(join(folder, "config.json")) }).toEqual({ folder: 0o700, file: 0o600 });
+    } finally {
+      process.umask(previous);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("a folder and a file an earlier release left readable by all are closed by the next write", async () => {
+    const home = mkdtempSync(join(tmpdir(), "config-private-"));
+    try {
+      const folder = join(home, ".config", "sitesolide");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "config.json"), "{}\n");
+      chmodSync(folder, 0o755);
+      chmodSync(join(folder, "config.json"), 0o644);
+      await writeConfig(join(folder, "config.json"), { server: "sample@host.invalid" });
+      expect({ folder: mode(folder), file: mode(join(folder, "config.json")) }).toEqual({ folder: 0o700, file: 0o600 });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});

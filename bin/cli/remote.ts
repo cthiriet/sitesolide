@@ -58,7 +58,7 @@ import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdi
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { bundle, excludedBy, type BundleEntry } from "./bundle";
-import { configPath, dashboardAddress, defaultPaths, expandHome, projectsRepo, readConfigFile } from "./config";
+import { configPath, dashboardAddress, defaultPaths, expandHome, projectsRepo, readConfigFile, writeConfigFile } from "./config";
 import { generateFragment } from "./fragment";
 import { inferManifest, renderManifest, slugFromFolder, type Inference } from "./infer";
 import { setPort } from "./ports";
@@ -616,8 +616,7 @@ export function keepToken(environment: Environment, home: string, api: string, t
   writeFileSync(address, `${api}\n`, { mode: 0o600 });
   chmodSync(address, 0o600);
   const file = rawConfig(home, environment);
-  mkdirSync(dirname(configPath(home, environment)), { recursive: true });
-  writeFileSync(configPath(home, environment), `${JSON.stringify({ ...file, api }, null, 2)}\n`);
+  writeConfigFile(configPath(home, environment), { ...file, api });
   return { path, file };
 }
 

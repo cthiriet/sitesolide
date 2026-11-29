@@ -31,7 +31,7 @@
  * The keys and the environment variable names are the interface between this
  * module and the shell scripts of `bin/`.
  */
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -224,10 +224,23 @@ export function composeConfig(
   return config;
 }
 
-/** Writes the configuration at `path`, its folder made if missing. */
+/**
+ * Writes the configuration at `path`, its folder made if missing. The folder
+ * is the owner's alone, 0700, and the file 0600: the folder holds `secrets/`
+ * and names the machine, and the umask would leave both readable by every
+ * account of the workstation. Set again on each write, which closes what an
+ * earlier release left open.
+ */
+export function writeConfigFile(path: string, config: Record<string, unknown>): void {
+  const folder = dirname(path);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  chmodSync(folder, 0o700);
+  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(path, 0o600);
+}
+
 export async function writeConfig(path: string, config: Record<string, string>): Promise<void> {
-  mkdirSync(dirname(path), { recursive: true });
-  await Bun.write(path, `${JSON.stringify(config, null, 2)}\n`);
+  writeConfigFile(path, config);
 }
 
 /** `~/Code/x` and `$HOME/Code/x` mean the same thing once written here. */
