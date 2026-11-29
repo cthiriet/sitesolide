@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EGRESS_UNIT } from "../../bin/cli/egress";
+import { EGRESS_ADDRESS, EGRESS_UNIT } from "../../bin/cli/egress";
 import { forbiddenReason } from "../src/addresses";
 
 /**
@@ -41,6 +41,19 @@ describe("the egress proxy's unit", () => {
     expect(values("ProcSubset")).toEqual([]);
     expect(values("IPAddressDeny").join(" ")).not.toContain("localhost");
     expect(values("IPAddressDeny").join(" ")).not.toContain("any");
+  });
+
+  test("never denies the loopback at the kernel: its callers and its resolver are there", () => {
+    // IPAddressDeny filters incoming packets by their source too: the projects
+    // call the proxy from 127.0.0.1, where it listens, and systemd-resolved
+    // answers from 127.0.0.53. The loopback is refused as a destination by
+    // the code alone, src/addresses.ts.
+    expect(EGRESS_ADDRESS).toBe("127.0.0.1");
+    const denied = values("IPAddressDeny").join(" ").split(/\s+/);
+    for (const range of denied) expect(range).not.toMatch(/^(127\.|::1|0\.0\.0\.0|localhost$|any$)/);
+    expect(forbiddenReason("127.0.0.1")).toBe("loopback");
+    expect(forbiddenReason("::1")).toBe("loopback");
+    expect(forbiddenReason("0.0.0.0")).toBe("unspecified");
   });
 
   test("refuses the private ranges and the metadata service at the kernel too", () => {

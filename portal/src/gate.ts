@@ -290,8 +290,10 @@ export function clearCookie(online: boolean, suffix = ""): string {
 
 /**
  * Is the origin the host's own? Its absence is refused: every current browser
- * sets one on a request that changes a state. The port is not compared, the
- * machine only exposing 80 and 443, and the first one redirects.
+ * sets one on a request that changes a state. In production the port must be
+ * the scheme's own, which a URL reads as none: a service may serve outside
+ * clients on a port it declares, under any name of the zone, and the same
+ * host on that port is another origin. The lab serves on a port of its own.
  */
 export function isAcceptableOrigin(origin: string | null, host: string, online: boolean): boolean {
   if (origin === null) return false;
@@ -302,7 +304,8 @@ export function isAcceptableOrigin(origin: string | null, host: string, online: 
     return false; // "null", what an isolated iframe sets
   }
   if (url.hostname !== host) return false;
-  return url.protocol === "https:" || (!online && url.protocol === "http:");
+  if (!online) return url.protocol === "https:" || url.protocol === "http:";
+  return url.protocol === "https:" && url.port === "";
 }
 
 /**

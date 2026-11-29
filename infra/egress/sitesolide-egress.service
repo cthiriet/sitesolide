@@ -72,6 +72,14 @@ ProtectProc=invisible
 # THE RESOLVER MUST NOT LIVE IN ONE OF THESE RANGES: systemd-resolved's
 # 127.0.0.53, or a provider's public resolvers, pass. A machine whose
 # /etc/resolv.conf names a private address needs that address allowed here.
+#
+# THE LOOPBACK IS NOT IN THE LIST, AND MUST NOT BE: 127.0.0.0/8 and ::1 are
+# refused by the code alone. IPAddressDeny filters what the unit receives as
+# well as what it sends, by the other end's address, and the proxy lives on
+# the loopback: every project calls it on 127.0.0.1:3128, the dashboard reads
+# 127.0.0.1:3129, and systemd-resolved answers it from 127.0.0.53. Denied
+# here, no caller would reach it and no host would resolve. 0.0.0.0/8 is left
+# to the code with it: on Linux a connection to 0.0.0.0 is one to the loopback.
 IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10 multicast
 # The machine's own public addresses cannot be written here: the code reads
 # them from the interfaces, through netlink, and refuses them like the

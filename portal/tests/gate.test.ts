@@ -196,6 +196,17 @@ describe("the origin", () => {
     expect(isAcceptableOrigin("http://sample.localhost:8471", "sample.localhost", false)).toBe(true);
   });
 
+  test("in production, the same host on another port is another origin", () => {
+    // A service may serve outside clients on a port of its own, under any name of the zone.
+    for (const origin of ["https://kanban.test-zone.invalid:8443", "https://kanban.test-zone.invalid:80", "https://kanban.test-zone.invalid:25000"]) {
+      expect({ origin, accepted: isAcceptableOrigin(origin, HOST, true) }).toEqual({ origin, accepted: false });
+    }
+    // 443 written out is the same origin: a browser never sends it, and a URL drops it.
+    expect(isAcceptableOrigin("https://kanban.test-zone.invalid:443", HOST, true)).toBe(true);
+    // The lab serves on a port, over plain HTTP or not.
+    expect(isAcceptableOrigin("https://sample.localhost:8471", "sample.localhost", false)).toBe(true);
+  });
+
   test("only the methods that change a state require the origin", () => {
     for (const method of ["GET", "HEAD", "OPTIONS", "get"]) {
       expect(isAcceptableRequest(method, null, HOST, true)).toBe(true);
