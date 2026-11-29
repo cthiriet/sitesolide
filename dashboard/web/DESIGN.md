@@ -1650,3 +1650,30 @@ screenshots of the bench, in light and in dark:
 
 Compare them from page to page: same header, same content width, same panel
 titles, same words for the same states.
+
+### Proving that a change draws nothing differently
+
+A change to how the page is built, or one meant to move no pixel (a
+dependency, a refactor of a shared component), is proved rather than looked
+at. `dashboard/scripts/visual/capture.ts` takes every state above as a PNG
+and as its DOM, at the three widths, in light and in dark, and
+`compare.ts` compares two such sets:
+
+```bash
+cd dashboard
+DASHBOARD_GALLERY=1 SITESOLIDE_BUILD_VERSION=capture bun run build
+bun scripts/visual/capture.ts --out /tmp/captures/before
+# the change, then the same build again
+bun scripts/visual/capture.ts --out /tmp/captures/after
+bun scripts/visual/compare.ts /tmp/captures/before /tmp/captures/after
+```
+
+The states are listed in `scripts/visual/states.ts`: add the one a new
+screen or a new popup needs. Each job runs its own bench with a fixed date
+(`BENCH_NOW`) and its own headless Chrome, driven over the DevTools protocol
+with no dependency, so two captures of one build are the same bytes; a state
+that still moves is listed as unstable, never dropped. `compare.ts` exits
+non-zero on any pixel, any DOM line and any console message that differs.
+A full set is some 1,400 captures and five minutes. With no steward
+(`BENCH_NO_STEWARD=1`) the bench signs nobody in, the password being
+checked through it: what is captured there is the sign-in's refusal.

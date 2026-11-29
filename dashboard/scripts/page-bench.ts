@@ -80,6 +80,9 @@
  *   BENCH_SHOWCASE=1          the same fleet healed, for the README's screenshots
  *   BENCH_NO_BACKUPS=1        the backup component not installed
  *   BENCH_OLD_STEWARD=1       a steward from before the backups: `no such route`
+ *   BENCH_NOW=1795168800000   a fixed date, in milliseconds, for the bench and the service: the
+ *                             data no longer moves with the clock (scripts/fixed-clock.ts)
+ *   BENCH_PUBLIC=<folder>     serve another build than public/
  *
  * The monitor's status in the snapshot follows the fake monitoring file, at
  * each of the state's writes, every thirty seconds, and carries the date of
@@ -89,6 +92,7 @@
  *
  * The password is fixed and obvious, `demo`, since nothing here is real.
  */
+import "./fixed-clock";
 import { mkdirSync, mkdtempSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize, resolve } from "node:path";
@@ -147,7 +151,7 @@ const PLATFORM_DOWN = process.env.BENCH_PLATFORM_DOWN === "1";
 const PORT = Number(process.env.BENCH_PORT ?? 4322);
 const SERVICE_PORT = PORT + 1;
 const PROJECT_ROOT = resolve(import.meta.dir, "..");
-const PUBLIC = join(PROJECT_ROOT, "public");
+const PUBLIC = resolve(process.env.BENCH_PUBLIC ?? join(PROJECT_ROOT, "public"));
 
 const folder = mkdtempSync(join(tmpdir(), "page-bench-"));
 const stateFile = join(folder, "state.json");
@@ -1628,7 +1632,7 @@ await accessStore.ensure();
 const publicAddress = `http://localhost:${PORT}`;
 
 function startService() {
-  return Bun.spawn(["bun", "server.ts"], {
+  return Bun.spawn(["bun", ...(process.env.BENCH_NOW ? ["--preload", "./scripts/fixed-clock.ts"] : []), "server.ts"], {
     cwd: PROJECT_ROOT,
     env: {
       ...process.env,
