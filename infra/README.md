@@ -35,7 +35,6 @@ is given (`bin/cli/tls.ts`):
 | DNS | `tls-zone.caddy` | Certificates |
 |---|---|---|
 | Cloudflare (`--dns cloudflare`, the default) | `dns cloudflare {env.CLOUDFLARE_API_TOKEN}`; on a machine set up with a provider since removed, that provider's `dns <module>` line | one for `*.<zone>` and one for the zone, through a DNS-01 challenge; the token in `/etc/caddy/cloudflare.env`, which systemd hands Caddy |
-| manual (`--dns manual`) | `on_demand` | one per name, at its first handshake, through HTTP-01 or TLS-ALPN-01, once the ask endpoint agrees |
 
 The file never holds a credential: a directive names one as `{env.NAME}`, which
 Caddy reads from its environment when it runs, and `tlsZoneContent` refuses
@@ -50,11 +49,12 @@ file's state before anything leaves: present, it is the machine's and never
 compared; missing, it stops before any write, setup alone laying it. So does
 a file that is there and
 holds no policy it recognises (a `tls {` block closed, with a `dns <module>`
-or an `on_demand` line): an empty or cut-short file validates, and would put
-the zone under Caddy's default issuers, where the wildcard cannot renew.
+line): an empty or cut-short file validates, and would put the zone under
+Caddy's default issuers, where the wildcard cannot renew. The `on_demand`
+policy of manual DNS, removed since, is one it no longer recognises.
 
 **A change of policy restarts Caddy.** When setup lays a different policy on a
-Caddy in service, a switch of mode or of provider, it takes the Caddy lock,
+Caddy in service, it takes the Caddy lock,
 validates, and restarts Caddy rather than reloading it: only a restart loads a
 binary rebuilt with the DNS module and an environment file systemd reads at
 start alone. On any failure the previous file is put back and Caddy restarted
@@ -62,27 +62,11 @@ with it. A policy that is already the one in place changes nothing. A new
 token for the same provider is the same restart, without the policy
 (`caddyRestartScript` in `bin/cli/tls.ts`).
 
-**Manual DNS and the ask endpoint.** The person creates `<zone>` and
-`*.<zone>` A records, and AAAA ones if the machine has IPv6, at any registrar.
-The wildcard record points every name at the machine, so the ask endpoint
-must not allow any name: it allows the zone, its www, and `<label>.<zone>` for
-a site deployed on the machine, and nothing else (`api/src/zone.ts`). It
-knows the policy by reading `tls-zone.caddy` itself, so it can never disagree
-with Caddy, and the deployed sites from `/etc/caddy/zone-names`, one label per
-line, since its unit hides `/srv/sites`. That list is written from the folders
-of `/srv/sites` by every gesture that adds or takes away a site, `sitesolide
-deploy` and `remove`, `bin/deploy-caddy.sh`, `bin/generate-domains.sh` and the
-dashboard's installer, with one script (`api/src/zone-names.ts`) that writes
-nothing on a zone with a DNS provider. A first deployment's verification waits
-up to 90 s for the site's first certificate, with manual DNS alone, and the
-monitor reads each site's certificate under its own name. A certificate per
-name means the authority's limit, fifty new
-certificates a week per registered domain, counts every new site, and the
-zone and its www once: ample for a machine, not for creating a hundred sites
-in a week.
-
-`cloudflare.env` stays in the drop-in's `EnvironmentFile=` with manual DNS
-too, without a dash: setup lays it with a comment and no credential.
+**The ask endpoint and the zone.** The wildcard covers every name of one
+label under the zone, so the ask endpoint allows the zone and its www, both
+certified on demand like a customer domain, and refuses every other name of
+the zone (`api/src/zone.ts`). It reads neither `tls-zone.caddy` nor anything
+else of the zone's on the machine.
 
 ## Caddy's restart policy
 

@@ -5,7 +5,7 @@
 module that obtains the zone's wildcard certificate through a DNS-01
 challenge, then renews it. It is the one DNS provider setup speaks to, and the
 default: `--dns cloudflare` says nothing more than setup without the option.
-A zone served anywhere else takes `--dns manual`, see
+A zone served anywhere else moves its DNS to Cloudflare first, see
 [setup.md](../setup.md#dns).
 
 ```console

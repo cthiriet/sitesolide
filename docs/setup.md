@@ -17,12 +17,11 @@ sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
 - **A fresh Debian 13 machine**, from any provider, reachable as `root` with
   your SSH key, or as an account with passwordless sudo. Setup refuses another
   system unless `--any-os` says to go on at your own risk.
-- **A domain, at any registrar.** Where Cloudflare serves its DNS, setup
+- **A domain, at any registrar, its DNS served by Cloudflare.** Setup
   creates the records through its API and Caddy obtains one wildcard
   certificate, with a token from
   [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)
-  holding `Zone / Zone / Read` and `Zone / DNS / Edit` on that zone alone.
-  Anywhere else, `--dns manual`: you create two records by hand. See
+  holding `Zone / Zone / Read` and `Zone / DNS / Edit` on that zone alone. See
   [DNS](#dns).
 - **Your SSH key loaded** in the agent: setup never prompts, and accepts the
   machine's host key on first contact only.
@@ -37,7 +36,7 @@ missing. The output is a checklist: `[done]` already there, `[ok]` done now,
 |---|---|---|
 | preflight | always read | nothing: system, architecture, free disk, sudo, addresses, tailnet addresses, ssh port |
 | configuration | `config.json` names this server and zone | your workstation: `~/.config/sitesolide/config.json`, and `setup.json` beside it |
-| dns | `x<random>.<zone>` and `<zone>` resolve to the machine | Cloudflare, through its API: `<zone>` and `*.<zone>`, an A each, an AAAA each when the machine has an IPv6, its tailnet addresses under `--tailnet-only`; skipped under `--dns manual` and `--skip-dns`, which list them for you to create |
+| dns | `x<random>.<zone>` and `<zone>` resolve to the machine | Cloudflare, through its API: `<zone>` and `*.<zone>`, an A each, an AAAA each when the machine has an IPv6, its tailnet addresses under `--tailnet-only`; skipped under `--skip-dns`, which lists them for you to create |
 | packages | sudo ufw fail2ban unattended-upgrades rsync git curl unzip installed, `nft` present | apt; fail2ban installed without being started |
 | account | the deploy account exists, `sudo -n` works for it, it holds the operator's keys | `useradd`, `/etc/sudoers.d/90-sitesolide-<user>`, its `authorized_keys` |
 | firewall | ufw active, incoming denied, 80 and 443 allowed, on tailscale0 alone under `--tailnet-only`, the ssh port allowed as `--ssh-from` and `--ssh-interface` say, else to all | ufw; a restriction only once this connection proves it arrives by it, see [ssh.md](ssh.md). ufw filters every interface but tailscale0: there [the tailnet's policy](#on-tailscale0-the-tailnets-policy-is-the-firewall) does |
@@ -47,11 +46,11 @@ missing. The output is a checklist: `[done]` already there, `[ok]` done now,
 | ssh | `sshd -T` says no root login, no password, no keyboard-interactive, the deploy account alone, no forwarding, modern algorithms | `/etc/ssh/sshd_config.d/00-sitesolide.conf`, `systemctl reload ssh`, see [ssh.md](ssh.md#the-sshd-settings) |
 | fail2ban | enabled and active | `systemctl enable fail2ban`, a restart, your address spared for the run |
 | tailscale | with `--tailscale` only: joined, tagged, Tailscale SSH off | Tailscale's apt repository, its key checked, `tailscale up` with the auth key, see [ssh.md](ssh.md#a-tailnet) |
-| caddy | the package installed and Cloudflare's module listed, `dns.providers.cloudflare`, the package held; none of the two under `--dns manual` | Caddy's apt repository, then Caddy built on the machine with the module by `infra/caddy/build.sh`, from pinned versions; `apt-mark hold caddy`, so that no apt upgrade puts back a binary without the module ([upgrading Caddy](upgrading.md#upgrading-caddy)) |
+| caddy | the package installed and Cloudflare's module listed, `dns.providers.cloudflare`, the package held | Caddy's apt repository, then Caddy built on the machine with the module by `infra/caddy/build.sh`, from pinned versions; `apt-mark hold caddy`, so that no apt upgrade puts back a binary without the module ([upgrading Caddy](upgrading.md#upgrading-caddy)) |
 | bun | `/usr/local/bin/bun` exists and says the pinned version | Bun's release zip at the version `bin/cli/pins.ts` pins, checked against its pinned SHA-256 before it is opened ([upgrading Bun](upgrading.md#upgrading-bun)) |
 | dns-credentials | `/etc/caddy/cloudflare.env` root:caddy 0640, holding the token given, and a running Caddy started after it was written | that file, once the token is proven against the zone, any other DNS credential it held kept; a restart of Caddy when the token changes on a running machine, since Caddy reads it at its start, unless the next step restarts it |
-| tls-zone | `/etc/caddy/tls-zone.caddy` root:root 0644, the zone's `tls` block: Cloudflare's DNS challenge, or `on_demand` | that file; `/etc/caddy/zone-names` under `--dns manual`; a restart of Caddy when it changes on a running machine |
-| dns-leftovers | `/etc/caddy/cloudflare.env` holds no credential the policy in place does not read | the others taken out, Cloudflare's token under `--dns manual`, a removed provider's under either, once the new policy is in service: a switch keeps them until then |
+| tls-zone | `/etc/caddy/tls-zone.caddy` root:root 0644, the zone's `tls` block: Cloudflare's DNS challenge | that file; a restart of Caddy when it changes on a running machine |
+| dns-leftovers | `/etc/caddy/cloudflare.env` holds no credential the policy in place does not read | the others taken out, a removed provider's, once the new policy is in service: a switch keeps them until then |
 | resolution | this workstation resolves the zone and its wildcard to the machine | nothing: it waits, ten minutes at most, thirty when the records are made by hand |
 | caddy-zone | `/etc/caddy/sitesolide.env` and `domaines.map` exist | `bin/deploy-caddy.sh`, which stops there on a first install |
 | caddy-unit | the drop-in present, `Restart=always`, the zone variables loaded, Caddy active | the drop-in, `daemon-reload`, `systemctl restart caddy` |
@@ -199,14 +198,14 @@ machine to another way unasked.
 | `--dns` | Records | Certificates | Its page |
 |---|---|---|---|
 | `cloudflare`, the default | through the API | one wildcard, DNS-01 | [cloudflare.md](dns/cloudflare.md) |
-| `manual` | by you, at any registrar | one per name, on demand | below |
 
-Both have served real machines, switches between the two included. A zone
-whose DNS is at another provider, a cloud's own or a registrar's, takes
-`manual`, or moves its DNS to Cloudflare first. Ten other providers were
-offered for a while, without ever serving a real zone, and were removed: a
-machine set up with one goes on serving as it is, and setup refuses to run on
-it again until told which of the two it moves to, see
+A zone whose DNS is at another provider, a cloud's own or a registrar's,
+moves its DNS to Cloudflare first. Ten other providers were offered for a
+while, without ever serving a real zone, and were removed, and so was
+`manual`, records made by hand and one certificate per name on demand: a
+machine set up with any of them goes on serving as it is, and setup refuses
+to run on it again, see
+[upgrading.md](upgrading.md#manual-dns-removed) and
 [upgrading.md](upgrading.md#every-dns-provider-but-cloudflare-removed).
 
 With Cloudflare, setup builds its module into Caddy, lays
@@ -222,21 +221,9 @@ Go fetches them through Go's proxy, and Go checks each against its checksum
 database, a public append-only log; everything it fetched is removed
 afterwards. The build takes a few minutes and a gigabyte of memory.
 
-**`--dns manual`** works with any registrar and asks no API anything. Setup
-prints the records to create, `<zone>` and `*.<zone>`, an A each and an AAAA
-each when the machine has an IPv6, and waits for them, thirty minutes at most,
-before Caddy. `/etc/caddy/tls-zone.caddy` then says `on_demand`: each name gets
-its own certificate at its first visit, through HTTP-01 or TLS-ALPN-01, and the
-shared service's `ask` endpoint grants one only to the apex, `www` and the
-names of the sites deployed on the machine, so that no visitor can spend the
-authority's limits by asking for random names. What it costs: a first visit to
-a new project waits a second or two for its certificate, Let's Encrypt allows
-about fifty new certificates a week for the domain, and every name it
-certifies is published in Certificate Transparency logs, where anyone can read
-the names of your projects. See [api/README.md](../api/README.md).
-
 `--skip-dns` keeps Cloudflare for the certificates and leaves the records to
-you: setup lists them and waits, as under `manual`.
+you: setup lists them, `<zone>` and `*.<zone>`, an A each and an AAAA each
+when the machine has an IPv6, and waits for them, thirty minutes at most.
 
 ## A test installation: `--acme staging`
 
@@ -295,7 +282,7 @@ SITESOLIDE_CONFIG_DIR=~/.config/sitesolide-private sitesolide setup root@<tailne
 | Where | Without it | With `--tailnet-only` |
 |---|---|---|
 | the records, `<zone>` and `*.<zone>` | the default route's address, a public one | the machine's tailnet addresses, `100.x` and its `fd7a:115c:a1e0::` IPv6, DNS only; whatever the host given |
-| the certificates | Cloudflare's DNS challenge, or on demand under `--dns manual` | Cloudflare's DNS challenge alone: `--dns manual` is refused, since no certificate authority reaches the machine |
+| the certificates | Cloudflare's DNS challenge | the same: no certificate authority reaches the machine, and the challenge needs none to |
 | ufw, 80 and 443 | open to all | closed on every interface but tailscale0, every other rule for them deleted; on tailscale0 the tailnet's policy decides |
 | `sitesolide upgrade` | leaves 80 and 443 as they are | its component `web-firewall` keeps them closed but on tailscale0 |
 | what is served | `<slug>.<zone>`, the bare domain, customer domains | `<slug>.<zone>` alone, under the wildcard; `www.<zone>` answers 404 rather than send to the bare domain |

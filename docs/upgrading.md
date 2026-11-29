@@ -216,6 +216,60 @@ already asks `POST /general`: the steward of this release in front of the
 dashboard of any release they cover changes a site's general access as
 before.
 
+## Manual DNS removed
+
+**What changes**: `setup --dns` takes `cloudflare`, the default, and nothing
+else. `manual`, records made by hand and one certificate per name of the zone
+on demand, goes: both installations in service have their DNS at Cloudflare,
+and the mode put a second way of certifying the zone on the path of every
+deployment. With it go the `on_demand` policy `setup` wrote into
+`/etc/caddy/tls-zone.caddy`, the list of the zone's sites,
+`/etc/caddy/zone-names`, with everything that wrote it, the cap of twenty new
+names a day, and the wait for a site's first certificate after a deployment.
+The ask endpoint decides a name of the zone from the name alone: the zone and
+its www allowed, every other name refused as covered by the wildcard, which
+is what it answered on a Cloudflare zone already. Customer domains and the
+bare domain are certified on demand as before. `--skip-dns` stays: Cloudflare
+for the certificates, the records left to you.
+
+**What `sitesolide upgrade` brings**: on a Cloudflare zone, public or
+tailnet-only, no change to how anything is certified.
+`/etc/caddy/tls-zone.caddy` and `/etc/caddy/sitesolide.env` keep their text
+to the byte and are not written, and no certificate is asked for. The shared
+service, the dashboard and the monitor take the new code and restart as on
+any upgrade, and the Caddyfile, whose comments alone changed, is deposited
+and Caddy reloaded, once. On a machine set up with manual DNS, `upgrade`
+stops before it reaches the machine, and `setup` and `init` refuse the same
+way, each saying the way out.
+
+**What to do by hand**: nothing on a Cloudflare zone. A machine set up with
+manual DNS, `"dns": "manual"` in `config.json`, goes on serving as it is with
+what it holds; either
+
+- move the zone's DNS to Cloudflare, its name servers at the registrar being
+  Cloudflare's, and, with a token made as
+  [dns/cloudflare.md](dns/cloudflare.md) says, run from the workstation that
+  set the machine up:
+
+  ```bash
+  read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
+  sitesolide setup <user@host> --zone <zone> --email <address> --dns cloudflare
+  ```
+
+  which builds Cloudflare's module into Caddy, lays the token and the
+  wildcard's policy, and restarts Caddy with it. `/etc/caddy/zone-names` is
+  then read by nothing: `sudo rm /etc/caddy/zone-names`;
+
+- or keep the previous release's binary, which still sets such a machine up,
+  upgrades it and deploys to it. Do not deploy to it with this release: the
+  list of its sites is no longer written, so a new site would get no
+  certificate.
+
+**Going back.** The previous binary takes `--dns manual` again. A machine
+moved to Cloudflare goes back with that binary's
+`setup ... --dns manual`, which lays the `on_demand` policy and the list
+again.
+
 ## The zone file's values, quoted and checked
 
 **What changes**: `/etc/caddy/sitesolide.env` is read by systemd and sourced
@@ -1229,7 +1283,8 @@ from a clone of this repository follows with its next pull.
 ## Every DNS provider but Cloudflare removed
 
 **What the release brings.** `setup --dns` takes `cloudflare`, the default,
-or `manual`, and nothing else. The ten other providers it took from 0.7 on
+or `manual`, and nothing else (`manual` went in its turn since, see
+[Manual DNS removed](#manual-dns-removed)). The ten other providers it took from 0.7 on
 were only ever tried against local fakes of their APIs, never on a real zone,
 while every installation in service uses Cloudflare: their code goes, with
 their pages in `docs/dns/`, the `SITESOLIDE_DNS_<...>` variables they read,
@@ -1259,8 +1314,8 @@ workstation that set it up:
   sitesolide setup <user@host> --zone <zone> --email <address> --dns cloudflare
   ```
 
-- or to records made by hand, wherever the zone is, each name then getting
-  its own certificate, see [setup.md](setup.md#dns):
+- or, with that release's binary alone, to records made by hand, wherever
+  the zone is, each name then getting its own certificate:
 
   ```bash
   sitesolide setup <user@host> --zone <zone> --email <address> --dns manual

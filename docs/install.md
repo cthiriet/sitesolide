@@ -160,18 +160,8 @@ folder: a password shown once, for that site alone.
 ## A zone elsewhere than Cloudflare
 
 Setup speaks to one DNS provider, Cloudflare. A zone at any other, a cloud's
-own DNS or a registrar's, moves its DNS to Cloudflare first, or takes
-`--dns manual`, which needs no API:
-
-```bash
-sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com --dns manual
-```
-
-Setup then lists the two records to create, `<zone>` and `*.<zone>`, and
-waits for them; each project gets its own certificate at its first visit,
-through HTTP-01 or TLS-ALPN-01, for the names of the sites deployed and those
-alone. It costs a second or two on a project's first visit, an issuance per
-name, and each project's name in public Certificate Transparency logs. See
+own DNS or a registrar's, moves its DNS to Cloudflare first: the registrar
+stays the same, its name servers alone change. See
 [setup.md](setup.md#dns).
 
 ## Installing by hand
