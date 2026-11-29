@@ -384,7 +384,9 @@ describe("the reading, against the commands it used to run", () => {
     return Object.fromEntries(shown.split("\n").filter((line) => line.includes("=")).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
   }
 
-  test("same fields and same values as systemctl per unit, du, free, df and nproc gave", async () => {
+  // free, df -B1 and nproc are Linux's: the comparison runs where the machine's
+  // commands exist, and a workstation of another system skips it.
+  test.skipIf(process.platform !== "linux")("same fields and same values as systemctl per unit, du, free, df and nproc gave", async () => {
     const SERVICE = ["LoadState", "ActiveState", "SubState", "MemoryCurrent", "MemoryPeak", "MemoryMax", "NRestarts", "ActiveEnterTimestamp", "CPUUsageNSec"];
     const RUN = [...SERVICE, "Result", "ExecMainStatus", "ExecMainStartTimestamp", "ExecMainExitTimestamp"];
     const TIMER = ["LoadState", "ActiveState", "SubState", "LastTriggerUSec", "NextElapseUSecRealtime"];
