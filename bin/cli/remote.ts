@@ -54,7 +54,7 @@
  * former names a rename left, written back into sitesolide.json; and the
  * status the address answers, in the result.
  */
-import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { bundle, excludedBy, type BundleEntry } from "./bundle";
@@ -87,6 +87,7 @@ import {
 import { eventFor, formatEvent, runsOf, type OutputEvent } from "./output";
 import { sourceRefusal } from "./source";
 import { workstationSecretsPath } from "./store";
+import { listingText, MAX_STORAGE_BYTES, MAX_STORAGE_FILES, roundListing, STORAGE_INDEX, STORAGE_LISTING, storageDiff, storageRounds, type StoredFile } from "./storage";
 import type { MissingIo, StoreTransport } from "./store-cli";
 import type { StoreMissing } from "./store-protocol";
 
@@ -462,12 +463,126 @@ export function projectEntries(project: RemoteProject): { entries: BundleEntry[]
     refused.push(...app.refused);
   }
   if (manifest.publicDir !== undefined) {
-    const files = collect(join(project.code, manifest.publicDir), "public", NEVER_SENT);
+    // The storage folder travels apart, file by file: see storageEntries.
+    const files = collect(join(project.code, manifest.publicDir), "public", [...NEVER_SENT, ...(manifest.storage === undefined ? [] : [`/${manifest.storage}`])]);
     entries.push(...files.entries);
     refused.push(...files.refused);
   }
   return { entries, refused };
 }
+
+/** The SHA-256 of a file, read in pieces: a storage folder's files are never held whole for it. */
+function sha256Of(path: string): string {
+  const fd = openSync(path, constants.O_RDONLY);
+  try {
+    const hasher = new Bun.CryptoHasher("sha256");
+    const buffer = new Uint8Array(1024 * 1024);
+    for (;;) {
+      const read = readSync(fd, buffer, 0, buffer.length, null);
+      if (read === 0) break;
+      hasher.update(buffer.subarray(0, read));
+    }
+    return hasher.digest("hex");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The project's storage folder on this workstation, null for a manifest without `storage`. */
+function storageFolder(project: RemoteProject): string | null {
+  const { publicDir, storage } = project.manifest;
+  return publicDir === undefined || storage === undefined ? null : join(project.code, publicDir, storage);
+}
+
+/**
+ * Every file of the storage folder, with its size and its hash. `.git` and
+ * the `.env` files stay behind as everywhere; a link or a special file is
+ * refused, as in the rest of the archive. A folder that does not exist holds
+ * nothing.
+ */
+export function scanStorage(folder: string, name: string): { files: StoredFile[]; refused: string[] } {
+  const files: StoredFile[] = [];
+  const refused: string[] = [];
+  if (!existsSync(folder)) return { files, refused };
+  if (!lstatSync(folder).isDirectory()) return { files, refused: [`${name} is not a folder`] };
+  const visit = (current: string, relative: string) => {
+    for (const entry of readdirSync(current).sort()) {
+      const path = join(current, entry);
+      const inner = relative === "" ? entry : `${relative}/${entry}`;
+      const stat = lstatSync(path);
+      if (excludedBy(inner, stat.isDirectory(), NEVER_SENT)) continue;
+      if (stat.isSymbolicLink()) refused.push(`${name}/${inner} is a symbolic link`);
+      else if (stat.isDirectory()) visit(path, inner);
+      else if (!stat.isFile()) refused.push(`${name}/${inner} is not a regular file`);
+      else if (inner === STORAGE_INDEX) refused.push(`${name}/${inner} is the name of the machine's own index`);
+      else files.push({ path: inner, size: stat.size, sha256: sha256Of(path) });
+    }
+  };
+  visit(folder, "");
+  return { files, refused };
+}
+
+/** One archive's share of the storage folder: the files it carries, and the listing of the folder once it is laid. */
+export type StorageRound = { send: StoredFile[]; listing: StoredFile[] };
+
+/** A storage folder set against what the machine holds: what each deployment carries. */
+export type StoragePlan = { name: string; files: number; bytes: number; send: StoredFile[]; kept: number; removed: number; rounds: StorageRound[] };
+
+/**
+ * What the storage folder costs this deployment: the files the machine does
+ * not hold, in as many archives as they need, `budget` bytes of them in each.
+ * Null for a manifest without `storage`.
+ */
+export function planStorage(project: RemoteProject, remote: readonly StoredFile[], budget: number): StoragePlan | Failure | null {
+  const folder = storageFolder(project);
+  if (folder === null) return null;
+  const name = project.manifest.storage!;
+  const { files, refused } = scanStorage(folder, name);
+  if (refused.length > 0) return { error: "invalid", message: "the storage folder holds what the machine refuses", details: refused.slice(0, 10) };
+  const bytes = files.reduce((sum, file) => sum + file.size, 0);
+  if (files.length > MAX_STORAGE_FILES || bytes > MAX_STORAGE_BYTES) {
+    return { error: "too-large", message: `the storage folder ${name} holds ${files.length} file(s), ${bytes} bytes: over what the machine keeps (${MAX_STORAGE_FILES} files, ${MAX_STORAGE_BYTES / 1024 ** 3} GiB)` };
+  }
+  const { send, kept, removed } = storageDiff(files, remote);
+  const batches = storageRounds(send, budget);
+  if ("tooLarge" in batches) {
+    return {
+      error: "too-large",
+      message: `${name}/${batches.tooLarge.path} is ${batches.tooLarge.size} bytes: one file must fit one archive, ${Math.max(0, budget)} bytes here beside the rest of the project`,
+      details: ["an archive is 100 MiB at most, compressed: split the file, or host it elsewhere"],
+    };
+  }
+  const sent: StoredFile[] = [];
+  const rounds = batches.rounds.map((batch, index) => {
+    sent.push(...batch);
+    return { send: batch, listing: index === batches.rounds.length - 1 ? files : roundListing(remote, sent) };
+  });
+  return { name, files: files.length, bytes, send, kept: kept.length, removed: removed.length, rounds };
+}
+
+/** The storage folder's share of one archive: the batch's files under `public/<storage>/`, and the listing at the top. */
+function storageEntries(project: RemoteProject, round: StorageRound): BundleEntry[] {
+  const folder = storageFolder(project)!;
+  const name = project.manifest.storage!;
+  const now = Math.floor(Date.now() / 1000);
+  const entries: BundleEntry[] = round.send.map((file) => {
+    const path = join(folder, file.path);
+    return { kind: "file", path: `public/${name}/${file.path}`, mtime: Math.floor(lstatSync(path).mtimeMs / 1000), executable: false, content: readFileSync(path) };
+  });
+  entries.push({ kind: "file", path: STORAGE_LISTING, mtime: now, executable: false, content: new TextEncoder().encode(listingText(round.listing)) });
+  return entries;
+}
+
+/** Said before the first archive leaves, and by a dry run. */
+function storageLines(plan: StoragePlan): string[] {
+  const sentBytes = plan.send.reduce((sum, file) => sum + file.size, 0);
+  const lines = [`   storage ${plan.name}: ${plan.files} file(s), ${plan.bytes} bytes; ${plan.send.length} to send (${sentBytes} bytes), ${plan.kept} the machine already holds${plan.removed > 0 ? `, ${plan.removed} it drops` : ""}`];
+  if (plan.rounds.length > 1) lines.push(`   more than one archive holds: sent in ${plan.rounds.length} deployments, one after the other`);
+  return lines;
+}
+
+/** What an archive leaves the storage folder's files, in bytes, beside the rest of the project and the listing. */
+const STORAGE_MARGIN_BYTES = 4 * 1024 * 1024;
 
 // --- the commands -------------------------------------------------------------------
 
@@ -680,6 +795,8 @@ type PlanView = {
   /** The manifest the installer would lay, its ports chosen and the machine's door applied. */
   manifest: string;
   placeholders: { zone: string; contact: string };
+  /** The files the machine holds in the manifest's storage folder; absent without `storage`. */
+  storage?: StoredFile[];
 };
 
 /** Shows an event: as it stands under --json, as text otherwise. */
@@ -973,85 +1090,122 @@ async function deploy(remote: Remote, dependencies: RemoteDependencies, options:
   await dependencies.build(project, { secrets: resolved.values, placeholders: buildPlaceholders(slug, remote.api, deployment.placeholders) });
   dependencies.checkPublic(project);
 
-  output.say("-> archive");
-  const archived = archiveOf(project);
-  if ("error" in archived) return report(output, archived);
-  const { archive } = archived;
-
-  output.say("-> upload");
-  const uploaded = await call<{ deployment: DeploymentView }>(
-    remote,
-    `/api/v1/deployments/${deployment.id}/bundle`,
-    { method: "PUT", headers: { "Content-Type": "application/gzip" }, body: archive },
-    dependencies.fetcher,
-  );
-  if (!uploaded.ok) return report(output, uploaded.failure);
-
-  // The machine's log, as it is written, until the end.
-  let next = 0;
-  const pause = dependencies.pause ?? (() => Bun.sleep(1000));
-  for (;;) {
-    const read = await call<{ deployment: DeploymentView }>(remote, `/api/v1/deployments/${deployment.id}?after=${next}`, {}, dependencies.fetcher);
-    if (!read.ok) {
-      if (read.failure.error === "unreachable") {
-        await pause();
-        continue;
-      }
-      return report(output, read.failure);
-    }
-    const view = read.body.deployment;
-    for (const line of view.log) output.say(line);
-    next = view.next;
-    if (view.state === "succeeded") {
-      // The ports the machine chose, written into sitesolide.json, as over
-      // SSH: the next deployment, from here or elsewhere, keeps them.
-      const ported = withAllocatedPorts(project.raw, view.allocated);
-      if (ported !== null) {
-        for (const { service, port } of view.allocated) output.say(`   the machine chose port ${port}${service === null ? "" : ` for ${service}`}`);
-        write(ported, "with the ports the machine chose");
-      }
-      // What the installer found missing once done is the word that counts;
-      // one that could not say, or a dashboard before it, leaves the reading
-      // made before the deployment.
-      let missingSecrets: StoreMissing | null = view.missingSecrets ?? missing;
-      if (deferred && io.terminal && !json) missingSecrets = await askAfterCreation(slug, declaration, transport, io, store, output);
-      const main = view.allocated.find((entry) => entry.service === null) ?? view.allocated[0];
-      const status = await (dependencies.probe ?? ((url: string | null) => probe(url, dependencies.fetcher ?? fetch)))(view.url);
-      if (status !== null) output.say(`   ${view.url} ${status}, as this workstation sees it`);
-      output.succeeded("deploy", {
-        slug,
-        kind: isApp(manifest) ? (hasServices(manifest) ? "services" : "service") : "static",
-        ...(isApp(manifest) ? { runs: runsOf(servicesOf(manifest)) } : {}),
-        dryRun: false,
-        port: main?.port ?? mainPort(manifest),
-        ...(view.allocated.length > 0 ? { portChosen: "free" } : {}),
-        manifestWritten,
-        portal: project.manifest.portal === true,
-        ...(inferredKind === null ? {} : { inferred: inferredKind }),
-        ...(takenBack === null ? {} : { takenBack }),
-        url: view.url,
-        status,
-        deployment: deployment.id,
-        creating: deployment.creating,
-        missingSecrets,
-        buildSecrets: resolved.sources,
-      });
-      return 0;
-    }
-    if (view.state === "failed" || view.state === "expired") {
-      const error = view.error ?? { code: view.state === "expired" ? "expired" : "failure", message: `the deployment ended ${view.state}` };
-      // A person already read the message in the machine's log; an agent
-      // still gets it as the final event, with its hint.
-      output.failed({ error: error.code, message: error.message }, view.log.some((line) => line.includes(error.message)));
-      return 1;
-    }
-    await pause();
+  // The storage folder: what the machine lacks of it, in as many archives
+  // as it takes, each one a deployment of its own.
+  let stored: StoragePlan | null = null;
+  if (project.manifest.storage !== undefined) {
+    output.say("-> storage");
+    const base = archiveOf(project);
+    if ("error" in base) return report(output, base);
+    const planned = planStorage(project, plan?.storage ?? [], LIMITS.bundleBytes - base.archive.length - STORAGE_MARGIN_BYTES);
+    if (planned !== null && "error" in planned) return report(output, planned);
+    stored = planned;
+    if (stored !== null) for (const line of storageLines(stored)) output.say(line);
   }
+  const rounds: (StorageRound | null)[] = stored === null ? [null] : stored.rounds;
+
+  const pause = dependencies.pause ?? (() => Bun.sleep(1000));
+  /** The machine's log of one deployment, as it is written, until its end: the last view, or the exit status of a failure already reported. */
+  const follow = async (id: string): Promise<DeploymentView | number> => {
+    let next = 0;
+    for (;;) {
+      const read = await call<{ deployment: DeploymentView }>(remote, `/api/v1/deployments/${id}?after=${next}`, {}, dependencies.fetcher);
+      if (!read.ok) {
+        if (read.failure.error === "unreachable") {
+          await pause();
+          continue;
+        }
+        return report(output, read.failure);
+      }
+      const view = read.body.deployment;
+      for (const line of view.log) output.say(line);
+      next = view.next;
+      if (view.state === "succeeded") return view;
+      if (view.state === "failed" || view.state === "expired") {
+        const error = view.error ?? { code: view.state === "expired" ? "expired" : "failure", message: `the deployment ended ${view.state}` };
+        // A person already read the message in the machine's log; an agent
+        // still gets it as the final event, with its hint.
+        output.failed({ error: error.code, message: error.message }, view.log.some((line) => line.includes(error.message)));
+        return 1;
+      }
+      await pause();
+    }
+  };
+
+  let current = deployment;
+  let view: DeploymentView;
+  for (let round = 0; ; round++) {
+    if (round > 0) {
+      const again = await call<{ deployment: DeploymentView }>(
+        remote,
+        "/api/v1/deployments",
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: asked(project.raw) },
+        dependencies.fetcher,
+      );
+      if (!again.ok) return report(output, again.failure);
+      current = again.body.deployment;
+      output.say(`   deployment ${current.id}`);
+    }
+    output.say(rounds.length > 1 ? `-> archive ${round + 1} of ${rounds.length}` : "-> archive");
+    const archived = archiveOf(project, rounds[round]);
+    if ("error" in archived) return report(output, archived);
+
+    output.say("-> upload");
+    const uploaded = await call<{ deployment: DeploymentView }>(
+      remote,
+      `/api/v1/deployments/${current.id}/bundle`,
+      { method: "PUT", headers: { "Content-Type": "application/gzip" }, body: archived.archive },
+      dependencies.fetcher,
+    );
+    if (!uploaded.ok) return report(output, uploaded.failure);
+
+    const ended = await follow(current.id);
+    if (typeof ended === "number") return ended;
+    view = ended;
+    if (round === rounds.length - 1) break;
+  }
+
+  // The ports the machine chose, written into sitesolide.json, as over
+  // SSH: the next deployment, from here or elsewhere, keeps them.
+  const ported = withAllocatedPorts(project.raw, view.allocated);
+  if (ported !== null) {
+    for (const { service, port } of view.allocated) output.say(`   the machine chose port ${port}${service === null ? "" : ` for ${service}`}`);
+    write(ported, "with the ports the machine chose");
+  }
+  // What the installer found missing once done is the word that counts;
+  // one that could not say, or a dashboard before it, leaves the reading
+  // made before the deployment.
+  let missingSecrets: StoreMissing | null = view.missingSecrets ?? missing;
+  if (deferred && io.terminal && !json) missingSecrets = await askAfterCreation(slug, declaration, transport, io, store, output);
+  const main = view.allocated.find((entry) => entry.service === null) ?? view.allocated[0];
+  const status = await (dependencies.probe ?? ((url: string | null) => probe(url, dependencies.fetcher ?? fetch)))(view.url);
+  if (status !== null) output.say(`   ${view.url} ${status}, as this workstation sees it`);
+  output.succeeded("deploy", {
+    slug,
+    kind: isApp(manifest) ? (hasServices(manifest) ? "services" : "service") : "static",
+    ...(isApp(manifest) ? { runs: runsOf(servicesOf(manifest)) } : {}),
+    dryRun: false,
+    port: main?.port ?? mainPort(manifest),
+    ...(view.allocated.length > 0 ? { portChosen: "free" } : {}),
+    manifestWritten,
+    portal: project.manifest.portal === true,
+    ...(inferredKind === null ? {} : { inferred: inferredKind }),
+    ...(takenBack === null ? {} : { takenBack }),
+    url: view.url,
+    status,
+    deployment: current.id,
+    creating: deployment.creating,
+    ...(stored === null ? {} : { storage: { folder: stored.name, files: stored.files, bytes: stored.bytes, sent: stored.send.length, kept: stored.kept, removed: stored.removed, deployments: rounds.length } }),
+    missingSecrets,
+    buildSecrets: resolved.sources,
+  });
+  return 0;
 }
 
 /** The archive a deployment uploads, or why the machine would refuse it. */
-function archiveOf(project: RemoteProject): { archive: Uint8Array; files: number; bytes: number } | Failure {
+function archiveOf(project: RemoteProject, round: StorageRound | null = null): { archive: Uint8Array; files: number; bytes: number } | Failure {
   const { entries, refused } = projectEntries(project);
+  if (round !== null) entries.push(...storageEntries(project, round));
   if (refused.length > 0) {
     return { error: "invalid", message: "the machine refuses links and special files in the archive", details: [...refused.slice(0, 10), "replace them with the files they point to, or exclude them in sitesolide.json"] };
   }
@@ -1111,7 +1265,16 @@ async function dryRunReport(
   } else if (project.manifest.build !== undefined) {
     output.say(`[dry-run] build (${project.manifest.build}), not run: it is this folder's code, run here only for real or with --dry-run --build`);
   }
-  const archived = archiveOf(project);
+  let stored: StoragePlan | null = null;
+  if (project.manifest.storage !== undefined) {
+    const base = archiveOf(project);
+    if ("error" in base) return report(output, base);
+    const planned = planStorage(project, plan.storage ?? [], LIMITS.bundleBytes - base.archive.length - STORAGE_MARGIN_BYTES);
+    if (planned !== null && "error" in planned) return report(output, planned);
+    stored = planned;
+    if (stored !== null) for (const line of storageLines(stored)) output.say(`[dry-run]${line.slice(2)}`);
+  }
+  const archived = archiveOf(project, stored === null ? null : stored.rounds[0]!);
   if ("error" in archived) return report(output, archived);
   output.say(`[dry-run] upload ${archived.files} file(s), ${archived.bytes} bytes, ${archived.archive.length} compressed${options.build ? "" : ", unbuilt: --build builds first"}`);
   output.say(`[dry-run] the installer lays it, restarts the services and verifies https://${slug}.${plan.placeholders.zone}/`);
@@ -1128,6 +1291,7 @@ async function dryRunReport(
     url: `https://${slug}.${plan.placeholders.zone}/`,
     status: null,
     creating: plan.creating,
+    ...(stored === null ? {} : { storage: { folder: stored.name, files: stored.files, bytes: stored.bytes, sent: stored.send.length, kept: stored.kept, removed: stored.removed, deployments: stored.rounds.length } }),
     missingSecrets,
     buildSecrets: resolved.sources,
   });

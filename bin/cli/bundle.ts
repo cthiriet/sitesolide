@@ -4,9 +4,10 @@
  * Over SSH, `deploy` sends two trees with rsync: the project's code into
  * `app/`, minus its exclusions, and its `publicDir` into `public/`. Through the
  * API, the same two trees travel in one tar archive, compressed with gzip,
- * whose only top-level entries are `app/` and `public/`. The installer on the
- * machine extracts it as the project's own account and refuses everything else
- * (bin/cli/bundle.ts writes, dashboard/src/installer/tar.ts reads).
+ * whose only top-level entries are `app/` and `public/`, and `storage.json`
+ * for a project with a storage folder (bin/cli/storage.ts). The installer on
+ * the machine extracts it as the project's own account and refuses everything
+ * else (bin/cli/bundle.ts writes, dashboard/src/installer/tar.ts reads).
  *
  * **The format is the plainest tar there is**, ustar with a pax record for a
  * path longer than its field, because the reader on the other side refuses

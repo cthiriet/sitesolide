@@ -684,6 +684,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
       allocated: final.allocated,
       manifest: final.text,
       placeholders: { zone: options.zone, contact: options.contact ?? "" },
+      ...(final.manifest.storage === undefined ? {} : { storage: await system.readStorageIndex(target, final.manifest.storage) }),
     };
     return Response.json(answer);
   }

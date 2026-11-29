@@ -330,6 +330,14 @@ describe("the archive, beside the CLI's", () => {
     }, 30_000);
   }
 
+  test("a manifest with a storage folder is refused before the build: the CLI alone carries one", async () => {
+    const folder = project({ slug: "library", publicDir: "dist", storage: "files", build: "touch ran && mkdir -p dist && touch dist/x" }, {});
+    const result = await run(folder, ["--archive", join(WORK, "never.tar.gz")]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("deploy.sh: sitesolide.json declares storage, which deploy.sh does not carry: deploy with the sitesolide CLI; nothing was sent");
+    expect(() => readFileSync(join(folder, "ran"))).toThrow();
+  });
+
   test("a build secret declared and not in the environment stops the run, before the build", async () => {
     const folder = project({ slug: "built", publicDir: "dist", build: "touch ran && mkdir -p dist && touch dist/x", secrets: { build: ["CMS_TOKEN", "REGISTRY_TOKEN"] } }, {});
     const result = await run(folder, ["--archive", join(WORK, "never.tar.gz")], { env: { CMS_TOKEN: "set" } });

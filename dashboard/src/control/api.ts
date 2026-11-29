@@ -38,6 +38,7 @@ import type { RandomSource } from "../sessions";
 import { read } from "../read";
 import type { Schedule, Site } from "../state";
 import { readManifest } from "../../borrowed/manifest";
+import { checkFiles } from "../../borrowed/storage";
 import { DEFAULT_TIMEOUTS } from "../secrets/client";
 import type { Verdict } from "../secrets/protocol";
 import { reach, type ControlSteward, type Reached } from "./client";
@@ -153,7 +154,20 @@ function planOf(body: Record<string, unknown>): PlanResponse | null {
   const ports = allocated.filter(
     (entry): entry is { service: string | null; port: number } => isObject(entry) && (entry.service === null || typeof entry.service === "string") && typeof entry.port === "number",
   );
-  return { slug, creating, existing, portal, allocated: ports.map(({ service, port }) => ({ service, port })), manifest, placeholders: { zone: placeholders.zone, contact: placeholders.contact } };
+  // The storage folder's index, judged again here: an answer that does not
+  // read is no plan at all, never a folder taken for empty.
+  const stored = body.storage === undefined ? undefined : checkFiles(body.storage);
+  if (stored !== undefined && "error" in stored) return null;
+  return {
+    slug,
+    creating,
+    existing,
+    portal,
+    allocated: ports.map(({ service, port }) => ({ service, port })),
+    manifest,
+    placeholders: { zone: placeholders.zone, contact: placeholders.contact },
+    ...(stored === undefined ? {} : { storage: stored.files }),
+  };
 }
 
 const secretsUnavailable = () => failure("not-available", "this machine's steward does not carry secrets by token yet: the owner must run sitesolide upgrade");

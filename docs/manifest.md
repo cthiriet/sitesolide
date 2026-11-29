@@ -175,6 +175,43 @@ run time are not seen: write them from the root. It needs `publicDir`, and
 deployments through the API: the platform's own components, deployed over
 SSH, refuse it.
 
+### `storage`
+
+The name of one folder of `publicDir` whose files stay on the machine from
+one deployment to the next: documents, PDFs, an offline copy of a site,
+whatever is large and seldom changes. Absent, the whole of `publicDir`
+travels at every deployment, in an archive of 100 MiB at most.
+
+```json
+{ "slug": "library", "publicDir": "public", "storage": "files" }
+```
+
+`public/files/` is still a folder of the site, served at `/files/` like the
+rest, with the same access as the project: nothing is added to the machine,
+no second address and no other folder. What changes is the deployment.
+`sitesolide deploy` hashes the folder, asks the machine which files it
+already holds, and sends only the new and the changed ones; the machine
+checks the SHA-256 of each file it receives and keeps the others where they
+are, without copying them. A file removed from the folder is removed from the
+site at the next deployment, as anywhere else in `publicDir`.
+
+A folder bigger than one archive goes up in several deployments, one after
+the other, which `deploy` runs by itself and says: the site is replaced at
+each, and the folder is whole after the last. A run cut in the middle is
+taken up where it stopped by the next `deploy`. The bounds: 2 GiB and 20,000
+files in the folder, and each file must fit one archive, 100 MiB compressed
+beside the rest of the project.
+
+`sitesolide deploy --dry-run` says how many files would leave and in how
+many deployments.
+
+The name is a plain folder name, directly inside `publicDir`. It needs
+`publicDir`, does not go with `fingerprint`, whose renaming the folder's
+files must not undergo, and travels with the `sitesolide` CLI alone:
+`deploy.sh` refuses a manifest that declares it. The machine keeps the list
+of what the folder holds in `.sitesolide-storage.json`, inside it, which
+answers 403: do not create a file of that name.
+
 ### `build`
 
 A command run on your workstation before anything is sent. Typically

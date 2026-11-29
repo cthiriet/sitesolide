@@ -13,6 +13,13 @@ import type { LoopbackState, SecondBlockState, UnitFacts, UnitStanding } from ".
 import type { ExtractOutcome } from "./extract";
 import type { FingerprintOutcome } from "./fingerprint";
 
+/**
+ * The storage folder as the machine laid it in the staged `public/`: how many
+ * files and bytes it holds, how many the archive brought and how many were
+ * kept from the served folder; or why it is refused.
+ */
+export type StorageOutcome = { ok: true; files: number; bytes: number; sent: number; kept: number } | { ok: false; reason: string };
+
 export type Execution = { code: number; output: string };
 
 /**
@@ -108,6 +115,13 @@ export type Host = {
    * fingerprint.ts.
    */
   fingerprint: (slug: string, staging: string, origins: string[]) => Promise<FingerprintOutcome>;
+  /**
+   * The project's storage folder completed in the staged `public/`, by root,
+   * once that tree is the deployment account's: the files the archive
+   * brought checked against its `storage.json`, the others linked from the
+   * served folder, and the index written. See borrowed/storage.ts.
+   */
+  storage: (slug: string, staging: string, name: string) => Promise<StorageOutcome>;
   /**
    * The manifest's `install`, run as the project's account in the staged
    * `app/`, seen at its final path, with the network the token's scope gives

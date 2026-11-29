@@ -18,12 +18,13 @@
  * holds.
  */
 import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { MAX_STORAGE_LISTING_BYTES, parseListing, STORAGE_INDEX, type StoredFile } from "../../borrowed/storage";
 import { join } from "node:path";
 import { readBounded, writeAtomically, type Command, type Examination } from "../secrets/system";
 import { DEPLOYMENT_ID_SHAPE, INSTALLER_TEMPLATE, LIFECYCLE_FOLDER, LIFECYCLE_TEMPLATE, lifecycleResultName, RENAME_TEMPLATE, RENAMES_FOLDER, renameResultName } from "./protocol";
 import { CLAIMS_NAME } from "./claims";
 import type { Leftovers } from "./policy";
-import { isValidSlug } from "../../borrowed/manifest";
+import { isStorageName, isValidSlug } from "../../borrowed/manifest";
 import { storePaths, STORE_ROOT } from "../../borrowed/store";
 import type { BackupReader } from "../backup/reader";
 
@@ -82,6 +83,12 @@ export type ControlSystem = {
   readResult: (deployment: string) => Promise<Examination>;
   /** Every deposited manifest, by folder, those that read. */
   readManifests: () => Promise<Map<string, string>>;
+  /**
+   * The index of a project's storage folder in service, as the installer
+   * wrote it beside the files (borrowed/storage.ts): what a deployment need
+   * not send again. Empty when there is none, or none that reads.
+   */
+  readStorageIndex: (slug: string, name: string) => Promise<StoredFile[]>;
   /** `renames/<slug>.json`, read by the rename run when it starts. */
   writeRenameRequest: (slug: string, text: string) => Promise<void>;
   /** Is the rename's template in place? Before the release that brought it, it is not. */
@@ -222,6 +229,25 @@ export function createControlSystem(config: ControlSystemConfig): ControlSystem 
         }
       }
       return manifests;
+    },
+
+    async readStorageIndex(slug, name) {
+      if (!isValidSlug(slug) || !isStorageName(name)) return [];
+      // Each folder on the way a directory itself, the index a plain file
+      // read within its bound: a link anywhere reads as no index.
+      let path = join(config.sitesDir, slug);
+      try {
+        for (const part of ["public", name]) {
+          path = join(path, part);
+          if (!lstatSync(path).isDirectory()) return [];
+        }
+        const examination = readBounded(join(path, STORAGE_INDEX), MAX_STORAGE_LISTING_BYTES);
+        if (examination.kind !== "present" || examination.bytes === null) return [];
+        const parsed = parseListing(decoder.decode(examination.bytes));
+        return "error" in parsed ? [] : parsed.files;
+      } catch {
+        return [];
+      }
     },
 
     async writeRenameRequest(slug, text) {
