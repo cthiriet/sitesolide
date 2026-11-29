@@ -6,7 +6,7 @@ import { closeSsh, firewallCheck, firewallRun, proveAccessPath, sshCheck, sshdCo
 import { hintFor, DEFAULT_HINT, REMOTE_HINTS } from "../cli/hints";
 import { eventOutput, type Output } from "../cli/remote";
 import type { OutputEvent } from "../cli/output";
-import { chooseAccess, parseSetupArguments, pinHostKey, REFUSALS, runSetup, type SetupOptions } from "../cli/setup";
+import { chooseAccess, parseSetupArguments, pinHostKey, recordedHostKeys, REFUSALS, runSetup, type SetupOptions } from "../cli/setup";
 import {
   accessFromConfig,
   accessProblem,
@@ -433,30 +433,74 @@ describe("setup --host-key", () => {
 
   test("a fingerprint that is not among the machine's keys refuses before any connection", async () => {
     const pinned: string[] = [];
-    const keys = { presented: async () => [{ fingerprint: OTHER, line: `${HOST} ssh-ed25519 AAAA` }], known: async () => false, pin: async (line: string) => void pinned.push(line) };
+    const keys = { presented: async () => [{ fingerprint: OTHER, line: `${HOST} ssh-ed25519 AAAA` }], known: async () => [], pin: async (line: string) => void pinned.push(line) };
     expect(await pinHostKey(HOST, FINGERPRINT, { ...out, hostKeys: keys })).toEqual(REFUSALS.hostKeyMismatch(HOST, FINGERPRINT, [OTHER]));
     expect(pinned).toEqual([]);
   });
 
-  test("the matching key alone is recorded; a known host is left to ssh", async () => {
+  test("the matching key alone is recorded; a host known under that key is left to ssh", async () => {
     const pinned: string[] = [];
     const keys = {
       presented: async () => [
         { fingerprint: OTHER, line: `${HOST} ssh-rsa BBBB` },
         { fingerprint: FINGERPRINT, line: `${HOST} ssh-ed25519 AAAA` },
       ],
-      known: async () => false,
+      known: async () => [] as string[],
       pin: async (line: string) => void pinned.push(line),
     };
     expect(await pinHostKey(HOST, FINGERPRINT, { ...out, hostKeys: keys })).toBeNull();
     expect(pinned).toEqual([`${HOST} ssh-ed25519 AAAA`]);
-    expect(await pinHostKey(HOST, FINGERPRINT, { ...out, hostKeys: { ...keys, known: async () => true } })).toBeNull();
+    expect(await pinHostKey(HOST, FINGERPRINT, { ...out, hostKeys: { ...keys, known: async () => [OTHER, FINGERPRINT] } })).toBeNull();
     expect(pinned).toHaveLength(1);
+  });
+
+  test("a host known under another key refuses: ssh would go on with the key it recorded, not the one given", async () => {
+    const pinned: string[] = [];
+    let scanned = 0;
+    const keys = {
+      // Whoever answers presents the recorded key: ssh itself would connect without a word.
+      presented: async () => (scanned++, [{ fingerprint: OTHER, line: `${HOST} ssh-ed25519 BBBB` }]),
+      known: async () => [OTHER],
+      pin: async (line: string) => void pinned.push(line),
+    };
+    const refusal = await pinHostKey(HOST, FINGERPRINT, { ...out, hostKeys: keys });
+    expect(refusal).toEqual(REFUSALS.hostKeyRecordedMismatch(HOST, FINGERPRINT, [OTHER]));
+    expect(refusal!.message).toBe(`known_hosts records another host key for ${HOST} than ${FINGERPRINT}`);
+    expect(refusal!.details.join("\n")).toContain(`ssh-keygen -R ${HOST}`);
+    expect({ pinned, scanned }).toEqual({ pinned: [], scanned: 0 });
+  });
+
+  test("a host known under another key, through the whole run: nothing reaches the machine", async () => {
+    const b = world();
+    const keys = { presented: async () => [{ fingerprint: OTHER, line: `${HOST} ssh-ed25519 BBBB` }], known: async () => [OTHER], pin: async () => {} };
+    const r = await setup(b, options("--host-key", FINGERPRINT), { hostKeys: keys });
+    expect(r.code).toBe(1);
+    expect(r.print.errors[0]!.message).toBe(`known_hosts records another host key for ${HOST} than ${FINGERPRINT}`);
+    expect(b.machine.calls).toEqual([]);
+  });
+
+  test("the recorded fingerprints are read from known_hosts by ssh-keygen, hashed names included", () => {
+    const folder = mkdtempSync(join(tmpdir(), "known-hosts-"));
+    try {
+      const file = join(folder, "known_hosts");
+      const [type, blob] = ED25519.split(" ");
+      const expected = Bun.spawnSync(["ssh-keygen", "-lf", "-"], { stdin: new TextEncoder().encode(`${ED25519}\n`) }).stdout.toString().split(" ")[1]!;
+      expect(expected).toMatch(/^SHA256:[A-Za-z0-9+/]{43}$/);
+      writeFileSync(file, `other.test-zone.invalid ${type} ${blob}x\n# a comment\n${HOST} ${type} ${blob}\n`);
+      expect(recordedHostKeys(file, HOST, {})).toEqual([expected]);
+      expect(recordedHostKeys(file, "unknown.test-zone.invalid", {})).toEqual([]);
+      expect(recordedHostKeys(join(folder, "missing"), HOST, {})).toEqual([]);
+      expect(Bun.spawnSync(["ssh-keygen", "-H", "-f", file]).exitCode).toBe(0);
+      expect(readFileSync(file, "utf8")).not.toContain(HOST);
+      expect(recordedHostKeys(file, HOST, {})).toEqual([expected]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   test("a mismatch through the whole run: nothing reaches the machine", async () => {
     const b = world();
-    const keys = { presented: async () => [{ fingerprint: OTHER, line: `${HOST} ssh-ed25519 AAAA` }], known: async () => false, pin: async () => {} };
+    const keys = { presented: async () => [{ fingerprint: OTHER, line: `${HOST} ssh-ed25519 AAAA` }], known: async () => [], pin: async () => {} };
     const r = await setup(b, options("--host-key", FINGERPRINT), { hostKeys: keys });
     expect(r.code).toBe(1);
     expect(r.print.errors[0]!.message).toBe(`${HOST} does not present the host key ${FINGERPRINT}`);

@@ -299,6 +299,15 @@ export const REFUSALS = {
       "read the fingerprint again in the provider's console: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
     ],
   }),
+  hostKeyRecordedMismatch: (host: string, expected: string, recorded: string[]): Refusal => ({
+    message: `known_hosts records another host key for ${host} than ${expected}`,
+    details: [
+      recorded.length === 0 ? "it records no key whose fingerprint can be read" : `it records ${recorded.join(", ")}`,
+      "stop: ssh would go on with the key it recorded, whoever presented it first. Nothing was sent to the machine",
+      "read the fingerprint again in the provider's console: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
+      `if the console shows the one given, forget the recorded key: ssh-keygen -R ${host}, then run the same command again`,
+    ],
+  }),
 };
 
 const MINIMUM_FREE_GB = 2;
@@ -753,7 +762,7 @@ export type SetupDependencies = {
    * workstation knows the host already; `pin` records the key of that
    * fingerprint in known_hosts. See pinHostKey.
    */
-  hostKeys?: { presented(host: string): Promise<{ fingerprint: string; line: string }[]>; known(host: string): Promise<boolean>; pin(line: string): Promise<void> };
+  hostKeys?: { presented(host: string): Promise<{ fingerprint: string; line: string }[]>; known(host: string): Promise<string[]>; pin(line: string): Promise<void> };
   sleep(ms: number): Promise<void>;
   now(): number;
   random(): string;
@@ -1949,14 +1958,18 @@ export function showSecrets(deps: Pick<SetupDependencies, "secrets" | "output">)
  * fingerprint given, read from the provider's console, must be among the
  * keys the machine presents, and only that key is recorded in known_hosts,
  * before any connection that would accept another. A host the workstation
- * knows already is left to ssh, which compares it with what it recorded and
- * refuses a change. Null when setup may go on, the refusal otherwise.
+ * knows already must be known under that fingerprint: ssh compares the key
+ * with the one it recorded, which says nothing of the one given, and setup
+ * then sends the DNS token and the tailnet's key over that session. Null
+ * when setup may go on, the refusal otherwise.
  */
 export async function pinHostKey(host: string, fingerprint: string, deps: Pick<SetupDependencies, "hostKeys" | "output">): Promise<Refusal | null> {
   const keys = deps.hostKeys;
   if (keys === undefined) return { message: "--host-key cannot be checked here", details: ["ssh-keyscan and ssh-keygen are needed on this workstation"] };
-  if (await keys.known(host)) {
-    deps.output.say(`   host key: ${host} is in known_hosts already, which ssh compares on every connection`);
+  const recorded = await keys.known(host);
+  if (recorded.length > 0) {
+    if (!recorded.includes(fingerprint)) return REFUSALS.hostKeyRecordedMismatch(host, fingerprint, recorded);
+    deps.output.say(`   host key: ${fingerprint}, as given, is the one known_hosts records for ${host}, which ssh compares on every connection`);
     return null;
   }
   const presented = await keys.presented(host);
@@ -2078,6 +2091,30 @@ async function sameMachine(a: string, b: string): Promise<boolean> {
   return first.some((address) => second.includes(address));
 }
 
+/** A public key's fingerprint as ssh-keygen -l prints it, from its base64 blob. */
+function fingerprintOfKey(blob: string): string {
+  return `SHA256:${new Bun.CryptoHasher("sha256").update(Buffer.from(blob, "base64")).digest("base64").replace(/=+$/, "")}`;
+}
+
+/**
+ * The fingerprints `file` records for `host`, found by ssh-keygen -F, which
+ * reads hashed names too; none for a host it does not know. A revoked key or
+ * an authority's is no host key recorded: neither counts.
+ */
+export function recordedHostKeys(file: string, host: string, environment: Record<string, string>): string[] {
+  const found = Bun.spawnSync(["ssh-keygen", "-F", host, "-f", file], { env: environment, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 30_000 });
+  if (found.exitCode !== 0) return [];
+  return found.stdout
+    .toString()
+    .split("\n")
+    .flatMap((line) => {
+      const fields = line.trim().split(/\s+/);
+      if (line.trim() === "" || fields[0]!.startsWith("#") || fields[0]!.startsWith("@")) return [];
+      const blob = fields[2] ?? "";
+      return /^[A-Za-z0-9+/=]+$/.test(blob) ? [fingerprintOfKey(blob)] : [];
+    });
+}
+
 /** The host keys a machine presents, read with ssh-keyscan, and known_hosts read and written with ssh-keygen and a file append. */
 function workstationHostKeys(environment: Record<string, string>): NonNullable<SetupDependencies["hostKeys"]> {
   const run = (command: string[], input?: string) =>
@@ -2090,11 +2127,10 @@ function workstationHostKeys(environment: Record<string, string>): NonNullable<S
       return lines.flatMap((line) => {
         const [, type = "", blob = ""] = line.trim().split(/\s+/);
         if (!/^[A-Za-z0-9+/=]+$/.test(blob)) return [];
-        const digest = new Bun.CryptoHasher("sha256").update(Buffer.from(blob, "base64")).digest("base64").replace(/=+$/, "");
-        return [{ fingerprint: `SHA256:${digest}`, line: `${host} ${type} ${blob}` }];
+        return [{ fingerprint: fingerprintOfKey(blob), line: `${host} ${type} ${blob}` }];
       });
     },
-    known: async (host) => run(["ssh-keygen", "-F", host, "-f", knownHosts]).exitCode === 0,
+    known: async (host) => recordedHostKeys(knownHosts, host, environment),
     pin: async (line) => {
       mkdirSync(join(homedir(), ".ssh"), { recursive: true, mode: 0o700 });
       const before = existsSync(knownHosts) ? readFileSync(knownHosts, "utf8") : "";

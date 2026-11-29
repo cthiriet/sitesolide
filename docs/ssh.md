@@ -272,8 +272,12 @@ changed one after: the first contact is the one to check.
 - `sitesolide setup --host-key SHA256:...` takes that fingerprint, read in the
   console before any login: setup reads the keys the machine presents, refuses
   when none has that fingerprint, and writes the matching one alone into
-  `~/.ssh/known_hosts`. A host already in `known_hosts` is left to ssh, which
-  compares it on every connection.
+  `~/.ssh/known_hosts`. A host already in `known_hosts` must be recorded there
+  under that fingerprint: setup refuses when it is not, before any login,
+  since ssh would go on with the key it recorded on an earlier first contact,
+  which nobody checked. If the console shows the fingerprint you gave,
+  `ssh-keygen -R <host>` forgets the recorded key, and the same command pins
+  the right one.
 
 A tailnet name is a new host for ssh: its first login over the tailnet records
 the same key under the new name, and `ssh-keygen -lF <name>` shows it is the

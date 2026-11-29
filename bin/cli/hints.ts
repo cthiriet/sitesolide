@@ -77,6 +77,7 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^setup: the ssh access is not valid/, "give --ssh-from networks without host bits, 203.0.113.0/24, and --ssh-interface an interface name, tailscale0; never --ssh-public unless the owner asks for ssh open to all"],
   [/^the Tailscale auth key .* is not one/, "the owner makes a tagged, pre-approved auth key in the tailnet's admin console and sets TS_AUTHKEY, or pipes it to --tailscale-key-stdin; never pass it as an argument nor print it"],
   [/does not present the host key SHA256:/, "stop: do not connect, do not run ssh-keygen -R; show `details` to the owner, who reads the fingerprint again in the provider's console"],
+  [/^known_hosts records another host key for /, "stop: do not connect, do not run ssh-keygen -R yourself; show `details` to the owner, who reads the fingerprint again in the provider's console and decides which key is the machine's"],
   [/^--host-key cannot be checked here/, "install OpenSSH's client tools on this workstation, ssh-keyscan and ssh-keygen, then run the same command again"],
   [/stopped at (firewall|ssh-firewall): public ssh stays open/, "nothing was changed: connect by the path that stays open first, the configuration's server set to the machine's tailnet name or address, then run the same command again; never --ssh-public to get past this"],
   [/^setup stopped at tailscale: no Tailscale auth key/, "the owner sets TS_AUTHKEY, or pipes the key to --tailscale-key-stdin, a tagged and pre-approved key; never pass it as an argument nor print it"],

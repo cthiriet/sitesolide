@@ -1146,6 +1146,7 @@ describe("the command line", () => {
       REFUSALS.notInTailnet(HOST),
       REFUSALS.tailnetManual(""),
       REFUSALS.hostKeyMismatch(HOST, `SHA256:${"A".repeat(43)}`, []),
+      REFUSALS.hostKeyRecordedMismatch(HOST, `SHA256:${"A".repeat(43)}`, []),
     ];
     expect(samples).toHaveLength(Object.keys(REFUSALS).length);
     const failures = [
