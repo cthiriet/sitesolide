@@ -37,7 +37,6 @@ infra/caddy-cloudflare.env
 # Fixtures of the end-to-end tests: what their build produces, and the fake
 # node_modules that the refusals test creates itself. Versioning it would turn
 # that test green wrongly after a clone, the node_modules rule swallowing it.
-bin/tests/e2e/projects/static-docs/dist/
 bin/tests/e2e/projects/bun-mixed/public/
 bin/tests/e2e/rejects/public-empty/public/
 

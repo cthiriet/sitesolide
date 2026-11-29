@@ -153,12 +153,10 @@ writable copy that leaves the kit untouched. `help.test.ts` holds `help` and
 |---|---|
 | `projects/component` | a platform component shaped as the dashboard, the one project `deploy` lays over SSH |
 | `projects/simple-site` | a folder of files, no build, no service |
-| `projects/static-docs` | a build on the workstation, of which only `dist/` is sent |
 | `projects/bun-mixed` | Caddy serves `public/`, the service gets the rest |
 | `projects/own-domain` | a site waiting to switch to its own domain |
 | `projects/fastapi-app` | Python, no static page, everything goes to the service |
 | `projects/api-with-secret` | one runtime secret named in the manifest, `"secrets": ["API_KEY"]`, read from the project's store and never pushed, and outbound network |
-| `projects/multi-service` | several services: a front, an API under `/v1`, an internal worker, whose units `cli-unit.test.ts` fingerprints |
 | `projects/store-app` | secrets named in the manifest, two runtime variables and a file, kept in the project's store, which `sitesolide secrets` lists and sets over SSH |
 | `projects/nightly` | every service scheduled, the main unit an anchor that runs nothing, whose timers `remove` takes down first |
 
