@@ -370,6 +370,9 @@ describe("every unit of the pass, asked in one systemctl", () => {
 
 describe("the reading, against the commands it used to run", () => {
   /** What a command prints, or null when it fails. */
+  /** `du -b` is GNU's: a workstation without it, macOS, compares everything but the sizes. */
+  const GNU_DU = Bun.spawnSync(["du", "-sxb", "--", "."], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+
   function output(command: string[], path: string | null = null): string | null {
     const child = Bun.spawnSync(command, { env: { ...process.env, PATH: `${path === null ? "" : `${path}:`}${process.env.PATH ?? ""}`, TZ: "UTC" }, stderr: "ignore" });
     return child.exitCode === 0 ? child.stdout.toString() : null;
@@ -406,7 +409,7 @@ describe("the reading, against the commands it used to run", () => {
         expect(Object.keys(folder)).toEqual(folder.units === undefined ? ["slug", "manifest", "unit", "bytes", "deployed"] : ["slug", "manifest", "unit", "units", "bytes", "deployed"]);
         expect(folder.unit).toEqual(unitAlone(bin, folder.slug, SERVICE));
         // The dashboard's own folder holds the snapshot, rewritten since.
-        if (folder.slug !== "dashboard") expect({ pass, bytes: folder.bytes }).toEqual({ pass, bytes: Number(output(["du", "-sxb", "--", join(SITES, folder.slug)])!.split(/\s+/)[0]) });
+        if (folder.slug !== "dashboard" && GNU_DU) expect({ pass, bytes: folder.bytes }).toEqual({ pass, bytes: Number(output(["du", "-sxb", "--", join(SITES, folder.slug)])!.split(/\s+/)[0]) });
       }
       const lab = raw.folders.find((folder) => folder.slug === "lab")!;
       expect(lab.units).toEqual({ "lab.sync": unitAlone(bin, "lab.sync.service", RUN), "lab.sync.timer": unitAlone(bin, "lab.sync.timer", TIMER) });
