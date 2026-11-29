@@ -14,7 +14,7 @@
  */
 import { Database } from "bun:sqlite";
 import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { configFrom, type BackupConfig } from "../src/backup/config";
@@ -190,9 +190,20 @@ function cheapKey(content: string, password: string): { id: string; body: string
   return keyFile(file, password, Buffer.concat([decipher.update(ciphertext), decipher.final()]));
 }
 
+/**
+ * A folder copied whole with its modes, by cp itself: cpSync on Bun 1.3.14,
+ * the version the machines run, gives the copied folders the umask's mode,
+ * and a repository restic keeps to its owner came out open to all.
+ */
+function copyFolder(from: string, to: string): void {
+  mkdirSync(to, { recursive: true });
+  const copied = Bun.spawnSync(["cp", "-a", `${from}/.`, to], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+  if (copied.exitCode !== 0) throw new Error(`cp -a ${from} ${to} failed: ${copied.stderr.toString().trim()}`);
+}
+
 /** A copy of the template repository at `path`, with the template's key. */
 export function copyRepository(path: string): void {
-  cpSync(repositoryTemplate().repository, path, { recursive: true });
+  copyFolder(repositoryTemplate().repository, path);
 }
 
 /**
@@ -329,7 +340,7 @@ export function tree(extra: Record<string, string> = {}): Tree {
  */
 export function cloneTree(made: Tree, extra: Record<string, string> = {}): Tree {
   const root = mkdtempSync(join(tmpdir(), "backup-tree-"));
-  cpSync(made.root, root, { recursive: true });
+  copyFolder(made.root, root);
   return { root, sites: join(root, "sites"), config: configAt(root, extra) };
 }
 
