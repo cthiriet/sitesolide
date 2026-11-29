@@ -616,6 +616,7 @@ if [ -z "${SITESOLIDE_TAILNET_ONLY:-}" ] && ssh "$SITESOLIDE_SERVER" "
   ADDRESSES+=("https://$SITESOLIDE_ZONE/" "https://www.$SITESOLIDE_ZONE/")
 fi
 WWW_ADDRESS="https://www.$SITESOLIDE_ZONE/"
+BARE_ADDRESS="https://$SITESOLIDE_ZONE/"
 
 # The addresses queried are those of the projects REALLY served, read on the VM
 # and not inferred from the repository. A folder of sites/ never deployed has no
@@ -733,6 +734,16 @@ for address in ${ORDERED[@]+"${ORDERED[@]}"}; do
       *) printf "   %-44s %s  FAILED, expected a redirect to the bare domain\n" "$address" "$code"; FAILURES=$((FAILURES + 1)) ;;
     esac
     continue
+  fi
+  # The project that declares the zone may send the bare domain elsewhere, a
+  # repository or another site: a redirect is its answer there, and counting
+  # it a failure undid every change of the Caddyfile on such a machine
+  # (measured on 29 November 2026, a `remove` restored twice). Only there:
+  # a project's own address still has to answer 200 or 401.
+  if [ "$address" = "$BARE_ADDRESS" ]; then
+    case "$code" in
+      301 | 302 | 307 | 308) printf "   %-44s %s (a redirect, from the project that serves it)\n" "$address" "$code"; continue ;;
+    esac
   fi
   case "$code" in
     # 401 is the intended behaviour of a site that opens with a code, see

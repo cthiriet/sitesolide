@@ -18,6 +18,7 @@ import type { Manifest } from "../../cli/manifest";
 import { utcTime } from "../../cli/caddy-lock";
 import { CLI, REPO, run, TEST_EMAIL, TEST_ZONE, zoneFileOf } from "./run";
 import { createFakeVm, type FakeVm } from "./fake-vm";
+import { SWITCHES } from "./fake-ssh";
 
 /**
  * The lock that the CLI and the scripts share with the dashboard's
@@ -740,6 +741,40 @@ describe("bin/deploy-caddy.sh checks every site but the one whose block it remov
     expect(r.code).toBe(1);
     expect(r.output).toContain(`https://${CMS.slug}.${TEST_ZONE}/`);
     expect(r.output).not.toContain(`https://${TOOL.slug}.${TEST_ZONE}/`);
+    expect(r.error).toContain("1 address(es) no longer answer");
+  });
+
+  /** A curl that answers each address with the code given, 000 for any other. */
+  function fakeCurl(codes: Record<string, string>): string {
+    const folder = tempDir("curl-lock-");
+    const cases = Object.entries(codes).map(([address, code]) => `    "${address}") printf ${code} ;;`);
+    writeFileSync(
+      join(folder, "curl"),
+      ["#!/bin/sh", 'for last; do :; done', 'case "$last" in', ...cases, "    *) printf 000 ;;", "esac", ""].join("\n"),
+      { mode: 0o755 },
+    );
+    return `${folder}:${vm.env.PATH ?? process.env.PATH}`;
+  }
+
+  test("the bare domain that redirects, as its project chose, does not undo the removal", async () => {
+    vmWithOpenApp();
+    writeFileSync(join(vm.root, SWITCHES.bareServed), "");
+    vm.answer(SERVED, `${TOOL.slug}\n`);
+    const PATH = fakeCurl({ [`https://${TEST_ZONE}/`]: "301", [`https://www.${TEST_ZONE}/`]: "308" });
+    const r = await waitFor(script(testRepo([]), "deploy-caddy.sh", [], { SITESOLIDE_REMOVE: `${TOOL.slug}.caddy`, PATH }));
+    expect(r.code).toBe(0);
+    expect(r.output).toContain(`https://${TEST_ZONE}/`);
+    expect(r.output).toContain("(a redirect, from the project that serves it)");
+    expect(r.output).toContain("-> in service");
+  });
+
+  test("a project's own address that redirects is still a failure", async () => {
+    vmWithOpenApp();
+    vm.answer(SERVED, `${TOOL.slug}\n${CMS.slug}\n`);
+    const PATH = fakeCurl({ [`https://${CMS.slug}.${TEST_ZONE}/`]: "301" });
+    const r = await waitFor(script(testRepo([]), "deploy-caddy.sh", [], { SITESOLIDE_REMOVE: `${TOOL.slug}.caddy`, PATH }));
+    expect(r.code).toBe(1);
+    expect(r.output).toContain(`https://${CMS.slug}.${TEST_ZONE}/`);
     expect(r.error).toContain("1 address(es) no longer answer");
   });
 });
