@@ -561,7 +561,9 @@ passkey offered the page is the one above, unchanged.
 - Rate limiting is in memory, per site and per client within it, and forgets a
   site's failures after a quiet day: whoever sends wrong passwords to one site
   makes their own address wait, up to an hour, and nobody else; cookies
-  already held keep working. Filling the passkey's handoff codes in flight,
+  already held keep working. The owner's password is checked one request at
+  a time, 64 MiB each: up to eight others wait their turn, one place per
+  client, and past that a request is told to try again. Filling the passkey's handoff codes in flight,
   ten thousand, makes new passkey sign-ins wait for codes to lapse, a minute
   each; nothing opens.
 

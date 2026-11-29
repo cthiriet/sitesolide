@@ -75,6 +75,9 @@ export const QUIET_PERIOD_MS = 24 * 60 * 60 * 1000;
 /** How many clients' failures the portal remembers at once. */
 export const ATTEMPTS_KEPT = 10_000;
 
+/** How many of the owner's password checks may wait behind the one in progress. */
+export const VERIFICATIONS_WAITING = 8;
+
 export function createRoutes(options: Options, clock: () => number = Date.now): Routes {
   /**
    * The rate limiting, in memory, per site and per client within it
@@ -98,8 +101,30 @@ export function createRoutes(options: Options, clock: () => number = Date.now): 
    * One argon2id verification at a time, all hosts together: each one reserves
    * 64 MiB, and a burst of simultaneous requests would exceed the service's
    * MemoryMax before the failure counter had moved.
+   *
+   * The others wait in line rather than being turned away: refused, anyone
+   * who kept one check in progress, a new address each time, kept the owner
+   * from signing in by password on every site. The line is short, and a
+   * client holds one place in it, running or waiting, so that filling it
+   * takes as many addresses as it has places, each of them counted.
    */
-  let verifying = false;
+  let last: Promise<unknown> = Promise.resolve();
+  const inLine = new Set<string>();
+
+  /** The verification, in its turn; null when the client already holds a place or the line is full. */
+  async function verifyInTurn(client: string, submitted: string): Promise<boolean | null> {
+    if (inLine.has(client) || inLine.size > VERIFICATIONS_WAITING) return null;
+    inLine.add(client);
+    const before = last;
+    const mine = before.then(() => options.verifyPassword(submitted));
+    // The next in line waits for this one to end, however it ended.
+    last = mine.catch(() => undefined);
+    try {
+      return await mine;
+    } finally {
+      inLine.delete(client);
+    }
+  }
 
   /**
    * The host set by Caddy and the site whose accesses decide, in lowercase,
@@ -219,7 +244,8 @@ export function createRoutes(options: Options, clock: () => number = Date.now): 
       // wait already lets through.
       // And by client within the site: counted for the site alone, anyone who
       // sent wrong passwords kept the owner out of it for an hour at a time.
-      const counter = `${site}|${clientKey(req.headers.get("x-forwarded-for"))}`;
+      const client = clientKey(req.headers.get("x-forwarded-for"));
+      const counter = `${site}|${client}`;
       const kept = attempts.get(counter);
       const record = kept === undefined || now - kept.lastAt >= QUIET_PERIOD_MS ? { failures: 0, lastAt: 0 } : kept;
       const wait = remainingWait(record.failures, record.lastAt, now);
@@ -266,14 +292,12 @@ export function createRoutes(options: Options, clock: () => number = Date.now): 
       const passkeyOnly = options.passkeys?.offered() === true;
       let ok = false;
       if (!passkeyOnly) {
-        if (verifying) {
-          return passwordDoor(returnTo, 429, "A check is in progress. Try again.", { "Retry-After": "1" });
-        }
-        verifying = true;
-        try {
-          ok = options.key !== null && (await options.verifyPassword(submitted));
-        } finally {
-          verifying = false;
+        if (options.key !== null) {
+          const verified = await verifyInTurn(client, submitted);
+          if (verified === null) {
+            return passwordDoor(returnTo, 429, "A check is in progress. Try again.", { "Retry-After": "1" });
+          }
+          ok = verified;
         }
       }
 

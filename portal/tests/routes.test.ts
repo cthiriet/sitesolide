@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { PasswordGrant } from "../src/access";
 import { DATA_DIR } from "../src/config";
 import { deriveKey, issueToken, guestHash } from "../src/gate";
-import { actorOf, ATTEMPTS_KEPT, createRoutes, type Options } from "../src/routes";
+import { actorOf, ATTEMPTS_KEPT, createRoutes, VERIFICATIONS_WAITING, type Options } from "../src/routes";
 import { accessFolder, grant, projection, site } from "./access-file";
 import { memoryAudit } from "./memory";
 
@@ -655,5 +655,87 @@ describe("a site's own domain", () => {
     for (const announced of [`${DOMAIN} ${HOST} ${OTHER}`, `${DOMAIN}  ${HOST}`, `${DOMAIN},${HOST}`, `${DOMAIN}\t${HOST}`]) {
       expect(visit(r, owner, announced).status).toBe(401);
     }
+  });
+});
+
+describe("the owner's password, one argon2id check at a time", () => {
+  /** A verification that waits to be let through, and counts how many run at once. */
+  function gated() {
+    const gates: (() => void)[] = [];
+    let running = 0;
+    let most = 0;
+    const verifyPassword = async (submitted: string) => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise<void>((resolve) => gates.push(resolve));
+      running--;
+      return submitted === PASSWORD;
+    };
+    return { verifyPassword, gates, most: () => most };
+  }
+  const from = (address: string, password: string) => signIn({ motdepasse: password }, { "X-Forwarded-For": address });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  test("a stranger's check in progress does not turn the owner away", async () => {
+    const g = gated();
+    const r = routes({ verifyPassword: g.verifyPassword });
+    const stranger = r.signIn(from("198.51.100.7", "wrong"));
+    await settle();
+    const owner = r.signIn(from("203.0.113.9", PASSWORD));
+    await settle();
+    // The owner's check waits its turn: never two at once.
+    expect(g.gates.length).toBe(1);
+    g.gates[0]!();
+    expect((await stranger).status).toBe(401);
+    await settle();
+    g.gates[1]!();
+    expect((await owner).status).toBe(303);
+    expect(g.most()).toBe(1);
+  });
+
+  test("one client holds one place: its second request is turned away", async () => {
+    const g = gated();
+    const r = routes({ verifyPassword: g.verifyPassword });
+    const first = r.signIn(from("198.51.100.7", "wrong"));
+    await settle();
+    // Another site, the same client: the place is the client's, not the site's.
+    const second = await r.signIn(signIn({ motdepasse: "wrong" }, { "X-Forwarded-For": "198.51.100.7", "X-Portal-Hote": OTHER, Origin: `https://${OTHER}` }));
+    expect(second.status).toBe(429);
+    expect(second.headers.get("retry-after")).toBe("1");
+    g.gates[0]!();
+    expect((await first).status).toBe(401);
+    // Its place is free again.
+    const third = r.signIn(from("198.51.100.7", "wrong"));
+    await settle();
+    g.gates[1]!();
+    expect((await third).status).toBe(401);
+  });
+
+  test("the line is bounded: past it, a request is turned away at once", async () => {
+    const g = gated();
+    const r = routes({ verifyPassword: g.verifyPassword });
+    const held: Promise<Response>[] = [];
+    for (let i = 0; i <= VERIFICATIONS_WAITING; i++) held.push(r.signIn(from(`198.51.100.${i + 1}`, "wrong")));
+    await settle();
+    const late = await r.signIn(from("203.0.113.9", PASSWORD));
+    expect(late.status).toBe(429);
+    for (let i = 0; i <= VERIFICATIONS_WAITING; i++) {
+      while (g.gates.length <= i) await settle();
+      g.gates[i]!();
+    }
+    for (const one of held) expect((await one).status).toBe(401);
+    expect(g.most()).toBe(1);
+    // The line emptied, the owner comes in.
+    const owner = r.signIn(from("203.0.113.9", PASSWORD));
+    await settle();
+    g.gates.at(-1)!();
+    expect((await owner).status).toBe(303);
+  });
+
+  test("a verification that throws frees its place", async () => {
+    let calls = 0;
+    const r = routes({ verifyPassword: async (submitted) => { if (calls++ === 0) throw new Error("argon2 failed"); return submitted === PASSWORD; } });
+    await r.signIn(from("198.51.100.7", "wrong")).catch(() => null);
+    expect((await r.signIn(from("198.51.100.7", PASSWORD))).status).toBe(303);
   });
 });
