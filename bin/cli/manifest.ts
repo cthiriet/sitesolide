@@ -190,16 +190,6 @@ export const KNOWN_KEYS = [
   "backup",
 ];
 
-/**
- * Keys a release took away, each with what to write instead. Refused like an
- * unknown key, since nothing reads them any more, but with a sentence that
- * names the removal rather than suggesting a typo.
- */
-export const REMOVED_KEYS: Readonly<Record<string, string>> = {
-  connectors:
-    "removed, the egress proxy no longer adds a credential to a project's calls: delete the key, declare the credential among the project's secrets, and list the host it calls under egress",
-};
-
 /** The keys of one entry of `services`, refused beyond these for the same reason. */
 export const SERVICE_KEYS = ["start", "port", "publicPorts", "routes", "internal", "memory", "cpu", "env", "backup", "schedule", "timeout"];
 
@@ -1124,9 +1114,7 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
   const isApplication = isApp(manifest);
 
   for (const key of Object.keys(manifest)) {
-    if (Object.hasOwn(REMOVED_KEYS, key)) {
-      errors.push(`${key}: ${REMOVED_KEYS[key]}`);
-    } else if (!KNOWN_KEYS.includes(key)) {
+    if (!KNOWN_KEYS.includes(key)) {
       errors.push(`${key}: unknown key, a typo here could deploy an open site`);
     }
   }

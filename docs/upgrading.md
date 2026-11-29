@@ -1151,8 +1151,8 @@ to import.
 **What the release brings.** The egress proxy no longer lends credentials. The
 dashboard loses its *Connectors* page, the steward its routes and its writes
 into `/etc/sitesolide-egress`, and the manifest its `connectors` key, which
-`sitesolide deploy`, `sitesolide refresh` and a token's deployment now refuse
-with what to write instead: the credential among the project's secrets, the
+`sitesolide deploy`, `sitesolide refresh` and a token's deployment now refuse,
+as any unknown key: write the credential among the project's secrets, the
 host it calls under `egress`. The allow list stays as it is, on
 127.0.0.1:3128, and 3129 now carries nothing but the dashboard's two
 read-only routes, `GET /status` and `GET /audit`; both ports stay refused to

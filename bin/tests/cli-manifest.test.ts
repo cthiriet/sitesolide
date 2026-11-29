@@ -13,7 +13,6 @@ import {
   setLock,
   isValidSlug,
   KNOWN_KEYS,
-  REMOVED_KEYS,
   validate,
   buildEnvOf,
   FILE_NAME_SHAPE,
@@ -770,16 +769,6 @@ describe("portal", () => {
   test("an unknown key is refused: a typo would open the site", () => {
     const errors = validate({ ...APP, portall: true } as unknown as Manifest);
     expect(errors).toContainEqual(expect.stringContaining("portall"));
-  });
-
-  test("a key a release removed is refused with what to write instead, not taken for a typo", () => {
-    const errors = validate({ ...APP, egress: ["api.example.com"], connectors: ["slack"] } as unknown as Manifest);
-    expect(errors).toEqual([
-      "connectors: removed, the egress proxy no longer adds a credential to a project's calls: delete the key, declare the credential among the project's secrets, and list the host it calls under egress",
-    ]);
-    // Whatever it holds: nothing reads it any more.
-    expect(validate({ ...APP, connectors: [] } as unknown as Manifest)).toEqual([expect.stringMatching(/^connectors: removed/)]);
-    expect(Object.keys(REMOVED_KEYS).filter((key) => KNOWN_KEYS.includes(key))).toEqual([]);
   });
 });
 
