@@ -82,7 +82,6 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
       tailnetOnly: false,
       sitesDir: sites,
       domainsFile,
-      tlsZoneFile: join(D, "tls-zone.caddy"),
       stateDir: state,
       backupFile,
       unitsFolder,
@@ -243,21 +242,10 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
     expect(calls.every((call) => call.startsWith("show caddy.service ") || call.startsWith("show -p Id -p ExecMainStatus -- ") || call.startsWith("list-units "))).toBe(true);
   });
 
-  test("manual DNS: the certificate of each name of the zone read under its own name, and no wildcard", async () => {
-    // The ids of the certificate checks the pass left in the monitor's memory.
-    const certificates = (): string[] =>
-      Object.keys((JSON.parse(readFileSync(join(state, "state.json"), "utf8")) as { checks: Record<string, unknown> }).checks)
-        .filter((id) => id.startsWith("certificate:"))
-        .sort();
+  test("the certificates read: the bare domain's, the wildcard once, each customer domain's", async () => {
     await pass();
-    expect(certificates()).toEqual([`certificate:*.${ZONE}`, "certificate:sample-agency.example", `certificate:${ZONE}`].sort());
-
-    rmSync(join(state, "state.json"), { force: true });
-    const onDemand = await pass({}, { tlsPolicy: () => ({ value: "# manual DNS\ntls {\n\ton_demand\n}\n" }) });
-    expect(certificates()).toEqual(
-      [`certificate:${ZONE}`, `certificate:www.${ZONE}`, `certificate:cms.${ZONE}`, `certificate:shop.${ZONE}`, "certificate:sample-agency.example"].sort(),
-    );
-    expect(onDemand.status.down).toEqual([]);
+    const checks = Object.keys((JSON.parse(readFileSync(join(state, "state.json"), "utf8")) as { checks: Record<string, unknown> }).checks);
+    expect(checks.filter((id) => id.startsWith("certificate:")).sort()).toEqual([`certificate:*.${ZONE}`, "certificate:sample-agency.example", `certificate:${ZONE}`].sort());
   });
 
   test("tailnet-only: the bare domain and the customer domains neither probed nor read, the wildcard read once", async () => {
@@ -273,13 +261,6 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
     expect(outcome.status.down).toEqual([]);
     expect(outcome.heartbeat).toEqual(["/ping/5a7f"]);
     expect(outcome.status.checks).toBe(14);
-  });
-
-  test("an unreadable policy is said, and the wildcard read once as with a DNS provider", async () => {
-    await pass({}, { tlsPolicy: () => ({ error: "/etc/caddy/tls-zone.caddy: EACCES" }) });
-    const checks = (JSON.parse(readFileSync(join(state, "state.json"), "utf8")) as { checks: Record<string, unknown> }).checks;
-    expect(Object.keys(checks)).toContain(`certificate:*.${ZONE}`);
-    expect(JSON.stringify(checks.monitor)).toContain("/etc/caddy/tls-zone.caddy: EACCES");
   });
 
   test("the bare domain down is the platform down: the heartbeat on /fail until it recovers", async () => {

@@ -43,7 +43,6 @@ describe.skipIf(CADDY === null || OPENSSL === null)("the probes in front of a re
       tailnetOnly: false,
       sitesDir: join(D, "srv", "sites"),
       domainsFile: join(D, "domaines.map"),
-      tlsZoneFile: join(D, "tls-zone.caddy"),
       stateDir: join(D, "state"),
       backupFile: join(D, "last-run.json"),
       unitsFolder: join(D, "units"),

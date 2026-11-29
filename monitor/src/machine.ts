@@ -54,8 +54,6 @@ export type Machine = {
   folders(): Reading<string[]>;
   /** The domain table, null when it does not exist yet. */
   domains(): Reading<string | null>;
-  /** The zone's TLS policy, /etc/caddy/tls-zone.caddy, null when the machine has none. */
-  tlsPolicy(): Reading<string | null>;
   meminfo(): string | null;
   disks(paths: readonly string[]): Array<{ path: string; stats: DiskStats | null }>;
   backup(): Promise<BackupReading>;
@@ -273,10 +271,6 @@ export function createMachine(config: Config, options: MachineOptions = { system
 
     domains() {
       return readOptional(config.domainsFile);
-    },
-
-    tlsPolicy() {
-      return readOptional(config.tlsZoneFile);
     },
 
     meminfo() {
