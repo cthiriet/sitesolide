@@ -153,8 +153,8 @@ export type System = {
    * pruned.
    */
   prepareAccessLog: (now: number) => Promise<void>;
-  /** Does the access log, pruned first when due, hold `share` of the rows and bytes it keeps, 1 for all of them, `reserve` rows more counted? */
-  accessLogFull: (now: number, share?: number, reserve?: number) => Promise<boolean>;
+  /** Does the access log, pruned first when due, hold all the rows or bytes it keeps? */
+  accessLogFull: (now: number) => Promise<boolean>;
   readRateLimit: () => Promise<RateLimitRead>;
   writeRateLimit: (text: string) => Promise<void>;
   /** The file that carries PASSWORD_HASH, with its rights. */
@@ -965,13 +965,13 @@ export function createSystem(config: SystemConfig): System {
       pruneAccess(now);
     },
 
-    async accessLogFull(now, share = 1, reserve = 0) {
+    async accessLogFull(now) {
       if (accessCount === null || pruneDue(now)) {
         seedAccessLog();
         pruneAccess(now);
       }
       const count = accessCount ?? { lines: 0, bytes: 0 };
-      return isAccessLogFull({ lines: count.lines + reserve, bytes: count.bytes }, Math.floor(ACCESS_MAX_LINES * share), Math.floor(ACCESS_PRUNE_BYTES * share));
+      return isAccessLogFull(count, ACCESS_MAX_LINES, ACCESS_PRUNE_BYTES);
     },
 
     async readRateLimit() {

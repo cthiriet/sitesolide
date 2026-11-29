@@ -169,23 +169,10 @@ export type StewardOptions = {
   checkAccounts: boolean;
   /** Root's uid, 0 in production. */
   uidRoot?: number;
-  /** Observation time after a restart, and the step between two readings. */
-  observationMs?: number;
-  stepMs?: number;
-  restartTimeoutMs?: number;
-  showTimeoutMs?: number;
-  /** What the gatekeeper's `systemctl start` may take. */
-  gatekeeperTimeoutMs?: number;
   /** Requests handled at a time; beyond that, 503. */
   maxInFlight?: number;
-  /** Writes waiting behind the one that is running; beyond that, 503. */
-  maxQueued?: number;
   /** Time left to a body to arrive whole. */
   bodyTimeoutMs?: number;
-  /** Lifetime of a `systemctl show` reading for the list of projects. */
-  cacheShowMs?: number;
-  /** `systemctl show` launched at the same time. */
-  maxParallelShow?: number;
   /** The verification of a password, injected so that the tests count it. */
   check?: (submitted: string, hash: string) => Promise<boolean>;
   /** The hash of a new password, argon2id in production. */
@@ -428,14 +415,11 @@ type TargetState =
   | { kind: "managed"; managed: Managed };
 
 export function createSteward(system: System, options: StewardOptions): StewardHandler {
-  const observationMs = options.observationMs ?? OBSERVATION_MS;
-  const stepMs = options.stepMs ?? STEP_MS;
-  const restartTimeoutMs = options.restartTimeoutMs ?? RESTART_TIMEOUT_MS;
-  const showTimeoutMs = options.showTimeoutMs ?? 5_000;
-  const gatekeeperTimeoutMs = options.gatekeeperTimeoutMs ?? MAX_PORTAL_MS - GATEKEEPER_MARGIN_MS;
+  const showTimeoutMs = 5_000;
+  /** What the gatekeeper's `systemctl start` may take. */
+  const gatekeeperTimeoutMs = MAX_PORTAL_MS - GATEKEEPER_MARGIN_MS;
   const maxInFlight = options.maxInFlight ?? MAX_IN_FLIGHT;
   const bodyTimeoutMs = options.bodyTimeoutMs ?? BODY_TIMEOUT_MS;
-  const cacheShowMs = options.cacheShowMs ?? CACHE_SHOW_MS;
   const uidRoot = options.uidRoot ?? 0;
   const check = options.check ?? isPasswordValid;
   const hashPassword = options.hashPassword ?? ((password: string) => Bun.password.hash(password, "argon2id"));
@@ -469,11 +453,11 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   // queue: two at once got the service killed at 128M on the bench (m2),
   // three at 192M, and a burst would otherwise go
   // through in its entirety before the first failure is counted.
-  const exclusive = createLock(options.maxQueued ?? MAX_QUEUED);
-  const oneAtATime = createLock(options.maxQueued ?? MAX_QUEUED);
+  const exclusive = createLock(MAX_QUEUED);
+  const oneAtATime = createLock(MAX_QUEUED);
   /** The failed sign-ins with the password, per client the dashboard names. */
   const signInFailures = createClientLimiter();
-  const showLimit = createLimit(options.maxParallelShow ?? MAX_PARALLEL_SHOW);
+  const showLimit = createLimit(MAX_PARALLEL_SHOW);
   const cacheShow = new Map<string, { at: number; response: Promise<Command | null> }>();
 
   // --- Log -------------------------------------------------------------------
@@ -537,8 +521,8 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   }
 
   /** `variable`: only a name already present in the file, or declared as a password. */
-  async function refuse(operation: Operation, body: Body, refusal: Refusal, variable: string | null = null, who: Who = OWNER): Promise<Response> {
-    await writeLog(operation, "rejects", body, refusal.error, variable, who);
+  async function refuse(operation: Operation, body: Body, refusal: Refusal, variable: string | null = null): Promise<Response> {
+    await writeLog(operation, "rejects", body, refusal.error, variable);
     return error(refusal.error, refusal.message);
   }
 
@@ -635,7 +619,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   function show(unit: string, fresh = false): Promise<Command | null> {
     const now = system.now();
     const known = cacheShow.get(unit);
-    if (!fresh && known !== undefined && now - known.at < cacheShowMs) return known.response;
+    if (!fresh && known !== undefined && now - known.at < CACHE_SHOW_MS) return known.response;
 
     const response = showLimit(() => system.systemctl(showArguments(unit), showTimeoutMs)).catch(() => null);
     if (fresh) cacheShow.delete(unit);
@@ -683,11 +667,11 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   }
 
   /** The site and the file a request names, within the scope: the owner's. */
-  async function target(operation: Operation, body: Body, who: Who = OWNER): Promise<Target | Response> {
+  async function target(operation: Operation, body: Body): Promise<Target | Response> {
     const found = checkSite(await sites(), body.slug);
-    if ("refusal" in found) return refuse(operation, body, found.refusal, null, who);
+    if ("refusal" in found) return refuse(operation, body, found.refusal);
     const file = checkFile(found.site, body.file, secretsFolder);
-    if ("refusal" in file) return refuse(operation, body, file.refusal, null, who);
+    if ("refusal" in file) return refuse(operation, body, file.refusal);
     return { site: found.site, declaration: file.declaration, path: file.path };
   }
 
@@ -727,14 +711,14 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   }
 
   /** A file that is present and managed, or the refusal that says so. */
-  async function managedFile(operation: Operation, body: Body, c: Target, variable: string | null = null, who: Who = OWNER): Promise<Managed | Response> {
+  async function managedFile(operation: Operation, body: Body, c: Target, variable: string | null = null): Promise<Managed | Response> {
     const parsed = await examineTarget(c);
     const name = c.declaration.name;
     if (parsed.kind === "absent") {
-      return refuse(operation, body, { error: "not-found", message: `${name} does not exist, create it first` }, variable, who);
+      return refuse(operation, body, { error: "not-found", message: `${name} does not exist, create it first` }, variable);
     }
     if (parsed.kind === "unmanaged") {
-      return refuse(operation, body, { error: "unmanaged", message: `${name} is not managed here: ${parsed.reason}` }, variable, who);
+      return refuse(operation, body, { error: "unmanaged", message: `${name} is not managed here: ${parsed.reason}` }, variable);
     }
     return parsed.managed;
   }
@@ -1532,9 +1516,9 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   async function setGeneral(req: Request): Promise<Response> {
     const body = await readBody(req, ["token", "slug", "access", "renew", "confirmation"]);
     if (body instanceof Response) return body;
-    if (body.access === "restricted") return underLockWith(req, async () => null, () => generalTask(req, body, OWNER));
+    if (body.access === "restricted") return underLockWith(req, async () => null, () => generalTask(req, body));
     if (!(await isValidToken(state, body.token, system.now()))) return error("locked", "locked, unlock again");
-    return underLock(req, body, () => generalTask(req, body, OWNER));
+    return underLock(req, body, () => generalTask(req, body));
   }
 
   /**
@@ -1546,11 +1530,11 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   async function ownerGeneral(req: Request): Promise<Response> {
     const body = await readBody(req, ["slug", "access", "renew"]);
     if (body instanceof Response) return body;
-    return underLockWith(req, async () => null, () => generalTask(req, body, OWNER, "ssh"));
+    return underLockWith(req, async () => null, () => generalTask(req, body, "ssh"));
   }
 
-  async function generalTask(req: Request, body: Body, who: Who, channel: "dashboard" | "ssh" = "dashboard"): Promise<Response> {
-    const changed = await generalChange(req, body, who, channel);
+  async function generalTask(req: Request, body: Body, channel: "dashboard" | "ssh" = "dashboard"): Promise<Response> {
+    const changed = await generalChange(req, body, channel);
     return changed instanceof Response ? changed : Response.json(changed);
   }
 
@@ -1570,7 +1554,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
    * the gatekeeper draws on the machine. The answer carries it, for the owner and
    * read back from the codes file.
    */
-  async function generalChange(req: Request, body: Body, who: Who, channel: "dashboard" | "ssh"): Promise<GeneralResponse | Response> {
+  async function generalChange(req: Request, body: Body, channel: "dashboard" | "ssh"): Promise<GeneralResponse | Response> {
     if (body.access !== "public" && body.access !== "restricted" && body.access !== "code") return error("invalid", "access: public, restricted or code");
     if (body.renew !== undefined && typeof body.renew !== "boolean") return error("invalid", "renew must be a boolean");
     if (typeof body.slug !== "string") return error("invalid", "slug must be a string");
@@ -1582,7 +1566,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     const operation: Operation = renew ? "code" : "portal";
 
     const found = checkSite(await sites(), body.slug);
-    if ("refusal" in found) return refuse(operation, body, found.refusal, null, who);
+    if ("refusal" in found) return refuse(operation, body, found.refusal);
     const { site } = found;
 
     const current = await generalState(site);
@@ -1593,18 +1577,18 @@ export function createSteward(system: System, options: StewardOptions): StewardH
       return { portal: current.portal, general: current.view, detail: `${site.folder} already opens with a code: nothing to change`, code: codeView(site, current.code) };
     }
     if (renew && current.view.access !== "code") {
-      return refuse(operation, body, { error: "invalid", message: `${site.folder} does not open with a code: choose Anyone with the code first` }, null, who);
+      return refuse(operation, body, { error: "invalid", message: `${site.folder} does not open with a code: choose Anyone with the code first` });
     }
     const reason = current.choices[target];
     const unit = gatekeeperUnit(site.folder, action);
     if (reason !== null || unit === null) {
-      return refuse(operation, body, { error: "out-of-scope", message: reason ?? "the general access of this site cannot be changed" }, null, who);
+      return refuse(operation, body, { error: "out-of-scope", message: reason ?? "the general access of this site cannot be changed" });
     }
     // Making a site public, or opening it to anyone who holds a code: the name
     // is retyped. Root over its own socket has typed the command itself.
     if (channel !== "ssh" && !renew && target !== "restricted" && body.confirmation !== site.folder) {
       const what = target === "public" ? "making it public" : "opening it with a code";
-      return refuse(operation, body, { error: "invalid", message: `type ${site.folder} to confirm ${what}` }, null, who);
+      return refuse(operation, body, { error: "invalid", message: `type ${site.folder} to confirm ${what}` });
     }
     if (target !== "restricted" && access !== null) {
       const bounded = await access.widen(channel);
@@ -1634,7 +1618,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
       console.error(`portal: result unreadable (${errorName(e)})`);
     }
     const { result, message } = judgeGatekeeperResult(examination, launch, checked ? uidRoot : null);
-    await writeLog(operation, result, body, `${action}, ${result}`, null, who);
+    await writeLog(operation, result, body, `${action}, ${result}`);
 
     // A refusal from the gatekeeper, Caddy being changed from the workstation
     // included: nothing has moved, the message says what to do.
@@ -1656,8 +1640,8 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     for (;;) {
       const response = await show(unit, true);
       if (response !== null && response.code === 0) readings.push({ ...readShow(response.output), a: system.now() });
-      if (system.now() - start >= observationMs) break;
-      await system.wait(stepMs);
+      if (system.now() - start >= OBSERVATION_MS) break;
+      await system.wait(STEP_MS);
     }
     const result = verdict(readings, { anchor });
     return slug === null ? result : withCredentials(result, readings, unit, slug);
@@ -1680,7 +1664,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     const reserved = exclusive(async () => {
       await schedule();
       await system.systemctl(["reset-failed", unit], showTimeoutMs);
-      await system.systemctl(["restart", "--no-block", unit], restartTimeoutMs);
+      await system.systemctl(["restart", "--no-block", unit], RESTART_TIMEOUT_MS);
       const result = await observe(unit);
       await writeLog("restart", result.kind === "active" ? "ok" : "failure", body, `${verdictDetail(result)}, scheduled`);
     });
@@ -1738,7 +1722,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
       await system.systemctl(["reset-failed", unit], showTimeoutMs);
       // The exit code does not decide: `restart` returns 0 even when the service
       // dies at once. The readings say what happened.
-      await system.systemctl(["restart", unit], restartTimeoutMs);
+      await system.systemctl(["restart", unit], RESTART_TIMEOUT_MS);
 
       const result = await observe(unit, false, site.folder);
       await writeLog("restart", result.kind === "active" ? "ok" : "failure", body, verdictDetail(result));
@@ -1809,7 +1793,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
       await system.systemctl(["reset-failed", unit], showTimeoutMs);
       // A project whose every service is scheduled restarts through its
       // anchor: its timers, and a run in progress, follow it by their PartOf.
-      await system.systemctl(["restart", unit], restartTimeoutMs);
+      await system.systemctl(["restart", unit], RESTART_TIMEOUT_MS);
       const result = await observe(unit, isAnchorUnit(text), site.folder);
       await writeLog("restart", result.kind === "active" ? "ok" : "failure", body, verdictDetail(result), null, who);
       const response: RestartResponse = { verdict: result };
@@ -2447,7 +2431,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
    * control routes decide when). Names alone; a part that does not read is
    * left, and refuses the write that follows as it would anyway.
    */
-  async function moveStoreAside(slug: string, who: Who): Promise<MovedAside> {
+  async function moveStoreAside(slug: string): Promise<MovedAside> {
     const copies: [StorePreviousPart, Uint8Array][] = [];
     const moved: MovedAside = { variables: [], files: [], again: async () => {
       // A write that followed kept its own previous version: the copies laid again over it.
@@ -2462,8 +2446,8 @@ export function createSteward(system: System, options: StewardOptions): StewardH
       await system.writeStorePrevious(slug, "env", env.bytes);
       copies.push(["env", env.bytes]);
       await system.writeStoreEnv(slug, new Uint8Array(0));
-      for (const name of moved.variables) await writeLog("remove", "ok", { slug }, detail, name, who, STORE_LABEL);
-      if (moved.variables.length === 0) await writeLog("remove", "ok", { slug }, detail, null, who, STORE_LABEL);
+      for (const name of moved.variables) await writeLog("remove", "ok", { slug }, detail, name, OWNER, STORE_LABEL);
+      if (moved.variables.length === 0) await writeLog("remove", "ok", { slug }, detail, null, OWNER, STORE_LABEL);
     }
     for (const name of await system.listStoreFiles(slug).catch(() => [] as string[])) {
       if (!isValidFileName(name)) continue;
@@ -2472,7 +2456,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
       await system.writeStorePrevious(slug, `files/${name}`, file.bytes);
       copies.push([`files/${name}`, file.bytes]);
       await system.removeStoreFile(slug, name);
-      await writeLog("remove", "ok", { slug }, detail, null, who, storeFileLabel(name));
+      await writeLog("remove", "ok", { slug }, detail, null, OWNER, storeFileLabel(name));
       moved.files.push(name);
     }
     return moved;
@@ -2490,7 +2474,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
       const answer = await handler(req, async (slug) => {
         if (typeof slug !== "string" || options.ownerStoreClaimed === undefined || !(await options.ownerStoreClaimed(slug).catch(() => false))) return null;
         asided = true;
-        return moveStoreAside(slug, OWNER);
+        return moveStoreAside(slug);
       });
       if ((answer.ok || asided) && options.ownerStoreWritten !== undefined) {
         const slug = ((await answer.clone().json().catch(() => null)) as { store?: { slug?: unknown }; takenBack?: { slug?: unknown } } | null);
@@ -2636,7 +2620,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   function tokenRestartTurn(slug: string): <T>(task: () => Promise<T>) => Promise<T> | null {
     let turn = tokenRestartTurns.get(slug);
     if (turn === undefined) {
-      turn = createLock(options.maxQueued ?? MAX_QUEUED);
+      turn = createLock(MAX_QUEUED);
       tokenRestartTurns.set(slug, turn);
     }
     return turn;
@@ -2693,7 +2677,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     secretsForToken,
     storeAside: (slug: string) =>
       underLockWith(new Request("http://steward/store/aside"), async () => null, async () => {
-        const { variables, files } = await moveStoreAside(slug, OWNER);
+        const { variables, files } = await moveStoreAside(slug);
         return Response.json({ variables, files });
       }),
     storeForToken,
