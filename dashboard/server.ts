@@ -1,6 +1,5 @@
 import {
   SESSION_DURATION_MS,
-  PASSWORD_HASH,
   ONLINE,
   STATE_FILE,
   PORT,
@@ -11,7 +10,6 @@ import {
   PUBLIC_URL,
   DATA_DIR,
   ZONE,
-  missing,
 } from "./src/config";
 import { servePublic } from "./src/public";
 import {
@@ -35,6 +33,7 @@ import { localAccessSteward } from "./src/access/client";
 import { createAccessRoutes } from "./src/access/routes";
 import { DEFAULT_TIMEOUTS, localSteward } from "./src/secrets/client";
 import { createPasswordVerifier, stewardPasswordCall } from "./src/password-check";
+import { createPasswordState, RETRY_MS, stewardPasswordStateCall } from "./src/password-state";
 import { readMissingSecrets } from "./src/secrets/missing";
 import { createTokens } from "./src/secrets/tokens";
 import { createSecretsRoutes } from "./src/secrets/routes";
@@ -54,25 +53,33 @@ import { createAuditRoutes } from "./src/audit/routes";
 import { createReaders } from "./src/audit/sources";
 import { read } from "./src/read";
 
-// The service starts despite an incomplete configuration, and says so. Dying
+// This process holds no password hash: the steward says whether one is
+// configured, and a fingerprint of it. Has the password changed since the
+// last startup? If so, the sessions opened under the old one fall here: they
+// live in the database and would otherwise survive the rotation, which would
+// therefore close nothing.
+//
+// The service starts whatever the steward answers, and without it: dying
 // here would make it loop on Restart=always without the log explaining
-// anything; without a hash, it simply refuses everyone.
-const incomplete = missing();
-if (incomplete.length > 0) {
-  console.warn(`incomplete configuration (${incomplete.join(", ")}): nobody will be able to sign in`);
-}
-
-// Has the password changed since the last startup? If so, the sessions opened
-// under the old one fall here: they live in the database and would otherwise
-// survive the rotation, which would therefore close nothing.
-const closed = await applyRotation(PASSWORD_HASH);
-if (closed > 0) {
-  console.log(`password changed: ${closed} session(s) closed`);
+// anything. Until the steward has said, a session opened before this start
+// is not honoured, and the steward is asked again. See src/password-state.ts.
+const passwordState = createPasswordState({
+  call: stewardPasswordStateCall(STEWARD_SOCKET, RETRY_MS),
+  applyRotation,
+  startedAt: Date.now(),
+  log: (line) => console.log(line),
+});
+if (!(await passwordState.check())) {
+  const retry = setInterval(() => {
+    void passwordState.check().then((said) => {
+      if (said) clearInterval(retry);
+    });
+  }, RETRY_MS);
 }
 
 const store = {
   openSession,
-  readSession,
+  readSession: passwordState.reader(readSession),
   touchSession,
   closeSession,
   purgeSessions,
@@ -97,7 +104,7 @@ const secrets = createSecretsRoutes({
   tokens: unlockTokens,
   backups: localBackupSteward(STEWARD_SOCKET),
   // The password changed: the sessions opened with the old one close now,
-  // rather than at the next restart (applyRotation below catches the rest).
+  // rather than at the next restart (applyRotation above catches the rest).
   passwordChanged: (kept) => closeOtherOwnerSessions(kept),
 });
 
@@ -134,7 +141,7 @@ setInterval(() => void tracker.tick(), 3_000);
 const passkeySteward = localPasskeySteward(STEWARD_SOCKET);
 const passkeyState = createPasskeyState({
   steward: passkeySteward,
-  passwordConfigured: PASSWORD_HASH !== "",
+  passwordConfigured: passwordState.configured,
   readRemembered: readOwnerPasskeys,
   remember: writeOwnerPasskeys,
 });
@@ -155,10 +162,10 @@ const passkeys = createPasskeyRoutes({
 const listing = localSteward(STEWARD_SOCKET, { ...DEFAULT_TIMEOUTS, shortMs: 2_000 });
 
 const routes = createRoutes(store, {
-  hash: PASSWORD_HASH,
+  configured: passwordState.configured,
   // The steward verifies the password against the hash as it stands: a
   // change signs the old one out at once. See src/password-check.ts.
-  verifyPassword: createPasswordVerifier(stewardPasswordCall(STEWARD_SOCKET, DEFAULT_TIMEOUTS.longMs), PASSWORD_HASH),
+  verifyPassword: createPasswordVerifier(stewardPasswordCall(STEWARD_SOCKET, DEFAULT_TIMEOUTS.longMs)),
   publicUrl: PUBLIC_URL,
   online: ONLINE,
   sessionDurationMs: SESSION_DURATION_MS,

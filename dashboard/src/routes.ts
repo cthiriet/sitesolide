@@ -3,7 +3,7 @@
  * tests create as many of them as they have cases to cover, without opening a
  * port or a database. The server, for its part, creates only one.
  */
-import { clientKey, createClientLimiter, isPasswordValid, isAcceptableSubmission, type ClientLimiter } from "./auth";
+import { clientKey, createClientLimiter, isAcceptableSubmission, type ClientLimiter } from "./auth";
 import { read, type Reading } from "./read";
 import type { StoreMissing } from "../borrowed/store-protocol";
 import { withMissingSecrets } from "./state";
@@ -34,16 +34,15 @@ export type PasswordVerdict = "valid" | "refused" | "passkey-only" | "unavailabl
 
 export type Options = {
   /**
-   * The hash in the dashboard's environment: whether a password is
-   * configured, and what `verifyPassword` falls back on in a test.
+   * Is a password configured? The steward says (src/password-state.ts):
+   * this process holds no hash. Absent, it is.
    */
-  hash: string;
+  configured?: () => boolean;
   /**
    * Who verifies a submitted password: the steward, against the hash as its
    * file holds it now (src/password-check.ts), told which client asks.
-   * Absent, `hash` above.
    */
-  verifyPassword?: (submitted: string, client: string) => Promise<PasswordVerdict>;
+  verifyPassword: (submitted: string, client: string) => Promise<PasswordVerdict>;
   publicUrl: string;
   online: boolean;
   sessionDurationMs: number;
@@ -197,7 +196,7 @@ export function createRoutes(store: Store, options: Options, clock: () => number
   const session = createSessionReader(store, options);
   const limiter = options.limiter ?? createClientLimiter();
   const openOwnerSession = ownerSessionOpener(store, options);
-  const verify = options.verifyPassword ?? (async (submitted: string): Promise<PasswordVerdict> => ((await isPasswordValid(submitted, options.hash)) ? "valid" : "refused"));
+  const verify = options.verifyPassword;
 
   /**
    * The password attempts go through one by one, from the reading of the
@@ -248,7 +247,7 @@ export function createRoutes(store: Store, options: Options, clock: () => number
      */
     async session(req) {
       const now = clock();
-      const configured = options.hash !== "";
+      const configured = options.configured?.() ?? true;
       const body: SessionResponse = {
         open: (await session(req, now)) !== null,
         configured,

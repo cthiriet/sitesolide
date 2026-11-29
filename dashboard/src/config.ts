@@ -61,9 +61,6 @@ export const PUBLIC_URL = (process.env.PUBLIC_URL ?? `http://localhost:${PORT}`)
 /** True on HTTPS, which the `__Host-` cookie prefix demands. */
 export const ONLINE = PUBLIC_URL.startsWith("https://");
 
-/** argon2id hash of the single password, produced by `scripts/fingerprint.ts`. */
-export const PASSWORD_HASH = process.env.PASSWORD_HASH ?? "";
-
 /**
  * The portal, on the loopback: the dashboard reads its audit there. The loopback rule opens that port only to
  * site-dashboard, among all the services, see bin/cli/loopback.ts.
@@ -86,14 +83,3 @@ export const EGRESS_URL = (process.env.EGRESS_URL ?? `http://${EGRESS_ADDRESS}:$
 
 /** Seven days: a tool consulted nearly every day does not ask again each morning. */
 export const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * What is missing, named.
- *
- * The service starts despite an incomplete configuration: dying at startup
- * would make it loop on Restart=always without ever saying why. Without a hash
- * it refuses everyone, it never opens.
- */
-export function missing(): string[] {
-  return PASSWORD_HASH === "" ? ["PASSWORD_HASH"] : [];
-}

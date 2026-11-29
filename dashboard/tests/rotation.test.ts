@@ -34,26 +34,38 @@ describe("decision", () => {
 });
 
 describe("applied to the database", () => {
-  const PREMIER = "$argon2id$the-first";
-  const SECOND = "$argon2id$the-second";
+  // What the steward answers: fingerprints, never the hashes.
+  const FIRST = "1".repeat(64);
+  const SECOND = "2".repeat(64);
+  const START = 2000;
 
   test("a changed password closes the sessions opened under the old one", async () => {
-    await applyRotation(PREMIER);
+    applyRotation(FIRST, START);
     const token = await openSession(1000);
     expect(await readSession(token)).not.toBeNull();
 
     // A restart with no change must close nothing.
-    expect(await applyRotation(PREMIER)).toBe(0);
+    expect(applyRotation(FIRST, START)).toBe(0);
     expect(await readSession(token)).not.toBeNull();
 
-    expect(await applyRotation(SECOND)).toBe(1);
+    expect(applyRotation(SECOND, START)).toBe(1);
     expect(await readSession(token)).toBeNull();
   });
 
+  test("a change seen after the start leaves the sessions opened since: the steward verified them", async () => {
+    applyRotation(FIRST, START);
+    const before = await openSession(START - 1);
+    const since = await openSession(START);
+    expect(applyRotation(SECOND, START)).toBe(1);
+    expect(await readSession(before)).toBeNull();
+    expect(await readSession(since)).not.toBeNull();
+    closeSession((await readSession(since))!.hash);
+  });
+
   test("a missing secret leaves the sessions in place", async () => {
-    await applyRotation(SECOND);
+    applyRotation(SECOND, START);
     const token = await openSession(1000);
-    expect(await applyRotation("")).toBe(0);
+    expect(applyRotation("", START)).toBe(0);
     expect(await readSession(token)).not.toBeNull();
     closeSession((await readSession(token))!.hash);
   });

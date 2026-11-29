@@ -44,8 +44,8 @@ export const SCHEMA = [
   // failures per client, in memory (src/auth.ts). Nothing reads or writes
   // it, and nothing drops it.
 
-  // What the service remembers from one startup to the next: the hash of the
-  // password in force, which makes the sessions fall the day it changes, and
+  // What the service remembers from one startup to the next: the fingerprint
+  // of the password's hash, which makes the sessions fall the day it changes, and
   // whether the owner was last seen holding a passkey.
   `CREATE TABLE IF NOT EXISTS reglages (
      cle    TEXT PRIMARY KEY,
@@ -53,7 +53,7 @@ export const SCHEMA = [
    )`,
 ] as const;
 
-/** The key under which the hash of the password in force is kept. */
+/** The key under which the fingerprint of the password hash in force is kept, never the hash. */
 export const PASSWORD_HASH_KEY = "empreinte_mot_de_passe";
 
 /**
@@ -92,8 +92,8 @@ const queries = {
     `INSERT INTO reglages (cle, valeur) VALUES (?, ?)
        ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur`,
   ),
-  clearSessions: base.query<undefined, []>("DELETE FROM sessions WHERE identity = 'owner'"),
-  countOwnerSessions: base.query<{ n: number }, []>("SELECT count(*) AS n FROM sessions WHERE identity = 'owner'"),
+  clearSessionsBefore: base.query<undefined, [number]>("DELETE FROM sessions WHERE identity = 'owner' AND cree_a < ?"),
+  countOwnerSessionsBefore: base.query<{ n: number }, [number]>("SELECT count(*) AS n FROM sessions WHERE identity = 'owner' AND cree_a < ?"),
   closeOtherOwnerSessions: base.query<undefined, [string]>("DELETE FROM sessions WHERE identity = 'owner' AND empreinte <> ?"),
 };
 
@@ -147,28 +147,32 @@ export function writeOwnerPasskeys(registered: boolean): void {
 /* --- password rotation ---------------------------------------------------- */
 
 /**
- * Closes every session if the password has changed since the last startup, and
- * retains the new one. Called once, at startup.
+ * Closes the sessions opened before `openedBefore`, this process's start, if
+ * the password has changed since the last startup, and retains the new
+ * fingerprint. Called once, when the steward has said the fingerprint
+ * (src/password-state.ts).
  *
- * The database keeps only a hash of the hash: the argon2id digest already comes
- * from the environment, and putting a copy of it here would make it a second
- * instance to protect without bringing anything.
+ * `fingerprint` is the steward's, of the hash in force: this process never
+ * holds the hash, and the database keeps the fingerprint alone, the very
+ * value it kept when the hash came through the environment.
+ *
+ * A session opened since the start stays: the steward verified its password
+ * against the hash in force, or its passkey.
  *
  * Returns the number of sessions closed, so that the log says it: a silent
  * rotation would look like an unexplained sign-out.
  */
-export async function applyRotation(passwordHash: string): Promise<number> {
-  if (passwordHash === "") return 0;
+export function applyRotation(fingerprint: string, openedBefore: number): number {
+  if (fingerprint === "") return 0;
 
-  const current = await tokenHash(passwordHash);
   const known = queries.setting.get(PASSWORD_HASH_KEY)?.value ?? null;
 
   let closed = 0;
-  if (isRotationDetected(known, current)) {
-    closed = queries.countOwnerSessions.get()?.n ?? 0;
-    queries.clearSessions.run();
+  if (isRotationDetected(known, fingerprint)) {
+    closed = queries.countOwnerSessionsBefore.get(openedBefore)?.n ?? 0;
+    queries.clearSessionsBefore.run(openedBefore);
   }
 
-  queries.setSetting.run(PASSWORD_HASH_KEY, current);
+  queries.setSetting.run(PASSWORD_HASH_KEY, fingerprint);
   return closed;
 }

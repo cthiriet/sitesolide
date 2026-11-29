@@ -124,10 +124,10 @@ describe("createPasswordVerifier", () => {
   const answer = (status: number, body?: unknown) => async () => (body === undefined ? new Response(null, { status }) : Response.json(body, { status }));
 
   test("reads the steward's verdicts", async () => {
-    expect(await createPasswordVerifier(answer(204), "")("pw", "c")).toBe("valid");
-    expect(await createPasswordVerifier(answer(401, { error: "refused" }), "")("pw", "c")).toBe("refused");
-    expect(await createPasswordVerifier(answer(403, { error: "out-of-scope" }), "")("pw", "c")).toBe("passkey-only");
-    expect(await createPasswordVerifier(answer(400, { error: "invalid" }), "")("pw", "c")).toBe("refused");
+    expect(await createPasswordVerifier(answer(204))("pw", "c")).toBe("valid");
+    expect(await createPasswordVerifier(answer(401, { error: "refused" }))("pw", "c")).toBe("refused");
+    expect(await createPasswordVerifier(answer(403, { error: "out-of-scope" }))("pw", "c")).toBe("passkey-only");
+    expect(await createPasswordVerifier(answer(400, { error: "invalid" }))("pw", "c")).toBe("refused");
   });
 
   test("names the client to the steward, and counts no failure for a wait the steward imposes", async () => {
@@ -135,7 +135,7 @@ describe("createPasswordVerifier", () => {
     const verifier = createPasswordVerifier(async (_submitted, client) => {
       seen.push(client);
       return Response.json({ error: "too-many-attempts", wait: 5 }, { status: 429 });
-    }, "");
+    });
     expect(await verifier("pw", "203.0.113.66")).toBe("unavailable");
     expect(seen).toEqual(["203.0.113.66"]);
   });
@@ -143,23 +143,20 @@ describe("createPasswordVerifier", () => {
   test("asks a steward from before the client's name again without it", async () => {
     const old = async (submitted: string, client: string | null) =>
       client !== null ? Response.json({ error: "invalid" }, { status: 400 }) : submitted === "pw" ? new Response(null, { status: 204 }) : Response.json({ error: "refused" }, { status: 401 });
-    expect(await createPasswordVerifier(old, "")("pw", "203.0.113.66")).toBe("valid");
-    expect(await createPasswordVerifier(old, "")("other", "203.0.113.66")).toBe("refused");
+    expect(await createPasswordVerifier(old)("pw", "203.0.113.66")).toBe("valid");
+    expect(await createPasswordVerifier(old)("other", "203.0.113.66")).toBe("refused");
   });
 
   test("verifies nothing when the steward is down, busy or broken", async () => {
-    expect(await createPasswordVerifier(async () => Promise.reject(new Error("ECONNREFUSED")), "")("pw", "c")).toBe("unavailable");
-    expect(await createPasswordVerifier(answer(503, { error: "failure" }), "")("pw", "c")).toBe("unavailable");
-    expect(await createPasswordVerifier(answer(500, { error: "failure" }), "")("pw", "c")).toBe("unavailable");
+    expect(await createPasswordVerifier(async () => Promise.reject(new Error("ECONNREFUSED")))("pw", "c")).toBe("unavailable");
+    expect(await createPasswordVerifier(answer(503, { error: "failure" }))("pw", "c")).toBe("unavailable");
+    expect(await createPasswordVerifier(answer(500, { error: "failure" }))("pw", "c")).toBe("unavailable");
     // A 401 that is not a wrong password is not counted as one.
-    expect(await createPasswordVerifier(answer(401, { error: "locked" }), "")("pw", "c")).toBe("unavailable");
+    expect(await createPasswordVerifier(answer(401, { error: "locked" }))("pw", "c")).toBe("unavailable");
   });
 
-  test("falls back on the hash it started with, before a steward that has the route", async () => {
-    const hash = await Bun.password.hash("pw", { algorithm: "bcrypt", cost: 4 });
+  test("verifies nothing itself before a steward without the route: no hash to fall back on", async () => {
     const old = answer(404, { error: "not-found" });
-    expect(await createPasswordVerifier(old, hash)("pw", "c")).toBe("valid");
-    expect(await createPasswordVerifier(old, hash)("other", "c")).toBe("refused");
-    expect(await createPasswordVerifier(old, "")("pw", "c")).toBe("refused");
+    expect(await createPasswordVerifier(old)("pw", "c")).toBe("unavailable");
   });
 });

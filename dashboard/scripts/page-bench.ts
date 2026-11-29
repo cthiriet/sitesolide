@@ -106,6 +106,7 @@ import { hasStore, secretsOf, type Manifest } from "../borrowed/manifest";
 import { missingByProject } from "../src/secrets/missing";
 import { PLATFORM_PORTS } from "../borrowed/services";
 import { INTERRUPTED_TRANSACTION_REASON } from "../src/secrets/portal";
+import { hashFingerprint } from "../src/secrets/unlock";
 import { benchBackupRoutes } from "./bench-backups";
 import { createAccessRoutes, createAccessStore } from "../src/access/steward";
 import { createAccessSystem } from "../src/access/system";
@@ -1303,6 +1304,16 @@ const steward =
               return Response.json({ entries: [...entries].reverse().slice(0, 50) });
             },
           },
+          // The owner's sign-in, verified here as the real steward verifies it,
+          // and what the dashboard is told of the hash: never the hash, which
+          // the service is not started with.
+          "/signin": {
+            POST: async (req) => {
+              const { password } = await readBody(req);
+              return (await Bun.password.verify(text(password) || " ", hash)) ? new Response(null, { status: 204 }) : refusal(401, "refused", "wrong password");
+            },
+          },
+          "/signin/state": { GET: async () => Response.json({ configured: true, fingerprint: await hashFingerprint(hash) }) },
           "/unlock": {
             POST: async (req) => {
               const remaining = waitEnd - Date.now();
@@ -1639,7 +1650,6 @@ function startService() {
       NODE_ENV: "development",
       PORT: String(SERVICE_PORT),
       PUBLIC_URL: publicAddress,
-      PASSWORD_HASH: hash,
       // The snapshot's zone: without it, the landing's folder is not
       // recognised, and its address reads example.com.example.com.
       SITESOLIDE_ZONE: "example.com",
@@ -1732,7 +1742,6 @@ const front = Bun.serve({
 console.log("");
 console.log(`  page bench        ${publicAddress}`);
 console.log(`  password          ${PASSWORD}`);
-console.log(`  PASSWORD_HASH     ${hash}`);
 console.log(`  folder            ${folder}`);
 console.log(`  steward           ${steward === null ? "off" : socket}`);
 console.log(`  portal            ${portal === null ? "off" : `127.0.0.1:${portal.port}`}`);

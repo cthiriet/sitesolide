@@ -191,7 +191,7 @@ function mount(steward?: Steward) {
   routes = createRoutes(
     store,
     {
-      hash: "",
+      verifyPassword: async () => "refused",
       publicUrl: PUBLIC_URL,
       online: true,
       sessionDurationMs: SESSION_DURATION_MS,

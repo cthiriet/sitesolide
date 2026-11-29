@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { DATA_DIR } from "../src/config";
-import { TOLERATED_FAILURES, INITIAL_BACKOFF_MS, createClientLimiter, type ClientLimiter } from "../src/auth";
+import { TOLERATED_FAILURES, INITIAL_BACKOFF_MS, createClientLimiter, isPasswordValid, type ClientLimiter } from "../src/auth";
 import { createRoutes, MAX_WAITING_SIGN_INS, type Store, type Options } from "../src/routes";
 import { OWNER_IDLE_MS, tokenHash, type Session } from "../src/sessions";
 import { writeFileSync } from "node:fs";
@@ -78,7 +78,8 @@ const failuresOf = (client = OWNER) => limiter.failures.get(client) ?? 0;
 
 function options(remaining: Partial<Options> = {}): Options {
   return {
-    hash,
+    // The steward's part, played here against a real hash.
+    verifyPassword: async (submitted) => ((await isPasswordValid(submitted, hash)) ? "valid" : "refused"),
     publicUrl: PUBLIC_URL,
     online: true,
     sessionDurationMs: 7 * 24 * 3600 * 1000,
@@ -216,7 +217,7 @@ describe("sign-in", () => {
     expect(store.sessions.size).toBe(0);
   });
 
-  test("the verifier decides, not the hash this process started with", async () => {
+  test("the verifier decides: this process holds no hash", async () => {
     // A password changed since: the steward refuses the old one at once.
     const changed = createRoutes(store, options({ verifyPassword: async (submitted) => (submitted === "the new one" ? "valid" : "refused") }), () => clock);
     expect((await changed.signIn(signIn({ password: PASSWORD }))).status).toBe(401);
@@ -339,7 +340,7 @@ describe("sign-in", () => {
   });
 
   test("with no hash, nobody gets in", async () => {
-    const without = createRoutes(store, options({ hash: "" }), () => clock);
+    const without = createRoutes(store, options({ verifyPassword: async (submitted) => ((await isPasswordValid(submitted, "")) ? "valid" : "refused"), configured: () => false }), () => clock);
     const response = await without.signIn(signIn({ password: PASSWORD }));
     expect(response.status).toBe(401);
   });

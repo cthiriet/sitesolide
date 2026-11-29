@@ -4,6 +4,7 @@ import type { PasskeyStewardClient } from "../src/passkeys/client";
 import type { LinkResponse } from "../src/passkeys/protocol";
 import { createPasskeyRoutes } from "../src/passkeys/routes";
 import { createPasskeyState } from "../src/passkeys/state";
+import { createPasswordVerifier } from "../src/password-check";
 import { createRoutes, createSessionReader, ownerSessionOpener, type Store } from "../src/routes";
 import type { Steward } from "../src/secrets/client";
 import { createSecretsRoutes } from "../src/secrets/routes";
@@ -48,7 +49,7 @@ async function dashboard() {
     remove: (requested) => bench.call("DELETE", "/passkeys/credential", requested),
   };
   let remembered: boolean | null = null;
-  const state = createPasskeyState({ steward: client, passwordConfigured: true, readRemembered: () => remembered, remember: (value) => (remembered = value), clock });
+  const state = createPasskeyState({ steward: client, passwordConfigured: () => true, readRemembered: () => remembered, remember: (value) => (remembered = value), clock });
   const options = { online: true, sessionDurationMs: WEEK };
   const owner = createSessionReader(store, options);
   const tokens = createTokens(clock);
@@ -67,8 +68,9 @@ async function dashboard() {
     clock,
   );
   const secrets = createSecretsRoutes({ session: owner, publicUrl: DASHBOARD, steward: { unlock: (requested) => bench.call("POST", "/unlock", requested) } as Steward, tokens }, clock);
-  const hash = await Bun.password.hash(PASSWORD, { algorithm: "bcrypt", cost: 4 });
-  const routes = createRoutes(store, { ...options, hash, publicUrl: DASHBOARD, stateFile: "/nonexistent/state.json", passwordSignIn: state.passwordSignIn }, clock);
+  // The password verified as in service: by the steward, against its file.
+  const verifyPassword = createPasswordVerifier((submitted, client) => bench.call("POST", "/signin", client === null ? { password: submitted } : { password: submitted, client }));
+  const routes = createRoutes(store, { ...options, verifyPassword, publicUrl: DASHBOARD, stateFile: "/nonexistent/state.json", passwordSignIn: state.passwordSignIn }, clock);
   return { bench, store, passkeys, secrets, routes, state, tokens, remembered: () => remembered };
 }
 
@@ -180,7 +182,7 @@ describe("signing in to the dashboard with a passkey", () => {
     let remembered: boolean | null = null;
     const state = createPasskeyState({
       steward: { list: async () => (up ? Response.json({ passkeys: [{ id: "x" }], readable: true }) : Promise.reject(new Error("down"))) },
-      passwordConfigured: true,
+      passwordConfigured: () => true,
       readRemembered: () => remembered,
       remember: (value) => (remembered = value),
       clock: () => 0,

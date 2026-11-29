@@ -20,7 +20,8 @@ export type PasskeyState = {
 
 export type PasskeyStateDependencies = {
   steward: Pick<PasskeyStewardClient, "list">;
-  passwordConfigured: boolean;
+  /** Asked at each offer: the steward says it, perhaps after this process started (src/password-state.ts). */
+  passwordConfigured: () => boolean;
   /** The last answer kept in the database, null when none was ever seen. */
   readRemembered: () => boolean | null;
   remember: (registered: boolean) => void;
@@ -60,7 +61,7 @@ export function createPasskeyState(dependencies: PasskeyStateDependencies): Pass
   return {
     async offer() {
       const held = await registered();
-      return { registered: held, passwordSignIn: dependencies.passwordConfigured && !held };
+      return { registered: held, passwordSignIn: dependencies.passwordConfigured() && !held };
     },
     passwordSignIn: async () => !(await registered()),
     changed() {

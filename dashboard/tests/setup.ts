@@ -27,11 +27,11 @@ process.env.NODE_ENV = "test";
 process.env.SITESOLIDE_ZONE = "test-zone.invalid";
 
 /**
- * The password hash and the public address are removed: a test has to be
+ * The public address and the snapshot's path are removed: a test has to be
  * worth the same thing on the author's workstation, which may have them in its
  * environment, and in CI where they do not exist.
  */
-for (const variable of ["PASSWORD_HASH", "PUBLIC_URL", "STATE_FILE"]) {
+for (const variable of ["PUBLIC_URL", "STATE_FILE"]) {
   delete process.env[variable];
 }
 
