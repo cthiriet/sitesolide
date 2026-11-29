@@ -3721,7 +3721,7 @@ describe("a project's store: the owner's routes on the dashboard's socket", () =
     const bench = await mount();
     const token = await unlock(bench);
     for (const [slug, status, message] of [
-      ["dashboard", 403, "dashboard keeps its password hash in dashboard.env, which its unit reads: it has no store"],
+      ["dashboard", 403, "dashboard keeps its password hash in dashboard.env, which the steward reads: it has no store"],
       ["portal", 403, "portal keeps its password hash in portal.env, which its unit reads: it has no store"],
       ["showcase", 403, "a static site has no service to read a store; its build secrets stay with whoever deploys"],
       ["landing", 403, "landing names the landing's account, never a project's store"],

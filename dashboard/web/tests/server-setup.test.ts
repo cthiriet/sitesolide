@@ -209,9 +209,12 @@ describe("the Server page", () => {
   })
 
   test("a password changed since its reader started: Restart pending, and the restart in the menu", () => {
-    const row = inputs(server({ dashboard: { restartPending: true, modifiedAt: NOW - 4 * MINUTE } }))
-    expect(serverRow("dashboard-password", row)).toMatchObject({ word: "Restart pending", tone: "attention", extra: "changed 4 minutes ago", menu: ["restart"], action: { kind: "password" } })
-    expect(serverRow("dashboard-password", row).tip).toBe("Sign-in uses the new password after the dashboard restarts.")
+    const row = inputs(server({ files: { "portal.env": { restartPending: true, modifiedAt: NOW - 4 * MINUTE } } }))
+    expect(serverRow("portal-password", row)).toMatchObject({ word: "Restart pending", tone: "attention", extra: "changed 4 minutes ago", menu: ["restart"], action: { kind: "password" } })
+    expect(serverRow("portal-password", row).tip).toBe("The portal uses the new password when it restarts.")
+    // The dashboard's is the steward's to read, at every sign-in: nothing waits for a restart, whatever a steward says.
+    const dashboard = inputs(server({ dashboard: { restartPending: true, modifiedAt: NOW - 4 * MINUTE } }))
+    expect(serverRow("dashboard-password", dashboard)).toMatchObject({ word: "Set, changed 4 minutes ago", menu: [] })
   })
 
   test("once the owner holds a passkey, the two passwords are one recovery row whose tip names the way back", () => {

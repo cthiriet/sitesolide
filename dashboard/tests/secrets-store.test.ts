@@ -60,7 +60,7 @@ describe("who may hold a store (rule 1)", () => {
     for (const slug of ["landing", "machine", "caddy", "ssh", "sitesolide-steward", "systemd-journald", "www", "dashboard", "portal"]) {
       expect([slug, storeSlugRefusal(slug, { ...owner, site: null })?.error]).toEqual([slug, "out-of-scope"]);
     }
-    expect(storeSlugRefusal("dashboard", { ...owner, site: null })?.message).toBe("dashboard keeps its password hash in dashboard.env, which its unit reads: it has no store");
+    expect(storeSlugRefusal("dashboard", { ...owner, site: null })?.message).toBe("dashboard keeps its password hash in dashboard.env, which the steward reads: it has no store");
     expect(storeSlugRefusal("landing", { ...owner, site: null })?.message).toBe("landing names the landing's account, never a project's store");
   });
 

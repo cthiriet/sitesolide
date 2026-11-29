@@ -32,8 +32,8 @@ export function passwordTexts(slug: string, variable: string): PasswordTexts {
     case "dashboard":
       return {
         title: "Change the dashboard password",
-        warning: "Unlocking takes the new password at once. Sign-in keeps the old one until the dashboard restarts, which signs everyone out.",
-        nextStep: "Restart the dashboard to sign in with it. The restart signs everyone out, you too.",
+        warning: "Sign-in and unlocking take the new password at once, and your other sessions are signed out. Nothing to restart.",
+        nextStep: "It signs in and unlocks from now on. Nothing to restart.",
         generatedTitle: "New dashboard password",
       }
     case "portal":

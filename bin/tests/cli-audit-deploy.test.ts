@@ -233,10 +233,10 @@ describe("a manifest that names a file of /etc/sitesolide", () => {
     }
   });
 
-  test("the dashboard declares none either: its unit reads its own file, which no manifest names", async () => {
+  test("the dashboard declares none either: its hash file is the steward's to read, and no manifest names it", async () => {
     const r = await planned(secretApp("dashboard", ["dashboard.env"]));
     expect(r.code).toBe(1);
-    expect((errorOf(r)?.details as string[]).join("\n")).toContain("secrets: dashboard keeps its password hash in dashboard.env, which its unit reads: it declares no secret");
+    expect((errorOf(r)?.details as string[]).join("\n")).toContain("secrets: dashboard keeps its password hash in dashboard.env, which the steward reads: it declares no secret");
     expect(asked).toEqual([]);
   });
 

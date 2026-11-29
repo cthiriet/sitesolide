@@ -31,15 +31,17 @@ import type { Alerting, Discrepancy, ProjectView } from "./types"
 
 /**
  * Does a restart of the project's service apply a change to this file? Only
- * the project's own `<slug>.env`, the one its unit reads through
- * `EnvironmentFile=` (`platformFile` in bin/cli/unit.ts). The monitor's and the
- * backups' files are the dashboard site's, listed beside its own, but read by
- * units of their own at their own next pass, so the steward never marks them
- * pending (`restartPending` in src/secrets/steward.ts) and a restart of the
- * dashboard applies nothing of theirs.
+ * the portal's own `portal.env`, the one its unit reads through
+ * `EnvironmentFile=` (`platformFile` in bin/cli/unit.ts). The dashboard's unit
+ * reads no file: its password hash stays with the steward, which reads
+ * `dashboard.env` at every sign-in and unlock, so a change counts at once.
+ * The monitor's and the backups' files are the dashboard site's too, read by
+ * units of their own at their own next pass. The steward marks none of them
+ * pending (`restartPending` in src/secrets/steward.ts), and a restart of the
+ * dashboard applies nothing.
  */
 export function appliesOnRestart(slug: string, file: string): boolean {
-  return file === `${slug}.env`
+  return slug !== "dashboard" && file === `${slug}.env`
 }
 
 /** A change to a file, as the dialogs name it. */
@@ -61,6 +63,7 @@ function noRestart({ reader, when }: Cadence, change: FileChange): string {
 
 const MONITOR_CADENCE: Cadence = { reader: "the monitor", when: "at its next pass, within a minute" }
 const BACKUP_CADENCE: Cadence = { reader: "the backup run", when: "at its next start, within the hour" }
+const SIGN_IN_CADENCE: Cadence = { reader: "the steward", when: "at the next sign-in or unlock" }
 
 // --- The catalogue -------------------------------------------------------------
 
@@ -166,9 +169,9 @@ export const SETTINGS: readonly MachineSetting[] = [
     slug: "dashboard",
     file: "dashboard.env",
     variables: [{ name: PASSWORD_HASH, label: "Password", required: true }],
-    reader: "the dashboard",
+    reader: SIGN_IN_CADENCE.reader,
     applies: passwordTexts("dashboard", PASSWORD_HASH).warning,
-    hint: "on restart, signs everyone out",
+    hint: "applies at once, signs your other sessions out",
     expected: true,
   },
   {
@@ -227,14 +230,15 @@ export function unrestartedSentence(slug: string, file: string, change: FileChan
 }
 
 function cadenceOf(setting: MachineSetting): Cadence {
+  if (setting.group === "sign-in") return SIGN_IN_CADENCE
   return setting.group === "offsite" ? BACKUP_CADENCE : MONITOR_CADENCE
 }
 
 /**
  * The Secrets intro's sentence on when a change applies, for a project and the
  * platform files it lists (none for a project with a store, which reads them
- * all when it starts). The dashboard lists files read at their own pace beside
- * its own, and says so.
+ * all when it starts). The dashboard's files are each read at its reader's own
+ * pace, none by its service, and it says so.
  */
 export function readingSentence(slug: string, files: readonly string[]): string {
   const restart = files.filter((file) => appliesOnRestart(slug, file))
@@ -248,10 +252,11 @@ export function readingSentence(slug: string, files: readonly string[]): string 
       }),
     ),
   ]
+  const these = restart.length === 0 ? "these files" : "the other files"
   const second =
     readers.length === 0
-      ? "A restart does not apply the other files."
-      : `The other files are read by ${readers.join(" and ")}, each on its own schedule: nothing to restart.`
+      ? `A restart does not apply ${these}.`
+      : `${capitalise(these)} are read by ${[readers.slice(0, -1).join(", "), readers.at(-1)].filter((part) => part !== "").join(" and ")}, each on its own schedule: nothing to restart.`
   if (restart.length === 0) return second
   return `${slug} reads ${restart.join(" and ")} when it starts: a change applies after a restart. ${second}`
 }

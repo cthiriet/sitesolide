@@ -93,9 +93,11 @@ export function systemUser(slug: string): string {
 }
 
 /**
- * The flat file a project without a store reads, the dashboard's or the
+ * The flat file of a project without a store, the dashboard's or the
  * portal's (STORELESS_SLUGS): `/etc/sitesolide/<slug>.env`, which carries the
- * owner's password hash. Its manifest declares no secret: the unit names it.
+ * owner's password hash. Its manifest declares no secret. The portal's unit
+ * names its own; the dashboard's is the steward's to read, and reaches no
+ * unit (HASH_WITH_STEWARD).
  */
 export function platformFile(slug: string): string {
   return `${SECRETS_FOLDER}/${slug}.env`;
@@ -382,10 +384,25 @@ function renderTimer(manifest: Manifest, service: ServiceView, mainUnit: string)
   ].join("\n");
 }
 
-/** In place of InaccessiblePaths in the dashboard's and the portal's units, which read their own flat file. */
+/** In place of InaccessiblePaths in the portal's unit, which reads its own flat file. */
 const PLATFORM_FILE_COMMENT: readonly string[] = [
   "# This project reads its own file in /etc/sitesolide: InaccessiblePaths",
   "# is not laid here, or systemd could not hand the file to it.",
+];
+
+/**
+ * The project whose flat file its unit does not read: the dashboard. Its
+ * process faces the Internet, and the owner's password hash in its
+ * environment was one a compromise of it read, to crack offline. The steward
+ * verifies a password against the file, root's, and the dashboard asks it
+ * (dashboard/src/password-state.ts).
+ */
+const HASH_WITH_STEWARD = "dashboard";
+
+/** In the dashboard's unit, where the portal's says PLATFORM_FILE_COMMENT. */
+const HASH_WITH_STEWARD_COMMENT: readonly string[] = [
+  "# No file of /etc/sitesolide is handed to this service: the owner's",
+  "# password hash stays with the steward, which verifies a password for it.",
 ];
 
 /** Above the lines every unit of a project with a store ends its walls with, STORE_UNIT_LINES_AFTER. */
@@ -500,10 +517,11 @@ function renderUnit(
   //
   // The lines depend on the manifest alone, never on what the store holds:
   // setting or removing a variable or a file never rewrites a unit. dashboard
-  // and portal have no store and read their own flat file.
+  // and portal have no store; the portal reads its own flat file, the
+  // dashboard none (HASH_WITH_STEWARD).
   if (store) {
     lines.push(`EnvironmentFile=${storeEnvironmentFile(slug)}`, `LoadCredential=${storeCredentials(slug)}`);
-  } else {
+  } else if (slug !== HASH_WITH_STEWARD) {
     lines.push(`EnvironmentFile=-${platformFile(slug)}`);
   }
 
@@ -543,9 +561,10 @@ function renderUnit(
     lines.push(...STORE_UNIT_COMMENT, ...STORE_UNIT_LINES_AFTER, "");
   } else {
     // dashboard and portal alone (STORELESS_SLUGS), whose flat file holds
-    // the owner's password hash: no InaccessiblePaths in their unit, or
-    // systemd could not hand it the file.
-    lines.push(...PLATFORM_FILE_COMMENT, "");
+    // the owner's password hash: no InaccessiblePaths in the portal's unit,
+    // or systemd could not hand it the file. The dashboard's is as it was
+    // but for the file, which it no longer reads.
+    lines.push(...(slug === HASH_WITH_STEWARD ? HASH_WITH_STEWARD_COMMENT : PLATFORM_FILE_COMMENT), "");
   }
 
   lines.push(
@@ -789,19 +808,42 @@ function syscallLines(): string[] {
 
 /**
  * What the release before this one generated where this one generates
- * `text`: one text at most, none when that release wrote the same. A unit in
+ * `text`: one text, none when that release wrote the same. A unit in
  * service that reads as it was never edited by hand, and is replaced at the
  * project's next deployment without `--force`, by `deploy`, `refresh` and the
  * installer alike. Anything older reads as edited by hand: a machine is
  * refreshed with each release before it takes the next.
  *
  * A release that changes what the generator writes puts its own step here,
- * in place of withLoopbackWord: a function that gives this release's text
- * back as the release before wrote it.
+ * in place of withLoopbackWord and withHashFile: a function that gives this
+ * release's text back as the release before wrote it.
+ *
+ * The dashboard's unit alone has two: this release changed it twice, and a
+ * dashboard deployed from `main` between the two carries the first change
+ * without the second. Unrecognised, it would be kept as edited by hand, and
+ * go on handing the owner's password hash to the web process.
  */
 export function earlierGenerations(text: string): string[] {
-  const before = withLoopbackWord(text);
-  return before === text ? [] : [before];
+  const withFile = withHashFile(text);
+  const before = withLoopbackWord(withFile);
+  return [...new Set([before, withFile])].filter((earlier) => earlier !== text);
+}
+
+/**
+ * `text` as the release before wrote the dashboard's unit: its flat file
+ * read through `EnvironmentFile=`, last of the variables and before the
+ * command, and the comment that went with it. Any other unit comes back as
+ * it is.
+ */
+export function withHashFile(text: string): string {
+  const lines = text.split("\n");
+  const comment = lines.findIndex((_, i) => HASH_WITH_STEWARD_COMMENT.every((line, offset) => lines[i + offset] === line));
+  const command = lines.findIndex((line) => line.startsWith("ExecStart="));
+  if (comment === -1 || command < 1 || command > comment) return text;
+  lines.splice(comment, HASH_WITH_STEWARD_COMMENT.length, ...PLATFORM_FILE_COMMENT);
+  // Before the empty line that precedes the command.
+  lines.splice(command - 1, 0, `EnvironmentFile=-${platformFile(HASH_WITH_STEWARD)}`);
+  return lines.join("\n");
 }
 
 /** The loopback a `localhost` unit is let through to: the two addresses, never the word. */

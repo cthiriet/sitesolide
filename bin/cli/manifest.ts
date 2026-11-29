@@ -937,6 +937,15 @@ export type SecretsDeclaration = {
  */
 export const STORELESS_SLUGS: readonly string[] = ["dashboard", "portal"];
 
+/**
+ * Who reads a storeless project's flat file, as a refusal names it: the
+ * portal's own unit; the steward for the dashboard, whose unit is handed no
+ * file (bin/cli/unit.ts).
+ */
+export function platformFileReader(slug: string): string {
+  return slug === "dashboard" ? "the steward" : "its unit";
+}
+
 /** An app whose slug is valid and not storeless: its units read the project's store. */
 export function hasStore(manifest: Manifest): boolean {
   const slug = manifest.slug as unknown;
@@ -1510,7 +1519,7 @@ function secretsErrors(manifest: Manifest, isApplication: boolean): string[] {
 
   const slug = manifest.slug as unknown;
   if (typeof slug === "string" && STORELESS_SLUGS.includes(slug)) {
-    return [`secrets: ${slug} keeps its password hash in ${slug}.env, which its unit reads: it declares no secret`];
+    return [`secrets: ${slug} keeps its password hash in ${slug}.env, which ${platformFileReader(slug)} reads: it declares no secret`];
   }
   const errors: string[] = [];
   const shortForm = Array.isArray(raw);

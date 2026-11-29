@@ -321,7 +321,6 @@ function deliveredShown(proof: Proof | null, phase: ProofPhase | null, serverNow
 }
 
 const RESTART_TIPS: Readonly<Partial<Record<RowId, string>>> = {
-  "dashboard-password": "Sign-in uses the new password after the dashboard restarts.",
   "portal-password": "The portal uses the new password when it restarts.",
 }
 

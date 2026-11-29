@@ -18,12 +18,13 @@ describe("what the change says", () => {
     expect(passwordKind("cms")).toBe("other")
   })
 
-  test("the dashboard: unlocking changes at once, sign-in on the restart, which closes the sessions", () => {
+  test("the dashboard: sign-in and unlocking change at once, the other sessions close, and nothing restarts", () => {
     const texts = passwordTexts("dashboard", "PASSWORD_HASH")
     expect(texts.title).toBe("Change the dashboard password")
     expect(texts.warning).toContain("at once")
-    expect(texts.warning).toContain("until the dashboard restarts")
-    expect(texts.warning).toContain("signs everyone out")
+    expect(texts.warning).toContain("your other sessions are signed out")
+    expect(texts.warning).not.toContain("until")
+    expect(texts.nextStep).toContain("Nothing to restart")
   })
 
   test("the portal: restricted sites take it after its restart", () => {

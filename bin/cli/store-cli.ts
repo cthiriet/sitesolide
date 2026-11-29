@@ -32,7 +32,7 @@
  * deployment goes on.
  */
 import { askSteward, ownerReadCommand, ownerWriteCommand, type RunOnMachine } from "./access";
-import { isApp, isValidFileName, isValidSlug, STORELESS_SLUGS, type Manifest, type SecretsDeclaration } from "./manifest";
+import { isApp, isValidFileName, isValidSlug, platformFileReader, STORELESS_SLUGS, type Manifest, type SecretsDeclaration } from "./manifest";
 import { call, predatesRoute, report, type Answer as ApiAnswer, type Failure, type Fetch, type Output, type Remote, type Typed } from "./remote";
 import { credentialName, GENERATE_DEFAULT_BYTES, GENERATE_FORMATS, GENERATE_MAX_BYTES, GENERATE_MIN_BYTES, MAX_STORE_FILE_BYTES, type GenerateFormat } from "./store";
 import { storeMissing, type RestartVerdict, type StoreChangeResponse, type StoreFileView, type StoreGenerateRequest, type StoreMissing, type StoreView } from "./store-protocol";
@@ -243,7 +243,7 @@ export function storelessRefusal(manifest: Manifest): Failure {
   if (STORELESS_SLUGS.includes(manifest.slug)) {
     return {
       error: "out-of-scope",
-      message: `${manifest.slug} keeps its password hash in ${manifest.slug}.env, read by its own unit: it has no store of secrets`,
+      message: `${manifest.slug} keeps its password hash in ${manifest.slug}.env, read by ${platformFileReader(manifest.slug)}: it has no store of secrets`,
       details: ["its password is changed with Change password, in the dashboard"],
     };
   }

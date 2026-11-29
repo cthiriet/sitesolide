@@ -175,16 +175,25 @@ describe("secrets", () => {
     expect(unit).toInclude("\nInaccessiblePaths=-/etc/sitesolide\n");
   });
 
-  test("the dashboard and the portal read their own flat file, which no manifest names, the folder left visible", () => {
-    for (const slug of ["dashboard", "portal"]) {
-      const unit = generateUnit({ ...APP, slug });
-      expect(platformFile(slug)).toBe(`/etc/sitesolide/${slug}.env`);
-      expect(unit.split("\n").filter((line) => line.startsWith("EnvironmentFile="))).toEqual([`EnvironmentFile=-/etc/sitesolide/${slug}.env`]);
-      expect(unit).not.toMatch(/^(InaccessiblePaths|LoadCredential|ProtectProc)=/m);
-    }
+  test("the portal reads its own flat file, which no manifest names, the folder left visible", () => {
+    const unit = generateUnit({ ...APP, slug: "portal" });
+    expect(platformFile("portal")).toBe("/etc/sitesolide/portal.env");
+    expect(unit.split("\n").filter((line) => line.startsWith("EnvironmentFile="))).toEqual(["EnvironmentFile=-/etc/sitesolide/portal.env"]);
+    expect(unit).not.toMatch(/^(InaccessiblePaths|LoadCredential|ProtectProc)=/m);
   });
 
-  test("the dash of EnvironmentFile is kept, on the store as on a platform file", () => {
+  test("the dashboard is handed no file at all: the owner's password hash stays with the steward", () => {
+    // Its process faces the Internet: a hash in its environment is one a
+    // compromise of it reads, and cracks offline.
+    const unit = generateUnit({ ...APP, slug: "dashboard" });
+    expect(unit).not.toMatch(/^EnvironmentFile=/m);
+    expect(unit).not.toContain("dashboard.env");
+    expect(unit).not.toMatch(/^LoadCredential=/m);
+    // The file is still where the steward reads it.
+    expect(platformFile("dashboard")).toBe("/etc/sitesolide/dashboard.env");
+  });
+
+  test("the dash of EnvironmentFile is kept, on the store as on the portal's file", () => {
     // Without it, a missing file makes the start fail and Restart=always makes
     // it loop. deploy warns of a missing variable instead, and an app that
     // cannot do without it stops at its start, which the stability check says.
@@ -317,22 +326,52 @@ describe("the project's store, in every service unit", () => {
     expect(scheduled["news.sync"]!).toInclude("\nProtectProc=invisible\n");
   });
 
-  test.each(STORELESS)("%s keeps its flat file, and reads no store", (name) => {
+  test.each(STORELESS)("%s reads no store; the portal keeps its flat file, the dashboard is handed none", (name) => {
     for (const { text } of unitsOf(name)) {
       expect(text).not.toMatch(/\/projects\/|^(LoadCredential|ProtectProc|InaccessiblePaths)=/m);
-      expect(text).toInclude(`\nEnvironmentFile=-/etc/sitesolide/${name}.env\n`);
+      expect(text.split("\n").filter((line) => line.startsWith("EnvironmentFile="))).toEqual(name === "portal" ? ["EnvironmentFile=-/etc/sitesolide/portal.env"] : []);
     }
   });
 
-  test("the platform's own dashboard and portal, as deployed, read no store, and their own file though their manifests name none", () => {
+  test("the platform's own dashboard and portal, as deployed, read no store; the portal its own file though its manifest names none, the dashboard none", () => {
     const storeless = knownManifests().filter((known) => known.slug === "dashboard" || known.slug === "portal");
     expect(storeless.map((manifest) => manifest.slug).toSorted()).toEqual(["dashboard", "portal"]);
     for (const manifest of storeless) {
       expect(manifest.secrets).toBeUndefined();
       for (const { text } of generateUnits(manifest, placeholdersOf(manifest))) {
         expect(text).not.toMatch(/\/projects\/|^(LoadCredential|ProtectProc|InaccessiblePaths)=/m);
-        expect(text).toInclude(`\nEnvironmentFile=-/etc/sitesolide/${manifest.slug}.env\n`);
+        expect(text.split("\n").filter((line) => line.startsWith("EnvironmentFile="))).toEqual(manifest.slug === "portal" ? ["EnvironmentFile=-/etc/sitesolide/portal.env"] : []);
+        expect(text.includes("dashboard.env")).toBe(false);
       }
+    }
+  });
+
+  test("the dashboard's unit in service, which read its hash file, is the generator's own: replaced without --force", () => {
+    const HASH_FILE = "EnvironmentFile=-/etc/sitesolide/dashboard.env";
+    const deployed = knownManifests().find((known) => known.slug === "dashboard")!;
+    const [unit] = generateUnits(deployed, placeholdersOf(deployed));
+    const generated = unit!.text;
+    expect(generated).not.toContain(HASH_FILE);
+    const earlier = earlierGenerations(generated);
+    // What the release before laid, and what a deployment from main laid since
+    // the loopback's addresses were spelled out: the file read in both.
+    expect(earlier).toHaveLength(2);
+    expect(earlier.map((text) => text.split("\n").filter((line) => line.startsWith("EnvironmentFile=")))).toEqual([[HASH_FILE], [HASH_FILE]]);
+    expect(earlier.map((text) => text.includes("IPAddressAllow=localhost"))).toEqual([true, false]);
+    for (const installed of earlier) {
+      // The line where that release wrote it: last of the variables, before the command.
+      expect(installed).toInclude(`\n${HASH_FILE}\n\nExecStart=`);
+      expect(installed).toInclude("# This project reads its own file in /etc/sitesolide: InaccessiblePaths");
+      expect(decideUnit({ installed, generated, replace: false })).toBe("install");
+      expect(compareDirectives(installed, generated).lost).toContain(HASH_FILE);
+      // Edited by hand since, it still stops.
+      expect(decideUnit({ installed: `${installed}LimitNOFILE=4096\n`, generated, replace: false })).toBe("diverged");
+      expect(decideUnit({ installed: installed.replace(HASH_FILE, `${HASH_FILE}\nEnvironmentFile=-/etc/sitesolide/other.env`), generated, replace: false })).toBe("diverged");
+    }
+    // The portal's unit is untouched by that step: its file stays.
+    const portal = knownManifests().find((known) => known.slug === "portal")!;
+    for (const { text } of generateUnits(portal, placeholdersOf(portal))) {
+      expect(earlierGenerations(text)).toEqual(withLoopbackWord(text) === text ? [] : [withLoopbackWord(text)]);
     }
   });
 

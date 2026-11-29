@@ -172,7 +172,7 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^cannot tell whether the store's folders of /, READ_FAILED],
   [/could not load its secret files \(243\/CREDENTIALS\)/, CREDENTIALS_FAILED],
   [/is a static site: no service reads a store/, "a static site keeps no secret on the server: a value its build needs is named under secrets.build in sitesolide.json, and the user exports it, or keeps it in ~/.config/sitesolide/secrets/<slug>.env; never put the value in the repository"],
-  [/keeps its password hash in .*\.env, read by its own unit/, "the dashboard's and the portal's password is changed with Change password, in the dashboard, by the owner; there is nothing to run here"],
+  [/keeps its password hash in .*\.env, read by (its unit|the steward)/, "the dashboard's and the portal's password is changed with Change password, in the dashboard, by the owner; there is nothing to run here"],
   [/^secrets are managed in the Secrets section/, "the dashboard and the portal keep their password hash in a file of their own: the owner changes it with Change password, in the dashboard at the address in the message; there is nothing to run here"],
   [/^a service is restarted from the dashboard/, "the owner restarts it with Restart service, in the project's Overview on the dashboard at the address in the message; there is nothing to run here, and never a systemctl restart by hand over SSH"],
   [/^usage: sitesolide run/, "pass the command after a double dash: sitesolide run -- <command>"],

@@ -947,7 +947,7 @@ describe("secrets, validation", () => {
   test("V8: the dashboard and the portal declare no secret: their units read their own file", () => {
     for (const slug of STORELESS_SLUGS) {
       const app = { ...APP, slug };
-      const refusal = `secrets: ${slug} keeps its password hash in ${slug}.env, which its unit reads: it declares no secret`;
+      const refusal = `secrets: ${slug} keeps its password hash in ${slug}.env, which ${slug === "dashboard" ? "the steward" : "its unit"} reads: it declares no secret`;
       expect(refusals({ ...app, secrets: ["API_KEY"] })).toEqual([refusal]);
       expect(refusals({ ...app, secrets: { files: ["x.pem"] } })).toEqual([refusal]);
       // Its own file named as before is refused alike: the unit names it, the manifest does not.

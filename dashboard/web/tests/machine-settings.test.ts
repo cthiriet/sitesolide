@@ -43,8 +43,9 @@ const DASHES = [String.fromCodePoint(0x2014), String.fromCodePoint(0x2013)]
 const alerting = (partial: Partial<Alerting> = {}): Alerting => ({ heartbeat: "ok", webhook: "ok", undelivered: 0, at: NOW, ...partial })
 
 describe("when a change applies", () => {
-  test("a restart applies the project's own file and nothing else", () => {
-    expect(appliesOnRestart("dashboard", "dashboard.env")).toBe(true)
+  test("a restart applies the portal's own file and nothing else: the dashboard's unit reads none", () => {
+    expect(appliesOnRestart("dashboard", "dashboard.env")).toBe(false)
+    expect(unrestartedSentence("dashboard", "dashboard.env", "edit")).toBe("The steward uses the new value at the next sign-in or unlock. Nothing to restart.")
     expect(appliesOnRestart("portal", "portal.env")).toBe(true)
     expect(appliesOnRestart("dashboard", MONITOR_FILE)).toBe(false)
     expect(appliesOnRestart("dashboard", BACKUP_FILE)).toBe(false)
@@ -77,7 +78,6 @@ describe("when a change applies", () => {
 
   test("a file a restart applies has no such sentence, so the dialogs keep their own words", () => {
     for (const change of ["add", "edit", "remove", "restore"] as const) {
-      expect(unrestartedSentence("dashboard", "dashboard.env", change)).toBeNull()
       expect(unrestartedSentence("portal", "portal.env", change)).toBeNull()
     }
   })
@@ -89,15 +89,15 @@ describe("when a change applies", () => {
   test("the Secrets intro: every file restarted, or one that reads them all when it starts, keeps its sentence", () => {
     expect(readingSentence("cms", [])).toBe("cms reads these when it starts: a change applies after a restart.")
     expect(readingSentence("portal", ["portal.env"])).toBe("portal reads these when it starts: a change applies after a restart.")
-    expect(readingSentence("dashboard", ["dashboard.env"])).toBe("dashboard reads these when it starts: a change applies after a restart.")
+    expect(readingSentence("dashboard", ["dashboard.env"])).toBe("These files are read by the steward, each on its own schedule: nothing to restart.")
   })
 
   test("the Secrets intro: the monitor's and the backups' files are read at their own pace", () => {
-    expect(readingSentence("dashboard", ["dashboard.env", MONITOR_FILE])).toBe(
-      "dashboard reads dashboard.env when it starts: a change applies after a restart. The other files are read by the monitor, each on its own schedule: nothing to restart.",
-    )
-    expect(readingSentence("dashboard", ["dashboard.env", MONITOR_FILE, BACKUP_FILE])).toContain("by the monitor and the backup run, each on its own schedule")
-    expect(readingSentence("dashboard", ["dashboard.env", "dashboard-other.env"])).toContain("A restart does not apply the other files.")
+    expect(readingSentence("dashboard", ["dashboard.env", MONITOR_FILE])).toBe("These files are read by the steward and the monitor, each on its own schedule: nothing to restart.")
+    expect(readingSentence("dashboard", ["dashboard.env", MONITOR_FILE, BACKUP_FILE])).toContain("by the steward, the monitor and the backup run, each on its own schedule")
+    expect(readingSentence("dashboard", ["dashboard-other.env"])).toBe("A restart does not apply these files.")
+    // A file read on restart beside ones that are not: none of the platform's today, the sentence kept.
+    expect(readingSentence("portal", ["portal.env", "portal-other.env"])).toBe("portal reads portal.env when it starts: a change applies after a restart. A restart does not apply the other files.")
   })
 
   test("a restart is never offered, and never promised, for the monitor's and the backups' files", () => {
@@ -145,7 +145,7 @@ describe("the catalogue", () => {
 
   test("the sentences the plan gives", () => {
     expect(settingById("heartbeat").applies).toBe("The monitor uses it at its next pass, within a minute. Nothing to restart.")
-    expect(settingById("dashboard-password").applies).toContain("which signs everyone out")
+    expect(settingById("dashboard-password").applies).toContain("at once")
     expect(settingById("portal-password").applies).toContain("once the portal restarts")
   })
 
@@ -321,15 +321,15 @@ describe("where a setting stands", () => {
     expect(states["portal-password"]).toMatchObject({ presence: "no-file", tone: "error", label: "File missing" })
   })
 
-  test("a restart pending is the portal's and the dashboard's own file, never the monitor's", () => {
+  test("a restart pending is the portal's own file, never the dashboard's nor the monitor's", () => {
     const projects = [
       dashboard({ name: "dashboard.env", ...hash, restartPending: true }, monitoring(["HEARTBEAT_URL"], { restartPending: true })),
       secretProject({ slug: "portal", files: [secretFile({ name: "portal.env", variables: ["PASSWORD_HASH"], passwords: ["PASSWORD_HASH"], restartPending: true })] }),
     ]
     const states = all(projects)
-    expect(states["dashboard-password"]).toMatchObject({ restartPending: true, tone: "attention", label: PENDING_LABEL })
-    expect(states["portal-password"]).toMatchObject({ restartPending: true, label: PENDING_LABEL })
-    // Even if a steward said so, no restart applies the monitor's file.
+    expect(states["portal-password"]).toMatchObject({ restartPending: true, tone: "attention", label: PENDING_LABEL })
+    // Even if a steward said so, no restart applies the dashboard's hash, which the steward reads, nor the monitor's file.
+    expect(states["dashboard-password"]).toMatchObject({ restartPending: false, label: "Set" })
     expect(states["heartbeat"]).toMatchObject({ restartPending: false, label: "Set" })
   })
 
