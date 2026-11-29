@@ -106,6 +106,14 @@ export type SessionReader = (req: Request, now: number) => Promise<Session | nul
 export const SIGN_IN_MAX_BYTES = 8 * 1024;
 
 /**
+ * The password attempts that wait behind the one being verified. Past it, an
+ * attempt is turned away at once: each one waiting holds its request, and
+ * whoever sends them from many addresses would otherwise fill the service's
+ * MemoryMax of 128M while the verifications go through one by one.
+ */
+export const MAX_WAITING_SIGN_INS = 16;
+
+/**
  * The sign-in's body, parsed, or why not. Read piece by piece and given up
  * past SIGN_IN_MAX_BYTES, never held whole: it is the one body read before
  * there is a session, by anyone who sets the Origin header, which a script
@@ -197,13 +205,27 @@ export function createRoutes(store: Store, options: Options, clock: () => number
    * attempt would launch its argon2id at the same time as the others: the
    * steward's bench measured that two simultaneous verifications are enough to
    * get a service killed under MemoryMax=128M, this one's limit. The body
-   * is read before the queue: a slow client makes nobody wait there.
+   * is read before the queue: a slow client makes nobody wait there. The
+   * queue is bounded, as the steward's lock is: null when it is full.
    */
   let queue: Promise<unknown> = Promise.resolve();
-  function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
-    const next = queue.then(work, work);
+  // The one being verified, plus those that wait.
+  let queued = 0;
+  function oneAtATime<T>(work: () => Promise<T>): Promise<T> | null {
+    if (queued > MAX_WAITING_SIGN_INS) return null;
+    queued += 1;
+    const next = queue.then(work, work).finally(() => {
+      queued -= 1;
+    });
     queue = next.catch(() => undefined);
     return next;
+  }
+
+  function tooManyAttempts(wait: number): Response {
+    return Response.json(
+      { error: "too-many-attempts", wait: Math.ceil(wait / 1000) },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(wait / 1000)) } },
+    );
   }
 
   /** The reading with the names the stores lack among its discrepancies, when the steward says them. */
@@ -262,17 +284,21 @@ export function createRoutes(store: Store, options: Options, clock: () => number
       // that stranger wait, never the owner.
       const client = clientKey(req.headers.get("x-forwarded-for"));
 
-      return oneAtATime(async () => {
-        // The time is re-read once its turn has come: the wait of an attempt
-        // in the queue must not shorten the rate limiting of the next one.
+      // Before the queue: a client made to wait takes no place in it.
+      const waitBefore = limiter.wait(client, clock());
+      if (waitBefore > 0) return tooManyAttempts(waitBefore);
+
+      const taken = oneAtATime(async () => {
+        // The connection closed while it waited: nobody reads the answer,
+        // and an argon2id is not spent on it.
+        if (req.signal.aborted) return Response.json({ error: "abandoned" }, { status: 400 });
+
+        // Checked again, and the time re-read, once its turn has come: the
+        // attempts that waited behind a failure are subject to it, and the
+        // wait in the queue must not shorten the rate limiting of the next.
         const now = clock();
         const wait = limiter.wait(client, now);
-        if (wait > 0) {
-          return Response.json(
-            { error: "too-many-attempts", wait: Math.ceil(wait / 1000) },
-            { status: 429, headers: { "Retry-After": String(Math.ceil(wait / 1000)) } },
-          );
-        }
+        if (wait > 0) return tooManyAttempts(wait);
 
         const verdict = await verify(submitted);
         if (verdict === "passkey-only") {
@@ -293,6 +319,8 @@ export function createRoutes(store: Store, options: Options, clock: () => number
         limiter.succeeded(client);
         return openOwnerSession(now);
       });
+      // Nothing was verified: not counted against the client.
+      return taken ?? Response.json({ error: "unavailable", message: "The sign-in is busy right now, try again in a moment." }, { status: 503, headers: { "Retry-After": "5" } });
     },
 
     async signOut(req) {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { DATA_DIR } from "../src/config";
 import { TOLERATED_FAILURES, INITIAL_BACKOFF_MS, createClientLimiter, type ClientLimiter } from "../src/auth";
-import { createRoutes, type Store, type Options } from "../src/routes";
+import { createRoutes, MAX_WAITING_SIGN_INS, type Store, type Options } from "../src/routes";
 import { OWNER_IDLE_MS, tokenHash, type Session } from "../src/sessions";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -264,6 +264,71 @@ describe("sign-in", () => {
     const withFailure = createRoutes(store, options({ limiter: fragile }), () => clock);
     await expect(withFailure.signIn(signIn({ password: PASSWORD }))).rejects.toThrow("database unavailable");
     expect((await withFailure.signIn(signIn({ password: PASSWORD }))).status).toBe(200);
+  });
+
+  /** Routes whose verification waits for `release`, and counts what it was asked. */
+  function gatedRoutes() {
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const asked: string[] = [];
+    const gated = createRoutes(
+      store,
+      options({
+        verifyPassword: async (submitted) => {
+          asked.push(submitted);
+          await gate;
+          return "refused";
+        },
+      }),
+      () => clock,
+    );
+    return { gated, asked, release: open };
+  }
+
+  const settled = async (pending: Promise<Response>): Promise<Response | "waiting"> => Promise.race([pending, Bun.sleep(50).then(() => "waiting" as const)]);
+
+  test("the queue is bounded: past it an attempt is turned away at once, unverified and uncounted", async () => {
+    const { gated, asked, release } = gatedRoutes();
+    const address = (i: number) => `203.0.113.${i}`;
+    const waiting = Array.from({ length: MAX_WAITING_SIGN_INS + 1 }, (_, i) => gated.signIn(signIn({ password: "wrong" }, PUBLIC_URL, address(i))));
+    await Bun.sleep(20);
+    const extra = await settled(gated.signIn(signIn({ password: "wrong" }, PUBLIC_URL, address(200))));
+    expect(extra).not.toBe("waiting");
+    expect((extra as Response).status).toBe(503);
+    expect((extra as Response).headers.get("Retry-After")).not.toBeNull();
+    expect(failuresOf(address(200))).toBe(0);
+
+    release();
+    expect((await Promise.all(waiting)).map((response) => response.status)).toEqual(waiting.map(() => 401));
+    expect(asked).toHaveLength(MAX_WAITING_SIGN_INS + 1);
+    // The queue emptied: the next attempt is verified again.
+    expect((await gated.signIn(signIn({ password: "wrong" }, PUBLIC_URL, address(201)))).status).toBe(401);
+  });
+
+  test("a client made to wait is answered before the queue, not at its turn", async () => {
+    const { gated, release } = gatedRoutes();
+    for (let i = 0; i <= TOLERATED_FAILURES; i += 1) limiter.failed(STRANGER, NOW);
+    const first = gated.signIn(signIn({ password: "wrong" }));
+    await Bun.sleep(20);
+    const limited = await settled(gated.signIn(signIn({ password: "wrong" }, PUBLIC_URL, STRANGER)));
+    expect(limited).not.toBe("waiting");
+    expect((limited as Response).status).toBe(429);
+    release();
+    await first;
+  });
+
+  test("an attempt whose connection closed while it waited is not verified", async () => {
+    const { gated, asked, release } = gatedRoutes();
+    const first = gated.signIn(signIn({ password: "first" }));
+    const gone = new AbortController();
+    const request = signIn({ password: "gone" }, PUBLIC_URL, STRANGER);
+    const second = gated.signIn(new Request(request, { signal: gone.signal }));
+    await Bun.sleep(20);
+    gone.abort();
+    release();
+    await Promise.all([first, second]);
+    expect(asked).toEqual(["first"]);
+    expect(failuresOf(STRANGER)).toBe(0);
   });
 
   test("with no hash, nobody gets in", async () => {
