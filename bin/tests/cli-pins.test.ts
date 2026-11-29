@@ -142,7 +142,7 @@ describe("the apt repositories' keys", () => {
   test.skipIf(Bun.which("gpg") === null)("a key file holding the pinned key alone is laid; another key, or a second one beside it, is refused", () => {
     const home = mkdtempSync(join(tmpdir(), "sitesolide-keys-"));
     folders.push(home);
-    const gpg = (...args: string[]) => Bun.spawnSync(["gpg", "--batch", ...args], { env: { GNUPGHOME: home }, stdout: "pipe", stderr: "pipe" });
+    const gpg = (...args: string[]) => Bun.spawnSync(["gpg", "--batch", ...args], { env: { PATH: process.env.PATH ?? "", GNUPGHOME: home }, stdout: "pipe", stderr: "pipe" });
     const make = (name: string): string => {
       expect(gpg("--passphrase", "", "--quick-gen-key", `${name} <${name}@test-zone.invalid>`, "ed25519", "sign", "never").exitCode).toBe(0);
       return /^fpr:+([0-9A-F]{40}):/m.exec(gpg("--with-colons", "--list-keys", `${name}@test-zone.invalid`).stdout.toString())![1]!;
