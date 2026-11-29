@@ -240,7 +240,7 @@ import { FIRST_CERTIFICATE_MS, readZoneNamesAnswer, ZONE_NAMES_COMMAND, ZONE_NAM
 import { shellQuote } from "./cli/harden";
 import { askAddress, WARM_UP_MS } from "./cli/verify";
 import { realClock } from "./cli/credentials";
-import { DNS_CHOICES, dnsEntry, shownDns } from "./cli/dns/registry";
+import { dnsEntry, dnsRefusalDetails, shownDns } from "./cli/dns/registry";
 import { deploysOverSsh, eventOutput, humanOutput, login, promptWithoutEcho, remoteMode, REMOTE_USAGE, runRemote, type BuildContext } from "./cli/remote";
 import { ownerLogin } from "./cli/owner-token";
 import { buildEnv, KitUnavailable, kitEnv, kitRoot, projectEnv, VERSION, workingFolder } from "./cli/kit";
@@ -3326,7 +3326,7 @@ async function initialise(arguments_: string[]): Promise<void> {
   }
   // Setup reads it again when run without --dns: only a name it knows.
   if (config.dns !== undefined && dnsEntry(config.dns) === undefined) {
-    die(`dns is not valid: ${shownDns(config.dns)}`, [...DNS_CHOICES]);
+    die(`dns is not valid: ${shownDns(config.dns)}`, dnsRefusalDetails(config.dns));
   }
 
   const path = configPath();
@@ -3348,7 +3348,7 @@ function usage(zone: string | null): string {
     "     --zone <dns.zone> --email <you@example.com>",
     "     --contact <you@example.com>   shown on the page that asks for a preview code",
     "     --user <name>                the account that deploys, deploy by default as root",
-    "     --dns cloudflare|manual      who serves the zone's DNS: cloudflare by default, manual for records made by hand",
+    "     --dns cloudflare             who serves the zone's DNS: cloudflare, the default and the one choice",
     "     --acme staging               a test installation: Let's Encrypt's staging, untrusted certificates",
     "     --skip-dns                   create the DNS records by hand: setup lists them and waits",
     "     --dns-replace                replace records that point elsewhere, on your decision alone",

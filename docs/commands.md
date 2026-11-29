@@ -21,7 +21,7 @@ sitesolide setup <user@host>    install a fresh Debian 13 machine, resumable, a 
    --zone <dns.zone> --email <you@example.com>
    --contact <you@example.com>   shown on the page that asks for a preview code
    --user <name>                the account that deploys, deploy by default as root
-   --dns cloudflare|manual      who serves the zone's DNS: cloudflare by default, manual for records made by hand
+   --dns cloudflare             who serves the zone's DNS: cloudflare, the default and the one choice
    --acme staging               a test installation: Let's Encrypt's staging, untrusted certificates
    --skip-dns                   create the DNS records by hand: setup lists them and waits
    --dns-replace                replace records that point elsewhere, on your decision alone

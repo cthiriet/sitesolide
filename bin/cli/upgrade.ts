@@ -79,6 +79,7 @@ import { CONFIG_DIR_VARIABLE, IncompleteConfig, mergeConfig, privateFolder, writ
 import { MACHINE_NOT_TAILNET_ONLY, machineTailnetOnlyRefusal, TAILNET_FILTER, tailnetOnlyFromConfig, TAILNET_INTERFACE, tailnetWebRulesRun, webRuleConditions, zoneFileMode } from "./tailnet-only";
 import { BAN_ADVICE, closeSsh, CONNECTION_LOST, HOST_KEY_CHANGED, hostKeyAdvice, machineCheck, proveAccessPath, RESOLVED_DROP_IN, resolverCheck, resolverRun, rootCheck, rootRun, runScript, SSHD_DROP_IN, sshCheck, webPorts, type Machine } from "./harden";
 import { ACCESS_KEYS, accessFromConfig, accessToConfig, connectionScript, describeAccess, parseInterfaces, parseNetworks, PUBLIC_SSH, readConnection, sameAccess, sshRuleConditions, sshRulesRun, type SshAccess, type SshConnection } from "./ssh-access";
+import { MANUAL_REMOVED, REMOVED_MANUAL } from "./dns/registry";
 import { isCompiled, KitUnavailable, kitRoot, VERSION } from "./kit";
 import { formatEvent } from "./output";
 import {
@@ -734,6 +735,13 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
       "sitesolide init --server <user@host> writes it",
     ]);
   }
+  // Manual DNS was removed: the shared service of this release allows no
+  // site's name on demand, so a machine certified name by name would stop
+  // obtaining its certificates once upgraded. Refused before the machine is
+  // even reached. A provider since removed is not: its wildcard keeps
+  // renewing with what the machine holds, which upgrade never touches.
+  // Read from the file itself: the merged configuration carries no DNS.
+  if ((readJson(join(folder, "config.json")) ?? {}).dns === REMOVED_MANUAL) return refuse("the configuration records manual DNS, which was removed", [...MANUAL_REMOVED]);
   const operator = config.server.slice(0, at);
   const host = config.server.slice(at + 1);
   const environmentPrefix = folder === privateFolder(deps.home, {}) ? "" : `${CONFIG_DIR_VARIABLE}=${folder} `;

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_HINT, hintFor } from "../cli/hints";
+import { MANUAL_REMOVED } from "../cli/dns/registry";
 import { CLOUDFLARE } from "../cli/dns/cloudflare";
 import {
   accountRun,
@@ -629,7 +630,7 @@ describe("the DNS credentials, Cloudflare's token by default", () => {
     const folder = mkdtempSync(join(tmpdir(), "leftovers-"));
     HOMES.push(folder);
     const file = join(folder, "cloudflare.env");
-    writeFileSync(file, `CLOUDFLARE_API_TOKEN=${TOKEN}\n`);
+    writeFileSync(file, `SITESOLIDE_DNS_ROUTE53_ACCESS_KEY_ID=AKIAEXAMPLE\nCLOUDFLARE_API_TOKEN=${TOKEN}\n`);
     const then = new Date("2026-10-22T10:00:00Z");
     utimesSync(file, then, then);
     // install as GNU's: -p keeps the source's times; the owner, root:caddy, is not ours to give here.
@@ -637,13 +638,13 @@ describe("the DNS credentials, Cloudflare's token by default", () => {
     mkdirSync(stubs);
     writeFileSync(join(stubs, "install"), '#!/bin/sh\nkeep=""\nwhile [ "$#" -gt 2 ]; do case "$1" in -p) keep=yes; shift ;; -m|-o|-g) shift 2 ;; *) shift ;; esac; done\ncat "$1" > "$2"\n[ -z "$keep" ] || touch -r "$1" "$2"\n');
     chmodSync(join(stubs, "install"), 0o755);
-    const script = dnsLeftoversRun(caddyEnvironmentText(null, null))
+    const script = dnsLeftoversRun(caddyEnvironmentText(CLOUDFLARE, { CLOUDFLARE_API_TOKEN: TOKEN }))
       .replace(/^export PATH=.*$/m, `export PATH=${stubs}:/usr/bin:/bin`)
       .replaceAll("/etc/caddy/cloudflare.env", file);
     const run = Bun.spawnSync(["sh", "-s"], { stdin: new TextEncoder().encode(script), stdout: "pipe", stderr: "pipe" });
     expect(run.stderr.toString()).toBe("");
     expect(run.exitCode).toBe(0);
-    expect(readFileSync(file, "utf8")).not.toContain(TOKEN);
+    expect(readFileSync(file, "utf8")).toBe(`CLOUDFLARE_API_TOKEN=${TOKEN}\n`);
     expect(statSync(file).mtime.getTime()).toBe(then.getTime());
   });
 
@@ -658,10 +659,6 @@ describe("the DNS credentials, Cloudflare's token by default", () => {
       expect({ value, read: shell.stdout.toString() }).toEqual({ value, read: value });
       expect(existsSync(join(folder, "PWNED"))).toBe(false);
     }
-  });
-
-  test("under --dns manual the file holds no credential, and nothing asks for one", () => {
-    expect(caddyEnvironmentText(null, null)).toStartWith("# --dns manual");
   });
 
   test("no token anywhere: the DNS step stops and says where to put one", async () => {
@@ -726,24 +723,8 @@ describe("switching the zone's DNS on an installed machine", () => {
   /** What a machine set up with a provider since removed reports to a run for Cloudflare: neither its module, nor its token, nor its policy, and the old provider's lines. */
   const REMOVED_PROVIDER = ["dns-module", "env-same", "tls-zone-same", "env-own-only"];
 
-  test("Cloudflare to manual: the on-demand policy first, Caddy restarted with it, and only then the token taken out", async () => {
-    const r = await switched(options("--dns", "manual"), ["tls-zone-same", "env-own-only"]);
-    expect(r.print.errors).toEqual([]);
-    expect(r.code).toBe(0);
-    const runs = r.runs();
-    expect(r.b.machine.calls.filter((call) => call.tag === "setup:tls-zone:run").at(-1)!.input).toContain("on_demand");
-    const order = ["setup:tls-zone:run", "setup:dns-leftovers:run"].map((tag) => runs.lastIndexOf(tag));
-    expect(order.every((index) => index >= 0)).toBe(true);
-    expect(order).toEqual([...order].sort((x, y) => x - y));
-    // The token stays in the file, for the policy in service, until that policy is gone.
-    expect(runs).not.toContain("setup:dns-credentials:run");
-    expect(r.b.machine.calls.filter((call) => call.tag === "setup:dns-leftovers:run").at(-1)!.input).toContain("# --dns manual");
-    expect(r.requests()).toEqual([]);
-    expect(JSON.parse(readFileSync(r.configFile, "utf8")).dns).toBe("manual");
-  });
-
-  test("a tls-zone step that fails leaves the token in place for the policy still in service", async () => {
-    const r = await switched(options("--dns", "manual"), ["tls-zone-same", "env-own-only"], {}, true);
+  test("a tls-zone step that fails leaves the previous provider's credentials in place for the policy still in service", async () => {
+    const r = await switched(options("--dns", "cloudflare"), REMOVED_PROVIDER, { dns: "route53" }, true);
     expect(r.code).toBe(1);
     expect(r.print.errors[0]!.message).toStartWith("setup stopped at tls-zone");
     expect(r.runs()).not.toContain("setup:dns-leftovers:run");
@@ -756,7 +737,7 @@ describe("switching the zone's DNS on an installed machine", () => {
     expect(error.message).toBe("setup: dns in the configuration is not valid: route53");
     const details = error.details.join("\n");
     expect(details).toContain("the other DNS providers were removed: a machine set up with one goes on serving as it is");
-    expect(details).toContain("setup --dns cloudflare, once the zone's DNS is at Cloudflare, or --dns manual; see docs/upgrading.md");
+    expect(details).toContain("setup --dns cloudflare, once the zone's DNS is at Cloudflare; see docs/upgrading.md");
     expect(hintFor(error.message)).toContain("docs/upgrading.md");
     expect(r.calls()).toEqual([]);
     expect(r.requests()).toEqual([]);
@@ -780,7 +761,44 @@ describe("switching the zone's DNS on an installed machine", () => {
     expect(JSON.parse(readFileSync(r.configFile, "utf8")).dns).toBeUndefined();
   });
 
-  test("init refuses that name too, the way out said, and writes nothing", () => {
+  /** What a machine set up with manual DNS reports to a run for Cloudflare: the stock Caddy, no token, the on-demand policy. */
+  const MANUAL_MACHINE = ["dns-module", "caddy-held", "env-same", "tls-zone-same"];
+
+  test("a configuration recording manual DNS, removed: refused before anything reaches the machine, the way out said, nothing rewritten", async () => {
+    const r = await switched(options(), MANUAL_MACHINE, { dns: "manual" });
+    expect(r.code).toBe(1);
+    const error = r.print.errors[0]!;
+    expect(error.message).toBe("setup: dns in the configuration is not valid: manual");
+    expect(error.details).toEqual([...MANUAL_REMOVED]);
+    const details = error.details.join("\n");
+    expect(details).toContain("manual DNS, a certificate per name on demand, was removed");
+    expect(details).toContain("nothing was changed");
+    expect(details).toContain("move the zone's DNS to Cloudflare, then: sitesolide setup <user@host> --zone <zone> --email <address> --dns cloudflare");
+    expect(details).toContain("the previous release's binary");
+    expect(details).toContain("docs/upgrading.md");
+    expect(hintFor(error.message)).toContain("manual DNS was removed");
+    expect(hintFor(error.message)).toContain("never edit dns in the configuration");
+    expect(r.calls()).toEqual([]);
+    expect(r.requests()).toEqual([]);
+    expect(JSON.parse(readFileSync(r.configFile, "utf8")).dns).toBe("manual");
+  });
+
+  test("that machine moved with --dns cloudflare: the module built, the token laid, Cloudflare's policy in place of the on-demand one, and the configuration no longer manual", async () => {
+    const r = await switched(options("--dns", "cloudflare"), MANUAL_MACHINE, { dns: "manual" });
+    expect(r.print.errors).toEqual([]);
+    expect(r.code).toBe(0);
+    const runs = r.runs();
+    expect(r.b.machine.calls.filter((call) => call.tag === "setup:caddy:run").at(-1)!.input).toContain('sh "$caddy_build/build.sh" github.com/caddy-dns/cloudflare dns.providers.cloudflare');
+    const policy = r.b.machine.calls.filter((call) => call.tag === "setup:tls-zone:run").at(-1)!.input;
+    expect(policy).toContain("dns cloudflare {env.CLOUDFLARE_API_TOKEN}");
+    expect(policy).not.toContain("on_demand");
+    const order = ["setup:caddy:run", "setup:dns-credentials:run", "setup:tls-zone:run"].map((tag) => runs.lastIndexOf(tag));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+    expect(JSON.parse(readFileSync(r.configFile, "utf8")).dns).toBeUndefined();
+  });
+
+  test("init refuses a removed provider's name too, and manual, the way out said, and writes nothing", () => {
     const folder = home();
     const environment: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env)) if (value !== undefined && !key.startsWith("SITESOLIDE_")) environment[key] = value;
@@ -793,7 +811,18 @@ describe("switching the zone's DNS on an installed machine", () => {
     expect(run.exitCode).toBe(1);
     expect(run.stderr.toString()).toContain("!! dns is not valid: route53");
     expect(run.stderr.toString()).toContain("the other DNS providers were removed");
-    expect(hintFor("dns is not valid: route53")).toContain("--dns cloudflare or --dns manual");
+    expect(hintFor("dns is not valid: route53")).toContain("pass --dns cloudflare, or leave it out");
+    expect(existsSync(join(folder, ".config", "sitesolide", "config.json"))).toBe(false);
+    const manual = Bun.spawnSync(["bun", join(import.meta.dir, "..", "sitesolide.ts"), "init", "--server", `deploy@${HOST}`, "--zone", ZONE, "--email", EMAIL, "--dns", "manual"], {
+      env: { ...environment, HOME: folder },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(manual.exitCode).toBe(1);
+    expect(manual.stderr.toString()).toContain("!! dns is not valid: manual");
+    expect(manual.stderr.toString()).toContain("manual DNS, a certificate per name on demand, was removed");
+    expect(hintFor("dns is not valid: manual")).toContain("manual DNS was removed");
     expect(existsSync(join(folder, ".config", "sitesolide", "config.json"))).toBe(false);
   });
 
@@ -839,27 +868,6 @@ describe("--dns", () => {
     expect(parseSetupArguments([`root@${HOST}`, "--zone", ZONE, "--email", EMAIL, "--acme", "letsencrypt"])).toMatchObject({ message: expect.stringContaining("--acme is not valid") });
   });
 
-  test("manual: no DNS API and no credential, certificates on demand; recorded, and read again by the next run", async () => {
-    const { b, home: folder, mock: m } = world({}, { records: byHand });
-    const r = await setup(b, options("--dns", "manual"));
-    expect(r.print.errors).toEqual([]);
-    expect(r.code).toBe(0);
-    expect(m.requests).toEqual([]);
-    expect(r.statuses).toContain("dns:skip");
-    expect(b.machine.calls.find((call) => call.tag === "setup:tls-zone:run")!.input).toContain("on_demand");
-    expect(b.machine.calls.find((call) => call.tag === "setup:dns-credentials:run")!.input).toContain("# --dns manual");
-    expect(b.machine.calls.find((call) => call.tag === "setup:caddy:run")!.input).not.toContain("build.sh");
-    // The stock binary: apt may upgrade it.
-    expect(b.machine.calls.find((call) => call.tag === "setup:caddy:run")!.input).not.toContain("apt-mark hold");
-    expect(JSON.parse(readFileSync(join(folder, ".config", "sitesolide", "config.json"), "utf8")).dns).toBe("manual");
-
-    // Run again without --dns: still manual, nothing asked of Cloudflare, nothing rewritten.
-    const again = await setup(b);
-    expect(again.code).toBe(0);
-    expect(m.requests).toEqual([]);
-    expect(b.machine.runs().filter((tag) => tag === "setup:tls-zone:run")).toHaveLength(1);
-  });
-
   test("the default stays Cloudflare, and the configuration records nothing for it", async () => {
     const { b, home: folder } = world();
     expect((await setup(b)).code).toBe(0);
@@ -867,20 +875,21 @@ describe("--dns", () => {
     expect(b.machine.calls.find((call) => call.tag === "setup:tls-zone:run")!.input).toContain("dns cloudflare {env.CLOUDFLARE_API_TOKEN}");
   });
 
-  test("a DNS other than Cloudflare or manual, a provider since removed among them, and manual with an API's options are refused before anything", () => {
+  test("a DNS other than Cloudflare, a provider since removed and manual among them, is refused before anything", () => {
     const refusal = (...extra: string[]) => {
       const parsed = parseSetupArguments([`root@${HOST}`, "--zone", ZONE, "--email", EMAIL, ...extra]);
       return "message" in parsed ? `${parsed.message} ${parsed.details.join(" ")}` : "accepted";
     };
     expect(refusal("--dns", "bind9")).toContain("--dns is not valid: bind9");
-    expect(refusal("--dns", "route53")).toContain("--dns is not valid: route53 cloudflare, the default, or manual");
+    expect(refusal("--dns", "route53")).toContain("--dns is not valid: route53 cloudflare, the default, is the one name --dns takes");
     expect(refusal("--dns", "route53")).toContain("the other DNS providers were removed");
     expect(refusal("--dns", `cf_${TOKEN}`)).not.toContain(TOKEN);
     // The flag that read another provider's credentials went with them.
     expect(refusal("--dns-credentials-stdin")).toContain("unknown option: --dns-credentials-stdin");
-    expect(refusal("--dns", "manual", "--dns-replace")).toContain("--dns manual uses no DNS API");
-    expect(refusal("--dns", "manual", "--cloudflare-token-stdin")).toContain("--dns manual uses no DNS API");
-    expect(refusal("--dns", "manual")).toBe("accepted");
+    // Manual DNS went too, and says its own way out, not a removed provider's.
+    expect(refusal("--dns", "manual")).toBe(`setup: --dns is not valid: manual ${MANUAL_REMOVED.join(" ")}`);
+    expect(refusal("--dns", "manual")).not.toContain("the other DNS providers were removed");
+    expect(refusal("--dns", "manual", "--tailnet-only")).toContain("--dns is not valid: manual");
     expect(refusal("--dns", "cloudflare", "--cloudflare-token-stdin")).toBe("accepted");
   });
 });
@@ -1144,7 +1153,6 @@ describe("the command line", () => {
       REFUSALS.sshAccess("--ssh-from x: not an IPv4 or IPv6 address"),
       REFUSALS.tailscaleKey("given"),
       REFUSALS.notInTailnet(HOST),
-      REFUSALS.tailnetManual(""),
       REFUSALS.hostKeyMismatch(HOST, `SHA256:${"A".repeat(43)}`, []),
       REFUSALS.hostKeyRecordedMismatch(HOST, `SHA256:${"A".repeat(43)}`, []),
     ];
@@ -1305,12 +1313,9 @@ describe("--tailnet-only", () => {
   const configOf = (folder: string) => JSON.parse(readFileSync(join(folder, ".config", "sitesolide", "config.json"), "utf8")) as Record<string, unknown>;
   const firewallRunOf = (b: Bench) => b.machine.calls.find((call) => call.tag === "setup:firewall:run");
 
-  test("the option read, and refused with --dns manual", () => {
+  test("the option read", () => {
     expect(options().tailnetOnly).toBe(false);
     expect(options("--tailnet-only").tailnetOnly).toBe(true);
-    const refused = parseSetupArguments([`root@${HOST}`, "--zone", ZONE, "--email", EMAIL, "--tailnet-only", "--dns", "manual"]);
-    expect("message" in refused && refused.message).toBe("setup: --tailnet-only does not go with --dns manual");
-    expect(hintFor(REFUSALS.tailnetManual("").message)).toContain("Cloudflare's DNS challenge");
   });
 
   test("the tailnet's addresses: Tailscale's ranges alone", () => {
@@ -1383,14 +1388,15 @@ describe("--tailnet-only", () => {
     expect(configOf(folder)).toMatchObject({ tailnetOnly: "true" });
   });
 
-  test("a configuration that records the mode: --dns manual refused before the machine is touched", async () => {
+  test("a configuration that records the mode and manual DNS, removed: refused before the machine is touched", async () => {
     const { b, home: folder } = world(inTailnet);
     mkdirSync(join(folder, ".config", "sitesolide"), { recursive: true });
     writeFileSync(join(folder, ".config", "sitesolide", "config.json"), JSON.stringify({ server: `deploy@${HOST}`, zone: ZONE, email: EMAIL, dns: "manual", tailnetOnly: "true" }));
     writeFileSync(join(folder, ".config", "sitesolide", MARKER_NAME), JSON.stringify({ server: `deploy@${HOST}`, zone: ZONE, startedAt: "2026-01-01T00:00:00.000Z" }));
     const r = await setup(b, options());
     expect(r.code).toBe(1);
-    expect(r.print.errors[0]!.message).toBe("setup: --tailnet-only does not go with --dns manual, which the configuration records");
+    expect(r.print.errors[0]!.message).toBe("setup: dns in the configuration is not valid: manual");
+    expect(r.print.errors[0]!.details).toEqual([...MANUAL_REMOVED]);
     expect(b.machine.calls).toEqual([]);
   });
 

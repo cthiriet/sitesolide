@@ -21,8 +21,8 @@ import { block, freePort, waitFor } from "./caddy-lab";
  *
  * Then the whole Caddyfile adapts with an app's block that claims the zone and
  * its www, which a block of the bare domain in the Caddyfile would have
- * refused, under a provider's policy and under manual DNS: the bare domain
- * and its www are certified on demand, never under the zone's policy.
+ * refused, under a provider's policy: the bare domain and its www are
+ * certified on demand, never under the zone's policy.
  *
  * Caddy runs on the workstation with `admin off`, on free ports, and is
  * stopped by its PID; the adaptation starts nothing. Never `caddy stop` nor
@@ -264,12 +264,5 @@ describe.skipIf(CADDY === null)("the whole Caddyfile, with an app that declares 
     const onDemand = adapted.policies.find((one) => one.subjects?.includes(ZONE));
     expect(onDemand?.on_demand).toBe(true);
     expect(onDemand?.subjects).toContain(`www.${ZONE}`);
-  });
-
-  test("manual DNS: it adapts, and every name is on demand", () => {
-    const adapted = adapt(tlsZoneContent({ kind: "on-demand" }));
-    expect({ code: adapted.code, error: adapted.code === 0 ? "" : adapted.error }).toEqual({ code: 0, error: "" });
-    expect(adapted.policies.length).toBeGreaterThan(0);
-    expect(adapted.policies.every((one) => one.on_demand === true)).toBe(true);
   });
 });

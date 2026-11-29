@@ -2,15 +2,11 @@
  * The zone's DNS: the records setup points at the machine, and what Caddy
  * needs to obtain the zone's wildcard certificate.
  *
- * A zone is served one of two ways, chosen at setup with `--dns`:
+ * A zone is served one way, which `--dns` names at setup:
  *
  *   cloudflare   setup creates the records through Cloudflare's API, and
  *                Caddy obtains the wildcard through a DNS-01 challenge with
  *                Cloudflare's Caddy module; the default
- *   manual       the person creates the records by hand at whatever
- *                registrar, and Caddy obtains one certificate per name
- *                through HTTP-01 or TLS-ALPN-01, on demand, for the names of
- *                the sites deployed and those alone (bin/cli/tls.ts)
  *
  * What follows is what setup asks of the zone's DNS, with
  * Cloudflare's API behind it (./cloudflare.ts): the record engine, the

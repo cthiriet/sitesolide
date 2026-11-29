@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { onDemandPolicy, parseZoneNames } from "../../api/src/zone";
+import { parseZoneNames } from "../../api/src/zone";
 import { CLOUDFLARE } from "../cli/dns/cloudflare";
 import { HOLDER_NAME, LOCK_NAME, RUN_DIR } from "../cli/caddy-lock";
 import { SCRIPT_PATH } from "../cli/harden";
@@ -11,7 +11,6 @@ import {
   CADDY_RESTART,
   caddyRestartScript,
   CLOUDFLARE_POLICY,
-  isOnDemand,
   recognisedPolicy,
   ACME_STAGING_DIRECTORY,
   TLS_ZONE_RESTARTED,
@@ -39,8 +38,11 @@ const REPO_ROOT = join(import.meta.dir, "..", "..");
 
 /** What a script that only reads never says. */
 const WRITES = ["install -", "mv -", "rm -", "chmod ", "chown ", "systemctl ", "caddy validate", "> "];
-const ON_DEMAND = tlsZoneContent({ kind: "on-demand" });
 const CLOUDFLARE_CONTENT = tlsZoneContent(CLOUDFLARE_POLICY);
+/** Another policy than Cloudflare's own, as a run that changes the policy lays one: the test installation's. */
+const ANOTHER = tlsZoneContent(CLOUDFLARE_POLICY, true);
+/** What a machine set up with manual DNS, since removed, still holds: no policy this release writes. */
+const ON_DEMAND = "# The served zone's TLS policy.\ntls {\n\ton_demand\n}\n";
 
 const temporary: string[] = [];
 afterEach(() => {
@@ -63,14 +65,11 @@ function block(content: string): string {
 
 describe("tlsZoneContent", () => {
   test("a test installation's adds Let's Encrypt's staging directory inside the block, and says so; the policy is still recognised", () => {
-    for (const mode of [{ kind: "on-demand" } as const, CLOUDFLARE_POLICY]) {
-      const content = tlsZoneContent(mode, true);
-      expect(block(content)).toEndWith(`\tca ${ACME_STAGING_DIRECTORY}\n}\n`);
-      expect(content).toContain("# A TEST INSTALLATION: Let's Encrypt's staging environment issues these");
-      expect(recognisedPolicy(content)).toBe(mode.kind === "on-demand" ? "on-demand" : "dns");
-      expect(isOnDemand(content)).toBe(mode.kind === "on-demand");
-      expect(tlsZoneContent(mode)).not.toContain("staging");
-    }
+    const content = tlsZoneContent(CLOUDFLARE_POLICY, true);
+    expect(block(content)).toEndWith(`\tca ${ACME_STAGING_DIRECTORY}\n}\n`);
+    expect(content).toContain("# A TEST INSTALLATION: Let's Encrypt's staging environment issues these");
+    expect(recognisedPolicy(content)).toBe("dns");
+    expect(tlsZoneContent(CLOUDFLARE_POLICY)).not.toContain("staging");
   });
 
   test("Cloudflare's is the block the Caddyfile carried inline up to 0.6, under a header that says what it is", () => {
@@ -84,13 +83,6 @@ describe("tlsZoneContent", () => {
     // A machine laid with either passes setup's check as it stands: setup run
     // again finds the file it would lay, and changes nothing.
     expect(tlsZoneContent({ kind: "dns", title: CLOUDFLARE.title, directive: CLOUDFLARE.caddy.directive })).toBe(CLOUDFLARE_CONTENT);
-  });
-
-  test("manual DNS turns on-demand issuance on, as the shared service reads it", () => {
-    expect(block(ON_DEMAND)).toBe("tls {\n\ton_demand\n}\n");
-    expect(ON_DEMAND).toContain(ZONE_NAMES_FILE);
-    expect([isOnDemand(ON_DEMAND), onDemandPolicy(ON_DEMAND)]).toEqual([true, true]);
-    expect([isOnDemand(CLOUDFLARE_CONTENT), onDemandPolicy(CLOUDFLARE_CONTENT)]).toEqual([false, false]);
   });
 
   test("a module's block of its own is indented one tab per level, whatever it came with", () => {
@@ -157,10 +149,6 @@ describe("tlsZoneCheck", () => {
     expect(script).toContain(new Bun.CryptoHasher("sha256").update(CLOUDFLARE_CONTENT).digest("hex"));
     expect(script).toContain("'root:root 644'");
     for (const write of WRITES) expect(script).not.toContain(write);
-  });
-
-  test("with manual DNS, also wants the list of the zone's sites", () => {
-    expect(scriptLabels(tlsZoneCheck(ON_DEMAND))).toEqual(["tls-zone-file", "tls-zone-permissions", "tls-zone-same", "zone-names", "no-wildcard"]);
   });
 });
 
@@ -244,12 +232,12 @@ describe("policyPending", () => {
     // A Caddyfile from before the policy file: no restart comes from tls-zone.
     writeFileSync(join(m.etc, "Caddyfile"), "(tls-zone) {\n\ttls {\n\t\tdns cloudflare {env.CLOUDFLARE_API_TOKEN}\n\t}\n}\n");
     writeFileSync(join(m.root, "active"), "");
-    expect(pending(ON_DEMAND)).toBe(false);
+    expect(pending(ANOTHER)).toBe(false);
     writeFileSync(join(m.etc, "Caddyfile"), `(tls-zone) {\n\timport ${join(m.etc, "tls-zone.caddy")}\n}\n`);
-    expect(pending(ON_DEMAND)).toBe(true);
+    expect(pending(ANOTHER)).toBe(true);
     expect(pending(CLOUDFLARE_CONTENT)).toBe(false);
     rmSync(join(m.root, "active"));
-    expect(pending(ON_DEMAND)).toBe(false);
+    expect(pending(ANOTHER)).toBe(false);
   });
 });
 
@@ -281,7 +269,7 @@ describe("tlsZoneRun", () => {
   test("a new policy on a Caddy in service: validated, then Caddy restarted, the lock held across, and said", () => {
     const m = machine();
     inService(m, CLOUDFLARE_CONTENT);
-    const r = sh(m.localize(tlsZoneRun(ON_DEMAND, 4242)));
+    const r = sh(m.localize(tlsZoneRun(ANOTHER, 4242)));
     expect(r.code).toBe(0);
     expect(r.output).toContain(TLS_ZONE_RESTARTED);
     const calls = m.calls();
@@ -290,13 +278,13 @@ describe("tlsZoneRun", () => {
     expect(calls.some((call) => /^systemctl reload|^caddy (stop|start)\b/.test(call))).toBe(false);
     expect(calls.find((call) => call.startsWith("lock held by"))).toMatch(/^lock held by setup 4242 [0-9]+$/);
     expect(m.lock()).toBeNull();
-    expect(readFileSync(join(m.etc, "tls-zone.caddy"), "utf8")).toBe(m.localize(ON_DEMAND));
+    expect(readFileSync(join(m.etc, "tls-zone.caddy"), "utf8")).toBe(m.localize(ANOTHER));
   });
 
   test("the policy the machine already holds: its owner and mode set again, no restart", () => {
     const m = machine();
-    inService(m, m.localize(ON_DEMAND));
-    const r = sh(m.localize(tlsZoneRun(ON_DEMAND)));
+    inService(m, m.localize(CLOUDFLARE_CONTENT));
+    const r = sh(m.localize(tlsZoneRun(CLOUDFLARE_CONTENT)));
     expect(r.code).toBe(0);
     expect(r.output).toContain("already holds this policy");
     expect(restarts(m)).toBe(0);
@@ -310,7 +298,7 @@ describe("tlsZoneRun", () => {
     mkdirSync(join(m.run, LOCK_NAME), { recursive: true });
     const holder = `deploy 777 ${Date.now()}`;
     writeFileSync(join(m.run, LOCK_NAME, HOLDER_NAME), `${holder}\n`);
-    const r = sh(m.localize(tlsZoneRun(ON_DEMAND, 4242)));
+    const r = sh(m.localize(tlsZoneRun(ANOTHER, 4242)));
     expect(r.code).toBe(1);
     expect(r.error).toContain(`Caddy is being changed by ${holder}: nothing was changed`);
     expect(readFileSync(join(m.etc, "tls-zone.caddy"), "utf8")).toBe(CLOUDFLARE_CONTENT);
@@ -322,7 +310,7 @@ describe("tlsZoneRun", () => {
   test("refused by caddy validate: the previous policy back, no restart, the lock handed back", () => {
     const m = machine();
     inService(m, CLOUDFLARE_CONTENT, false);
-    const r = sh(m.localize(tlsZoneRun(ON_DEMAND)));
+    const r = sh(m.localize(tlsZoneRun(ANOTHER)));
     expect(r.code).toBe(1);
     expect(r.error).toContain("the previous one is back, Caddy was not restarted");
     expect(readFileSync(join(m.etc, "tls-zone.caddy"), "utf8")).toBe(CLOUDFLARE_CONTENT);
@@ -334,7 +322,7 @@ describe("tlsZoneRun", () => {
     const m = machine();
     inService(m, CLOUDFLARE_CONTENT);
     writeFileSync(join(m.root, "restart-fails"), "");
-    const r = sh(m.localize(tlsZoneRun(ON_DEMAND)));
+    const r = sh(m.localize(tlsZoneRun(ANOTHER)));
     expect(r.code).toBe(1);
     expect(r.error).toContain("nor with the previous one put back");
     expect(readFileSync(join(m.etc, "tls-zone.caddy"), "utf8")).toBe(CLOUDFLARE_CONTENT);
@@ -348,7 +336,7 @@ describe("tlsZoneRun", () => {
     // Active when asked before the restart, never after it.
     const stubs = join(m.root, "stubs");
     writeFileSync(join(stubs, "systemctl"), `#!/bin/sh\necho "systemctl $*" >> "${join(m.root, "calls")}"\nif [ "$1" = restart ]; then touch "${join(m.root, "restarted")}"; fi\n[ "$1" != is-active ] || [ ! -e "${join(m.root, "restarted")}" ]\n`);
-    const r = sh(m.localize(tlsZoneRun(ON_DEMAND)));
+    const r = sh(m.localize(tlsZoneRun(ANOTHER)));
     expect(r.code).toBe(1);
     expect(readFileSync(join(m.etc, "tls-zone.caddy"), "utf8")).toBe(CLOUDFLARE_CONTENT);
   });
@@ -356,7 +344,7 @@ describe("tlsZoneRun", () => {
   test("a new file that did not exist is removed again on a failure", () => {
     const m = machine();
     inService(m, null, false);
-    const r = sh(m.localize(tlsZoneRun(ON_DEMAND)));
+    const r = sh(m.localize(tlsZoneRun(ANOTHER)));
     expect(r.code).toBe(1);
     expect(existsSync(join(m.etc, "tls-zone.caddy"))).toBe(false);
   });
@@ -371,73 +359,26 @@ describe("tlsZoneRun", () => {
     }
     return { wildcard: join(issuer, "wildcard_.test-zone.invalid", "wildcard_.test-zone.invalid.crt"), apex: join(issuer, "test-zone.invalid", "test-zone.invalid.crt"), library };
   }
-  const leftAside = (library: string) => readdirSync(library).filter((name) => name.startsWith("sitesolide-wildcards"));
-
-  test("turning to certificates on demand sets the zone's wildcard aside, which nothing would renew, and keeps the apex", () => {
+  test("a new policy leaves Caddy's certificates where they are, the wildcard and the apex", () => {
     const m = machine();
-    inService(m, CLOUDFLARE_CONTENT);
+    inService(m, m.localize(ANOTHER));
     const held = certificates(m);
-    const r = sh(m.localize(tlsZoneRun(ON_DEMAND)));
+    const r = sh(m.localize(tlsZoneRun(CLOUDFLARE_CONTENT)));
     expect(r.code).toBe(0);
-    expect(r.output).toContain("wildcard_.test-zone.invalid set aside: a certificate on demand never renews a wildcard");
-    expect(existsSync(held.wildcard)).toBe(false);
-    expect(existsSync(held.apex)).toBe(true);
-    expect(restarts(m)).toBe(1);
-    // Gone for good once Caddy runs without it: its key does not linger.
-    expect(leftAside(held.library)).toEqual([]);
-  });
-
-  test("the wildcard comes back with the previous policy, refused by validation or by the restart", () => {
-    for (const failure of ["validate", "restart"] as const) {
-      const m = machine();
-      inService(m, CLOUDFLARE_CONTENT, failure !== "validate");
-      if (failure === "restart") writeFileSync(join(m.root, "restart-fails"), "");
-      const held = certificates(m);
-      const r = sh(m.localize(tlsZoneRun(ON_DEMAND)));
-      expect(r.code).toBe(1);
-      expect(readFileSync(join(m.etc, "tls-zone.caddy"), "utf8")).toBe(CLOUDFLARE_CONTENT);
-      expect(readFileSync(held.wildcard, "utf8")).toBe("a certificate\n");
-      expect(leftAside(held.library)).toEqual([]);
-    }
-  });
-
-  test("the policy already in place, a wildcard still held: set aside all the same, and Caddy restarted without it", () => {
-    const m = machine();
-    inService(m, m.localize(ON_DEMAND));
-    const held = certificates(m);
-    const r = sh(m.localize(tlsZoneRun(ON_DEMAND)));
-    expect(r.code).toBe(0);
-    expect(r.output).not.toContain("already holds this policy");
     expect(r.output).toContain(TLS_ZONE_RESTARTED);
-    expect(existsSync(held.wildcard)).toBe(false);
-    expect(readFileSync(join(m.etc, "tls-zone.caddy"), "utf8")).toBe(m.localize(ON_DEMAND));
-  });
-
-  test("a provider's policy sets nothing aside", () => {
-    const m = machine();
-    inService(m, m.localize(ON_DEMAND));
-    const held = certificates(m);
-    expect(sh(m.localize(tlsZoneRun(CLOUDFLARE_CONTENT))).code).toBe(0);
-    expect(existsSync(held.wildcard)).toBe(true);
+    expect([existsSync(held.wildcard), existsSync(held.apex)]).toEqual([true, true]);
+    expect(readdirSync(held.library)).toEqual([".local"]);
   });
 
   test("a session hung up during the restart: the previous policy back, the lock handed back", () => {
     const m = machine();
     inService(m, CLOUDFLARE_CONTENT);
     writeFileSync(join(m.root, "restart-hangs-up"), "");
-    const r = sh(m.localize(tlsZoneRun(ON_DEMAND, 4242)));
+    const r = sh(m.localize(tlsZoneRun(ANOTHER, 4242)));
     expect(r.code).toBe(129);
     expect(readFileSync(join(m.etc, "tls-zone.caddy"), "utf8")).toBe(CLOUDFLARE_CONTENT);
     expect(m.lock()).toBeNull();
     expect(existsSync(join(m.etc, ".tls-zone.caddy.new"))).toBe(false);
-  });
-
-  test("with manual DNS, the zone's sites listed beside it", () => {
-    const m = machine();
-    for (const site of ["kanban", "portal"]) mkdirSync(join(m.sites, site));
-    const r = sh(m.localize(tlsZoneRun(ON_DEMAND)));
-    expect(r.code).toBe(0);
-    expect([...parseZoneNames(readFileSync(join(m.etc, "zone-names"), "utf8"))]).toEqual(["kanban", "portal"]);
   });
 
   test("refuses a content the heredoc could cut short", () => {

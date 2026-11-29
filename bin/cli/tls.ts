@@ -3,25 +3,16 @@
  * The served zone's TLS policy: /etc/caddy/tls-zone.caddy, which the
  * Caddyfile's `(tls-zone)` snippet imports by name, so that the zone's own
  * blocks and every app's preview block take it. Its content is a whole
- * `tls { }` block, and it depends on who holds the zone's DNS:
+ * `tls { }` block, the DNS provider's that holds the zone:
  *
- *   a DNS provider   `dns <module> {env.<CREDENTIAL>}`: one certificate for
- *                    the zone and one for its wildcard, through a DNS-01
- *                    challenge, with credentials read from Caddy's
- *                    environment. Cloudflare's is what the Caddyfile carried
- *                    inline up to 0.6.
- *   manual DNS       `on_demand`: no DNS API. One certificate per name, at its
- *                    first handshake, through HTTP-01 or TLS-ALPN-01, once the
- *                    ask endpoint agrees; the shared service allows the zone,
- *                    its www and the sites deployed under it, and nothing else
- *                    (api/src/zone.ts). It reads this very file to know which
- *                    policy the zone has, so Caddy and the endpoint cannot
- *                    disagree, and no variable has to reach a running Caddy.
+ *   `dns <module> {env.<CREDENTIAL>}`: one certificate for the zone and one
+ *   for its wildcard, through a DNS-01 challenge, with credentials read from
+ *   Caddy's environment. Cloudflare's is what the Caddyfile carried inline up
+ *   to 0.6.
  *
- * With manual DNS the endpoint needs the sites deployed, which it cannot read
- * itself (its unit hides /srv/sites): /etc/caddy/zone-names lists them, one
- * label per line, written by ZONE_NAMES_COMMAND. That command writes nothing
- * on a zone with a DNS provider, so it may run anywhere.
+ * A zone's own names are never certified on demand: manual DNS, which did
+ * that with a policy of `on_demand`, was removed. Only the customer domains
+ * and the bare domain are, by blocks that do not take this policy.
  *
  * `sitesolide setup` lays the file with tlsZoneCheck and tlsZoneRun, before
  * bin/deploy-caddy.sh first runs: that script refuses a machine without it.
@@ -33,7 +24,6 @@ import {
   FIRST_CERTIFICATE_MS,
   NOT_ON_DEMAND,
   ON_DEMAND_GREP,
-  onDemandPolicy,
   readZoneNamesAnswer,
   TLS_ZONE_PATH,
   ZONE_NAMES_COMMAND,
@@ -57,7 +47,7 @@ export const ZONE_NAMES_FILE = ZONE_NAMES_PATH;
 /** Where the DNS credentials live on the machine, whatever the provider: see bin/cli/dns/dns.ts. */
 export const DNS_CREDENTIALS_FILE = "/etc/caddy/cloudflare.env";
 
-export type TlsZoneMode = { kind: "dns"; title: string; directive: readonly string[] } | { kind: "on-demand" };
+export type TlsZoneMode = { kind: "dns"; title: string; directive: readonly string[] };
 
 /** Cloudflare's policy: the DNS challenge, with the machine's token. */
 export const CLOUDFLARE_POLICY = {
@@ -77,9 +67,6 @@ const STAGING_COMMENT = [
   "# A TEST INSTALLATION: Let's Encrypt's staging environment issues these",
   "# certificates, which no browser trusts (setup --acme staging).",
 ];
-
-/** A policy that turns on-demand issuance on: a line `on_demand` of its own, as Caddy reads it. */
-export const isOnDemand = onDemandPolicy;
 
 // --- the file's content ------------------------------------------------------------------------------
 
@@ -131,7 +118,7 @@ function directiveLines(directive: readonly string[]): string[] {
     const bare = line.replace(PLACEHOLDER, "").trim();
     const tokens = bare.split(/\s+/).filter((token) => token !== "");
     if (tokens[0] === "import") throw new Error(`${where} imports a file`);
-    if (tokens.includes("on_demand")) throw new Error(`${where} names on_demand, which is manual DNS's policy, not a provider's`);
+    if (tokens.includes("on_demand")) throw new Error(`${where} names on_demand, which is not a provider's policy: the zone's names are never certified on demand`);
     for (const token of tokens) {
       if (looksLikeSecret(token)) throw new Error(`${where} looks like a credential written in: name it {env.NAME}, read from Caddy's environment`);
     }
@@ -164,21 +151,6 @@ function directiveLines(directive: readonly string[]): string[] {
 export function tlsZoneContent(mode: TlsZoneMode, staging = false): string {
   const comment = staging ? STAGING_COMMENT : [];
   const authority = staging ? STAGING_LINES : [];
-  if (mode.kind === "on-demand") {
-    return [
-      ...HEADER,
-      "# Manual DNS, no DNS API: one certificate per name, obtained at its first TLS",
-      "# handshake through HTTP-01 or TLS-ALPN-01, once the ask endpoint agrees. It",
-      "# agrees to the zone, its www and the sites deployed under it, listed in",
-      `# ${ZONE_NAMES_FILE}, and to nothing else: see api/src/zone.ts.`,
-      ...comment,
-      "tls {",
-      "\ton_demand",
-      ...authority,
-      "}",
-      "",
-    ].join("\n");
-  }
   const title = mode.title.trim();
   if (title === "" || title.length > 60 || /[\u0000-\u001f\u007f]/.test(mode.title)) {
     throw new Error(`tls-zone: ${JSON.stringify(mode.title)} is not a provider's title`);
@@ -268,10 +240,7 @@ function fingerprint(content: string): string {
   return new Bun.CryptoHasher("sha256").update(content).digest("hex");
 }
 
-/**
- * Reads whether the machine carries exactly `content`, root:root 0644; with
- * manual DNS, also the list of the zone's sites, which the run writes.
- */
+/** Reads whether the machine carries exactly `content`, root:root 0644. */
 export function tlsZoneCheck(content: string, live = false): string {
   return machineCheck("setup:tls-zone:check", [
     // Asked by the credentials step only: whether a new policy would reach a running Caddy.
@@ -279,12 +248,6 @@ export function tlsZoneCheck(content: string, live = false): string {
     { label: "tls-zone-file", test: `test -f ${TLS_ZONE_FILE}` },
     { label: "tls-zone-permissions", test: `[ "$(stat -c '%U:%G %a' ${TLS_ZONE_FILE})" = 'root:root 644' ]` },
     { label: "tls-zone-same", test: `[ "$(sha256sum < ${TLS_ZONE_FILE} | cut -d' ' -f1)" = '${fingerprint(content)}' ]` },
-    ...(isOnDemand(content)
-      ? [
-          { label: "zone-names", test: `test -f ${ZONE_NAMES_FILE}` },
-          { label: "no-wildcard", test: `! ${WILDCARD_HELD}` },
-        ]
-      : []),
   ]);
 }
 
@@ -307,15 +270,6 @@ export const POLICY_LIVE = `${IMPORTS_POLICY} && systemctl is-active --quiet cad
 export function policyPending(content: string): string {
   return `{ ${POLICY_LIVE} && [ "$(sha256sum < ${TLS_ZONE_FILE} 2>/dev/null | cut -d' ' -f1)" != '${fingerprint(content)}' ]; }`;
 }
-
-/** Where Caddy, run by its package's unit as the caddy account, keeps its certificates. */
-export const CADDY_CERTIFICATES = "/var/lib/caddy/.local/share/caddy/certificates";
-
-/** Where a wildcard set aside waits, outside Caddy's storage, until the run that set it aside ends. */
-const RETIRED_WILDCARDS = "/var/lib/caddy/sitesolide-wildcards";
-
-/** A wildcard certificate in Caddy's storage, which no certificate on demand renews. */
-const WILDCARD_HELD = `ls -d ${CADDY_CERTIFICATES}/*/wildcard_.* >/dev/null 2>&1`;
 
 /**
  * What both of setup's scripts that restart Caddy share, as shell functions:
@@ -382,16 +336,15 @@ restart_caddy() {
 }
 
 /**
- * Lays `content`, written beside the file and renamed over it: Caddy and the
- * shared service never read half of it. With manual DNS, the list of the
- * zone's sites follows.
+ * Lays `content`, written beside the file and renamed over it: Caddy never
+ * reads half of it.
  *
  * A file that already holds `content` is left as it is, its owner and mode
  * set again, and Caddy is left alone: a run of setup that finds nothing new
  * changes nothing.
  *
  * On a machine whose Caddyfile in service imports the file and whose Caddy
- * is active, a new policy, a mode or provider switch, only counts once Caddy
+ * is active, a new policy, a provider switch, only counts once Caddy
  * restarts: the run holds the Caddy lock from before the write, validates,
  * restarts (see restartPrelude for why not a reload), and says so with
  * TLS_ZONE_RESTARTED. On ANY failure, validation, restart, or Caddy not
@@ -409,22 +362,6 @@ export function tlsZoneRun(content: string, pid: number = process.pid): string {
     throw new Error("tls-zone: the content is not what tlsZoneContent writes");
   }
   const staged = TLS_ZONE_FILE.replace(/[^/]+$/, ".$&.new");
-  const names = isOnDemand(content) ? ZONE_NAMES_COMMAND.replace(/^sudo /, "") : ":";
-  // A wildcard certificate a provider's DNS challenge obtained stays in
-  // Caddy's storage when the zone turns to certificates on demand: Caddy goes
-  // on serving it for every name, cannot renew it without that challenge, and
-  // every site would go dark the day it expires. It is set aside, put back
-  // with the previous policy if that one has to come back, deleted otherwise.
-  const setAside = isOnDemand(content)
-    ? `for wildcard in ${CADDY_CERTIFICATES}/*/wildcard_.*; do
-  [ -d "$wildcard" ] || continue
-  [ -n "$retired" ] || retired=$(mktemp -d ${RETIRED_WILDCARDS}.XXXXXX)
-  issuer=$(basename "$(dirname "$wildcard")")
-  mkdir -p "$retired/$issuer"
-  mv "$wildcard" "$retired/$issuer/"
-  echo "tls-zone: $(basename "$wildcard") set aside: a certificate on demand never renews a wildcard"
-done`
-    : "";
   return runScript(
     "setup:tls-zone:run",
     `
@@ -434,23 +371,12 @@ previous=""
 existed=""
 written=""
 completed=""
-retired=""
 put_back() {
   if [ -n "$existed" ]; then install -m 644 -o root -g root "$previous" ${TLS_ZONE_FILE}; else rm -f ${TLS_ZONE_FILE}; fi
-  if [ -n "$retired" ]; then
-    for issuer in "$retired"/*; do
-      [ -d "$issuer" ] || continue
-      mkdir -p ${CADDY_CERTIFICATES}/"$(basename "$issuer")"
-      for wildcard in "$issuer"/*; do mv "$wildcard" ${CADDY_CERTIFICATES}/"$(basename "$issuer")"/; done
-    done
-    rm -rf "$retired"
-    retired=""
-  fi
   written=""
 }
 cleanup() {
   if [ -n "$written" ] && [ -z "$completed" ]; then put_back; fi
-  [ -z "$retired" ] || rm -rf "$retired"
   rm -f ${staged}
   [ -z "$previous" ] || rm -f "$previous"
 }
@@ -461,9 +387,8 @@ if ${IMPORTS_POLICY} && systemctl is-active --quiet caddy; then
 fi
 install -m 644 -o root -g root /dev/stdin ${staged} <<'${DELIMITER}'
 ${content}${DELIMITER}
-if [ -f ${TLS_ZONE_FILE} ] && cmp -s ${staged} ${TLS_ZONE_FILE}${isOnDemand(content) ? ` && ! ${WILDCARD_HELD}` : ""}; then
+if [ -f ${TLS_ZONE_FILE} ] && cmp -s ${staged} ${TLS_ZONE_FILE}; then
   mv -f ${staged} ${TLS_ZONE_FILE}
-  ${names}
   completed=yes
   echo "tls-zone: ${TLS_ZONE_FILE} already holds this policy: its owner and mode set again, Caddy left alone"
   exit 0
@@ -474,8 +399,6 @@ if [ -f ${TLS_ZONE_FILE} ]; then previous=$(mktemp); cp ${TLS_ZONE_FILE} "$previ
 written=yes
 mv -f ${staged} ${TLS_ZONE_FILE}
 echo "tls-zone: ${TLS_ZONE_FILE} written"
-${names}
-${setAside}
 if [ -n "$live" ]; then
   if ! validate_caddy; then
     put_back

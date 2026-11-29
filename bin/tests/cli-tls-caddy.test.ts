@@ -12,8 +12,7 @@ import { CLOUDFLARE_POLICY, tlsZoneContent } from "../cli/tls";
  * The proof, in a real Caddy, that the Caddyfile with Cloudflare's policy
  * puts the zone's names under it and the customer domains on demand, the
  * blocks of an app and of a customer domain included; that a missing policy
- * fails rather than falls back to Caddy's defaults; and that manual DNS gives
- * every name an on-demand policy a stock Caddy validates.
+ * fails rather than falls back to Caddy's defaults.
  *
  * `caddy adapt` and `caddy validate` only, on the workstation: no server
  * starts, nothing listens. Never `caddy stop` nor `caddy start`, see the
@@ -134,6 +133,10 @@ describe.skipIf(CADDY === null)(`the zone's TLS policy in a file, in Caddy${WITH
     // The customer domains keep theirs: on demand, with no subject, the
     // catch-all the app's own domain and the nameless block share.
     expect(policies(whole.json).some((one) => one.on_demand === true && one.subjects === undefined)).toBe(true);
+    // And they are asked about first: the ask endpoint, without which anyone
+    // pointing a name at the machine would have it certified.
+    const tls = (whole.json!.apps as { tls: { automation: { on_demand: { permission: { endpoint: string } } } } }).tls;
+    expect(tls.automation.on_demand.permission.endpoint).toBe("http://127.0.0.1:3001/interne/domaine-autorise");
   });
 
   test("the Caddyfile does not adapt without the policy: no zone falls back to Caddy's defaults", () => {
@@ -142,23 +145,5 @@ describe.skipIf(CADDY === null)(`the zone's TLS policy in a file, in Caddy${WITH
     const adapted = adapt(caddyfile);
     expect(adapted.code).not.toBe(0);
     expect(adapted.error).toContain("tls-zone.caddy");
-  });
-
-  test("manual DNS: every name certified on demand, through the ask endpoint, and a stock Caddy validates it", () => {
-    writeFileSync(policy, tlsZoneContent({ kind: "on-demand" }));
-    writeFileSync(caddyfile, current);
-    const adapted = adapt(caddyfile);
-    expect(adapted.code).toBe(0);
-    const all = policies(adapted.json);
-    expect(all.length).toBeGreaterThan(0);
-    // One policy, on demand, for the zone's names and the customer domains
-    // alike: no DNS challenge anywhere, no wildcard to obtain.
-    expect(all.every((one) => one.on_demand === true)).toBe(true);
-    expect(JSON.stringify(adapted.json)).not.toContain('"dns"');
-    const tls = (adapted.json!.apps as { tls: { automation: { on_demand: { permission: { endpoint: string } } } } }).tls;
-    expect(tls.automation.on_demand.permission.endpoint).toBe("http://127.0.0.1:3001/interne/domaine-autorise");
-    const validated = validate(caddyfile);
-    expect(validated.output).toContain("Valid configuration");
-    expect(validated.code).toBe(0);
   });
 });

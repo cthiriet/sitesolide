@@ -66,9 +66,10 @@ export type Config = {
    */
   sites: string | null;
   /**
-   * Who serves the zone's DNS, as setup was told with `--dns`: `manual`, or
-   * on a machine set up before, a provider since removed, which setup
-   * refuses (bin/cli/dns/registry.ts). Absent means Cloudflare; setup reads
+   * Who serves the zone's DNS, as setup was told with `--dns`. Only a
+   * machine set up before records one: `manual`, removed, which setup and
+   * upgrade refuse, or a provider since removed, which setup refuses
+   * (bin/cli/dns/registry.ts). Absent means Cloudflare; setup reads
    * it again when run without `--dns`, so that a run never switches a
    * machine to another way of obtaining its certificates unasked.
    */

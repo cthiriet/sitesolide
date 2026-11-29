@@ -5,7 +5,7 @@
  *   records       `<zone>` and `*.<zone>` point at the machine's tailnet
  *                 addresses, `tailscale ip`, never at the default route's
  *   certificates  Cloudflare's DNS challenge alone: no certificate authority
- *                 reaches the machine, so on-demand TLS (`--dns manual`) is refused
+ *                 reaches the machine, so nothing is certified on demand there
  *   firewall      80 and 443 allowed in ufw on tailscale0 alone, never from
  *                 anywhere, by setup and by every `sitesolide upgrade`:
  *                 closed on every other interface. On tailscale0 itself

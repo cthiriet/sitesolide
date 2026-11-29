@@ -4,7 +4,7 @@
  *
  *   configuration      ~/.config/sitesolide/config.json, as `init` writes it
  *   dns                the zone and its wildcard at the machine, through
- *                      Cloudflare's API (bin/cli/dns/), or by hand under --dns manual;
+ *                      Cloudflare's API (bin/cli/dns/), or by hand under --skip-dns;
  *                      its tailnet addresses under --tailnet-only (bin/cli/tailnet-only.ts)
  *   packages ... fail2ban   the hardening, see bin/cli/harden.ts
  *   caddy, bun         Caddy from its apt repository, rebuilt on the machine with
@@ -48,8 +48,7 @@
  * them, and they are never printed, never an argument of any command, never
  * in a URL nor an error: they reach the API in a header, and the machine
  * inside a script on ssh's standard input, where Caddy keeps them to renew
- * the wildcard. The scripts setup launches do not inherit them. `--dns
- * manual` needs none.
+ * the wildcard. The scripts setup launches do not inherit them.
  *
  * THE PASSWORDS. The dashboard's is drawn by bin/dashboard-password.sh, which
  * shows it once on standard error, and only when the machine has none. The
@@ -69,7 +68,7 @@ import { join, resolve } from "node:path";
 import { generatePassword } from "../../dashboard/src/password";
 import { canonicalAddress, describePlan, manualRecords } from "./cloudflare";
 import { DnsError, ensureZoneRecords, type DnsEntry, type ZoneApi } from "./dns/dns";
-import { DNS_CHOICES, dnsEntry, dnsVariables, MANUAL, shownDns } from "./dns/registry";
+import { dnsEntry, dnsRefusalDetails, dnsVariables, shownDns } from "./dns/registry";
 import { fieldsToAsk, fromEnvironment, isFailure, missingFields, parseStdinCredentials, ProviderError, scrubSecrets, secretValues, type Credentials, type Fetch } from "./credentials";
 import { CADDY_RESTART, caddyRestartScript, policyPending, tlsZoneCheck, tlsZoneContent, tlsZoneRun, TLS_ZONE_FILE, TLS_ZONE_RESTARTED } from "./tls";
 import { ACME_STAGING, composeConfig, CONFIG_DIR_VARIABLE, privateFolder, writeConfig, type Config } from "./config";
@@ -131,9 +130,8 @@ export type SetupOptions = {
   tokenStdin: boolean;
   /**
    * Who serves the zone's DNS: `cloudflare`, whose API makes the records and
-   * whose Caddy module obtains the wildcard, or `manual`: records made by
-   * hand, a certificate per name (bin/cli/dns/registry.ts). Null when
-   * `--dns` was not given: the configuration's, else `cloudflare`.
+   * whose Caddy module obtains the wildcard (bin/cli/dns/registry.ts). Null
+   * when `--dns` was not given: the configuration's, else `cloudflare`.
    */
   dns: string | null;
   /**
@@ -202,7 +200,7 @@ export const REFUSALS = {
   usage: (detail: string): Refusal => ({ message: USAGE, details: [detail, "see docs/setup.md"] }),
   invalid: (option: string, value: string, expected: string): Refusal => ({ message: `setup: ${option} is not valid: ${value}`, details: [expected] }),
   /** A DNS `--dns` does not take, typed or read from the configuration: a provider since removed, most likely. */
-  dns: (where: string, name: string): Refusal => ({ message: `setup: ${where} is not valid: ${shownDns(name)}`, details: [...DNS_CHOICES] }),
+  dns: (where: string, name: string): Refusal => ({ message: `setup: ${where} is not valid: ${shownDns(name)}`, details: dnsRefusalDetails(name) }),
   otherServer: (path: string, configured: string, wanted: string): Refusal => ({
     message: `the configuration names another server: ${configured}`,
     details: [
@@ -276,13 +274,6 @@ export const REFUSALS = {
       "then run the same command again; see docs/setup.md#a-tailnet-only-installation---tailnet-only",
     ],
   }),
-  tailnetManual: (where: string): Refusal => ({
-    message: `setup: --tailnet-only does not go with --dns manual${where}`,
-    details: [
-      "on-demand certificates need the certificate authority to reach the machine, which a tailnet-only machine never lets it",
-      "a tailnet-only installation takes Cloudflare's DNS challenge: the zone's DNS at Cloudflare, and its token",
-    ],
-  }),
   sshAccess: (problem: string): Refusal => ({
     message: `setup: the ssh access is not valid: ${problem}`,
     details: ["--ssh-from takes networks, 203.0.113.0/24,2001:db8::/32; --ssh-interface takes interfaces, tailscale0", "see docs/ssh.md"],
@@ -354,10 +345,6 @@ export function parseSetupArguments(arguments_: readonly string[]): SetupOptions
   const json = flags.has("--json");
   const dns = values["--dns"] ?? null;
   if (dns !== null && dnsEntry(dns) === undefined) return REFUSALS.dns("--dns", dns);
-  if (dns === MANUAL && flags.has("--tailnet-only")) return REFUSALS.tailnetManual("");
-  if (dns === MANUAL && (flags.has("--cloudflare-token-stdin") || flags.has("--dns-replace"))) {
-    return REFUSALS.usage("--dns manual uses no DNS API: the records are made by hand, and nothing reads a token nor replaces records");
-  }
   const acme = values["--acme"] ?? null;
   if (acme !== null && acme !== "production" && acme !== ACME_STAGING) {
     return REFUSALS.invalid("--acme", /^[a-z]{1,20}$/.test(acme) ? acme : "(not shown)", "production, the default, or staging, for a test installation whose certificates no browser trusts");
@@ -785,8 +772,8 @@ export type SetupContext = HardenContext & {
   addresses: { ipv4: string; ipv6: string | null };
   /** The tag the machine joins its tailnet with, null when it joins none. */
   tailscale: string | null;
-  /** Who serves the zone's DNS; null for `--dns manual`. */
-  dns: DnsEntry | null;
+  /** Who serves the zone's DNS. */
+  dns: DnsEntry;
   /** Its credentials once obtained; undefined until a step asked for them. */
   dnsCredentials: Credentials | null | undefined;
   dashboardDrawn: boolean;
@@ -803,7 +790,7 @@ async function requireDnsCredentials(context: SetupContext, entry: DnsEntry): Pr
     throw new StepFailure(`no ${entry.title} credentials`, [
       `set ${(missing.length > 0 ? missing : fieldsToAsk(entry)).map((field) => field.variable).join(", ")} in the environment, or pipe it to --cloudflare-token-stdin`,
       ...entry.credentialHelp,
-      `see ${entry.docs}; with a zone whose DNS is not at Cloudflare, --dns manual and docs/setup.md`,
+      `see ${entry.docs}`,
     ]);
   }
   const wrong = entry.credentials.find((field) => credentials[field.variable] !== undefined && credentials[field.variable] !== "" && !field.shape.test(credentials[field.variable]!));
@@ -914,7 +901,7 @@ export const COMPONENT_CONDITIONS = {
   "egress-proxy": [active("egress-active", "sitesolide-egress")],
 } satisfies Record<string, Condition[]>;
 
-function caddyRun(dns: DnsEntry | null): string {
+function caddyRun(dns: DnsEntry): string {
   return runScript(
     "setup:caddy:run",
     `
@@ -926,18 +913,14 @@ ${aptKeyScript(APT_KEYS.caddy)}
   ${APT} update -q </dev/null
   ${APT} install -y -q caddy </dev/null
 fi
-${
-  dns === null
-    ? "# --dns manual: certificates name by name, through HTTP-01 or TLS-ALPN-01, which the standard build carries."
-    : `# The standard build lacks the DNS module the wildcard certificate needs.
+# The standard build lacks the DNS module the wildcard certificate needs.
 if ! caddy list-modules 2>/dev/null | grep -q '^${dns.caddy.module}$'; then
 ${caddyModuleScript(dns.caddy.package, dns.caddy.module)}
 fi
 # Held: the package's own binary lacks the module, and an apt upgrade that put
 # it back would leave Caddy refusing the zone's policy at its next restart,
 # every site with it. Caddy is upgraded by hand, see docs/upgrading.md.
-apt-mark hold caddy >/dev/null`
-}
+apt-mark hold caddy >/dev/null
 `,
   );
 }
@@ -980,8 +963,8 @@ ${bunInstallScript()}
 }
 
 /**
- * Caddy's environment file, Cloudflare's token for the wildcard's renewals,
- * or none under `--dns manual`. Machines in service load it by that name,
+ * Caddy's environment file, Cloudflare's token for the wildcard's renewals.
+ * Machines in service load it by that name,
  * through the drop-in, the gatekeeper's validation and the scripts that run
  * `caddy validate`.
  */
@@ -989,8 +972,7 @@ export const CADDY_ENV_FILE = "/etc/caddy/cloudflare.env";
 
 /**
  * The file's whole text. One `NAME=value` line per variable the DNS
- * module reads; under `--dns manual`, a comment alone, since systemd and the
- * scripts load the file whatever the mode.
+ * module reads.
  *
  * TWO READERS, ONE MEANING. systemd reads the file as an EnvironmentFile, and
  * bin/deploy-caddy.sh, bin/generate-domains.sh and the tls-zone step source it
@@ -1001,8 +983,7 @@ export const CADDY_ENV_FILE = "/etc/caddy/cloudflare.env";
  * could not hold, a single quote, a backslash, a line break or a control
  * character, is refused: in bash it could end the quote and run what follows.
  */
-export function caddyEnvironmentText(dns: DnsEntry | null, credentials: Credentials | null): string {
-  if (dns === null) return "# --dns manual: no DNS credentials, the zone's certificates are obtained name by name\n";
+export function caddyEnvironmentText(dns: DnsEntry, credentials: Credentials | null): string {
   const variables = dns.caddy.environment(credentials ?? {});
   const lines = Object.entries(variables).map(([name, value]) => {
     if (!/^[A-Z][A-Z0-9_]*$/.test(name) || value === "" || /['\\\x00-\x1f\x7f]/.test(value) || !/^[\x20-\x7e]+$/.test(value)) {
@@ -1025,8 +1006,7 @@ function fingerprintOf(text: string): string {
  * hand, with a comment, another line or CRLF endings, holding the right
  * values, is the right file.
  */
-export function expectedVariables(dns: DnsEntry | null, credentials: Credentials | null): { name: string; fingerprint: string | null }[] {
-  if (dns === null) return [];
+export function expectedVariables(dns: DnsEntry, credentials: Credentials | null): { name: string; fingerprint: string | null }[] {
   if (credentials !== null) return Object.entries(dns.caddy.environment(credentials)).map(([name, value]) => ({ name, fingerprint: fingerprintOf(value) }));
   // The values unknown, the names are not: every variable the module's
   // directive reads must at least be there, or a switch of provider made
@@ -1073,7 +1053,7 @@ export function dnsCredentialsCheck(variables: { name: string; fingerprint: stri
  * What names a DNS credential in Caddy's environment file: grep's words.
  * Cloudflare's token, and the SITESOLIDE_DNS_<...> variables of the
  * providers since removed, which a machine set up with one still holds: a
- * run that moves it to Cloudflare or to manual takes them out, as the
+ * run that moves it to Cloudflare takes them out, as the
  * previous provider's, once the new policy is in service.
  */
 const CREDENTIAL_LINE = "^[[:space:]]*(CLOUDFLARE_API_TOKEN|SITESOLIDE_DNS_[A-Z0-9_]+)=";
@@ -1120,11 +1100,7 @@ export function dnsLeftoversCheck(text: string): string {
 /** The file keeping every line but the credentials the provider in place does not read. */
 export function dnsLeftoversRun(text: string): string {
   const names = definedNames(text);
-  // Under --dns manual, no credential is left: the file is the comment alone.
-  const rewrite =
-    names.length === 0
-      ? `cat > "$next" <<'VARIABLES'\n${text}VARIABLES`
-      : `grep -Ev '${CREDENTIAL_LINE}' ${CADDY_ENV_FILE} > "$next" || true\ngrep -E '^[[:space:]]*(${names.join("|")})=' ${CADDY_ENV_FILE} >> "$next" || true`;
+  const rewrite = `grep -Ev '${CREDENTIAL_LINE}' ${CADDY_ENV_FILE} > "$next" || true\ngrep -E '^[[:space:]]*(${names.join("|")})=' ${CADDY_ENV_FILE} >> "$next" || true`;
   // What leaves is what Caddy no longer reads: the file keeps its time, so
   // that the credentials step still finds Caddy started after its last
   // change, and asks for no restart over it.
@@ -1252,12 +1228,8 @@ export function installSteps(): Step<SetupContext>[] {
       check: (context) =>
         installCheck("setup:caddy:check", [
           { label: "caddy-package", test: "dpkg-query -W -f='${Status}' caddy | grep -q 'ok installed'" },
-          ...(context.dns === null
-            ? []
-            : [
-                { label: "dns-module", test: `caddy list-modules | grep -q '^${context.dns.caddy.module}$'` },
-                { label: "caddy-held", test: "apt-mark showhold | grep -qx caddy" },
-              ]),
+          { label: "dns-module", test: `caddy list-modules | grep -q '^${context.dns.caddy.module}$'` },
+          { label: "caddy-held", test: "apt-mark showhold | grep -qx caddy" },
         ])(context),
       run: (context) => rootRun(context.machine, context.operator, "setup:caddy:run", caddyRun(context.dns), "Caddy could not be installed"),
       inspect: (context) => `ssh ${context.server} 'caddy list-modules | grep dns.providers'`,
@@ -1276,9 +1248,8 @@ export function installSteps(): Step<SetupContext>[] {
       id: "dns-credentials",
       title: "Caddy's DNS credentials",
       check: async (context) => {
-        // Under --dns manual the file holds a comment alone; otherwise its
-        // text is known once the credentials are, and compared whole.
-        const credentials = context.dns === null ? null : await knownDnsCredentials(context, context.dns);
+        // Its text is known once the credentials are, and compared whole.
+        const credentials = await knownDnsCredentials(context, context.dns);
         return rootCheck(context.machine, context.operator, "setup:dns-credentials:check", dnsCredentialsCheck(expectedVariables(context.dns, credentials), zoneTls(context)));
       },
       run: async (context, missing) => {
@@ -1286,15 +1257,15 @@ export function installSteps(): Step<SetupContext>[] {
           await rootRun(context.machine, context.operator, "setup:dns-credentials:run", envPermissionsRun(), `${CADDY_ENV_FILE} could not be given to root:caddy 0640`);
           return "root:caddy 0640 again";
         }
-        const what = context.dns === null ? "no credentials, under --dns manual" : `${context.dns.title}'s`;
+        const what = `${context.dns.title}'s`;
         let written = false;
         if (missing.some((label) => label !== "env-permissions" && label !== "caddy-read-env")) {
-          const credentials = context.dns === null ? null : await requireDnsCredentials(context, context.dns);
+          const credentials = await requireDnsCredentials(context, context.dns);
           // Tried before they reach the machine: the records may already
           // resolve, a rotation or a switch, and nothing else would ask the
           // provider anything before the renewal that needs them. Not under
           // --skip-dns, which promises the provider's API is left alone.
-          if (context.dns !== null && credentials !== null && !context.options.skipDns) await proveDnsCredentials(context, context.dns, credentials);
+          if (!context.options.skipDns) await proveDnsCredentials(context, context.dns, credentials);
           const execution = await asRoot(context.machine, context.operator, "setup:dns-credentials:run", dnsCredentialsRun(caddyEnvironmentText(context.dns, credentials)));
           if (execution.code !== 0) throw new StepFailure(`${CADDY_ENV_FILE} could not be written (exit code ${execution.code})`, []);
           if (missing.includes("env-file")) return `${CADDY_ENV_FILE} in place, root:caddy 0640, ${what}`;
@@ -1331,7 +1302,7 @@ export function installSteps(): Step<SetupContext>[] {
           throw new StepFailure(`${TLS_ZONE_FILE} could not be laid: the previous one is back`, `${execution.output}\n${execution.error}`.split("\n").filter((line) => line.trim() !== "").slice(-5));
         }
         const restarted = execution.output.includes(TLS_ZONE_RESTARTED) ? ", Caddy restarted with it" : "";
-        return context.dns === null ? `${TLS_ZONE_FILE}: a certificate per name, on demand${restarted}` : `${TLS_ZONE_FILE}: the wildcard, through ${context.dns.title}'s DNS${restarted}`;
+        return `${TLS_ZONE_FILE}: the wildcard, through ${context.dns.title}'s DNS${restarted}`;
       },
       inspect: (context) => `ssh ${context.server} 'cat ${TLS_ZONE_FILE}'`,
     },
@@ -1582,8 +1553,7 @@ function sameRecordedAccess(file: Record<string, unknown>, access: SshAccess): b
  * Values that only stand for the names a provider's module reads: what the
  * leftovers step needs, which looks at names alone and never at values.
  */
-function placeholderCredentials(dns: DnsEntry | null): Credentials | null {
-  if (dns === null) return null;
+function placeholderCredentials(dns: DnsEntry): Credentials {
   return Object.fromEntries(dns.credentials.map((field) => [field.variable, "placeholder"]));
 }
 
@@ -1610,12 +1580,9 @@ async function proveDnsCredentials(context: SetupContext, entry: DnsEntry, crede
   }
 }
 
-/** What /etc/caddy/tls-zone.caddy holds for this machine: Cloudflare's DNS challenge, or certificates on demand. */
+/** What /etc/caddy/tls-zone.caddy holds for this machine: Cloudflare's DNS challenge. */
 function zoneTls(context: SetupContext): string {
-  return tlsZoneContent(
-    context.dns === null ? { kind: "on-demand" } : { kind: "dns", title: context.dns.title, directive: context.dns.caddy.directive },
-    context.options.acme === ACME_STAGING,
-  );
+  return tlsZoneContent({ kind: "dns", title: context.dns.title, directive: context.dns.caddy.directive }, context.options.acme === ACME_STAGING);
 }
 
 /** The records, through Cloudflare's API, at the start: they propagate while the machine installs. */
@@ -1623,11 +1590,10 @@ function dnsStep(): Step<SetupContext> {
   return {
     id: "dns",
     title: "DNS records",
-    skip: (context) => (context.options.skipDns ? `${context.dns === null ? "--dns manual" : "--skip-dns"}: by hand, as listed above` : null),
+    skip: (context) => (context.options.skipDns ? "--skip-dns: by hand, as listed above" : null),
     check: async (context) => (await resolution(context)).check,
     run: async (context) => {
-      // Never reached under --dns manual, which skips this step.
-      const entry = context.dns!;
+      const entry = context.dns;
       const credentials = await requireDnsCredentials(context, entry);
       const { open, scrub } = dnsSession(context, entry, credentials);
       try {
@@ -1743,14 +1709,15 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   const configPath = join(folder, "config.json");
   const file = (readJson(configPath) ?? {}) as Partial<Config>;
   // The DNS: what --dns says, else what the configuration recorded, else
-  // Cloudflare. Manual means records by hand: listed, then waited for. A
-  // configuration naming a provider since removed is refused, the way out
-  // said, rather than switched to Cloudflare unasked.
+  // Cloudflare. A configuration naming a provider since removed, or manual
+  // DNS, removed too, is refused, the way out said, rather than switched to
+  // Cloudflare unasked.
   const dnsName = given.dns ?? (typeof file.dns === "string" && file.dns !== "" ? file.dns : "cloudflare");
-  if (dnsEntry(dnsName) === undefined) return refuse(REFUSALS.dns("dns in the configuration", dnsName));
+  const dns = dnsEntry(dnsName);
+  if (dns === undefined) return refuse(REFUSALS.dns("dns in the configuration", dnsName));
   // The certificate authority likewise: --acme, else the configuration's, else production.
   const acmeName = given.acme ?? (file.acme === ACME_STAGING ? ACME_STAGING : "production");
-  const options: SetupOptions = { ...given, dns: dnsName, acme: acmeName, skipDns: given.skipDns || dnsName === MANUAL };
+  const options: SetupOptions = { ...given, dns: dnsName, acme: acmeName };
   // Who may reach ssh: the options', else the configuration's, never wider
   // by itself. The tailnet likewise.
   const chosenAccess = chooseAccess(given, file as Record<string, unknown>);
@@ -1760,7 +1727,6 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   // Tailnet only: given, or recorded by an earlier run; never turned off by
   // a run without it, which would open the web's ports to all.
   const tailnetOnly = given.tailnetOnly || tailnetOnlyFromConfig(file as Record<string, unknown>);
-  if (tailnetOnly && dnsName === MANUAL) return refuse(REFUSALS.tailnetManual(given.dns === null ? ", which the configuration records" : ""));
   const configured = {
     server: deps.environment.SITESOLIDE_SERVER ?? file.server,
     zone: deps.environment.SITESOLIDE_ZONE ?? file.zone,
@@ -1841,7 +1807,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     server,
     contact,
     addresses,
-    dns: dnsEntry(dnsName) ?? null,
+    dns,
     dnsCredentials: undefined,
     dashboardDrawn: false,
     childEnvironment: childEnvironment(deps.environment, { server, zone: options.zone, email: options.email, contact, folder, acme: acmeName }, options.json),
@@ -1860,7 +1826,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   }
 
   if (options.skipDns) {
-    out.say(`-> ${options.dns === MANUAL ? "--dns manual" : "--skip-dns"}: create these records at your DNS provider; setup waits for them before Caddy's configuration`);
+    out.say("-> --skip-dns: create these records at your DNS provider; setup waits for them before Caddy's configuration");
     for (const line of manualRecords(options.zone, addresses.ipv4, addresses.ipv6)) out.say(`   ${line}`);
   }
 
