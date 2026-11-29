@@ -549,9 +549,9 @@ describe("bin/deploy-gatekeeper.sh does not install under a transaction", () => 
     writeFileSync(join(repo, "dashboard", "package.json"), JSON.stringify({ scripts: { borrow: "true" } }));
     writeFileSync(join(repo, "dashboard", "gatekeeper.ts"), 'console.log("test gatekeeper");\n');
     mkdirSync(join(repo, "infra", "gatekeeper"), { recursive: true });
-    for (const unit of ["on", "off", "code", "renew"].map((action) => `sitesolide-gatekeeper-${action}@.service`)) {
-      writeFileSync(join(repo, "infra", "gatekeeper", unit), "[Service]\n");
-    }
+    symlinkSync(join(REPO, "infra", "render-unit.sh"), join(repo, "infra", "render-unit.sh"));
+    const source = ["on", "off", "code", "renew"].map((action) => `${action}| Environment=GATEKEEPER_ACTION=${action}\n`);
+    writeFileSync(join(repo, "infra", "gatekeeper", "sitesolide-gatekeeper@.service.in"), `[Service]\n${source.join("")}`);
     return repo;
   }
 

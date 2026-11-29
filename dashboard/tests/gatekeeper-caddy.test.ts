@@ -537,7 +537,8 @@ describe("never caddy stop nor caddy start", () => {
       join(root, "dashboard", "gatekeeper.ts"),
       ...readdirSync(join(root, "dashboard", "src", "gatekeeper")).map((name) => join(root, "dashboard", "src", "gatekeeper", name)),
       join(root, "bin", "deploy-gatekeeper.sh"),
-      ...["on", "off", "code", "renew"].map((action) => join(root, "infra", "gatekeeper", `sitesolide-gatekeeper-${action}@.service`)),
+      // The four units' one source: every line of each is in it.
+      join(root, "infra", "gatekeeper", "sitesolide-gatekeeper@.service.in"),
     ];
     for (const file of files) {
       const code = readFileSync(file, "utf8")

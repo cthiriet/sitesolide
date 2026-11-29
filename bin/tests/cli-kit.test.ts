@@ -491,7 +491,7 @@ describe("what the kit carries", () => {
     const named: string[] = [];
     for (const script of scripts) {
       const text = readFileSync(join(REPO_ROOT, script), "utf8");
-      for (const match of text.matchAll(/\$REPO_ROOT\/([A-Za-z0-9_.\/-]+)/g)) named.push(match[1]!.replace(/\/$/, ""));
+      for (const match of text.matchAll(/\$REPO_ROOT\/([A-Za-z0-9_.@\/-]+)/g)) named.push(match[1]!.replace(/\/$/, ""));
     }
     expect(named.length).toBeGreaterThan(40);
     const shimPaths = kitEntries().map((entry) => entry.path).filter((path) => path.startsWith(`${SHIM_FOLDER}/`));

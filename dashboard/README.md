@@ -1124,8 +1124,12 @@ second path: it asks the steward on its owner socket, which launches the same
 gatekeeper.
 
 **Four unit templates, one per action**, `on`, `off`, `code` and `renew`, with
-the slug alone as the instance. They differ only by their action, which
-`tests/gatekeeper-units.test.ts` checks line by line. An instance carrying
+the slug alone as the instance. They differ only by their action: one source,
+`infra/gatekeeper/sitesolide-gatekeeper@.service.in`, carries the four lines
+that differ once per action, `bin/deploy-gatekeeper.sh` installs what
+`infra/render-unit.sh` prints of it for each, four files and not links since
+each receives its own `%n`, and `tests/gatekeeper-units.test.ts` checks the
+four line by line. An instance carrying
 the action in its name (`on-cms`) would stop the unit from bounding writes to
 the site's directory: here `ReadWritePaths=/srv/sites/%i`, and a compromised
 gatekeeper holds only the site you name it for. The entry point receives `%n`

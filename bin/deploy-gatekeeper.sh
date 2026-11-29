@@ -12,7 +12,9 @@
 # deliberate gesture. The script builds a single file on the workstation,
 # installs it as root:root under /usr/local/lib/sitesolide/, sets the four unit
 # templates (sitesolide-gatekeeper-on@, -off@, -code@ and -renew@, one per
-# gesture) and reloads systemd.
+# gesture) and reloads systemd. The four are one source,
+# infra/gatekeeper/sitesolide-gatekeeper@.service.in, rendered once per gesture
+# by infra/render-unit.sh: four files, since each receives its own `%n`.
 #
 # It lays what the units open for writing and cannot create themselves, when
 # missing: /etc/caddy/locks, which the Caddyfile imports by glob,
@@ -42,6 +44,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$REPO_ROOT/bin/config.sh"
 sitesolide_require_config
 UNITS=("sitesolide-gatekeeper-on@.service" "sitesolide-gatekeeper-off@.service" "sitesolide-gatekeeper-code@.service" "sitesolide-gatekeeper-renew@.service")
+UNITS_SOURCE="$REPO_ROOT/infra/gatekeeper/sitesolide-gatekeeper@.service.in"
 # What the units open for writing, and the gatekeeper cannot create, /etc/caddy
 # and /srv being read-only to it. The fragment's folder and the door pages'
 # keep the names the machine carries: see CLAUDE.md.
@@ -65,9 +68,7 @@ case "${1:-}" in
   *) echo "usage: bin/deploy-gatekeeper.sh [--fingerprint]" >&2; exit 2 ;;
 esac
 
-for unit in "${UNITS[@]}"; do
-  [ -f "$REPO_ROOT/infra/gatekeeper/$unit" ] || fail "unit not found: $REPO_ROOT/infra/gatekeeper/$unit"
-done
+[ -f "$UNITS_SOURCE" ] || fail "unit not found: $UNITS_SOURCE"
 
 echo "-> local build"
 LOCAL="$(mktemp -d)"
@@ -92,13 +93,18 @@ sitesolide_borrow dashboard
 [ -s "$LOCAL/gatekeeper.js" ] || fail "bun build produced nothing"
 FINGERPRINT="$(shasum -a 256 < "$LOCAL/gatekeeper.js" | cut -d' ' -f1)"
 echo "   gatekeeper.js, fingerprint ${FINGERPRINT:0:12}"
+# The four units, each the source's lines for its own gesture.
+for unit in "${UNITS[@]}"; do
+  action="${unit#sitesolide-gatekeeper-}"
+  bash "$REPO_ROOT/infra/render-unit.sh" "$UNITS_SOURCE" "${action%@.service}" > "$LOCAL/$unit"
+done
 
 # --fingerprint: builds, prints what it would install as sha256sum prints it,
 # the local fingerprint then the path on the machine, and stops there, before
 # any connection. `sitesolide upgrade` compares those lines with the machine.
 if [ -n "$FINGERPRINT_ONLY" ]; then
   echo "$FINGERPRINT  $TARGET_JS"
-  for unit in "${UNITS[@]}"; do sitesolide_fingerprint "$REPO_ROOT/infra/gatekeeper/$unit" "$UNITS_FOLDER/$unit"; done
+  for unit in "${UNITS[@]}"; do sitesolide_fingerprint "$LOCAL/$unit" "$UNITS_FOLDER/$unit"; done
   exit 0
 fi
 
@@ -133,7 +139,7 @@ echo "-> sending"
 # of it is installed as root.
 REMOTE="$(ssh -n "$SITESOLIDE_SERVER" "mktemp -d")"
 SOURCES=("$LOCAL/gatekeeper.js")
-for unit in "${UNITS[@]}"; do SOURCES+=("$REPO_ROOT/infra/gatekeeper/$unit"); done
+for unit in "${UNITS[@]}"; do SOURCES+=("$LOCAL/$unit"); done
 rsync -a "${SOURCES[@]}" "$SITESOLIDE_SERVER:$REMOTE/"
 
 echo "-> installation"

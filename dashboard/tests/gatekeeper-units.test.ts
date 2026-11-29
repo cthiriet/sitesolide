@@ -4,18 +4,29 @@ import { join } from "node:path";
 import { readLaunch, gatekeeperUnit } from "../src/gatekeeper/instance";
 
 /**
- * The gatekeeper's four unit templates, read the way systemd reads them. They
+ * The gatekeeper's four unit templates, rendered the way
+ * bin/deploy-gatekeeper.sh renders them from their one source, and read the
+ * way systemd reads them. They
  * are only measured on the bench (see the laboratory report), but what makes them
  * safe is checked here: each one writes only into the directory of the site it
  * names, the blocks and the preview locks, with no capability too many, and the
  * four differ only by their action.
  */
 const ROOT = join(import.meta.dir, "..", "..");
-const FOLDER = join(ROOT, "infra", "gatekeeper");
+const SOURCE = join(ROOT, "infra", "gatekeeper", "sitesolide-gatekeeper@.service.in");
+const RENDER = join(ROOT, "infra", "render-unit.sh");
 const ACTIONS = ["on", "off", "code", "renew"] as const;
 
+function render(action: string): { code: number; text: string } {
+  const run = Bun.spawnSync(["bash", RENDER, SOURCE, action], { stdout: "pipe", stderr: "pipe" });
+  return { code: run.exitCode, text: run.stdout.toString() };
+}
+
+/** The unit installed as `sitesolide-gatekeeper-<action>@.service`. */
 function read(action: string): string {
-  return readFileSync(join(FOLDER, `sitesolide-gatekeeper-${action}@.service`), "utf8");
+  const { code, text } = render(action);
+  if (code !== 0) throw new Error(`infra/render-unit.sh refused the ${action} unit`);
+  return text;
 }
 
 /** A section's directives, in order, comments and blank lines discarded. */
@@ -44,6 +55,18 @@ function values(text: string, key: string): string[] {
 }
 
 describe("the gatekeeper's four units", () => {
+  test("one source, whose own lines are the four actions' and nothing else", () => {
+    const prefixed = readFileSync(SOURCE, "utf8")
+      .split("\n")
+      .flatMap((line) => /^([a-z]+)\| /.exec(line)?.[1] ?? []);
+    // Four lines differ, each written once per action, in the order of ACTIONS.
+    expect(prefixed).toEqual([...ACTIONS, ...ACTIONS, ...ACTIONS, ...ACTIONS]);
+    for (const action of ACTIONS) expect(read(action)).not.toMatch(/^[a-z]+\| /m);
+    // A name the source does not carry renders nothing, rather than a unit with no action.
+    expect(render("reload")).toEqual({ code: 1, text: "" });
+    expect(render("../on").code).toBe(2);
+  });
+
   test("they differ only by their action", () => {
     const WORDS: Record<(typeof ACTIONS)[number], [string, string]> = {
       on: ["makes a site Restricted, one", "Restricted"],
@@ -152,6 +175,7 @@ describe("bin/deploy-gatekeeper.sh", () => {
     for (const action of ACTIONS) {
       expect(script).toContain(`sitesolide-gatekeeper-${action}@.service`);
     }
+    expect(script).toContain('bash "$REPO_ROOT/infra/render-unit.sh" "$UNITS_SOURCE" "${action%@.service}" > "$LOCAL/$unit"');
     expect(script).toContain("systemd-analyze verify");
   });
 

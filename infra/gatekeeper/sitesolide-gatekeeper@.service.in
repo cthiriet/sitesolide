@@ -1,8 +1,14 @@
-# The gatekeeper, `code` action: opens a site to anyone with its code, one
+on| # The gatekeeper, `on` action: makes a site Restricted, one
+off| # The gatekeeper, `off` action: makes a site Public, one
+code| # The gatekeeper, `code` action: opens a site to anyone with its code, one
+renew| # The gatekeeper, `renew` action: gives a site a new code, one
 # transaction per start. See dashboard/gatekeeper.ts and
 # dashboard/src/gatekeeper/.
 #
-#   systemctl start sitesolide-gatekeeper-code@cms.service
+on| #   systemctl start sitesolide-gatekeeper-on@cms.service
+off| #   systemctl start sitesolide-gatekeeper-off@cms.service
+code| #   systemctl start sitesolide-gatekeeper-code@cms.service
+renew| #   systemctl start sitesolide-gatekeeper-renew@cms.service
 #   cat /run/sitesolide-gatekeeper/cms.json
 #
 # Four templates, one per action, and the slug alone as the instance: each
@@ -35,7 +41,10 @@
 # Placed by bin/deploy-gatekeeper.sh, never by `sitesolide deploy`.
 
 [Unit]
-Description=Gatekeeper, Anyone with the code %i
+on| Description=Gatekeeper, Restricted %i
+off| Description=Gatekeeper, Public %i
+code| Description=Gatekeeper, Anyone with the code %i
+renew| Description=Gatekeeper, new code %i
 # It reads and writes under /srv/sites and /etc/caddy: nothing to do before
 # they are mounted.
 RequiresMountsFor=/srv/sites /etc/caddy
@@ -45,7 +54,10 @@ Type=oneshot
 # The action of this file. The gatekeeper also receives `%n`, the name systemd
 # resolved, and refuses to start if the two do not say the same action: a file
 # copied without changing this line does nothing rather than the opposite.
-Environment=GATEKEEPER_ACTION=code
+on| Environment=GATEKEEPER_ACTION=on
+off| Environment=GATEKEEPER_ACTION=off
+code| Environment=GATEKEEPER_ACTION=code
+renew| Environment=GATEKEEPER_ACTION=renew
 # The served zone, which the gatekeeper probes as `<slug>.<zone>` once Caddy is
 # reloaded. It has no default, an invented zone would fail the probe on every
 # site and roll back a sound transaction. The same file Caddy is given, so the

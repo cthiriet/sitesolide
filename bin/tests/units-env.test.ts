@@ -20,12 +20,16 @@ import { join } from "node:path";
  */
 const REPO_ROOT = join(import.meta.dir, "..", "..");
 
-/** Each unit, and the entry point its ExecStart runs once deployed. */
-const UNITS: ReadonlyArray<readonly [unit: string, entryPoint: string]> = [
-  ["infra/gatekeeper/sitesolide-gatekeeper-on@.service", "dashboard/src/gatekeeper/main.ts"],
-  ["infra/gatekeeper/sitesolide-gatekeeper-off@.service", "dashboard/src/gatekeeper/main.ts"],
-  ["infra/gatekeeper/sitesolide-gatekeeper-code@.service", "dashboard/src/gatekeeper/main.ts"],
-  ["infra/gatekeeper/sitesolide-gatekeeper-renew@.service", "dashboard/src/gatekeeper/main.ts"],
+/**
+ * Each unit, and the entry point its ExecStart runs once deployed. A unit
+ * installed under several names is one source, `*.service.in`, and a variant:
+ * what infra/render-unit.sh prints for it is what the machine carries.
+ */
+const UNITS: ReadonlyArray<readonly [unit: string, entryPoint: string, variant?: string]> = [
+  ["infra/gatekeeper/sitesolide-gatekeeper@.service.in", "dashboard/src/gatekeeper/main.ts", "on"],
+  ["infra/gatekeeper/sitesolide-gatekeeper@.service.in", "dashboard/src/gatekeeper/main.ts", "off"],
+  ["infra/gatekeeper/sitesolide-gatekeeper@.service.in", "dashboard/src/gatekeeper/main.ts", "code"],
+  ["infra/gatekeeper/sitesolide-gatekeeper@.service.in", "dashboard/src/gatekeeper/main.ts", "renew"],
   ["infra/collector/sitesolide-collector.service", "dashboard/collector.ts"],
   ["infra/steward/sitesolide-steward.service", "dashboard/steward.ts"],
   ["infra/installer/sitesolide-installer@.service", "dashboard/src/installer/main.ts"],
@@ -99,6 +103,14 @@ function installerEnvFileVariables(): Set<string> {
   return new Set([...script.matchAll(/printf '([A-Z][A-Z0-9_]*)=%s/g)].map((match) => match[1]!));
 }
 
+/** The unit as it is installed: the file itself, or its variant of a source written once. */
+function installedUnit(unitFile: string, variant: string | undefined): string {
+  if (variant === undefined) return readFileSync(unitFile, "utf8");
+  const run = Bun.spawnSync(["bash", join(REPO_ROOT, "infra", "render-unit.sh"), unitFile, variant], { stdout: "pipe", stderr: "pipe" });
+  if (run.exitCode !== 0) throw new Error(`infra/render-unit.sh refused ${variant} of ${unitFile}: ${run.stderr.toString()}`);
+  return run.stdout.toString();
+}
+
 /** What systemd puts in every service's environment itself: no unit hands it over. */
 const SET_BY_SYSTEMD = new Set(["INVOCATION_ID"]);
 
@@ -106,15 +118,15 @@ describe("a unit hands over what its service demands", () => {
   const zoneEnvFile = zoneEnvFileVariables();
   const installerEnvFile = installerEnvFileVariables();
 
-  for (const [unitPath, entryPath] of UNITS) {
-    test(`${unitPath} starts ${entryPath}`, () => {
+  for (const [unitPath, entryPath, variant] of UNITS) {
+    test(`${unitPath}${variant === undefined ? "" : `, ${variant},`} starts ${entryPath}`, () => {
       const unitFile = join(REPO_ROOT, unitPath);
       const entryFile = join(REPO_ROOT, entryPath);
       expect(existsSync(unitFile)).toBe(true);
       expect(existsSync(entryFile)).toBe(true);
 
       const required = requiredVariables(readFileSync(entryFile, "utf8"));
-      const { names, files } = providedVariables(readFileSync(unitFile, "utf8"));
+      const { names, files } = providedVariables(installedUnit(unitFile, variant));
 
       const missing = [...required].filter((name) => {
         if (names.has(name) || SET_BY_SYSTEMD.has(name)) return false;
@@ -134,7 +146,7 @@ describe("a unit hands over what its service demands", () => {
     // run on it, which is the failure mode this whole file exists against.
     const listed = new Set(UNITS.map(([unit]) => unit));
     const found: string[] = [];
-    for await (const path of new Bun.Glob("**/*.service").scan({ cwd: REPO_ROOT })) {
+    for await (const path of new Bun.Glob("**/*.{service,service.in}").scan({ cwd: REPO_ROOT })) {
       if (path.includes("node_modules") || path.startsWith(".claude/")) continue;
       found.push(path);
     }
@@ -148,6 +160,12 @@ describe("a unit hands over what its service demands", () => {
     ]);
     expect(found.filter((path) => !listed.has(path) && !exempt.has(path))).toEqual([]);
     expect(found.length).toBeGreaterThan(0);
+    // And every variant a source carries: one left out would not be checked either.
+    for (const source of found.filter((path) => path.endsWith(".in"))) {
+      const carried = new Set([...readFileSync(join(REPO_ROOT, source), "utf8").matchAll(/^([a-z]+)\| /gm)].map((match) => match[1]!));
+      const checked = UNITS.filter(([unit]) => unit === source).map(([, , variant]) => variant);
+      expect({ source, checked: checked.sort() }).toEqual({ source, checked: [...carried].sort() });
+    }
   });
 });
 

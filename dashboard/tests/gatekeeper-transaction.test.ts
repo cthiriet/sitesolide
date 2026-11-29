@@ -747,15 +747,14 @@ describe("messages and timeouts", () => {
   });
 
   test("the worst transaction fits under each unit's TimeoutStartSec, itself under MAX_PORTAL_MS", () => {
-    for (const action of ["on", "off", "code", "renew"]) {
-      const name = `sitesolide-gatekeeper-${action}@.service`;
-      const unit = readFileSync(join(import.meta.dir, "..", "..", "infra", "gatekeeper", name), "utf8");
-      const found = /^TimeoutStartSec=(\d+)s$/m.exec(unit);
-      expect({ name, found: found !== null }).toEqual({ name, found: true });
-      const timeoutMs = Number(found![1]) * 1000;
-      expect(worstDuration() + MARGIN_MS).toBeLessThanOrEqual(timeoutMs);
-      expect(timeoutMs).toBeLessThan(MAX_PORTAL_MS);
-    }
+    // The four units' one source: a line with no action in front is in each of them.
+    const name = "sitesolide-gatekeeper@.service.in";
+    const unit = readFileSync(join(import.meta.dir, "..", "..", "infra", "gatekeeper", name), "utf8");
+    const found = /^TimeoutStartSec=(\d+)s$/m.exec(unit);
+    expect({ name, found: found !== null }).toEqual({ name, found: true });
+    const timeoutMs = Number(found![1]) * 1000;
+    expect(worstDuration() + MARGIN_MS).toBeLessThanOrEqual(timeoutMs);
+    expect(timeoutMs).toBeLessThan(MAX_PORTAL_MS);
   });
 
   test("a message too long for the page is cut in the middle, never replaced", () => {
