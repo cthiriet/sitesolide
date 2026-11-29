@@ -64,7 +64,10 @@ sitesolide domain --activate
 
 The command:
 
-1. checks that `name` resolves to the server;
+1. checks that `name` resolves to the server: to the address of the SSH host
+   or of the project's preview name, `<slug>.<zone>`, which the zone's
+   wildcard points at the server's public address (so a tailnet SSH host
+   works too);
 2. writes `"active": true` in `sitesolide.json`;
 3. puts the manifest on the server;
 4. rebuilds the domain table, which authorizes the certificate.
@@ -75,6 +78,10 @@ Commit `sitesolide.json` afterwards. If you do not, a later deploy puts the
 inactive state back.
 
 `--dry-run` shows every step and changes nothing.
+
+A manifest already at `"active": true` (a first deploy that declared it so)
+is not enough: the domain table decides. If the domain is missing from it,
+`--activate` builds it; if it is there, the command changes nothing.
 
 `--activate` refuses a domain that does not resolve to the server.
 `--force` switches anyway. Use it with care: the certificate authority counts

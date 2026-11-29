@@ -539,6 +539,31 @@ describe("sitesolide domain does not deposit a stale door", () => {
     expect(on.error).toContain("switched off later, sample-door.example would keep answering while Caddy holds its certificate");
   });
 
+  test("active in the manifest but missing from the table: --activate builds it rather than saying it is done", async () => {
+    // A first deployment carrying `active: true` lays the manifest, never the
+    // table: --activate used to answer "already active" and leave it unrouted.
+    const live: Manifest = { ...APP, domain: { name: "sample-door.example", active: true } };
+    vm = createFakeVm();
+    vm.writeManifest(APP.slug, text(live));
+    vm.writeBlock(APP.slug, generateFragment(live)!);
+    vm.acceptWrites();
+    vm.answer("domaines.map", "0\n");
+    const missing = await run(project(live), ["domain", "--activate", "--dry-run", "--force"], { vm });
+    expect(missing.code).toBe(0);
+    expect(missing.output).toContain("missing from the domains table: building it");
+    expect(missing.output).toContain("generate-domains.sh");
+
+    vm = createFakeVm();
+    vm.writeManifest(APP.slug, text(live));
+    vm.writeBlock(APP.slug, generateFragment(live)!);
+    vm.acceptWrites();
+    vm.answer("domaines.map", "1\n");
+    const routed = await run(project(live), ["domain", "--activate", "--dry-run", "--force"], { vm });
+    expect(routed.code).toBe(0);
+    expect(routed.output).toContain("is already active, nothing was touched");
+    expect(routed.output).not.toContain("generate-domains.sh");
+  });
+
   test("in agreement with the VM, the switch follows its course", async () => {
     vm = createFakeVm();
     vm.writeManifest(SHOWCASE.slug, text(ACTIVE));

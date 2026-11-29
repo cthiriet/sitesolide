@@ -122,7 +122,8 @@ import {
 import { backupsReport } from "./cli/backups";
 import { linksOut, publicRefusal, sourceRefusal } from "./cli/source";
 import { excludedBy } from "./cli/bundle";
-import { decideBlock, domainLeftOpen, gatesDomain, generateFragment, LOCKS_FRAGMENT, type Served } from "./cli/fragment";
+import { decideBlock, DOMAIN_TABLE, domainLeftOpen, gatesDomain, generateFragment, LOCKS_FRAGMENT, type Served } from "./cli/fragment";
+import { machineAddresses } from "./cli/machine-addresses";
 import { hintFor } from "./cli/hints";
 import { inferManifest, renderManifest, slugFromFolder, type Inference } from "./cli/infer";
 import {
@@ -2474,6 +2475,12 @@ async function addresses(name: string): Promise<string[]> {
   return found;
 }
 
+/** Whether the domains table Caddy reads carries the name. */
+async function domainInTable(name: string, config: Config, executor: Executor): Promise<boolean> {
+  const count = await executor.read(config, `grep -c ${shellQuote(`^\\s*${name} `)} ${DOMAIN_TABLE} || true`);
+  return count.trim() !== "0" && count.trim() !== "";
+}
+
 /**
  * Where the client's domain points, compared with the machine that would serve
  * it.
@@ -2482,9 +2489,8 @@ async function addresses(name: string): Promise<string[]> {
  * makes a switch fail: Caddy asks for its certificate on the first request, and
  * a request that never arrives never gets one.
  */
-async function domainPointsHere(domain: string, config: Config): Promise<boolean> {
-  const host = serverHost(config);
-  const expected = new Set(/^[\d.]+$/.test(host) ? [host] : await addresses(host));
+async function domainPointsHere(domain: string, slug: string, config: Config): Promise<boolean> {
+  const expected = await machineAddresses(serverHost(config), `${slug}.${config.zone}`, addresses);
   const found = await addresses(domain);
   return found.length > 0 && found.some((address) => expected.has(address));
 }
@@ -2534,14 +2540,11 @@ async function showDomain(
   say(`   declared   ${domain.name}${domain.aliases?.length ? ` (aliases: ${domain.aliases.join(", ")})` : ""}`);
   say(`   manifest   ${active ? "active" : "inactive, preview only"}`);
 
-  const table = await executor.read(
-    config,
-    `grep -c ${shellQuote(`^\\s*${domain.name} `)} /etc/caddy/domaines.map || true`,
-  );
-  say(`   table      ${table.trim() === "0" ? "absent, run bin/generate-domains.sh" : "present"}`);
+  const inTable = await domainInTable(domain.name, config, executor);
+  say(`   table      ${inTable ? "present" : "absent, run sitesolide domain --activate"}`);
 
-  const pointsHere = await domainPointsHere(domain.name, config);
-  say(`   dns        ${pointsHere ? `points to ${serverHost(config)}` : "does not point here yet"}`);
+  const pointsHere = await domainPointsHere(domain.name, manifest.slug, config);
+  say(`   dns        ${pointsHere ? `points to the machine (${manifest.slug}.${config.zone})` : "does not point here yet"}`);
 
   const code = await httpsCode(domain.name);
   say(`   https      ${code}`);
@@ -2551,7 +2554,7 @@ async function showDomain(
       name: domain.name,
       aliases: domain.aliases ?? [],
       active,
-      table: table.trim() !== "0",
+      table: inTable,
       dns: pointsHere,
       https: /^[0-9]+$/.test(code) ? Number(code) : code,
     },
@@ -2579,10 +2582,16 @@ async function switchDomain(
   const domain = requireDomain(project.manifest);
   note({ slug: project.manifest.slug, domain: domain.name, active, dryRun: executor.simulated });
 
+  // Active in the manifest says what is wanted, not what Caddy routes: a first
+  // deployment that already carries `active: true` lays the manifest and never
+  // the table. The table decides, and an absent one is built below.
   if (active && domain.active === true) {
-    say(`-> ${domain.name} is already active, nothing was touched`);
-    say("   to see where it stands:  sitesolide domain");
-    return;
+    if (await domainInTable(domain.name, config, executor)) {
+      say(`-> ${domain.name} is already active, nothing was touched`);
+      say("   to see where it stands:  sitesolide domain");
+      return;
+    }
+    say(`-> ${domain.name} is active in the manifest but missing from the domains table: building it`);
   }
   if (!active && domain.active !== true) {
     say(`-> ${domain.name} is already inactive, nothing was touched`);
@@ -2603,9 +2612,9 @@ async function switchDomain(
   // A domain activated before its DNS makes a certificate be asked for that the
   // authority will refuse, and those refusals are counted: a few attempts are
   // enough to block the name for a week. The check costs nothing, the wait does.
-  if (active && !(await domainPointsHere(domain.name, config))) {
+  if (active && !(await domainPointsHere(domain.name, project.manifest.slug, config))) {
     if (!force) {
-      die(`${domain.name} does not resolve to ${serverHost(config)}`, [
+      die(`${domain.name} does not resolve to the machine (${project.manifest.slug}.${config.zone})`, [
         "Caddy asks for a certificate on the first request, and a request that never arrives never gets one",
         "point the record at the server, wait for it to propagate, then run this again",
         "to switch anyway:  sitesolide domain --activate --force",

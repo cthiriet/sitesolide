@@ -154,7 +154,7 @@ describe("domain", () => {
     const snapshot = buildSnapshot(raw([folder("client", manifest)]));
     expect(snapshot.sites[0]?.domain?.route).toBe(false);
     expect(snapshot.discrepancies[0]?.severity).toBe("error");
-    expect(snapshot.discrepancies[0]?.message).toContain("generate-domains.sh");
+    expect(snapshot.discrepancies[0]?.message).toContain("sitesolide domain --activate");
   });
 
   test("an active and routed domain flags nothing", () => {

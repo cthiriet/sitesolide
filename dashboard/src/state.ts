@@ -1071,7 +1071,7 @@ export function findDiscrepancies(sites: Site[], raw: Raw): Discrepancy[] {
           label: "Not routed",
           message:
             `${site.domain.name} is active in the manifest but missing from the table: ` +
-            "no routing and no certificate until bin/generate-domains.sh has run",
+            "no routing and no certificate until `sitesolide domain --activate` has run",
         });
       }
       if (!site.domain.active && site.domain.route) {
