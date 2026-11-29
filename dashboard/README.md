@@ -107,6 +107,19 @@ together, well inside the unit's 45; one that does not finish is killed and
 that project's size reads as unknown, and once the 20 seconds are spent the
 projects left are not measured at all. The snapshot is written either way.
 
+**A size is measured at a deployment, then once a quarter of an hour.** `du`
+over every folder was most of what a pass cost, every minute. A pass carries a
+project's size over from the previous snapshot, and measures it again when the
+manifest's date moved, when its size was unknown, or when the project's
+fifteen minutes turned, each project at its own moment of the quarter
+(`src/sizes.ts`). What a project writes into its own folder between two
+deployments therefore shows up to fifteen minutes and one pass late, on the
+dashboard's pages alone: the disk is read whole at every pass, and the monitor
+reads it on its own. Every unit is asked of systemd in one `systemctl show`,
+and memory, disk and processors are read from `/proc/meminfo`, `statfs` and
+the runtime, so that a pass with nothing to measure starts three processes,
+`systemctl` once and `ss` twice.
+
 ## Root writes into a directory it does not own
 
 **Root writes the snapshot in a directory site-dashboard owns**: a link put

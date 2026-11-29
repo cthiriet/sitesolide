@@ -30,8 +30,9 @@ ExecStart=/usr/local/bin/bun /usr/local/lib/sitesolide/collector.js
 # file. The same file Caddy is given, so the two can never disagree on what zone is served.
 EnvironmentFile=/etc/caddy/sitesolide.env
 
-# This snapshot runs every minute and walks through every directory served. It
-# must never dispute the disk with a site in the middle of answering a visitor.
+# This snapshot runs every minute, and walks through a directory served when
+# its size is due, at a deployment then once a quarter of an hour. It must
+# never dispute the disk with a site in the middle of answering a visitor.
 Nice=10
 IOSchedulingClass=idle
 

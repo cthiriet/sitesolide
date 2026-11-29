@@ -7,12 +7,14 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildStatus } from "../../monitor/src/status";
 import { monitorRefusal } from "../src/monitor";
+import { SIZE_MAX_AGE_MS, sizeWindow } from "../src/sizes";
 import type { Raw } from "../src/state";
 
 /**
@@ -90,8 +92,10 @@ function monitorStatus(): string {
 
 /**
  * A `systemctl` that answers `show` with every property it is asked for, each
- * valued with the unit it was asked about: what the collector asks, of which
- * unit, reads straight from the snapshot. Anything else fails.
+ * valued with the unit it was asked about, one block per unit named: what the collector asks, of which unit, reads straight from the
+ * snapshot. It leaves a line in `systemctl-calls` each time it runs, and
+ * refuses a name holding a `+` as systemd refuses a name it cannot take,
+ * stopping there. Anything else fails.
  */
 function fakeSystemctl(): string {
   const bin = join(D, "bin");
@@ -99,15 +103,30 @@ function fakeSystemctl(): string {
   const script = [
     "#!/bin/sh",
     '[ "$1" = show ] || exit 1',
-    'unit="$2"',
-    "shift 2",
-    'for argument in "$@"; do',
-    '  case "$argument" in -p|--*) ;; *) printf "%s=%s\\n" "$argument" "$unit" ;; esac',
+    "shift",
+    `echo call >> '${join(D, "systemctl-calls")}'`,
+    'properties=""',
+    'units=""',
+    'while [ "$#" -gt 0 ]; do',
+    '  case "$1" in -p) properties="$properties $2"; shift ;; --*) ;; *) units="$units $1" ;; esac',
+    "  shift",
+    "done",
+    "first=1",
+    "for unit in $units; do",
+    '  case "$unit" in *+*) exit 1 ;; esac',
+    '  [ "$first" = 1 ] || echo',
+    "  first=0",
+    '  for property in $properties; do printf "%s=%s\\n" "$property" "$unit"; done',
     "done",
     "",
   ].join("\n");
   writeFileSync(join(bin, "systemctl"), script, { mode: 0o755 });
   return bin;
+}
+
+/** How many times the fake `systemctl` ran. */
+function systemctlCalls(): number {
+  return readFileSync(join(D, "systemctl-calls"), "utf8").split("\n").filter(Boolean).length;
 }
 
 function project(slug: string, manifest: unknown): void {
@@ -138,6 +157,9 @@ describe("the units read beside a project's main one", () => {
     expect(lab.units!["lab.queue"]).toEqual(Object.fromEntries(SERVICE.map((key) => [key, "lab.queue.service"])));
     expect(lab.units!["lab.sync"]).toEqual(Object.fromEntries(RUN.map((key) => [key, "lab.sync.service"])));
     expect(lab.units!["lab.sync.timer"]).toEqual(Object.fromEntries(TIMER.map((key) => [key, "lab.sync.timer"])));
+    // The whole machine in one process, each unit keeping the properties
+    // asked of it alone.
+    expect(systemctlCalls()).toBe(1);
   });
 
   test("a project whose every service is scheduled: the anchor is its main unit, every service and timer beside it", async () => {
@@ -333,6 +355,162 @@ function fakeDu(calls: string): string {
   writeFileSync(join(bin, "du"), script, { mode: 0o755 });
   return bin;
 }
+
+describe("every unit of the pass, asked in one systemctl", () => {
+  test("a name systemd refuses costs its own reading, the others being read one by one", async () => {
+    project("lab", { slug: "lab", start: "bun server.ts", port: 3050 });
+    mkdirSync(join(SITES, "lost+found"), { recursive: true });
+    const raw = await collect(fakeSystemctl());
+    const units = Object.fromEntries(raw.folders.map((folder) => [folder.slug, folder.unit?.LoadState ?? null]));
+    expect(units).toEqual({ dashboard: "dashboard", lab: "lab", "lost+found": null, shop: "shop" });
+    // The one that failed for all, then one per unit.
+    expect(systemctlCalls()).toBe(5);
+  });
+});
+
+describe("the reading, against the commands it used to run", () => {
+  /** What a command prints, or null when it fails. */
+  function output(command: string[], path: string | null = null): string | null {
+    const child = Bun.spawnSync(command, { env: { ...process.env, PATH: `${path === null ? "" : `${path}:`}${process.env.PATH ?? ""}`, TZ: "UTC" }, stderr: "ignore" });
+    return child.exitCode === 0 ? child.stdout.toString() : null;
+  }
+
+  /** One unit, asked alone, as the collector asked each of them. */
+  function unitAlone(bin: string, name: string, asked: readonly string[]): Record<string, string> {
+    const shown = output(["systemctl", "show", name, "--timestamp=unix", ...asked.flatMap((p) => ["-p", p])], bin) ?? "";
+    return Object.fromEntries(shown.split("\n").filter((line) => line.includes("=")).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+  }
+
+  test("same fields and same values as systemctl per unit, du, free, df and nproc gave", async () => {
+    const SERVICE = ["LoadState", "ActiveState", "SubState", "MemoryCurrent", "MemoryPeak", "MemoryMax", "NRestarts", "ActiveEnterTimestamp", "CPUUsageNSec"];
+    const RUN = [...SERVICE, "Result", "ExecMainStatus", "ExecMainStartTimestamp", "ExecMainExitTimestamp"];
+    const TIMER = ["LoadState", "ActiveState", "SubState", "LastTriggerUSec", "NextElapseUSecRealtime"];
+    project("lab", {
+      slug: "lab",
+      services: {
+        web: { start: "/srv/sites/lab/app/web", port: 3050 },
+        sync: { start: "/srv/sites/lab/app/sync", schedule: "hourly" },
+      },
+    });
+    project("blog", { slug: "blog", start: "bun server.ts", port: 3051 });
+    mkdirSync(join(SITES, "blog", "app", "deep"), { recursive: true });
+    for (let i = 0; i < 40; i++) writeFileSync(join(SITES, "blog", "app", "deep", `file-${i}`), "x".repeat(i * 37));
+    const bin = fakeSystemctl();
+
+    // Twice: the second pass carries its sizes over from the first.
+    for (const pass of [1, 2]) {
+      const raw = await collect(bin);
+      expect(Object.keys(raw).sort()).toEqual(["blocks", "codes", "domains", "folders", "generated", "links", "machine", "monitor", "ports", "previous", "zone"]);
+      expect(raw.folders.map((folder) => folder.slug).sort()).toEqual(["blog", "dashboard", "lab", "shop"]);
+      for (const folder of raw.folders) {
+        expect(Object.keys(folder)).toEqual(folder.units === undefined ? ["slug", "manifest", "unit", "bytes", "deployed"] : ["slug", "manifest", "unit", "units", "bytes", "deployed"]);
+        expect(folder.unit).toEqual(unitAlone(bin, folder.slug, SERVICE));
+        // The dashboard's own folder holds the snapshot, rewritten since.
+        if (folder.slug !== "dashboard") expect({ pass, bytes: folder.bytes }).toEqual({ pass, bytes: Number(output(["du", "-sxb", "--", join(SITES, folder.slug)])!.split(/\s+/)[0]) });
+      }
+      const lab = raw.folders.find((folder) => folder.slug === "lab")!;
+      expect(lab.units).toEqual({ "lab.sync": unitAlone(bin, "lab.sync.service", RUN), "lab.sync.timer": unitAlone(bin, "lab.sync.timer", TIMER) });
+
+      const free = output(["free", "-b"])!.split("\n")[1]!.trim().split(/\s+/);
+      const df = output(["df", "-B1", "--output=size,avail", SITES])!.split("\n")[1]!.trim().split(/\s+/);
+      const machine = raw.machine!;
+      expect(Object.keys(machine)).toEqual(["load1", "load5", "load15", "cores", "memoryTotal", "memoryAvailable", "diskTotal", "diskFree"]);
+      expect(machine.cores).toBe(Number(output(["nproc"])!.trim()));
+      expect(machine.memoryTotal).toBe(Number(free[1]));
+      expect(machine.diskTotal).toBe(Number(df[0]));
+      // These two move between the collector's reading and this one: the same
+      // unit and the same order of magnitude, a whole number of kilobytes.
+      expect(machine.memoryAvailable! % 1024).toBe(0);
+      expect(Math.abs(machine.memoryAvailable! - Number(free[6]))).toBeLessThan(Number(free[1]) / 4);
+      expect(Math.abs(machine.diskFree! - Number(df[1]))).toBeLessThan(Number(df[0]) / 4);
+    }
+  }, 30_000);
+});
+
+describe("the size of each project, kept from the previous snapshot", () => {
+  const STATE = join(DASHBOARD_DATA, "state.json");
+  const measured = (calls: string): string[] => {
+    const lines = readFileSync(calls, "utf8").split("\n").filter(Boolean).map((line) => line.slice(SITES.length + 1)).sort();
+    writeFileSync(calls, "");
+    return lines;
+  };
+
+  /** The snapshot on disk, its date moved to `generated`. */
+  function redate(generated: number): void {
+    const raw = JSON.parse(readFileSync(STATE, "utf8")) as Raw;
+    writeFileSync(STATE, JSON.stringify({ ...raw, generated }));
+  }
+
+  /**
+   * The snapshot on disk dated now, at a moment when no window turns within
+   * the next ten seconds: a pass run right after reads every size as current.
+   */
+  async function datedNow(): Promise<void> {
+    const slugs = (JSON.parse(readFileSync(STATE, "utf8")) as Raw).folders.map((folder) => folder.slug);
+    while (slugs.some((slug) => sizeWindow(slug, Date.now()) !== sizeWindow(slug, Date.now() + 10_000))) await Bun.sleep(500);
+    redate(Date.now());
+  }
+
+  test("measured once, then carried over: no du on the pass that follows", async () => {
+    project("lab", { slug: "lab", start: "bun server.ts", port: 3050 });
+    const calls = join(D, "du-calls");
+    const bin = fakeDu(calls);
+    const first = await collect(bin);
+    expect(measured(calls)).toEqual(["dashboard", "lab", "shop"]);
+    await datedNow();
+    const second = await collect(bin);
+    expect(measured(calls)).toEqual([]);
+    expect(second.folders.map((folder) => [folder.slug, folder.bytes])).toEqual(first.folders.map((folder) => [folder.slug, 1234]));
+  }, 30_000);
+
+  test("measured again once its quarter of an hour turned, and not a pass before", async () => {
+    project("lab", { slug: "lab", start: "bun server.ts", port: 3050 });
+    const calls = join(D, "du-calls");
+    const bin = fakeDu(calls);
+    await collect(bin);
+    measured(calls);
+
+    // Fifteen minutes old: every project's window turned exactly once.
+    redate(Date.now() - SIZE_MAX_AGE_MS);
+    await collect(bin);
+    expect(measured(calls)).toEqual(["dashboard", "lab", "shop"]);
+
+    // A moment old: nothing is measured.
+    await datedNow();
+    await collect(bin);
+    expect(measured(calls)).toEqual([]);
+  }, 120_000);
+
+  test("a manifest whose date moved, a new folder and a size that was unknown are measured, the others kept", async () => {
+    project("lab", { slug: "lab", start: "bun server.ts", port: 3050 });
+    project("blog", { slug: "blog", start: "bun server.ts", port: 3051 });
+    mkdirSync(join(SITES, "stuck-a"), { recursive: true });
+    const calls = join(D, "du-calls");
+    const bin = fakeDu(calls);
+    const first = await collect(bin, { MEASURE_TIMEOUT_MS: "300" });
+    expect(first.folders.find((folder) => folder.slug === "stuck-a")!.bytes).toBeNull();
+    measured(calls);
+
+    // A deployment replaces the folder and writes its manifest anew.
+    const later = new Date(Date.now() + 5000);
+    utimesSync(join(SITES, "lab", "sitesolide.json"), later, later);
+    await datedNow();
+    project("fresh", { slug: "fresh", start: "bun server.ts", port: 3052 });
+    const second = await collect(bin, { MEASURE_TIMEOUT_MS: "300" });
+    expect(measured(calls)).toEqual(["fresh", "lab", "stuck-a"]);
+    expect(Object.fromEntries(second.folders.map((folder) => [folder.slug, folder.bytes]))).toEqual({ blog: 1234, dashboard: 1234, fresh: 1234, lab: 1234, shop: 1234, "stuck-a": null });
+  }, 30_000);
+
+  test("a size the previous snapshot holds that is no size is measured, never copied", async () => {
+    await collect(fakeDu(join(D, "du-calls")));
+    const raw = JSON.parse(readFileSync(STATE, "utf8")) as Raw;
+    const forged = raw.folders.map((folder) => ({ ...folder, bytes: folder.slug === "shop" ? "9999" : -1 }));
+    writeFileSync(STATE, JSON.stringify({ ...raw, folders: forged }));
+    await datedNow();
+    const second = await collect(fakeDu(join(D, "du-calls")));
+    expect(second.folders.map((folder) => folder.bytes)).toEqual([1234, 1234]);
+  }, 30_000);
+});
 
 describe("the size of each project, measured within a bound", () => {
   test("a measure that does not end in time reads as unknown, and the others and the snapshot go on", async () => {

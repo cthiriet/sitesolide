@@ -23,12 +23,14 @@
  *
  *   SITES_DIR=/tmp/attempt/srv STATE_FILE=/tmp/state.json OWNER= bun collector.ts
  */
-import { readFileSync, readdirSync, statSync, type Stats } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, statSync, statfsSync, type Stats } from "node:fs";
+import { availableParallelism } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { $ } from "bun";
 import { copyMonitorStatus, monitorRefusal, statusFileRefusal } from "./src/monitor";
 import { readAccount, readBounded, readGroup, writeAtomically, type Examination } from "./src/secrets/system";
 import { countLinks, readEstablished, rememberLinks, unitOfCgroup, type RawLink } from "./src/links";
+import { keptSize, readMeminfo, readShowBlocks, type EarlierSize } from "./src/sizes";
 import { unitOf, type Raw, type RawFolder, type RawMachine, type RawUnit } from "./src/state";
 import { readManifest, scheduledServices } from "./borrowed/manifest";
 import { isTimerUnit, unitArgument, unitNames } from "./borrowed/unit";
@@ -214,22 +216,46 @@ function readMonitorStatus(): string | null {
  * covers a timer's LastTriggerUSec and NextElapseUSecRealtime too, which
  * systemctl prints as dates.
  */
-async function readUnit(name: string, asked: readonly string[] = PROPERTIES): Promise<RawUnit | null> {
-  const arguments_ = ["show", name, "--timestamp=unix", ...asked.flatMap((p) => ["-p", p])];
+async function show(names: readonly string[], asked: readonly string[]): Promise<string | null> {
+  const arguments_ = ["show", "--timestamp=unix", ...asked.flatMap((p) => ["-p", p]), "--", ...names];
   // `--timestamp=unix` does not reach a timer's NextElapseUSecRealtime and
   // LastTriggerUSec, which systemd 257 still writes as dates in the machine's
   // time zone, `Tue 2026-10-13 15:30:00 UTC`: asked in UTC, they always read
   // the same way, see readTimestamp in src/state.ts.
   const output = await $`systemctl ${arguments_}`.env({ ...process.env, TZ: "UTC" }).nothrow().quiet();
-  if (output.exitCode !== 0) return null;
+  return output.exitCode === 0 ? output.stdout.toString() : null;
+}
 
-  const properties: RawUnit = {};
-  for (const line of output.stdout.toString().split("\n")) {
-    const separator = line.indexOf("=");
-    if (separator === -1) continue;
-    properties[line.slice(0, separator)] = line.slice(separator + 1);
+/** One unit to read, by the name systemd takes, and the properties wanted of it. */
+type UnitRequest = { name: string; asked: readonly string[] };
+
+/**
+ * Every unit of the pass in one `systemctl show`, which prints one block per
+ * name in the order asked: one process where there was one per unit. It is
+ * asked for every property any of them wants, and each unit keeps its own,
+ * so that a reading is what asking that unit alone returned.
+ *
+ * systemctl stops at a name it refuses and fails for all of them: the units
+ * are then read one by one, as they always were, and only that one is null.
+ */
+async function readUnits(requests: readonly UnitRequest[]): Promise<(RawUnit | null)[]> {
+  if (requests.length === 0) return [];
+  const every = [...new Set(requests.flatMap((request) => request.asked))];
+  const output = await show(requests.map((request) => request.name), every);
+  const blocks = output === null ? [] : readShowBlocks(output);
+  if (blocks.length === requests.length) {
+    return requests.map((request, i) => {
+      const asked = new Set(request.asked);
+      return Object.fromEntries(Object.entries(blocks[i]!).filter(([key]) => asked.has(key)));
+    });
   }
-  return properties;
+
+  const units: (RawUnit | null)[] = [];
+  for (const request of requests) {
+    const alone = await show([request.name], request.asked);
+    units.push(alone === null ? null : (readShowBlocks(alone)[0] ?? {}));
+  }
+  return units;
 }
 
 /**
@@ -387,26 +413,21 @@ function readBlocks(): Record<string, string> {
   return found;
 }
 
-async function readMachine(): Promise<RawMachine | null> {
-  const memory = await $`free -b`.nothrow().quiet();
-  const disk = await $`df -B1 --output=size,avail ${SITES_DIR}`.nothrow().quiet();
-  const cores = await $`nproc`.nothrow().quiet();
-
-  // Three averages, then the tasks and the last PID, which we do nothing with.
-  //
+function readMachine(): RawMachine | null {
   // readFileSync and not Bun.file: procfs announces a size of zero bytes, and a
   // reading that trusts it returns an empty string. Measured on 31 August 2026,
   // where load1 was a perfectly false zero, Number("") being zero, while
   // load5 and load15 were null for want of a second and third field.
-  let loads: string[] = [];
-  try {
-    loads = readFileSync("/proc/loadavg", "utf8").trim().split(/\s+/);
-  } catch {
-    loads = [];
-  }
+  const proc = (path: string): string => {
+    try {
+      return readFileSync(path, "utf8");
+    } catch {
+      return "";
+    }
+  };
 
-  const memoryLine = memory.stdout.toString().split("\n")[1]?.trim().split(/\s+/) ?? [];
-  const diskLine = disk.stdout.toString().split("\n")[1]?.trim().split(/\s+/) ?? [];
+  // Three averages, then the tasks and the last PID, which we do nothing with.
+  const loads = proc("/proc/loadavg").trim().split(/\s+/);
 
   // The empty string is refused explicitly: Number("") is zero, and a zero that
   // comes from a failed reading is worse than an absence, since it is displayed
@@ -417,17 +438,33 @@ async function readMachine(): Promise<RawMachine | null> {
     return Number.isFinite(value) ? value : null;
   };
 
+  // What `free -b`, `df -B1 --output=size,avail` and `nproc` print, read where
+  // they read it, without a process each: /proc/meminfo, statfs(2) counted in
+  // fragments as df counts, and the processors this process may run on.
+  //
+  // "Available" and not "free": the only figure that says what one more
+  // service could take, "free" ignoring the cache, reclaimable at any moment.
+  const memory = readMeminfo(proc("/proc/meminfo"));
+  let diskTotal: number | null = null;
+  let diskFree: number | null = null;
+  try {
+    const disk: { blocks: number; bavail: number; bsize: number; frsize?: number } = statfsSync(SITES_DIR);
+    const block = disk.frsize || disk.bsize;
+    diskTotal = disk.blocks * block;
+    diskFree = disk.bavail * block;
+  } catch {
+    // Unknown, as a df that failed left them.
+  }
+
   return {
     load1: number(loads[0]),
     load5: number(loads[1]),
     load15: number(loads[2]),
-    cores: number(cores.stdout.toString().trim()),
-    memoryTotal: number(memoryLine[1]),
-    // free's "available" column, the only one that says what one more service
-    // could take: "free" ignores the cache, reclaimable at any moment.
-    memoryAvailable: number(memoryLine[6]),
-    diskTotal: number(diskLine[0]),
-    diskFree: number(diskLine[1]),
+    cores: availableParallelism(),
+    memoryTotal: memory.total,
+    memoryAvailable: memory.available,
+    diskTotal,
+    diskFree,
   };
 }
 
@@ -447,7 +484,9 @@ const STATE_MAX_BYTES = 32 * 1024 * 1024;
  *
  * A file that is missing, truncated or from an earlier version returns null,
  * and the rates are then displayed as blanks instead of lying; its links are
- * left as they stand, for rememberLinks to check one by one.
+ * left as they stand, for rememberLinks to check one by one. Each folder's
+ * size and manifest date come back too, as they stand, for keptSize of
+ * src/sizes.ts to decide which sizes this pass carries over.
  *
  * Read as root from the dashboard's own data directory, which site-dashboard
  * owns: the same door as the monitor's status, and read the same way. A
@@ -458,20 +497,24 @@ const STATE_MAX_BYTES = 32 * 1024 * 1024;
  * without following a link, only if it is a regular file with a single name,
  * within a cap past which the rates simply start again from blank.
  */
-async function previousReading(): Promise<{ previous: Raw["previous"]; links: unknown }> {
+type Earlier = { previous: Raw["previous"]; links: unknown; sizes: Map<string, EarlierSize> };
+
+function previousReading(): Earlier {
   const content = readPlainText(STATE_FILE, STATE_MAX_BYTES);
-  if (content === null) return { previous: null, links: null };
+  if (content === null) return { previous: null, links: null, sizes: new Map() };
 
   try {
     const previousRaw = JSON.parse(content) as Raw;
-    if (typeof previousRaw.generated !== "number" || !Array.isArray(previousRaw.folders)) return { previous: null, links: null };
+    if (typeof previousRaw.generated !== "number" || !Array.isArray(previousRaw.folders)) return { previous: null, links: null, sizes: new Map() };
 
     const cpu: Record<string, number> = {};
     const keep = (key: string, unit: RawUnit | null | undefined): void => {
       const value = Number(unit?.CPUUsageNSec);
       if (unit?.CPUUsageNSec !== undefined && Number.isFinite(value)) cpu[key] = value;
     };
+    const sizes = new Map<string, EarlierSize>();
     for (const folder of previousRaw.folders) {
+      sizes.set(folder.slug, { bytes: folder.bytes, deployed: folder.deployed });
       keep(folder.slug, folder.unit);
       // The other units of a project with services, by unit name: a slug
       // carries no dot, so the two never collide. A timer has no counter, nor
@@ -479,9 +522,9 @@ async function previousReading(): Promise<{ previous: Raw["previous"]; links: un
       for (const [unit, properties] of Object.entries(folder.units ?? {})) keep(unit, properties);
     }
     // The links it remembered, checked one by one by rememberLinks.
-    return { previous: { generated: previousRaw.generated, cpu }, links: previousRaw.links ?? null };
+    return { previous: { generated: previousRaw.generated, cpu }, links: previousRaw.links ?? null, sizes };
   } catch {
-    return { previous: null, links: null };
+    return { previous: null, links: null, sizes: new Map() };
   }
 }
 
@@ -501,34 +544,28 @@ async function previousReading(): Promise<{ previous: Raw["previous"]; links: un
  * it fires; unitArgument writes the `.service` out, systemd reading what
  * follows the last dot as a unit type, and leaves a timer's name as it is.
  */
-async function otherUnits(manifest: string | null): Promise<Record<string, RawUnit | null> | undefined> {
-  if (manifest === null) return undefined;
-  let others: string[];
-  let scheduled: Set<string>;
+function otherUnits(manifest: string | null): UnitRequest[] {
+  if (manifest === null) return [];
   try {
     const { manifest: parsed } = readManifest(manifest);
-    if (parsed === undefined) return undefined;
-    others = unitNames(parsed).filter((unit) => unit !== parsed.slug);
-    scheduled = new Set(scheduledServices(parsed).map((service) => service.unit));
+    if (parsed === undefined) return [];
+    const scheduled = new Set(scheduledServices(parsed).map((service) => service.unit));
+    return unitNames(parsed)
+      .filter((unit) => unit !== parsed.slug)
+      .map((unit) => ({
+        name: unit,
+        asked: isTimerUnit(unit) ? TIMER_PROPERTIES : scheduled.has(unit) ? [...PROPERTIES, ...RUN_PROPERTIES] : PROPERTIES,
+      }));
   } catch {
     // A manifest odd enough to throw costs its own units, never the reading
     // of the whole machine.
-    return undefined;
+    return [];
   }
-  if (others.length === 0) return undefined;
-  const units: Record<string, RawUnit | null> = {};
-  for (const unit of others) {
-    const properties = isTimerUnit(unit) ? TIMER_PROPERTIES : scheduled.has(unit) ? [...PROPERTIES, ...RUN_PROPERTIES] : PROPERTIES;
-    units[unit] = await readUnit(unitArgument(unit), properties);
-  }
-  return units;
 }
 
 async function collect(): Promise<Raw> {
-  const folders: RawFolder[] = [];
-  const earlier = await previousReading();
-  // Every measure together: past it, the projects left read as unknown.
-  const measuresEnd = Date.now() + MEASURE_BUDGET_MS;
+  const earlier = previousReading();
+  const found: { slug: string; root: string; manifest: string | null; deployed: number | null; others: UnitRequest[] }[] = [];
 
   for (const entry of readdirSync(SITES_DIR, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
@@ -543,13 +580,35 @@ async function collect(): Promise<Raw> {
     }
 
     const content = await text(manifest);
+    found.push({ slug: entry.name, root, manifest: content, deployed, others: otherUnits(content) });
+  }
+
+  // Each project's main unit, then its others, keyed by the names the
+  // manifest gives them and asked of systemd by unitArgument's.
+  const read = await readUnits(
+    found.flatMap((one) => [
+      { name: unitOf(one.slug), asked: PROPERTIES },
+      ...one.others.map((other) => ({ name: unitArgument(other.name), asked: other.asked })),
+    ]),
+  );
+
+  const folders: RawFolder[] = [];
+  // Every measure together: past it, the projects left read as unknown.
+  const measuresEnd = Date.now() + MEASURE_BUDGET_MS;
+  let next = 0;
+  for (const one of found) {
+    const unit = read[next++] ?? null;
+    const units = one.others.length === 0 ? undefined : Object.fromEntries(one.others.map((other) => [other.name, read[next++] ?? null]));
+    // The size the previous snapshot held while it is current, see
+    // src/sizes.ts, and `du` only for a folder whose is not.
+    const kept = keptSize(one.slug, earlier.sizes.get(one.slug), earlier.previous?.generated ?? null, one.deployed, Date.now());
     folders.push({
-      slug: entry.name,
-      manifest: content,
-      unit: await readUnit(unitOf(entry.name)),
-      units: await otherUnits(content),
-      bytes: await folderBytes(root, measuresEnd),
-      deployed,
+      slug: one.slug,
+      manifest: one.manifest,
+      unit,
+      units,
+      bytes: kept ?? (await folderBytes(one.root, measuresEnd)),
+      deployed: one.deployed,
     });
   }
 
@@ -565,7 +624,7 @@ async function collect(): Promise<Raw> {
     ports: listening,
     links: await links(listening, earlier.links, generated),
     blocks: readBlocks(),
-    machine: await readMachine(),
+    machine: readMachine(),
     previous: earlier.previous,
   };
 }
@@ -614,7 +673,11 @@ function writeSnapshot(raw: Raw): void {
 }
 
 const raw = await collect();
-await $`mkdir -p ${dirname(STATE_FILE)}`.nothrow().quiet();
+try {
+  mkdirSync(dirname(STATE_FILE), { recursive: true });
+} catch {
+  // The write below says what is wrong with the directory.
+}
 writeSnapshot(raw);
 const unknown = raw.folders.filter((folder) => folder.bytes === null).length;
 console.log(`${raw.folders.length} folders collected${unknown > 0 ? `, ${unknown} of unknown size` : ""} → ${STATE_FILE}`);
