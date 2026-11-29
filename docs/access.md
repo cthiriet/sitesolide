@@ -126,6 +126,7 @@ It is the strongest credential after root SSH: whoever holds it deploys code
 to every project. Keep it on the owner's workstation; give an agent or a CI a
 token of the projects it works on instead, and revoke it from the *Tokens*
 page when a laptop is lost.
+
 ## What you get from the owner
 
 - the dashboard's address, `https://dashboard.<zone>`;
@@ -152,8 +153,9 @@ sitesolide login --url https://dashboard.<zone>
 against the dashboard, and says who it belongs to and what it may do. It
 keeps the token in `~/.config/sitesolide/secrets/team-token` (0600), the
 address it checked it against beside it, `team-token-api`, and the address in
-`~/.config/sitesolide/config.json` under `api`. `--token-stdin` reads the token
-from standard input instead of a prompt.
+`~/.config/sitesolide/config.json` under `api`. The configuration folder and
+the vault are 0700, `config.json` 0600. `--token-stdin` reads the token from
+standard input instead of a prompt.
 
 **The token in the vault goes to that address alone.** `config.json` is no
 secret, and the environment chooses which one is read: a `SITESOLIDE_API` or
@@ -172,9 +174,9 @@ certificate it signed: an agent's sandbox is set up by whoever trusts it.
 `deploy` always goes through the dashboard, whatever the configuration
 holds. A workstation with no `server` in its configuration uses the dashboard
 for `status`, `logs`, `secrets` and `restart` too. Every other
-command (`share`, `lock`, `unlock`, `domain`, `remove`, `rename`, `disable`,
-`enable`, `run`, `passkey`, `refresh`, `backups`) needs the owner's SSH
-access and says so.
+command needs the owner's SSH access: `share`, `lock`, `unlock`, `domain`,
+`remove`, `run`, `passkey`, `refresh` and `backups` are refused `needs-ssh`
+there, and `rename`, `disable` and `enable` as unknown with a token.
 
 ### In an agent's sandbox
 
@@ -275,7 +277,7 @@ values without `"`, `\`, `{`, `}`, `$` or a backtick, routes that are plain
 paths, a `start` that begins with the program itself, environment values with
 no space or quote, secret names that are variable names, or plain file
 names. See
-[docs/manifest.md](manifest.md).
+[manifest.md](manifest.md).
 
 **Secrets** live on the machine and nowhere else, and a missing one never
 stops a deployment. Before sending anything, `deploy` reads which of the
@@ -587,7 +589,7 @@ curl -s -H "$AUTH" "$API/api/v1/deployments/<id>?after=0"
 | `unauthenticated` | 401 | the token is missing, unknown, expired or revoked, or a person's token from when people signed in with a company account: ask the owner for a new one |
 | `too-many-attempts` | 429 | too many wrong tokens from your address, or the token's hour of secrets, restarts or refusals used up, 120 changes, 30 restarts and 60 refused requests: wait `wait` seconds |
 | `out-of-scope` | 403 | the token may not do this: outside its scope; for secrets, a token without *Manage secrets*, `PASSWORD_HASH`, a static site, which has no service to read a store, or, with an owner's token that does not deploy public sites, a project not Restricted on the machine or one it could not deploy as it stands; the message says whom to ask |
-| `reserved` | 403 | the slug belongs to the platform, or, for a new project, starts with the name of one of its projects and a dash (`dashboard-*`, `portal-*`), which names the platform's own files, or is the name of a removed project the machine still keeps backup snapshots or a store of secrets of, which a project created under it would be handed: pick another, or ask the owner, who may deploy it over SSH or clear what was left |
+| `reserved` | 403 | the slug belongs to the platform, or, for a new project, starts with the name of one of its projects and a dash (`dashboard-*`, `portal-*`), which names the platform's own files, or is the name of a removed project the machine still keeps backup snapshots or a store of secrets of, which a project created under it would be handed: pick another, or ask the owner, who may deploy it with their own token for every project or clear what was left |
 | `invalid-manifest` | 422 | fix every point of `details` |
 | `invalid` | 400 | the request itself is malformed; for secrets, an unexpected field, a name that is not a variable's or one the machine keeps for itself, a value over one line, with a null byte, not valid Unicode, with a Unicode noncharacter or over 8 KiB, a name both set and removed, variables that would pass 256 KiB, a file name that is not letters, digits, `.`, `_` and `-`, or a file past its bounds; the message names a variable only when it has a variable name's shape, and never quotes a value |
 | `not-found` | 404 | no such deployment or project for this token, or a static site, which has no service to restart |
@@ -669,8 +671,8 @@ reader, with each of the four JSON readers.
 ## When it goes wrong
 
 - **`not-available`**: the owner has not installed the control API on this
-  machine yet, see [dashboard/README.md](../dashboard/README.md), "The control
-  API".
+  machine yet, see [The control
+  API](../dashboard/README.md#the-control-api).
 - **`needs-ssh` on `share`**: a token gives no access. Ask the owner.
 - **Too many changes, or the access log full** (the owner's): the steward
   keeps every change of access 180 days and never pushes one out early, and

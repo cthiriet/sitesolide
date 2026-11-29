@@ -205,7 +205,7 @@ empty file is listed *missing* too.
 
 | Who | A project's store |
 |---|---|
-| The owner, in the dashboard, unlocked with its password | everything: lists the names, **reads a value back** (*Reveal*, thirty seconds on screen), sets, generates, removes, uploads and removes files, restores the previous version |
+| The owner, in the unlocked dashboard | everything: lists the names, **reads a value back** (*Reveal*, thirty seconds on screen), sets, generates, removes, uploads and removes files, restores the previous version |
 | The owner over SSH, `sitesolide secrets` | lists the names, sets, generates, removes, sets and removes files, for a project not deployed yet too; never a value back |
 | A token with *Manage secrets* | lists the names; sets, generates and removes any name of its project's store, and its files, with no unlock: ticking the box was that decision; for a project it may create, before its first deployment too, which makes the name its own. Never a value back, whoever holds it |
 | A token without it | nothing: `deploy` says it may not list secrets, and the machine's log names any that is missing |
@@ -267,8 +267,8 @@ token holds. Static sites and the storeless projects, the dashboard and the
 portal, have none.
 
 **One previous version** of `env` and of each file is kept before every
-write. *Restore previous version*, for the owner and an Admin, swaps the
-variables' previous version back, after listing the names that would appear
+write. *Restore previous version*, for the owner in the unlocked dashboard,
+swaps the variables' previous version back, after listing the names that would appear
 and disappear; a file's previous version is kept for the owner to put back
 by hand. A store made fresh, for a slug removed and created again, starts
 with none.
@@ -280,8 +280,8 @@ versions, after its units are stopped.
 secrets along: every hour, `/etc/sitesolide` and the steward's state go into
 the server's restic repository with the machine's own state, then to the
 bucket if one is configured, encrypted by restic before it leaves. No page
-lists or restores that copy; its files are put back by hand
-(dashboard/src/backup/README.md, "The machine's own state"). Whoever reads
+lists or restores that copy; its files are put back by hand, see
+[dashboard/src/backup/README.md](../dashboard/src/backup/README.md#the-machines-own-state). Whoever reads
 `dashboard-backup.env`, the owner from the *Secrets* page, holds the
 passphrase and the bucket's keys, and so every file of that copy.
 
@@ -341,7 +341,8 @@ service reads anything at runtime there, so `secrets.runtime` and
 ## What your workstation keeps
 
 `~/.config/sitesolide/secrets/` holds what **your workstation itself** needs,
-and only that: the token `sitesolide login` keeps, `team-token`; the API
+and only that: the token `sitesolide login` keeps, `team-token`, `0600` in a
+folder `0700`; the API
 token a command-line tool sends to one of your services; and
 `<slug>.env`, the project's build secrets and the variables of
 `sitesolide run`.
@@ -406,6 +407,19 @@ of the hash, by which the dashboard notices at its start that the password
 changed. A compromised dashboard can therefore neither rewrite the hash
 that unlocks the secrets nor read it to crack it offline.
 
+The password is the one secret the dashboard cannot create for itself, being
+what opens it. On a machine that has none yet:
+
+```bash
+bin/dashboard-password.sh
+```
+
+It draws a password, shows it once on your terminal, and puts its hash on the
+machine straight from memory: nothing is written on the way. Store the password
+before closing the terminal. Once the dashboard runs, **its password changes
+from the dashboard**, through *Change password* in the dashboard site's own
+*Secrets*. If it is lost, `bin/dashboard-password.sh --replace`.
+
 `dashboard-backup.env`, the bucket's settings and keys, is root's `0600` too,
 handed by PID 1 to the backup run, which reads there the bucket, the
 retention, the disk reserve and nothing that moves a program or a folder:
@@ -420,19 +434,6 @@ heartbeat's address without an unlocked session and ping it to hide that the
 machine is down. Create it empty once, then fill it from the dashboard: see
 [monitor/README.md](../monitor/README.md#alerting-healthchecksio-in-five-minutes).
 
-It is the one secret the dashboard cannot create for itself, being what opens
-it. On a machine that has none yet:
-
-```bash
-bin/dashboard-password.sh
-```
-
-It draws a password, shows it once on your terminal, and puts its hash on the
-machine straight from memory: nothing is written on the way. Store the password
-before closing the terminal. Once the dashboard runs, **its password changes
-from the dashboard**, through *Change password* in the dashboard site's own
-*Secrets*. If it is lost, `bin/dashboard-password.sh --replace`.
-
 ## The token setup reads
 
 The Cloudflare token `sitesolide setup` uses is not the machine's secret but
@@ -446,12 +447,3 @@ root:caddy 0640, where Caddy reads it for the wildcard certificate: setup lays
 it there. Restrict it to the one zone, `Zone / Zone / Read` and `Zone / DNS /
 Edit`, so that the machine holds no more than it needs. See
 [setup.md](setup.md).
-
-Up to 0.2 it lived, with the token of the cloud that hosted the machine, in
-`~/.config/sitesolide/terraform/terraform.tfvars`.
-Nothing reads that folder any more, and it still holds those tokens and the
-machine's address: copy the tokens into your password manager, then keep the
-folder as a record or delete it. Never run `terraform apply` or `terraform
-destroy` against that state from a release after 0.2: with the `.tf` files
-gone, Terraform plans the destruction of everything it created, the server
-first.

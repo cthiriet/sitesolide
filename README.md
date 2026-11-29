@@ -14,9 +14,8 @@ no containers, no per-seat pricing.
 
 ## Quick start
 
-You need a domain, its DNS at Cloudflare or at any registrar where you create
-two records by hand, and a fresh Debian 13 machine, from any provider, that
-you reach over SSH.
+You need a domain whose DNS Cloudflare serves, and a fresh Debian 13 machine,
+from any provider, that you reach over SSH.
 
 ```bash
 curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh
@@ -32,8 +31,8 @@ cd your-project && sitesolide deploy
 ```
 
 One executable, no Bun and no clone. `sitesolide setup` hardens the machine,
-creates the DNS records through Cloudflare's API (or lists the two to create
-by hand elsewhere), and installs everything; it can be run again at any time.
+creates the DNS records through Cloudflare's API, and installs everything; it
+can be run again at any time.
 
 [docs/install.md](docs/install.md) explains each step and the tokens they read.
 A new release later: install it the same way, then `sitesolide upgrade`
@@ -98,7 +97,11 @@ redeploys what changed, see [docs/upgrading.md](docs/upgrading.md).
 - [Commands](docs/commands.md): everything the CLI does
 - [Access and tokens](docs/access.md): who opens a site, the owner's token, and deploying with a token
 - [Secrets](docs/secrets.md): what goes in `env`, in the server's store, in a file, or with whoever deploys, and why never in git
+- [Custom domains](docs/domains.md): serve a project on its own domain
+- [Backups and restore](docs/backups.md): hourly snapshots, restore, and the copy to a bucket
+- [Monitoring](docs/monitoring.md): the checks, the heartbeat and the alert webhook
 - [Agents](docs/agents.md): `--json` and the skill
+- [SSH](docs/ssh.md): who reaches port 22, and a tailnet
 - [Upgrading](docs/upgrading.md): from one release to the next on a running machine
 
 An agent starts with [llms.txt](llms.txt).

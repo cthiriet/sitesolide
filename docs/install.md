@@ -18,14 +18,12 @@ cd your-project && sitesolide deploy
 
 ## What you need first
 
-- **A domain, at any registrar.** Every project gets a subdomain of it, and the
-  bare domain is the domain of whichever project declares it, see
-  [the manifest's `domain`](manifest.md#domain). Where Cloudflare serves its
-  DNS, setup creates the records and Caddy obtains one wildcard certificate,
-  with a token scoped to the zone; anywhere else, you create two records by
-  hand and each project gets its own certificate. See
-  [setup.md](setup.md#dns).
-- **Cloudflare's token**, for a zone there: created at
+- **A domain, at any registrar, its DNS served by Cloudflare.** Every project
+  gets a subdomain of it, and the bare domain is the domain of whichever
+  project declares it, see [the manifest's `domain`](manifest.md#domain).
+  Setup creates the records and Caddy obtains one wildcard certificate, with
+  a token scoped to the zone. See [setup.md](setup.md#dns).
+- **Cloudflare's token**: created at
   [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)
   with **Create Custom Token**, restricted to that zone, with `Zone / Zone /
   Read` and `Zone / DNS / Edit`, see [dns/cloudflare.md](dns/cloudflare.md).
@@ -53,9 +51,10 @@ install without that check. To check the script itself before running it:
 curl -fsSLO https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh
 gh attestation verify install.sh --repo cthiriet/sitesolide && sh install.sh
 ```
- It needs neither Bun nor a
-clone of this repository: everything the CLI runs is inside it. Your
-workstation needs only what it already has, `bash`, `ssh`, `rsync` and `curl`.
+
+It needs neither Bun nor a clone of this repository: everything the CLI runs
+is inside it. Your workstation needs only what it already has, `bash`, `ssh`,
+`rsync` and `curl`.
 
 From a checkout instead, for development: `ln -sf "$PWD/bin/sitesolide.ts"
 ~/.local/bin/sitesolide`, with [Bun](https://bun.com) installed.
@@ -83,12 +82,12 @@ sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
 Setup hardens the machine (a `deploy` account with sudo, ssh by key only and
 closed to root, ufw, fail2ban, automatic security updates), creates the
 zone's DNS records, an A for `<zone>` and `*.<zone>`, and an AAAA for each when
-the machine has an IPv6, installs Caddy with its DNS module and Bun, then deploys every
-service of the platform in the order a fresh machine accepts: the shared API,
+the machine has an IPv6, installs Caddy with its DNS module and Bun, then
+deploys every service of the platform in the order a fresh machine accepts: the shared API,
 the dashboard and the root daemon behind it, the portal, the rule that isolates
 services on the loopback, the monitor, backups, the installer that deploys
-with a token, and the egress proxy. It writes `~/.config/sitesolide/config.json`, which every other
-command reads.
+with a token, and the egress proxy. It writes
+`~/.config/sitesolide/config.json`, which every other command reads.
 
 It shows two passwords, once each: the dashboard's, and the portal's, the
 owner's password at the sign-in of restricted sites. Store
@@ -186,7 +185,7 @@ ssh you@203.0.113.10 'sudo sh -s github.com/caddy-dns/cloudflare dns.providers.c
 # the SHA-256 bin/cli/pins.ts pins (bun-linux-aarch64.zip on an ARM machine,
 # bun-linux-x64-baseline.zip on an x86-64 processor without AVX2), checked
 # before it is opened. unzip, which a bare Debian image lacks
-ssh you@203.0.113.10 'sudo apt-get install -y unzip && cd "$(mktemp -d)" && curl -fsSLO https://github.com/oven-sh/bun/releases/download/bun-v1.3.11/bun-linux-x64.zip && echo "8611ba935af886f05a6f38740a15160326c15e5d5d07adef966130b4493607ed  bun-linux-x64.zip" | sha256sum -c - && unzip -q bun-linux-x64.zip && sudo install -m 0755 bun-linux-x64/bun /usr/local/bin/bun && sudo ln -sfn bun /usr/local/bin/bunx'
+ssh you@203.0.113.10 'sudo apt-get install -y unzip && cd "$(mktemp -d)" && curl -fsSLO https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-linux-x64.zip && echo "951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f  bun-linux-x64.zip" | sha256sum -c - && unzip -q bun-linux-x64.zip && sudo install -m 0755 bun-linux-x64/bun /usr/local/bin/bun && sudo ln -sfn bun /usr/local/bin/bunx'
 
 # The Cloudflare token Caddy reads for its certificates
 ssh you@203.0.113.10 'sudo install -m 0640 -o root -g caddy /dev/stdin /etc/caddy/cloudflare.env' <<< 'CLOUDFLARE_API_TOKEN=your-token'
@@ -222,7 +221,7 @@ wait, since a silent address there is an outage. The drop-in also sets
 Then the two services that need nothing else:
 
 ```bash
-bin/deploy-api.sh        # on-demand TLS and preview locks, and its account
+bin/deploy-api.sh        # the ask endpoint of on-demand TLS, and its account
 bin/deploy-gatekeeper.sh # the only thing that touches Caddy from the machine
 ```
 
@@ -247,9 +246,9 @@ is created there. The portal's comes next:
 cd portal && sitesolide deploy
 ```
 
-It stops on `portal.env`, missing on the machine, and says where to create it:
-in the dashboard, *Secrets*, the portal's `portal.env`, then *Change password*,
-which shows the portal's password once. Run the deploy again.
+Without `/etc/sitesolide/portal.env` the portal starts and lets nobody in.
+Create the file in the dashboard: the `portal` site's *Secrets*, `portal.env`,
+then *Change password*, which shows the portal's password once.
 
 Last, the rule that isolates the services from one another, and the monitor.
 The rule checks that the dashboard reaches the portal, so it comes once both
@@ -260,13 +259,13 @@ bin/deploy-loopback.sh close   # the nftables rule that isolates the services
 bin/deploy-monitor.sh          # the timer that checks every site each minute, and alerts
 ```
 
-Then the optional components, in this order: the steward runs again after
-each one that lays something it reads.
+Then the rest, in this order. The steward runs again after the backups'
+install, whose folder its unit opens only if it exists at its start.
 
 ```bash
 bin/deploy-backup.sh install && bin/deploy-steward.sh && bin/deploy-backup.sh enable
 bin/deploy-installer.sh        # deploys with a token
-bin/deploy-egress.sh && bin/deploy-steward.sh
+bin/deploy-egress.sh           # the egress proxy
 ```
 
 ## Troubleshooting
@@ -295,5 +294,5 @@ serves it: either `public/` is empty or the service is not running.
 `sitesolide status` says which.
 
 **A preview asks for a code you do not have.** The site's *Access* section in
-the dashboard shows it, to the owner and the site's Admins; `sitesolide lock`
-in the project's folder prints the code in force without changing it.
+the dashboard shows it to the owner; `sitesolide lock` in the project's
+folder prints the code in force without changing it.

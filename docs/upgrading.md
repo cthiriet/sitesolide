@@ -2,7 +2,7 @@
 
 ## The operator's path: `sitesolide upgrade`
 
-From 0.3 on, bringing a machine to a new release is two commands, run from the
+Bringing a machine to a new release is two commands, run from the
 workstation by the person who owns the machine. Read the notes of every
 release in between first: a release that asks for more than this says so
 below, under its own heading.
@@ -62,6 +62,11 @@ component (active, enabled, its files present), plus:
 | portal | as the dashboard | `sitesolide deploy` in `portal/` |
 | monitor | `monitor.js`, its unit or its timer differs | `bin/deploy-monitor.sh` |
 | resolver | systemd-resolved is installed and `no-llmnr.conf` differs, or it still listens on port 5355 | the drop-in written, `systemctl try-restart systemd-resolved` |
+| ssh | sshd's settings differ from the drop-in's | the drop-in, `sshd -t`, a reload under a two-minute safety net, then a new login that finds it in effect, see [ssh.md](ssh.md#the-sshd-settings) |
+| tailscale | a tag is given or recorded and the machine has not joined with it | the machine joined to its tailnet, Tailscale SSH off; nothing without a tag |
+| ssh-firewall | ufw's rules for the ssh port differ from the access the configuration records | that access laid in ufw, once this connection proves it arrives by it |
+| web-firewall | the configuration records tailnet-only and 80 or 443 is open elsewhere than on tailscale0 | 80 and 443 on tailscale0 alone; nothing otherwise |
+| dashboard-reach | the dashboard's reach differs from `--dashboard-tailnet` or `--dashboard-public`, or the file that closes it is not this release's | the dashboard closed to all but the tailnet, or opened again, see [ssh.md](ssh.md#the-dashboard-on-the-tailnet-alone) |
 
 A component built by its script, the steward, the collector or the monitor for instance, is
 measured by the script itself: `--fingerprint` builds it exactly as it would to
@@ -71,12 +76,11 @@ installing. The same sources built by the same Bun give the same bytes; a
 binary and a checkout built with another Bun may differ, and then upgrade
 redeploys what they build, once.
 
-The order is the one this page has always given: the backup install before the
-steward, whose unit opens the backups' folder only if it exists when the
-steward starts; the root components that only listen before the dashboard,
-which they accept old and new; the collector, the gatekeeper and the installer
-after the dashboard; the Caddyfile, the shared service, the portal and the
-monitor last.
+The order is the table's: the backup install before the steward, whose unit
+opens the backups' folder only if it exists when the steward starts; the root
+components that only listen, and the shared service, before the dashboard; the
+collector, the gatekeeper and the installer after it; then the Caddyfile, the
+portal and the monitor; the machine's own settings last.
 
 ### What it never does
 
@@ -123,8 +127,7 @@ skipped, and it resumes at the one that failed.
 ### Upgrading Caddy
 
 Caddy comes from its own apt repository, which unattended upgrades do not
-follow, and a machine whose zone has a DNS provider runs a binary rebuilt
-with that provider's module. The package is held (`apt-mark hold caddy`,
+follow, and the machine runs a binary rebuilt with Cloudflare's DNS module. The package is held (`apt-mark hold caddy`,
 laid by setup): its own binary lacks the module, and an apt upgrade that put
 it back would leave Caddy refusing the zone's policy at its next restart,
 every site with it. `apt list --upgradable` goes on listing caddy; that is
@@ -157,7 +160,7 @@ for security fixes, and upgrade this way.
    ```
 
 4. **The swap, the old binary kept, and a restart**: a reload never loads a
-   new binary. Never `caddy stop` nor `caddy start`, see AGENTS.md. Every site
+   new binary. Never `caddy stop` nor `caddy start`, see [AGENTS.md](../AGENTS.md). Every site
    blinks for the second the restart takes; no deployment should run then.
 
    ```bash
@@ -201,6 +204,21 @@ They begin at 0.14.0: a machine on an earlier release is brought to 0.16
 first, with that release's binary and [its
 notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
 which go back to 0.1; this release converts nothing an earlier one left.
+
+## A storage folder kept between deployments
+
+**What the release brings.** A manifest may name `storage`, a
+folder of `publicDir` whose files stay on the machine from one deployment to
+the next. A deployment sends only the files that are new or changed, and the
+installer checks each one's SHA-256. See
+[the manifest](manifest.md#storage).
+
+**What to do.** `sitesolide upgrade`, then the new binary on the workstation.
+A machine that was not upgraded refuses a manifest that names `storage`. A
+project that does not name the key deploys as before.
+
+**Going back.** Remove the key and deploy: the files travel in the archive
+again.
 
 ## The dashboard's service no longer holds the password hash
 
@@ -282,9 +300,8 @@ before.
 
 **What changes**: `setup --dns` takes `cloudflare`, the default, and nothing
 else. `manual`, records made by hand and one certificate per name of the zone
-on demand, goes: both installations in service have their DNS at Cloudflare,
-and the mode put a second way of certifying the zone on the path of every
-deployment. With it go the `on_demand` policy `setup` wrote into
+on demand, goes: the mode put a second way of certifying the zone on the
+path of every deployment. With it go the `on_demand` policy `setup` wrote into
 `/etc/caddy/tls-zone.caddy`, the list of the zone's sites,
 `/etc/caddy/zone-names`, with everything that wrote it, the cap of twenty new
 names a day, and the wait for a site's first certificate after a deployment.
@@ -1420,53 +1437,6 @@ sitesolide remove --confirm analytics
 
 **Going back.** `sitesolide upgrade` with the previous binary brings the
 section back; `analytics` itself is deployed again from that release's kit.
-
-## Fewer badges on a site's Services
-
-**What the release brings.** A line only declared no longer carries the
-name of the variable that declares it on the canvas: its dashes already say
-it is declared, and its sheet still names the variable. A badge that finds
-no free place along its line, when a card is hovered, is left out rather
-than laid over a card or another badge.
-
-**What `sitesolide upgrade` brings**: the dashboard alone. Caddy is not
-reloaded.
-
-**Going back.** `sitesolide upgrade` with the previous binary.
-
-## Who talks to whom, on a site's Services
-
-**What the release brings.** A site that runs services has a Services
-section beside its Overview: a canvas of its services, Railway's way,
-visitors coming in through Caddy on the left, the services inside the
-project's walls, what leaves the machine on the right, the egress proxy with
-its hosts and the connectors. A line between two of them is a connection the
-machine saw, open at the last reading or earlier in the week, or a port a
-sibling names in its `env` or its `start`, declared and not seen yet. A
-service's card says its kind, its port, its state when it is not fine and
-what it holds; pressed, its sheet lists its connections, each way, and how
-sure each is. Cards drag where you want them, and stay there in your
-browser. A service's memory reads the same everywhere now, the Sites list's
-ring against its limit and the figure, on the Overview and in its Services
-table as on the canvas.
-
-**What `sitesolide upgrade` brings**: the dashboard, and with it the
-collector's script, which now also asks `ss` for the connections open on
-the loopback once a minute, and the unit of each process that opened one.
-Its unit does not change. Caddy is not reloaded.
-
-**What changes for you.**
-
-- **Every role that opens a site's Overview opens its Services**, a Viewer
-  included: what it shows is the Overview's services, drawn.
-- **The first map shows only what `sitesolide.json` declares**, and says so,
-  until the collector's first pass after the upgrade, a minute later; a
-  connection made between two passes shows once a pass falls on it, and is
-  remembered for a week.
-
-**Going back.** `sitesolide upgrade` with the previous binary. The links the
-collector remembered stay in the dashboard's reading, which the previous
-release ignores.
 
 ## The bare domain, a project's domain
 

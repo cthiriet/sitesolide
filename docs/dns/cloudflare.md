@@ -36,8 +36,9 @@ it.
    password manager, not in a file.
 
 It is read from `CLOUDFLARE_API_TOKEN`, from standard input with
-`--cloudflare-token-stdin`, or typed at a prompt that does not echo. A token Cloudflare cannot verify as a user token, an
-account-owned one, is used all the same when it reads the zone.
+`--cloudflare-token-stdin`, or typed at a prompt that does not echo. A token
+Cloudflare cannot verify as a user token, an account-owned one, is used all
+the same when it reads the zone.
 
 ## What setup makes
 
@@ -53,6 +54,10 @@ CNAME at one of these names, an AAAA when the machine has no IPv6, or a record
 proxied through Cloudflare, whose proxy would answer in the machine's place, is
 refused, named, and nothing is written; only `--dns-replace`, your decision,
 replaces it. Mail and text records are never touched.
+
+Under `--tailnet-only` the records hold the machine's tailnet addresses.
+Under `--skip-dns` setup writes no record: it lists them for you to create
+and waits for them. The token is still needed, for the certificate.
 
 ## What stays on the machine
 

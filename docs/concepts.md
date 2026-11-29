@@ -81,8 +81,8 @@ Every app has `/etc/sitesolide` made inaccessible, the dashboard and the
 portal aside, which hides even the names of the files there: its service
 receives its secrets from systemd at start, the variables in its environment
 and the files as a private copy under `$CREDENTIALS_DIRECTORY`, and never
-opens the vault itself. It does not
-see the processes of other accounts either (`ProtectProc=invisible`). The
+opens the vault itself. It does not see the processes of other accounts
+either (`ProtectProc=invisible`). The
 services of one project share its account, and so its variables and files:
 they trust each other, and no secret is scoped to one of them.
 
@@ -248,7 +248,7 @@ for one, and the monitor reports it, and what listens there unaccounted for,
 as critical, the heartbeat failing with it. See
 [upgrading.md](upgrading.md#a-second-block-of-service-ports).
 
-One exception, deliberate: the dashboard may reach the portal, where it has
+One exception, deliberate: the dashboard may reach the portal, where it
 reads the portal's audit. Those routes have no other guard
 than this rule, and a test refuses any fragment that would expose them. Root
 reaches them too, with one question about access and nothing else: the steward
@@ -377,9 +377,11 @@ before the units, or that is not a folder root owns.
 
 Two guard rails do not bend. Any `PASSWORD_HASH`, in any file, changes only
 through *Change password*: the hash is never read back and never restored. And
-`dashboard.env` is owned by root and read by the steward alone, so the
-dashboard's own service can neither rewrite nor read the hash that unlocks the
-secrets. The dashboard and the portal have no store: their hashes stay in their
+`dashboard.env` is owned by root and read by the steward alone: the
+dashboard's unit names no such file, so its service can neither rewrite nor
+read the hash that unlocks the secrets. The steward verifies every sign-in,
+and tells the dashboard only whether a password is set and a fingerprint of
+its hash (`GET /signin/state`). The dashboard and the portal have no store: their hashes stay in their
 own files, `/etc/sitesolide/dashboard.env` and `/etc/sitesolide/portal.env`,
 the second read by the portal's unit, without their manifests declaring them.
 
@@ -556,28 +558,37 @@ changes* narrows it to the changes of access.
 
 ## What the deploy actually does
 
-In order, and the order is the point:
+Every deployment goes through the dashboard's API with a token, the owner's
+included. In order, and the order is the point:
 
-1. Read the manifest, refuse it if anything is wrong. Nothing has been sent yet.
-2. Read the machine: does the dashboard say this project is restricted?
-   Is the block in service one the generator would write, from this manifest
-   or from the one the machine carries, or one edited by hand there, which
-   stops everything without `--force`? Does systemd already run a
-   service of that name that deploy did not write? Does another project already
-   declare one of its ports? For a port of the second block, has the machine
-   opened it? For a project with several services, does the
-   loopback rule have room for its own ports? For a project with `egress`,
-   does the egress proxy run? For a project with scheduled
-   services, does systemd read each schedule as a time?
-3. Build locally.
-4. Create the system account and the directories.
+1. On the workstation, read the manifest and refuse it if anything is wrong.
+   Nothing has been sent yet.
+2. Ask the machine for its plan. It judges the manifest and the token's
+   scope, chooses the missing ports, and reads what it carries: is the
+   project restricted? Is the block in service one the generator would
+   write, from this manifest or from the one the machine carries, or one
+   edited by hand there, which stops everything without `--force`? Does
+   systemd already run a service of that name that no deployment wrote? Does
+   another project already declare one of its ports? For a port of the
+   second block, has the machine opened it? For a project with several
+   services, does the loopback rule have room for its own ports? For a
+   project with `egress`, does the egress proxy run? For a project with
+   scheduled services, does systemd read each schedule as a time? Nothing
+   is written.
+3. Build locally, and send the result as one archive. The installer, a root
+   one-shot on the machine, does the rest, and judges everything of step 2
+   again.
+4. Create the system account, the directories and the project's store, then
+   extract the archive as the project's account into a staging directory,
+   and run `install` there, in its service's walls. A failing install
+   changes nothing served.
 5. Install the systemd units that are missing, timers included, remove those
    of services and schedules the manifest no longer declares, timers first.
-6. Upload the code, then the public files.
-7. Take the Caddy lock, read the general access and every port again under it, then put
-   down the manifest, and rebuild the loopback's project set when the
+6. Take the Caddy lock and read the general access again under it.
+7. Put the staged code and public files in place of the served ones, a
+   rename each.
+8. Put down the manifest, and rebuild the loopback's project set when the
    manifests say something other than what it carries.
-8. Run `install` as the project's account, in its service's walls.
 9. Restart the project's units, its timers among them but never a scheduled
    service, which its timer starts; check each one is active, and write the
    block.
@@ -594,36 +605,34 @@ indefinitely if the command was interrupted.
 ### What a deploy costs
 
 **An app is replaced in place, with a gap.** There is no second copy started
-beside the first and no switch of traffic: step 6 sends the new code over the
-folder the running process was started from, step 8 runs `install` in that
-same folder, and step 9 restarts the service. From the restart until the new
+beside the first and no switch of traffic: step 7 puts the new code where
+the old was, and step 9 restarts the service. From the restart until the new
 process listens on its port, Caddy finds nobody there and answers a 502: a
 visitor who arrives in that gap gets an error page, for as long as the app
-takes to start. Between steps 6 and 9, the old process still serves, with the
-new files under it: one that loads code lazily may load a file of the new
-version. If no visitor may see that, deploy at a quiet hour.
+takes to start. Between steps 7 and 9, the old process still serves, on the
+code it was started on, beside the new public files. If no visitor may see
+that, deploy at a quiet hour.
 
-**There is no automatic rollback of the code.** The rsync deletes what the new
-version no longer has, and nothing keeps the previous one on the machine. A
+**There is no automatic rollback of the code.** The new tree replaces the
+previous one, and nothing keeps the previous one on the machine. A
 service that does not start fails the deployment at step 9, and one that falls
 within ten seconds fails it at step 10, each saying so; the new code stays in
 place either way, and the site answers 502 until a deployment that works. The
 way back is the previous commit, deployed from your checkout. The one thing a
 deployment puts back by itself is Caddy's configuration: a block Caddy
-refuses, or a reload that fails its check, brings back the previous one. A deployment never touches the data folder, but what
-the new version writes there as it starts, a schema migrated, stays after a
-redeploy of the old one.
+refuses, or a reload that fails its check, brings back the previous one. A
+deployment never touches the data folder, but what the new version writes
+there as it starts, a schema migrated, stays after a redeploy of the old one.
 
-A static site has neither cost: its files are sent in place and nothing
-restarts. A visitor during the transfer may get a page of the old version and
-a file of the new.
+A static site has neither cost: its files are swapped in at once and nothing
+restarts.
 
-`--dry-run` prints the generated unit and block, and every command it would run,
-without touching anything, nor running the build, which is the folder's own
-code; `--dry-run --build` runs it too.
+`--dry-run` stops after step 2 and prints the machine's plan: the generated
+units and block, and the ports it would choose. It does not run the build,
+which is the folder's own code; `--dry-run --build` runs it too.
 
-Someone with a token deploys over HTTPS instead of SSH, and the same order
-runs on the machine, in the installer, with the same decisions: see
+The platform's own components, the dashboard and the portal, are the one
+exception: `setup` and `upgrade` deploy them over the owner's SSH. See
 [dashboard/README.md](../dashboard/README.md), "The control API", and
 [access.md](access.md).
 
@@ -637,4 +646,4 @@ runs on the machine, in the installer, with the same decisions: see
 - [dashboard/src/backup/README.md](../dashboard/src/backup/README.md), the data snapshots and their restore
 - [portal/README.md](../portal/README.md), the owner's password and passkey, password access, the projection it decides from and the identity headers
 - [monitor/README.md](../monitor/README.md), what is checked every minute, and who hears of it
-- [egress/README.md](../egress/README.md), the hosts a project may reach, and the credentials it is lent
+- [egress/README.md](../egress/README.md), the hosts a project may reach

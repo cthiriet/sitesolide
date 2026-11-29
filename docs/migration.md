@@ -3,6 +3,10 @@
 **Only for a machine that ran sitesolide before September 2026.** A fresh
 install has nothing to do here; the names below are simply what it gets.
 
+The commands are those of the releases of that time. Three things they name
+have left the repository since: `bin/terraform.sh`, the `analytics` project
+and `portal/scripts/fingerprint.ts`.
+
 Opening the source meant giving everything an English name, and some of those
 names are carried by the machine itself: systemd units, `/run` and `/etc`
 paths, system accounts. A deploy alone does not rename them, systemd does not
@@ -90,8 +94,7 @@ The api comes first because `deploy-caddy.sh` takes the `ZONE=` line out of
 two, its ask endpoint would answer for an empty zone and let a name of the zone
 through that the wildcard already covers. The dashboard and the portal carry
 their own variable in their own unit, and wait for nothing. Until they are
-deployed, the dashboard serves the landing out of a directory named by an empty
-zone, and a locked preview shows no address to ask a code from.
+deployed, a locked preview shows no address to ask a code from.
 
 Two flags of the password scripts were renamed with the rest, and both run on
 the workstation alone, so there is nothing to deploy for them:
@@ -191,8 +194,8 @@ name:
 
 Only two of them are set by a unit in service, and they behave differently:
 
-- `GATEKEEPER_ACTION`, set by `Environment=` in each of the two gatekeeper
-  templates. It has no default, on purpose: the gatekeeper refuses to start
+- `GATEKEEPER_ACTION`, set by `Environment=` in each gatekeeper
+  template. It has no default, on purpose: the gatekeeper refuses to start
   without it. An old template in front of the new `gatekeeper.js` therefore
   makes every portal change fail before it touches anything, with no result
   file, and the steward answers a failure. Both come from

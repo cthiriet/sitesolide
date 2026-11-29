@@ -170,7 +170,7 @@ The refusals of their own, each carrying its `hint`:
 
 ## Zero configuration
 
-A folder without a `sitesolide.json` is no longer a dead end:
+A folder without a `sitesolide.json` is not a dead end:
 
 ```console
 $ cd shop && sitesolide detect

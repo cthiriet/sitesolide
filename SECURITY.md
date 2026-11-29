@@ -124,8 +124,8 @@ proving them:
   [docs/setup.md](docs/setup.md#a-tailnet-only-installation---tailnet-only).
 - **A preview code is 50 bits, and nothing limits the attempts.** Ten
   characters, out of reach of a script that guesses without being counted;
-  a site locked before that release keeps its six-character code, about 30
-  bits, until its owner draws a *New code*. It keeps a passing visitor out,
+  a site locked with an earlier six-character code, about 30 bits, keeps it
+  until its owner draws a *New code*. It keeps a passing visitor out,
   not an adversary, see
   [api/src/locks.ts](api/src/locks.ts); use Restricted for anything that
   deserves authentication.
@@ -151,8 +151,9 @@ proving them:
   guess is checked with is inside what it hides. What a dashboard taken
   over does see is every password typed while it is, at sign-in, unlock
   and *Change password*, as it carries them to the steward; a passkey
-  leaves it nothing to carry. Up to 0.20 the hash was in that process's
-  environment: after a compromise of that time, change the password.
+  leaves it nothing to carry. Releases up to 0.20 kept the hash in that
+  process's environment: after a compromise of one of them, change the
+  password.
 - **A compromised dashboard turns any passkey prompt the owner answers into
   an unlock.** What an authenticator signs names the challenge, the origin
   and the relying party, not what the challenge was issued for: the steward

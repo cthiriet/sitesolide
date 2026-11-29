@@ -6,8 +6,7 @@ the project on the machine, where the domain table and the lock generator read
 it back.
 
 An unknown key is refused, never ignored. A typo on `portal` or `lock` would
-deploy an open site its author believes is closed. A key a release removed
-is refused too, with what to write instead.
+deploy an open site its author believes is closed.
 
 ## The smallest ones
 
@@ -60,10 +59,9 @@ the machine, which moves all of that: see
 [docs/commands.md](commands.md#renaming-a-project).
 
 Lowercase letters, digits and hyphens, not starting or ending with a hyphen, 63
-characters at most. `landing` is refused: it is reserved for the landing an
-installation from before 0.14 served from a folder named after the zone.
-`machine` too: the backups keep the machine's own state, its secrets among
-them, under that name.
+characters at most. `landing` is refused, a name the machine keeps for
+itself. `machine` too: the backups keep the machine's own state, its secrets
+among them, under that name.
 
 So are the names of the services the machine runs, `caddy`, `ssh`, `cron`,
 `nftables` and the others `isSystemName` lists in `bin/cli/manifest.ts`, every
@@ -80,8 +78,8 @@ that name that deploy did not write and that does not serve
 
 ### `formerSlugs`
 
-Not written by hand. The names the project had before it was renamed, the
-most recent last: the machine writes it when the project is renamed, from the
+Not written by hand. The names the project had before it was renamed, 20 at
+most, the most recent last: the machine writes it when the project is renamed, from the
 dashboard or with `sitesolide rename`, and `deploy` makes the repository
 follow, as for `lock`. A deployment from a checkout that still carries one of
 these names as its `slug` goes to the renamed project and rewrites its
@@ -137,8 +135,9 @@ zone's DNS token. Where a link lands is judged as the kernel resolves it,
 segment by segment, every link met on the way followed from where it stands,
 never by reading `..` off its text: `a/b/c/d/up/../../../../etc` stays inside
 as text, and climbs out through `up -> ../../../..`. A loop lands nowhere,
-and is refused as well. A link that stays inside the folder travels as it
-is. A token's deployment carries no link at all.
+and is refused as well. A link that stays inside the folder is refused too:
+the archive carries no link and no special file, in `publicDir` or in the
+code.
 
 ### `fingerprint`
 
@@ -180,7 +179,7 @@ SSH, refuse it.
 The name of one folder of `publicDir` whose files stay on the machine from
 one deployment to the next: documents, PDFs, an offline copy of a site,
 whatever is large and seldom changes. Absent, the whole of `publicDir`
-travels at every deployment, in an archive of 100 MiB at most.
+travels at every deployment, in an archive of 100 MiB at most, compressed.
 
 ```json
 { "slug": "library", "publicDir": "public", "storage": "files" }
@@ -190,27 +189,33 @@ travels at every deployment, in an archive of 100 MiB at most.
 rest, with the same access as the project: nothing is added to the machine,
 no second address and no other folder. What changes is the deployment.
 `sitesolide deploy` hashes the folder, asks the machine which files it
-already holds, and sends only the new and the changed ones; the machine
-checks the SHA-256 of each file it receives and keeps the others where they
-are, without copying them. A file removed from the folder is removed from the
+already holds, and sends only the new and the changed ones; the machine's
+installer checks the SHA-256 of each file it receives, and refuses the
+deployment when one differs, and keeps the others where they are, without
+copying them. A file removed from the folder is removed from the
 site at the next deployment, as anywhere else in `publicDir`.
 
 A folder bigger than one archive goes up in several deployments, one after
 the other, which `deploy` runs by itself and says: the site is replaced at
-each, and the folder is whole after the last. A run cut in the middle is
-taken up where it stopped by the next `deploy`. The bounds: 2 GiB and 20,000
-files in the folder, and each file must fit one archive, 100 MiB compressed
-beside the rest of the project.
+each, and the folder is whole after the last. Until then, a new or changed
+file whose deployment has not run yet is absent from the site. A run cut in
+the middle is taken up where it stopped by the next `deploy`. The bounds:
+2 GiB and 20,000 files in the folder, 5,000 files in one archive, and each
+file's size, uncompressed, must fit in what one archive has left: 96 MiB,
+less the rest of the project, compressed.
 
 `sitesolide deploy --dry-run` says how many files would leave and in how
 many deployments.
 
-The name is a plain folder name, directly inside `publicDir`. It needs
-`publicDir`, does not go with `fingerprint`, whose renaming the folder's
-files must not undergo, and travels with the `sitesolide` CLI alone:
-`deploy.sh` refuses a manifest that declares it. The machine keeps the list
-of what the folder holds in `.sitesolide-storage.json`, inside it, which
-answers 403: do not create a file of that name.
+The name is a plain folder name, directly inside `publicDir`: letters,
+digits, `.`, `_` and `-`, a letter or a digit first, 64 characters at most.
+It needs `publicDir`, does not go with `fingerprint`, whose renaming the
+folder's files must not undergo, and travels with the `sitesolide` CLI
+alone: `deploy.sh` refuses a manifest that declares it. A link or a special
+file in the folder is refused; `.git` and every `.env*` file stay behind, as
+everywhere. The machine keeps the list of what the folder holds in
+`.sitesolide-storage.json`, inside it, which answers 403: a file of that
+name in the folder is refused.
 
 ### `build`
 
@@ -220,8 +225,7 @@ A command run on your workstation before anything is sent. Typically
 It runs locally on purpose: the machine has no toolchain, no `node_modules` and
 no compiler, and does not need any.
 
-It runs with a clean environment, over SSH as with a token, never with your
-whole one: from your environment, only what locates things and the
+It runs with a clean environment, never with your whole one: from your environment, only what locates things and the
 toolchains (`PATH`, `HOME`, `USER`, `SHELL`, `TERM`, `LANG`, `TZ`, `TMPDIR`,
 `CI`, `BUN_INSTALL`, `NVM_DIR`, `GOPATH`, `CARGO_HOME`, `JAVA_HOME` and their
 kin, every `LC_*` and `XDG_*`); then the project's
@@ -250,8 +254,7 @@ It runs in `app/` as the project's own account, `site-<slug>`, in a transient
 unit with the walls of its service: none of the machine's ports to listen on,
 its system calls and no other, the processes of other accounts hidden,
 nothing of `/srv` but `app/`, nothing of `/etc/sitesolide`, a throwaway
-`HOME`, 1G of memory and fifteen minutes at most. That holds for a deployment
-over SSH as for one through a token.
+`HOME`, 1G of memory and fifteen minutes at most.
 
 What it reaches follows the token that deploys it:
 
@@ -295,8 +298,7 @@ program as it is. A file of [`secrets.files`](#secrets) is named
 preview or of the portal. A 404 at `/` most often means nothing is served at
 all, so it fails the deployment, even for an app whose other paths work: one
 that answers only `/api/*`, say. For an app, the Caddy step then puts the
-previous configuration back, over SSH as through a token, and its block
-stays out; a static site's files stay in place, and the failure is reported.
+previous configuration back, and its block stays out; a static site's files stay in place, and the failure is reported.
 Serve something at `/` that answers 200. An app without `routes` receives `/`
 itself, even beside a `publicDir` holding an `index.html`, and must answer it;
 with `routes`, or for a static site, `/` comes from `publicDir`, which then
@@ -405,8 +407,8 @@ none.
 **Only the owner changes them.** Opening a port to the outside is the decision
 of the machine's owner. A deployment whose `publicPorts` differ from the
 manifest already on the machine, on any service, is refused unless it comes
-from the owner: `sitesolide deploy` over SSH, or a token that covers every
-project. An unchanged list deploys with any token.
+from the owner: the owner's token, which covers every project. An unchanged
+list deploys with any token.
 
 **sitesolide does not open the firewall.** `publicPorts` only lets the service
 bind the port. The owner opens it by hand, `ufw allow 2222/tcp`, or `ufw limit`
@@ -462,8 +464,9 @@ What an entry declares makes it one of three kinds:
 
 - **Units.** The first service that runs for good, a server or a worker, keeps
   the project's unit, `<slug>.service`; the others are
-  `<slug>.<name>.service`, so a name starts with a letter and is never a
-  systemd unit type such as `socket` or `timer`. They start with the main one
+  `<slug>.<name>.service`, so a name is lowercase letters, digits and
+  hyphens, a letter first, 32 characters at most, and never a systemd unit
+  type such as `socket` or `timer`. They start with the main one
   and follow it when it stops or restarts, so restarting the project from the
   dashboard restarts all of them; a scheduled service follows it its own way,
   see [Scheduled services](#scheduled-services).
@@ -659,6 +662,9 @@ read. Never a secret: this file is committed. A secret's name goes under
 Three markers are replaced at deploy time: `{slug}`, `{zone}` and `{contact}`.
 They are what let a committed manifest avoid naming your machine.
 
+A name is uppercase letters, digits and `_`, a letter first. `PORT`,
+`DATA_DIR` and `PUBLIC_DIR` are set by the deployment and refused.
+
 - **The build receives the project's `env`**, never a service's own, and
   never a name starting with `SITESOLIDE_`, which reaches the services alone.
   A static site may declare `env` once it has a `build`; without `start` nor
@@ -671,8 +677,9 @@ They are what let a committed manifest avoid naming your machine.
   `STRIPE_KEY` does not. The platform imposes no prefix of its own.
 - **A value that starts like a provider's secret key is refused**, whatever
   its name: `sk_`, `sk-proj-`, `sk-ant-`, `rk_`, `whsec_`, `ghp_`,
-  `github_pat_`, `glpat-`, `xox`, `AKIA`, `ASIA`, `npm_`, `SG.`, `hf_` and the
-  like. `pk_live` and `pk_test`, publishable by design, pass. This guards
+  `github_pat_`, `glpat-`, `xox`, `AKIA`, `ASIA`, `sst_`, `npm_`, `SG.`,
+  `hf_` and the others `SECRET_VALUE_PREFIXES` lists in
+  `bin/cli/variables.ts`. `pk_live` and `pk_test`, publishable by design, pass. This guards
   against a slip; the boundary is that the server never returns a value.
 - **`{credentials}` is refused**: it is not a placeholder, nothing replaces
   it. A service reads its files at `$CREDENTIALS_DIRECTORY/files_<name>`, see
@@ -705,7 +712,8 @@ which would serve its secrets to every visitor. What real headers use stays
 allowed: the single quotes, semicolons, colons, slashes and spaces of a
 `Content-Security-Policy`, the parentheses of a `Permissions-Policy`, the angle
 brackets of a `Link`. A name is letters, digits and dashes, starting with a
-letter.
+letter, 128 characters at most. `X-Robots-Tag` is refused beside `domain`:
+it would apply to the project's own domain too, which must stay indexed.
 
 ```json
 "headers": { "Content-Security-Policy": "default-src 'self'; img-src 'self' data:" }
@@ -745,13 +753,14 @@ The deploy refuses to run if it finds one on disk that you have not excluded.
 
 ### `memory`
 
-The memory ceiling, as systemd's `MemoryMax` takes it: `256M`, `1G`. Defaults to
-256M. A bare number would be read as bytes, so it is refused.
+The memory ceiling, as systemd's `MemoryMax` takes it: a number followed by
+`K`, `M` or `G`, `256M`, `1G`. Defaults to 256M. A bare number would be read
+as bytes, so it is refused.
 
 ### `cpu`
 
 The processor ceiling, as systemd's `CPUQuota` takes it: a share of one core,
-`50%` for half of one, `200%` for two whole cores.
+`50%` for half of one, `200%` for two whole cores, `6400%` at most.
 
 ```json
 "cpu": "50%"
@@ -821,7 +830,7 @@ and refuses the rest with a sentence naming the host. Bun's `fetch`, curl, Go
 and Python read those variables by themselves; Node's built-in `fetch` does
 not, see [egress/README.md](../egress/README.md#which-clients-go-through-it).
 
-- **Host names, never addresses.** Lowercase or not, with or without the final
+- **Host names, never addresses**, 64 at most. Lowercase or not, with or without the final
   dot, international names in either form: they are compared in their ASCII
   form.
 - **`*.example.com`** matches every subdomain, never `example.com` itself,
@@ -980,7 +989,8 @@ and a rename. See [docs/commands.md](commands.md#turning-a-project-off-and-delet
 ```
 
 `portal` makes the project's general access Restricted: Caddy asks the portal
-before every request. `portalExempt` lists the paths that stay open to anyone,
+before every request. It is `true` or absent, and only an app takes it: a
+static site is refused. `portalExempt` lists the paths that stay open to anyone,
 guarded by the app alone: signed webhooks, mostly, which carry their own proof
 and have no cookie. A path is exact, `/callbacks/state`, or everything under a
 folder, `/webhook/*`: a star is accepted nowhere but in a final `/*` after a
@@ -996,18 +1006,13 @@ that went through the portal:
 
 | Header | Value |
 |---|---|
-| `X-Sitesolide-Role` | `admin` for the owner, `visitor` for a guest with password access. It once read `member` or `guest`, then also `viewer` or `developer`: an app that compared it with those must be updated |
-
-`X-Sitesolide-User` and `X-Sitesolide-User-Name`, which carried a company
-account's email and name, are no longer set.
+| `X-Sitesolide-Role` | `admin` for the owner, `visitor` for a guest with password access |
 
 The block takes any `X-Sitesolide-*` header the visitor sends off every request
 first, exempted paths included, and their underscore spellings, so a protected
 service can trust the role. A public service gets none: its
 block, and its customer domain's, take them off too, so it is never handed a
-stranger's `X-Sitesolide-Role: admin`. A site deployed before these headers
-existed, protected or not, keeps working, takes nothing off, and gains them at
-its next `sitesolide deploy`. Reading it in a Bun service:
+stranger's `X-Sitesolide-Role: admin`. Reading it in a Bun service:
 [portal/README.md](../portal/README.md#who-came-in-the-identity-headers).
 
 **For a deployed project the machine is the source of truth.** General access

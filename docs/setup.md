@@ -35,7 +35,7 @@ missing. The output is a checklist: `[done]` already there, `[ok]` done now,
 | Step | Done when | What it changes on the machine |
 |---|---|---|
 | preflight | always read | nothing: system, architecture, free disk, sudo, addresses, tailnet addresses, ssh port |
-| configuration | `config.json` names this server and zone | your workstation: `~/.config/sitesolide/config.json`, and `setup.json` beside it |
+| configuration | `config.json` names this server and zone | your workstation: `~/.config/sitesolide/config.json`, 0600 in a folder 0700, and `setup.json` beside it |
 | dns | `x<random>.<zone>` and `<zone>` resolve to the machine | Cloudflare, through its API: `<zone>` and `*.<zone>`, an A each, an AAAA each when the machine has an IPv6, its tailnet addresses under `--tailnet-only`; skipped under `--skip-dns`, which lists them for you to create |
 | packages | sudo ufw fail2ban unattended-upgrades rsync git curl unzip installed, `nft` present | apt; fail2ban installed without being started |
 | account | the deploy account exists, `sudo -n` works for it, it holds the operator's keys | `useradd`, `/etc/sudoers.d/90-sitesolide-<user>`, its `authorized_keys` |
@@ -50,13 +50,13 @@ missing. The output is a checklist: `[done]` already there, `[ok]` done now,
 | bun | `/usr/local/bin/bun` exists and says the pinned version | Bun's release zip at the version `bin/cli/pins.ts` pins, checked against its pinned SHA-256 before it is opened ([upgrading Bun](upgrading.md#upgrading-bun)) |
 | dns-credentials | `/etc/caddy/cloudflare.env` root:caddy 0640, holding the token given, and a running Caddy started after it was written | that file, once the token is proven against the zone, any other DNS credential it held kept; a restart of Caddy when the token changes on a running machine, since Caddy reads it at its start, unless the next step restarts it |
 | tls-zone | `/etc/caddy/tls-zone.caddy` root:root 0644, the zone's `tls` block: Cloudflare's DNS challenge | that file; a restart of Caddy when it changes on a running machine |
-| dns-leftovers | `/etc/caddy/cloudflare.env` holds no credential the policy in place does not read | the others taken out, a removed provider's, once the new policy is in service: a switch keeps them until then |
+| dns-leftovers | `/etc/caddy/cloudflare.env` holds no credential the policy in place does not read | the others taken out, once the new policy is in service |
 | resolution | this workstation resolves the zone and its wildcard to the machine | nothing: it waits, ten minutes at most, thirty when the records are made by hand |
 | caddy-zone | `/etc/caddy/sitesolide.env` and `domaines.map` exist | `bin/deploy-caddy.sh`, which stops there on a first install |
 | caddy-unit | the drop-in present, `Restart=always`, the zone variables loaded, Caddy active | the drop-in, `daemon-reload`, `systemctl restart caddy` |
 | caddy-config | the Caddyfile is sitesolide's, Caddy active | `bin/deploy-caddy.sh` |
 | api | `sitesolide-api` active and enabled | `bin/deploy-api.sh` |
-| gatekeeper | its code and both unit templates present | `bin/deploy-gatekeeper.sh` |
+| gatekeeper | its code, its four unit templates and `/etc/caddy/locks-codes.json` present | `bin/deploy-gatekeeper.sh` |
 | dashboard-password | `/etc/sitesolide/dashboard.env` exists | `bin/dashboard-password.sh`, which shows the password once |
 | dashboard | `dashboard` active | `sitesolide deploy` in `dashboard/` |
 | steward | `sitesolide-steward` active, its code present | `bin/deploy-steward.sh` |
@@ -67,12 +67,13 @@ missing. The output is a checklist: `[done]` already there, `[ok]` done now,
 | monitor | its timer enabled and active | `bin/deploy-monitor.sh` |
 | backups | the backup timer enabled and active | `bin/deploy-backup.sh install`, `bin/deploy-steward.sh`, `bin/deploy-backup.sh enable` |
 | installer | its code and unit template present | `bin/deploy-installer.sh` |
-| egress | the proxy active, the steward restarted since | `bin/deploy-egress.sh`, `bin/deploy-steward.sh` |
+| egress | the proxy active | `bin/deploy-egress.sh` |
 
 `--minimal` leaves out the backups and the egress proxy; running setup again
 without it adds them. It never leaves out the installer: every deployment
-goes through it, the owner's included. Caddy is only ever touched through `bin/deploy-caddy.sh` and
-`systemctl`, never `caddy stop` nor `caddy start`. A component already active
+goes through it, the owner's included. Caddy is only ever touched through
+`bin/deploy-caddy.sh` and `systemctl`, never `caddy stop` nor `caddy start`. A
+component already active
 is never deployed again: bringing the installed components to a newer
 release's code is `sitesolide upgrade`'s, with these same checks and scripts,
 see [upgrading.md](upgrading.md).
@@ -200,11 +201,9 @@ machine to another way unasked.
 | `cloudflare`, the default | through the API | one wildcard, DNS-01 | [cloudflare.md](dns/cloudflare.md) |
 
 A zone whose DNS is at another provider, a cloud's own or a registrar's,
-moves its DNS to Cloudflare first. Ten other providers were offered for a
-while, without ever serving a real zone, and were removed, and so was
-`manual`, records made by hand and one certificate per name on demand: a
-machine set up with any of them goes on serving as it is, and setup refuses
-to run on it again, see
+moves its DNS to Cloudflare first. A configuration that names another `dns`,
+`manual` or a provider an earlier release took, is refused: the machine goes
+on serving as it is, see
 [upgrading.md](upgrading.md#manual-dns-removed) and
 [upgrading.md](upgrading.md#every-dns-provider-but-cloudflare-removed).
 
@@ -381,8 +380,7 @@ The mode reaches the machine in `/etc/caddy/sitesolide.env`,
 `SITESOLIDE_TAILNET_ONLY=1`, which `bin/deploy-caddy.sh` writes from
 `config.json` and which the shared service, the steward, the installer, the
 monitor and Caddy read. `sitesolide upgrade` lays it when it differs, reloads Caddy, and
-restarts the shared service and the steward to read it. An installation set up before this
-rule only needs `sitesolide upgrade` to get there.
+restarts the shared service and the steward to read it.
 
 ### What stays as it is
 

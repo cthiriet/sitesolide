@@ -13,6 +13,8 @@
 | `egress/` | The egress proxy: the hosts each project may reach. |
 | `docs/` | Install guide, concepts, manifest reference, commands, secrets. |
 | `examples/` | Three projects to deploy as they are: a static site, a Bun app, and a worker with a scheduled run. |
+| `skills/` | The skill an agent loads to deploy a project with a token. |
+| `install.sh`, `deploy.sh` | The one-line install of the CLI, and the deployment with bash and curl alone. |
 
 The screenshots in `docs/assets/screenshots/`, the README's among them, come
 from the dashboard's page bench, in its showcase mode, with fictitious sites,
@@ -41,8 +43,9 @@ bun test         # the current directory only
 bun run check    # tests, then type checking
 ```
 
-`bin/test.sh` adds one check `check` does not: `bin/deprecations.ts` reports
-deprecated APIs. `tsc --noEmit` says nothing about those, a deprecation is a
+`bin/test.sh` walks `api/`, `dashboard/`, `portal/`, `monitor/`, `egress/`
+and `bin/`, and installs the dependencies a folder lacks. It adds one check
+`check` does not: `bin/deprecations.ts` reports deprecated APIs. `tsc --noEmit` says nothing about those, a deprecation is a
 suggestion diagnostic that only the language service produces, the one your
 editor consults.
 
@@ -64,6 +67,31 @@ the units, the Caddy block put back when Caddy refuses it, and the secrets a
 store lacks. `deploy` over SSH lays the platform's components alone, and its
 end-to-end tests deploy `bin/tests/e2e/projects/component`, shaped as the
 dashboard: see [bin/tests/e2e/README.md](bin/tests/e2e/README.md).
+
+## The dashboard's page
+
+Bun alone builds it: `dashboard/web/scripts/build.ts` writes the script, the
+stylesheet and the pages into `dashboard/public/`.
+
+```bash
+cd dashboard
+bun run build        # borrowed modules, web/ dependencies, then the page
+bun run web:dev      # builds again at every change under web/src
+bun run page-bench   # serves the build on http://localhost:4322, password: demo
+```
+
+`dashboard/scripts/visual/` proves that a change to the build draws the same
+page. It captures every state as a PNG and as its DOM, then compares two sets.
+It drives Chrome, `/usr/bin/google-chrome` or the path in `CHROME`:
+
+```bash
+cd dashboard
+DASHBOARD_GALLERY=1 SITESOLIDE_BUILD_VERSION=capture bun run build
+bun scripts/visual/capture.ts --out /tmp/captures/before
+# change the build, then build again the same way
+bun scripts/visual/capture.ts --out /tmp/captures/after
+bun scripts/visual/compare.ts /tmp/captures/before /tmp/captures/after
+```
 
 ## Building the binary
 
@@ -122,7 +150,7 @@ files.
 Cross-compiling fetches the Bun runtime of each target once, and the
 dashboard's build its packages, so a build needs the network. Cutting a
 release, its notes' format included, is
-[.claude/skills/release/SKILL.md](.claude/skills/release/SKILL.md).
+[.agents/skills/release/SKILL.md](.agents/skills/release/SKILL.md).
 
 ## What has to be tested
 
@@ -188,8 +216,9 @@ or kernel crash corrupts nothing, but a power cut can lose the last committed
 transactions. That is the right trade for a contact form, not for accounting
 data.
 
-Each service checks in `tests/database.test.ts` that its connection really
-carries these settings, by reading every `PRAGMA` back. Without that net, a
+The tests check that a connection really carries these settings, by reading
+every `PRAGMA` back: `tests/database.test.ts` in `portal/` and `egress/`,
+`tests/backup-rules.test.ts` in `dashboard/`. Without that net, a
 lost setting only shows up the day the database slows down.
 
 ## CSS
@@ -207,7 +236,8 @@ Tailwind CSS v4, configured from the stylesheet. **Do not create a
 ```
 
 Hand-written CSS is allowed only for what utilities cannot express, and only
-inside `src/styles.css`: `@theme` tokens, `@utility` for a repeated pattern,
+inside the stylesheet, `dashboard/web/src/styles/global.css` for the
+dashboard: `@theme` tokens, `@utility` for a repeated pattern,
 `@layer base` for bare elements, and `@keyframes`.
 
 ## Commits

@@ -139,7 +139,7 @@ What it means for you:
 - **Nothing depends on it.** A socket whose connection died is found dead and
   the command connects on its own. Where the folder cannot be made, or its
   path is too long for a socket, past 45 characters, every command connects
-  on its own, as before.
+  on its own.
 
 `sitesolide setup`, and the steps of `upgrade` that change sshd or the
 firewall, do not share it: each of their commands logs in anew, which is how

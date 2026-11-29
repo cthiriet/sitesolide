@@ -2,7 +2,9 @@
 
 Every command runs from a project's folder, the one holding its
 `sitesolide.json`, except `setup`, `upgrade`, `refresh`, `init`, `status`,
-`login`, `machine`, `passkey`, `help` and `--version`. This is what `sitesolide --help` prints.
+`login`, `passkey`, `help` and `--version`. This is what `sitesolide --help`
+prints. `--help` after `share`, `passkey` or `secrets` prints that command's
+own usage.
 
 **Every deployment goes through the dashboard's API with a token, the
 owner's included: none goes over SSH.** `sitesolide deploy` builds here and
@@ -17,6 +19,8 @@ for every project, over SSH, straight into the vault. See
 [Deploying with a token](#deploying-with-a-token).
 
 ```text
+sitesolide help                 this list, with or without a configuration; --help after any command
+sitesolide --version            the release this binary was built from, dev from a checkout
 sitesolide setup <user@host>    install a fresh Debian 13 machine, resumable, a no-op once done
    --zone <dns.zone> --email <you@example.com>
    --contact <you@example.com>   shown on the page that asks for a preview code
@@ -51,8 +55,6 @@ sitesolide upgrade              bring every installed component to this release'
 sitesolide refresh <slug>       its units generated again from the manifest on the server, no code sent
    --all                        every project, one at a time, stopping at the first that fails
    --dry-run                    show the units it would write, change nothing
-sitesolide help                 this list, with or without a configuration; --help after any command
-sitesolide --version            the release this binary was built from, dev from a checkout
 sitesolide init                 write ~/.config/sitesolide/config.json
    --server <user@host> --zone <dns.zone> --email <you@example.com>
    --contact <you@example.com>   shown on the page that asks for a preview code
@@ -180,6 +182,7 @@ snapshots: until then a token creating it is refused
 runs of its scheduled services among them, each under its own unit,
 `<slug>.<name>.service`. A run that failed says why there, and a deployment
 that failed because a service fell right after its restart points there too.
+`--lines` takes 1 to 1000 over SSH, 1 to 500 with a token.
 It reads the journal through `sudo -n`: the services write to the system
 journal, which the deployment account `setup` makes cannot read on its own,
 and that account already holds sudo without a password.
@@ -607,8 +610,8 @@ $ sitesolide lock
 
    notes opens with its code.
 
-   Code   : K7M2PQ
-   Link   : https://notes.example.com/?key=K7M2PQ
+   Code   : K7M2PQ4RTX
+   Link   : https://notes.example.com/?key=K7M2PQ4RTX
 ```
 
 With `--json`, the `result` carries `slug`, `access` (`code` or `public`),
@@ -714,8 +717,10 @@ refusal arrives before the build. It writes back into `sitesolide.json` what
 the machine keeps of the project, general access set from the dashboard
 (`portal`, `lock`) and the former names a rename left, then sends the
 manifest, builds, sends a gzip-compressed tar holding `app/` and `public/`,
-and follows the machine's log until the end; it exits non-zero when the
-deployment fails. A manifest with a `start` and no `port` gets one chosen on
+100 MiB at most, and follows the machine's log until the end; it exits
+non-zero when the deployment fails. A manifest with
+[`storage`](manifest.md#storage) sends only the new and changed files of
+that folder, in several deployments when one archive cannot hold them. A manifest with a `start` and no `port` gets one chosen on
 the machine, written back after `start` once the deployment succeeded, to be
 committed. The result's `status` is what the project's address answers this
 workstation, a GET with no credential; the machine has already verified it
@@ -724,7 +729,8 @@ from its own side, and judged the answer.
 `--dry-run` stops at the plan: the systemd units and the Caddy block the
 installer would lay, generated from the manifest the machine would keep with
 its ports chosen and its door, shown as files; the ports; what the store
-lacks, said and never asked for; the archive measured. It builds nothing
+lacks, said and never asked for; the archive measured; the files of a
+`storage` folder that would leave, and in how many deployments. It builds nothing
 unless `--build`, and sends nothing but the manifest. `--yes` in a folder
 without `sitesolide.json` deploys the inferred manifest and writes it, unless
 the server already carries a project of that name. `--force` replaces a unit
@@ -763,11 +769,18 @@ Any other option is refused before a request leaves, rather than passed
 over. `--json` prints the same events as over SSH, and one final `result` or
 `error`.
 
-The other commands need the owner's SSH access and say so: `lock`,
-`unlock`, `domain`, `remove`, `rename`, `disable`, `enable`, `run`, `share`,
-`passkey`, `refresh`, `backups`, `setup` and `upgrade`. The
+The other commands need the owner's SSH access. With a token, `lock`,
+`unlock`, `domain`, `remove`, `run`, `share`, `passkey`, `refresh` and
+`backups` are refused `needs-ssh`, and `rename`, `disable` and `enable` as
+unknown with a token; `setup` and `upgrade` run over SSH alone. The
 owner, whose configuration has a `server`, keeps SSH for those; `--api` makes
-one go through the dashboard instead, to see what a token's holder sees.
+`deploy`, `status`, `logs`, `secrets` and `restart` go through the dashboard
+instead, to see what a token's holder sees.
+
+Without the CLI, [deploy.sh](../deploy.sh) makes the same deployment with
+bash and curl: `--dry-run`, `--force`, `--archive <file>`, `--status` and
+`--logs [--lines n]`. It refuses a manifest that declares `storage`. See
+[access.md](access.md).
 
 `sitesolide backups` lists the snapshots the machine keeps of the project's
 data folder, on the server and in the bucket, with the size of each and what
