@@ -112,7 +112,7 @@ describe("a site's service", () => {
       },
       note: null,
       facts: [
-        { label: "CPU", value: "5%", detail: "of one core, over the last minute", tone: "neutral" },
+        { label: "CPU", value: "5% of one core", detail: "over the last minute", tone: "neutral" },
         { label: "Restarts", value: "0", detail: "Automatic restarts by systemd", tone: "neutral" },
         { label: "Port", value: "3043", detail: "Listening on the loopback interface", tone: "neutral" },
       ],
@@ -134,9 +134,9 @@ describe("a site's service", () => {
   /** The Load gauge's scale: a share of every core, so the list, the Overview and the machine's load read alike. */
   test("with the machine's cores known, the CPU is a share of the processor, in cores beside it", () => {
     const busy = serviceCard(site({ service: service({ cpuShare: 180 }) }), NOW, 6)
-    expect(busy.kind === "app" && busy.facts[0]).toEqual({ label: "CPU", value: "30%", detail: "of the processor over the last minute, 1.8 of 6 cores", tone: "neutral" })
+    expect(busy.kind === "app" && busy.facts[0]).toEqual({ label: "CPU", value: "30% of the processor", detail: "over the last minute, 1.8 of 6 cores", tone: "neutral" })
     const idle = serviceCard(site({ service: service({ cpuShare: 0.3 }) }), NOW, 6)
-    expect(idle.kind === "app" && idle.facts[0]).toEqual({ label: "CPU", value: "<1%", detail: "of the processor over the last minute, <0.01 of 6 cores", tone: "neutral" })
+    expect(idle.kind === "app" && idle.facts[0]).toEqual({ label: "CPU", value: "<1% of the processor", detail: "over the last minute, <0.01 of 6 cores", tone: "neutral" })
   })
 
   test("with no measured CPU share, a hyphen and when it will come", () => {

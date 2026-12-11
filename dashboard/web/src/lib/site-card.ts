@@ -281,8 +281,11 @@ export function serviceCard(
       service.cpuShare === null
         ? fact("CPU", ABSENT, "Measured from the next collection")
         : cores === null
-          ? fact("CPU", computeCpuShare(service.cpuShare), "of one core, over the last minute")
-          : fact("CPU", computeCpuShare(service.cpuShare / cores), `of the processor over the last minute, ${coresUsed(service.cpuShare, cores)}`),
+          ? fact("CPU", `${computeCpuShare(service.cpuShare)} of one core`, "over the last minute")
+          : // Of what is said in the value: the Services map gives the same
+            // service's share of one core, and two bare percentages read as
+            // a disagreement.
+            fact("CPU", `${computeCpuShare(service.cpuShare / cores)} of the processor`, `over the last minute, ${coresUsed(service.cpuShare, cores)}`),
     )
   }
 
