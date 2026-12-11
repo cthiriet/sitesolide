@@ -32,7 +32,7 @@
 import { apiAddress } from "./credentials";
 
 export const DEFAULT_CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
-export const CLOUDFLARE_API_VARIABLE = "SITESOLIDE_CLOUDFLARE_API";
+const CLOUDFLARE_API_VARIABLE = "SITESOLIDE_CLOUDFLARE_API";
 
 /**
  * The API's base URL, the environment's when it names one, for a local mock:
@@ -43,7 +43,7 @@ export function cloudflareBase(environment: Record<string, string | undefined> =
   return apiAddress(environment, CLOUDFLARE_API_VARIABLE, DEFAULT_CLOUDFLARE_API);
 }
 
-export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
+type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 export type Api = { base: string; token: string; fetcher?: Fetcher };
 

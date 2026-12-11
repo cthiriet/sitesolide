@@ -209,7 +209,7 @@ export function isWholeKit(folder: string, hash: string): boolean {
  * folder. A link is a difference, the folder itself included: what it points
  * to can change after the check.
  */
-export function kitDifference(folder: string, files: readonly KitFile[]): string | null {
+function kitDifference(folder: string, files: readonly KitFile[]): string | null {
   try {
     if (!lstatSync(folder).isDirectory()) return "the folder is not a real folder";
     const expected = new Map(files.map((file) => [file.path, file]));

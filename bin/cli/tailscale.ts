@@ -45,13 +45,13 @@ export const TAILSCALE_TAG = /^tag:[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/;
 export const DEFAULT_TAG = "tag:server";
 
 /** What an auth key looks like: never printed, only recognised. */
-export const AUTH_KEY = /^tskey-[A-Za-z0-9_-]{10,200}$/;
+const AUTH_KEY = /^tskey-[A-Za-z0-9_-]{10,200}$/;
 
 /** The variable the auth key is read from, Tailscale's own name for it. */
 export const AUTH_KEY_VARIABLE = "TS_AUTHKEY";
 
-export const TAILSCALE_KEYRING = APT_KEYS.tailscale.keyring;
-export const TAILSCALE_LIST = "/etc/apt/sources.list.d/tailscale.list";
+const TAILSCALE_KEYRING = APT_KEYS.tailscale.keyring;
+const TAILSCALE_LIST = "/etc/apt/sources.list.d/tailscale.list";
 
 /**
  * tailscaled kept current: its repository among those unattended-upgrades
@@ -60,11 +60,11 @@ export const TAILSCALE_LIST = "/etc/apt/sources.list.d/tailscale.list";
  * left at the version setup installed, it would be the one package of the
  * machine no security update reaches. The package restarts the daemon itself.
  */
-export const TAILSCALE_UPGRADES = "/etc/apt/apt.conf.d/52sitesolide-tailscale";
-export const TAILSCALE_UPGRADES_LINE = 'Unattended-Upgrade::Origins-Pattern { "origin=Tailscale,label=Tailscale"; };';
+const TAILSCALE_UPGRADES = "/etc/apt/apt.conf.d/52sitesolide-tailscale";
+const TAILSCALE_UPGRADES_LINE = 'Unattended-Upgrade::Origins-Pattern { "origin=Tailscale,label=Tailscale"; };';
 
 /** What a run says it did, read back for the report. */
-export const TAILSCALE_SAID = { installed: "tailscale: installed", joined: "tailscale: joined" } as const;
+const TAILSCALE_SAID = { installed: "tailscale: installed", joined: "tailscale: joined" } as const;
 
 /** Read only. */
 export function tailscaleCheck(tag: string): string {
@@ -140,12 +140,12 @@ tailscale set --ssh=false --accept-dns=false </dev/null
 }
 
 /** Whether a run needs the auth key: the check found the machine outside a tailnet. */
-export function needsAuthKey(missing: readonly string[]): boolean {
+function needsAuthKey(missing: readonly string[]): boolean {
   return missing.includes("tailscale-joined") || missing.includes("tailscale-installed") || missing.includes("tailscaled-active");
 }
 
 /** What a key that is not one is refused with: nothing of it is shown. */
-export const NOT_AN_AUTH_KEY = {
+const NOT_AN_AUTH_KEY = {
   message: "the Tailscale auth key given is not one",
   details: ["an auth key starts with tskey-: make one in the tailnet's admin console, Settings, Keys, tagged and pre-approved", "nothing of it is shown"],
 } as const;

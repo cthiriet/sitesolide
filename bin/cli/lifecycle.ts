@@ -24,7 +24,7 @@ import { UNRENAMABLE, type Deposited } from "./rename";
 
 export type Lifecycle = "disable" | "enable" | "remove";
 
-export const LIFECYCLES: readonly Lifecycle[] = ["disable", "enable", "remove"];
+const LIFECYCLES: readonly Lifecycle[] = ["disable", "enable", "remove"];
 
 export function isLifecycle(value: unknown): value is Lifecycle {
   return typeof value === "string" && (LIFECYCLES as readonly string[]).includes(value);

@@ -13,7 +13,7 @@
  */
 import type { DnsRecord } from "../cli/cloudflare";
 
-export type MockRequest = { method: string; url: string; authorization: string | null; body: string };
+type MockRequest = { method: string; url: string; authorization: string | null; body: string };
 
 export type CloudflareMock = {
   base: string;

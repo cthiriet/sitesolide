@@ -137,7 +137,7 @@ export function substitute(value: string, placeholders: Record<string, string>):
  * wrote, whoever wrote it. A text without `%`, as every unit in service today,
  * comes out unchanged.
  */
-export function escapeSpecifiers(text: string): string {
+function escapeSpecifiers(text: string): string {
   return text.replaceAll("%", "%%");
 }
 
@@ -835,7 +835,7 @@ export function earlierGenerations(text: string): string[] {
  * command, and the comment that went with it. Any other unit comes back as
  * it is.
  */
-export function withHashFile(text: string): string {
+function withHashFile(text: string): string {
   const lines = text.split("\n");
   const comment = lines.findIndex((_, i) => HASH_WITH_STEWARD_COMMENT.every((line, offset) => lines[i + offset] === line));
   const command = lines.findIndex((line) => line.startsWith("ExecStart="));
@@ -847,7 +847,7 @@ export function withHashFile(text: string): string {
 }
 
 /** The loopback a `localhost` unit is let through to: the two addresses, never the word. */
-export const LOOPBACK_ALLOW_LINE = "IPAddressAllow=127.0.0.1 ::1";
+const LOOPBACK_ALLOW_LINE = "IPAddressAllow=127.0.0.1 ::1";
 
 /** What the release before wrote there: all of 127.0.0.0/8, a resolver's stub included. */
 const LOOPBACK_ALLOW_WORD = "IPAddressAllow=localhost";
@@ -880,7 +880,7 @@ export function withLoopbackWord(text: string): string {
 }
 
 /** The deny line of an `outbound` unit, see outboundLines. */
-export const OUTBOUND_DENY_LINE = `IPAddressDeny=${PRIVATE_DENY}`;
+const OUTBOUND_DENY_LINE = `IPAddressDeny=${PRIVATE_DENY}`;
 
 /** What an `outbound` unit says above its network lines, see outboundLines. */
 const OUTBOUND_COMMENT = [

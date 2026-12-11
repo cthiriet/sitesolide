@@ -49,7 +49,7 @@ import { decideUnit, type GeneratedUnit, type UnitAction } from "./unit";
 
 // --- the command line ------------------------------------------------------------
 
-export type RefreshTarget = { all: true } | { all: false; slug: string };
+type RefreshTarget = { all: true } | { all: false; slug: string };
 export type RefreshOptions = { target: RefreshTarget; dryRun: boolean };
 export type Refusal = { message: string; details: string[] };
 
@@ -104,7 +104,7 @@ export function readDeposited(folder: string, raw: string): Deposited {
 // --- the units --------------------------------------------------------------------
 
 /** One unit: what it is, where it lives, what this release generates, what the machine has ("" for nothing), and the decision. */
-export type UnitPlan = { unit: string; path: string; text: string; installed: string; action: UnitAction };
+type UnitPlan = { unit: string; path: string; text: string; installed: string; action: UnitAction };
 
 export type ProjectPlan = {
   /** `outdated` when a unit is to be written, `kept` when one edited by hand is all that differs, `current` otherwise. */

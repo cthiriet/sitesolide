@@ -12,7 +12,7 @@ import {
   IncompleteConfig,
   mergeConfig,
   privateFolder,
-  writeConfig,
+  writeConfigFile,
 } from "../cli/config";
 import { printSettings, settings } from "../cli/settings";
 
@@ -305,7 +305,7 @@ describe("the configuration file is private, like the folder that holds the secr
     const previous = process.umask(0o022);
     try {
       const folder = join(home, ".config", "sitesolide");
-      await writeConfig(join(folder, "config.json"), { server: "sample@host.invalid" });
+      writeConfigFile(join(folder, "config.json"), { server: "sample@host.invalid" });
       expect({ folder: mode(folder), file: mode(join(folder, "config.json")) }).toEqual({ folder: 0o700, file: 0o600 });
     } finally {
       process.umask(previous);
@@ -321,7 +321,7 @@ describe("the configuration file is private, like the folder that holds the secr
       writeFileSync(join(folder, "config.json"), "{}\n");
       chmodSync(folder, 0o755);
       chmodSync(join(folder, "config.json"), 0o644);
-      await writeConfig(join(folder, "config.json"), { server: "sample@host.invalid" });
+      writeConfigFile(join(folder, "config.json"), { server: "sample@host.invalid" });
       expect({ folder: mode(folder), file: mode(join(folder, "config.json")) }).toEqual({ folder: 0o700, file: 0o600 });
     } finally {
       rmSync(home, { recursive: true, force: true });

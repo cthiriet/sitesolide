@@ -112,7 +112,7 @@ import {
   dashboardAddress,
   deploymentAccount,
   OPTIONAL_SETTINGS,
-  writeConfig,
+  writeConfigFile,
   IncompleteConfig,
   projectsRepo,
   readConfig,
@@ -425,10 +425,15 @@ function childOutput(): "inherit" | "pipe" {
   return jsonOutput ? "pipe" : "inherit";
 }
 
-/** Turns --json on for this run. Only the options before `--` count: what follows belongs to the command `run` launches. */
-function chooseOutput(arguments_: string[]): void {
+/** The arguments before `--`: what follows belongs to the command `run` launches. */
+function ownArguments(arguments_: string[]): string[] {
   const separator = arguments_.indexOf("--");
-  jsonOutput = (separator === -1 ? arguments_ : arguments_.slice(0, separator)).includes("--json");
+  return separator === -1 ? arguments_ : arguments_.slice(0, separator);
+}
+
+/** Turns --json on for this run. Only the options before `--` count. */
+function chooseOutput(arguments_: string[]): void {
+  jsonOutput = ownArguments(arguments_).includes("--json");
 }
 
 /**
@@ -538,7 +543,7 @@ let interruption: { signal: string; code: number } | null = null;
  * warns and stops nothing: the lock is taken over after fifteen minutes, and
  * the warning says how to remove it by hand.
  */
-export function releaseCaddyLock(): void {
+function releaseCaddyLock(): void {
   if (heldLock === null) return;
   const { line, server } = heldLock;
   heldLock = null;
@@ -584,7 +589,7 @@ async function takeCaddyLock(config: Config, executor: Executor, after: string, 
   }
   armRelease();
   step("Caddy lock, shared with the dashboard's gatekeeper");
-  const acquisition = await takeLock(who, process.pid, (command) => executor.execute(config, command));
+  const acquisition = await takeLock(who, process.pid, executor.on(config));
   if (acquisition.kind === "rejects") die(acquisition.message, [...acquisition.details, after]);
   heldLock = { line: acquisition.line, server: config.server };
   for (const announcement of acquisition.announcements) say(`   ${announcement}`);
@@ -697,22 +702,29 @@ class Executor {
    * `input` goes to the command's standard input, never into its arguments.
    */
   async execute(config: Config, command: string, input?: string): Promise<Execution> {
+    running++;
+    try {
+      return await this.capture(config, command, input);
+    } finally {
+      running--;
+    }
+  }
+
+  /** execute bound to the machine, for the modules that take a runner of their own: the lock, the steward's sockets. */
+  on(config: Config): (command: string, input?: string) => Promise<Execution> {
+    return (command, input) => this.execute(config, command, input);
+  }
+
+  /** A command on the VM, its code and both outputs captured whole: what execute and read share. */
+  private async capture(config: Config, command: string, input?: string): Promise<Execution> {
     const proc = Bun.spawn(sshTo(config.server, command), {
       env: childEnvironment(),
       ...(input === undefined ? {} : { stdin: new TextEncoder().encode(input) }),
       stdout: "pipe",
       stderr: "pipe",
     });
-    running++;
-    try {
-      const [output, error] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-      ]);
-      return { code: await proc.exited, output, error };
-    } finally {
-      running--;
-    }
+    const [output, error] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    return { code: await proc.exited, output, error };
   }
 
   /** A command on the VM. The remote shell receives one single string, quoted here. */
@@ -748,16 +760,8 @@ class Executor {
    * its syntax.
    */
   async read(config: Config, command: string): Promise<string> {
-    const proc = Bun.spawn(sshTo(config.server, command), {
-      env: childEnvironment(),
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const [output, error] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-    ]);
-    if ((await proc.exited) !== 0) warn(`read refused by the server: ${error.trim() || "no message"}`);
+    const { code, output, error } = await this.capture(config, command);
+    if (code !== 0) warn(`read refused by the server: ${error.trim() || "no message"}`);
     return output;
   }
 }
@@ -1010,7 +1014,7 @@ async function runBuild(project: Project, executor: Executor, context: BuildCont
 
 /** The store over the owner's SSH: root on the machine asks the steward's owner socket, every body on standard input. */
 function ownerStore(config: Config, executor: Executor): StoreTransport {
-  return sshStore((command, input) => executor.execute(config, command, input));
+  return sshStore(executor.on(config));
 }
 
 function publicFolder(project: Project): string | null {
@@ -2389,7 +2393,7 @@ async function lockPreview(
   // writes the template's only where no page of the site's own stands.
   if (access === "code") await depositOwnDoorPage(project, config, executor);
 
-  const answer = await sshGeneral((remote, input) => executor.execute(config, remote, input), slug, access, renew);
+  const answer = await sshGeneral(executor.on(config), slug, access, renew);
   if (!answer.ok) die(answer.failure.message, answer.failure.details ?? []);
   const { general, detail, code } = answer.value;
   say(`   ${detail}`);
@@ -2475,9 +2479,18 @@ async function addresses(name: string): Promise<string[]> {
   return found;
 }
 
+/**
+ * The lines of the domains table that start with the name. Its dots escaped:
+ * a bare `.` matches any character, and `shop.example.com` counted the line of
+ * `shop-example.com`.
+ */
+export function domainCountCommand(name: string, table = DOMAIN_TABLE): string {
+  return `grep -c ${shellQuote(`^\\s*${name.replaceAll(".", "\\.")} `)} ${table} || true`;
+}
+
 /** Whether the domains table Caddy reads carries the name. */
 async function domainInTable(name: string, config: Config, executor: Executor): Promise<boolean> {
-  const count = await executor.read(config, `grep -c ${shellQuote(`^\\s*${name} `)} ${DOMAIN_TABLE} || true`);
+  const count = await executor.read(config, domainCountCommand(name));
   return count.trim() !== "0" && count.trim() !== "";
 }
 
@@ -2789,7 +2802,7 @@ async function remove(
       say(`   [dry-run] ssh ${config.server} ${ownerGeneralCommand()}`);
       say(`   [dry-run]   with ${JSON.stringify({ slug, access: "public" })}`);
     } else {
-      const reopened = await sshGeneral((remote, input) => executor.execute(config, remote, input), slug, "public", false);
+      const reopened = await sshGeneral(executor.on(config), slug, "public", false);
       if (!reopened.ok) die(reopened.failure.message, [...(reopened.failure.details ?? []), "nothing was removed"]);
       say(`   ${reopened.value.detail}`);
     }
@@ -3203,7 +3216,7 @@ async function rename(project: Project, config: Config, executor: Executor, to: 
     say(`   [dry-run] write ${join(project.folder, MANIFEST_NAME)} with "slug": "${to}"`);
     return;
   }
-  const answer = await sshRename((remote, input) => executor.execute(config, remote, input), from, to);
+  const answer = await sshRename(executor.on(config), from, to);
   if (!answer.ok) die(answer.failure.message, answer.failure.details ?? []);
   for (const line of answer.value.log) say(`   ${line}`);
   const text = setSlug(project.raw, to);
@@ -3231,7 +3244,7 @@ async function turn(slug: string, action: "disable" | "enable", config: Config, 
     say(`   [dry-run]   with ${JSON.stringify({ slug, action })}`);
     return;
   }
-  const answer = await sshLifecycle((remote, input) => executor.execute(config, remote, input), slug, action);
+  const answer = await sshLifecycle(executor.on(config), slug, action);
   if (!answer.ok) die(answer.failure.message, answer.failure.details ?? []);
   for (const line of answer.value.log) say(`   ${line}`);
   say(action === "disable" ? `-> ${slug} is off: every address says so; sitesolide enable turns it on` : `-> ${slug} is on again`);
@@ -3293,7 +3306,7 @@ async function initialise(arguments_: string[]): Promise<void> {
   }
 
   const path = configPath();
-  await writeConfig(path, config);
+  writeConfigFile(path, config);
   console.log(`written: ${path}`);
   for (const [key, given] of Object.entries(config)) console.log(`  ${key}: ${given}`);
 }
@@ -3408,8 +3421,7 @@ function usage(zone: string | null): string {
 
 /** `help`, `--help` or `-h`, as the command or among its options; never what follows `--`, which `run` hands on. */
 function asksForHelp(arguments_: string[]): boolean {
-  const separator = arguments_.indexOf("--");
-  const own = separator === -1 ? arguments_ : arguments_.slice(0, separator);
+  const own = ownArguments(arguments_);
   return own[0] === "help" || own.includes("--help") || own.includes("-h");
 }
 
@@ -3588,7 +3600,7 @@ if (import.meta.main) {
         environment: process.env,
         home: homedir(),
         output: remoteOutput,
-        run: (remote, input) => executor.execute(config, remote, input),
+        run: executor.on(config),
         zone: config.zone,
       }),
     );
@@ -3626,10 +3638,10 @@ if (import.meta.main) {
     case "share":
       // The steward's access registry, on its owner socket, as root over SSH:
       // see bin/cli/access.ts.
-      process.exit(await share(arguments_, readProject(folder).manifest.slug, sshAccess((remote, input) => executor.execute(config, remote, input)), remoteOutput));
+      process.exit(await share(arguments_, readProject(folder).manifest.slug, sshAccess(executor.on(config)), remoteOutput));
     case "passkey":
       // The owner's passkeys, on the steward's owner socket as root: see bin/cli/passkeys.ts. It reads no project folder.
-      process.exit(await passkeys(arguments_, dashboardAddress(config.zone), sshPasskeys((remote, input) => executor.execute(config, remote, input)), remoteOutput));
+      process.exit(await passkeys(arguments_, dashboardAddress(config.zone), sshPasskeys(executor.on(config)), remoteOutput));
     case "secrets": {
       // The arguments first, before anything is read: one of them may be a
       // value typed in the wrong place, refused without being quoted.

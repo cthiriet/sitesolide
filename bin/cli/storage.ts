@@ -138,7 +138,7 @@ export function storageDiff(local: readonly StoredFile[], remote: readonly Store
 }
 
 /** The files one archive carries of a storage folder at most: with their folders, well under the entries an archive may hold. */
-export const MAX_ROUND_FILES = 5_000;
+const MAX_ROUND_FILES = 5_000;
 
 /**
  * The files to send, in batches of at most `budget` bytes and `maxFiles`

@@ -98,7 +98,7 @@ export const TOKEN_FILE = "team-token";
  * Beside it, the dashboard `login` checked it against, the only address it
  * goes to: see boundAddress.
  */
-export const TOKEN_ADDRESS_FILE = "team-token-api";
+const TOKEN_ADDRESS_FILE = "team-token-api";
 
 /** The limits the dashboard applies, checked here first so that a refusal comes before the upload. */
 export const LIMITS = { bundleBytes: 100 * 1024 * 1024, extractedBytes: 512 * 1024 * 1024, entries: 20_000 };
@@ -120,7 +120,7 @@ function rawConfig(home: string, environment: Environment): Record<string, unkno
 }
 
 /** The vault's folder, as the SSH path computes it: environment, file, default. */
-export function vaultFolder(environment: Environment, home: string): string {
+function vaultFolder(environment: Environment, home: string): string {
   const file = readConfigFile(home, environment);
   return expandHome(environment.SITESOLIDE_VAULT ?? file.vault ?? defaultPaths(home, environment).vault, home);
 }
@@ -523,7 +523,7 @@ export function scanStorage(folder: string, name: string): { files: StoredFile[]
 }
 
 /** One archive's share of the storage folder: the files it carries, and the listing of the folder once it is laid. */
-export type StorageRound = { send: StoredFile[]; listing: StoredFile[] };
+type StorageRound = { send: StoredFile[]; listing: StoredFile[] };
 
 /** A storage folder set against what the machine holds: what each deployment carries. */
 export type StoragePlan = { name: string; files: number; bytes: number; send: StoredFile[]; kept: number; removed: number; rounds: StorageRound[] };
@@ -757,7 +757,7 @@ function warnOn(output: Output, message: string, details: string[]): void {
 }
 
 /** What `sitesolide deploy` was asked, besides the folder: the options it takes with a token. */
-export type DeployOptions = {
+type DeployOptions = {
   json: boolean;
   /** `--dry-run`: the machine judges and plans, nothing is written there nor here. */
   dryRun: boolean;
@@ -774,7 +774,7 @@ export type DeployOptions = {
 };
 
 /** Reads the options of `deploy` from its arguments, already judged by unknownOptions. */
-export function deployOptions(arguments_: string[]): DeployOptions {
+function deployOptions(arguments_: string[]): DeployOptions {
   const marker = arguments_.indexOf("--slug");
   return {
     json: arguments_.includes("--json"),
@@ -1371,7 +1371,7 @@ export function serviceWord(services: readonly ServiceState[]): string {
 }
 
 /** Who may open the site, in the words of the dashboard's Access section. */
-export function generalWord(project: Pick<ProjectStatus, "general" | "portal" | "deployed">): string {
+function generalWord(project: Pick<ProjectStatus, "general" | "portal" | "deployed">): string {
   const general = project.general !== undefined ? project.general : project.portal === null ? null : project.portal.installed ? "restricted" : "public";
   if (!project.deployed || general === null) return "-";
   return { public: "Public", restricted: "Restricted", code: "Anyone with the code" }[general];
@@ -1551,7 +1551,7 @@ export function processTerminal(): HiddenTerminal {
  * after Enter, comes far later. What arrives meanwhile is read and dropped
  * here, rather than left for the shell to echo, run and keep in its history.
  */
-export const PROMPT_QUIET_MS = 100;
+const PROMPT_QUIET_MS = 100;
 
 /** However long a paste keeps arriving, the terminal is given back after this. */
 const PROMPT_DRAIN_MAX_MS = 2_000;
@@ -1670,7 +1670,7 @@ async function standardInput(): Promise<Uint8Array> {
 }
 
 /** What a command that needs the machine's root says through the API. */
-export function needsSsh(command: string): Failure {
+function needsSsh(command: string): Failure {
   return {
     error: "needs-ssh",
     message: `sitesolide ${command} needs the owner's SSH access to the machine`,
@@ -1702,7 +1702,7 @@ const REMOTE_OPTIONS: Readonly<Record<string, Readonly<Record<string, boolean>>>
 const GLOBAL_OPTIONS = ["--json", "--api"];
 
 /** The refusal of an option the command does not take through the API, or null. */
-export function unknownOptions(command: string, arguments_: string[]): Failure | null {
+function unknownOptions(command: string, arguments_: string[]): Failure | null {
   const known = REMOTE_OPTIONS[command] ?? {};
   const rest = arguments_[0] === command ? arguments_.slice(1) : arguments_;
   for (let i = 0; i < rest.length; i++) {
@@ -1734,7 +1734,7 @@ export function unknownOptions(command: string, arguments_: string[]): Failure |
  * in dashboard/src/control/policy.ts). Every other project deploys through
  * the API, the owner's included.
  */
-export const PLATFORM_COMPONENTS: readonly string[] = ["dashboard", "portal"];
+const PLATFORM_COMPONENTS: readonly string[] = ["dashboard", "portal"];
 
 /**
  * Whether `sitesolide deploy` in this folder runs over SSH: a platform
@@ -1788,7 +1788,7 @@ export const REMOTE_USAGE = [
  * through the dashboard's API, the owner's included, and none over SSH. The
  * dashboard's address from the configuration's zone when it has one.
  */
-export function tokenAdvice(environment: Environment, home: string): string[] {
+function tokenAdvice(environment: Environment, home: string): string[] {
   const zone = environment.SITESOLIDE_ZONE ?? rawConfig(home, environment).zone;
   const dashboard = typeof zone === "string" && zone !== "" ? dashboardAddress(zone) : "https://dashboard.<zone>";
   const server = environment.SITESOLIDE_SERVER ?? rawConfig(home, environment).server;

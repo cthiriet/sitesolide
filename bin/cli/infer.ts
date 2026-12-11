@@ -45,9 +45,9 @@ export const BUN = "/usr/local/bin/bun";
 export const UV = "/usr/local/bin/uv";
 
 /** The folders a static site's files are found in, in the order they are looked for. */
-export const STATIC_FOLDERS = ["public", "dist", "build", "_site", "out"];
+const STATIC_FOLDERS = ["public", "dist", "build", "_site", "out"];
 
-export type ProjectKind = "static" | "static-build" | "bun" | "node" | "python" | "go";
+type ProjectKind = "static" | "static-build" | "bun" | "node" | "python" | "go";
 
 export type Inference =
   | { kind: ProjectKind; manifest: Manifest; reasons: string[]; notes: string[] }

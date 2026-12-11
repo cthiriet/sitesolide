@@ -40,7 +40,7 @@ export type Check =
  * this run, for a reason the report gives. `todo`: missing, in a run that
  * only checks. `fail`: the step that stopped the run.
  */
-export type StepStatus = "done" | "ok" | "skip" | "todo" | "fail";
+type StepStatus = "done" | "ok" | "skip" | "todo" | "fail";
 
 export type Step<C> = {
   id: string;
@@ -94,7 +94,7 @@ function describe(error: unknown): { message: string; details: string[] } {
 }
 
 /** `missing: a, b` for a report line. */
-export function missingLine(missing: readonly string[]): string {
+function missingLine(missing: readonly string[]): string {
   return `was missing: ${missing.join(", ")}`;
 }
 

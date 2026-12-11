@@ -23,7 +23,7 @@ export const RESTIC_KEY = "/var/backups/sitesolide-restic.key";
 
 
 /** The component, built into one file by bin/deploy-backup.sh. */
-export const BACKUP_SCRIPT = "/usr/local/lib/sitesolide/backup.js";
+const BACKUP_SCRIPT = "/usr/local/lib/sitesolide/backup.js";
 
 /** What the CLI prints in place of a list when the component is not installed. */
 export const MARKER_NOT_INSTALLED = "NOT-INSTALLED";
@@ -45,7 +45,7 @@ export type Snapshot = {
 };
 
 /** The suffix of a snapshot: what `restic dump` gives back of it, a plain tar. */
-export const SNAPSHOT_SUFFIX = ".tar";
+const SNAPSHOT_SUFFIX = ".tar";
 
 const PRE_RESTORE_SUFFIX = "-pre-restore";
 
@@ -136,7 +136,7 @@ export type ListedSnapshot = {
 };
 
 /** This project's line of the last run, as `/var/lib/sitesolide-backup/last-run.json` carries it. */
-export type ListedRun = { startedAt: string; finishedAt: string; ok: boolean; snapshot: string | null; error: string | null };
+type ListedRun = { startedAt: string; finishedAt: string; ok: boolean; snapshot: string | null; error: string | null };
 
 export type Listing = { folder: string; snapshots: ListedSnapshot[]; lastRun: ListedRun | null };
 
@@ -202,7 +202,7 @@ function where(snapshot: ListedSnapshot): string {
 }
 
 /** `2026-10-04 13:00 UTC`: the machine's clock, said as such. */
-export function utcMinute(ms: number): string {
+function utcMinute(ms: number): string {
   return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 

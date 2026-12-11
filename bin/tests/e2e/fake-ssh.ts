@@ -172,7 +172,7 @@ export type Standing = { active: string; sub: string; restarts: number; status?:
  * An account as /etc/passwd carries it, made the way the deploy scripts make
  * theirs: a system uid, its own group, no home, no login shell.
  */
-export function passwdLine(name: string, uid: number): string {
+function passwdLine(name: string, uid: number): string {
   return `${name}:x:${uid}:${uid}::/nonexistent:/usr/sbin/nologin`;
 }
 
@@ -237,7 +237,7 @@ function accessAnswer(registry: AccessRegistry, slug: string): object {
  * The blocks in service whose site the machine no longer carries, word for word
  * as bin/deploy-caddy.sh sends it.
  */
-export const LIST_BLOCKS =
+const LIST_BLOCKS =
   'for block in /etc/caddy/sites/*.caddy; do [ -e "$block" ] || continue; slug=$(basename "$block" .caddy); [ -d "/srv/sites/$slug" ] || echo "$slug.caddy"; done';
 /** A block in service, read as `sitesolide deploy` reads it before anything leaves. */
 const READ_BLOCK = new RegExp(
@@ -255,12 +255,12 @@ const READ_FILE = new RegExp(
 /** How the services stand after the restart, the units last, see stabilityCommand. */
 const STABILITY = new RegExp(`^systemctl show -p Id -p ActiveState -p SubState -p NRestarts -p ExecMainStatus ([a-z0-9. -]+) && echo ${MARKER_DONE}$`);
 /** What tells bin/deploy-caddy.sh's two readings of the bare domain, the state before anything leaves and the probe's. */
-export const BARE_STATE_MARK = "then echo declared";
-export const BARE_SERVED_MARK = "{ print $2; exit }";
+const BARE_STATE_MARK = "then echo declared";
+const BARE_SERVED_MARK = "{ print $2; exit }";
 /** What bin/deploy-caddy.sh reads to tell a first install, before its guard. */
-export const FIRST_INSTALL_FILES = "test -f /etc/caddy/sitesolide.env && test -f /etc/caddy/domaines.map";
+const FIRST_INSTALL_FILES = "test -f /etc/caddy/sitesolide.env && test -f /etc/caddy/domaines.map";
 /** The guard of bin/deploy-caddy.sh, which checks that the unit loads the zone variables. */
-export const CADDY_ENV_UNIT = "systemctl show caddy --property=EnvironmentFiles --value";
+const CADDY_ENV_UNIT = "systemctl show caddy --property=EnvironmentFiles --value";
 const FINGERPRINT = /^sudo shasum -a 256 (\/etc\/caddy\/[A-Za-z0-9._\/-]+) 2>\/dev\/null$/;
 // `caddy-lock` and its four verbs are what bin/cli/caddy-lock.ts writes into
 // the remote script: they are read here, never chosen here.

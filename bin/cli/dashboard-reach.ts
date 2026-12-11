@@ -60,10 +60,10 @@ export const DASHBOARD_SLUG = "dashboard";
 export const REACH_FILE = "/etc/caddy/locks/00-dashboard-tailnet.caddy";
 
 /** Every tailnet's addresses: the CGNAT range Tailscale hands out, and its ULA prefix. */
-export const TAILNET_RANGES = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"] as const;
+const TAILNET_RANGES = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"] as const;
 
 /** The machine itself, which its own monitor and deployers probe Caddy from. */
-export const LOOPBACK_RANGES = ["127.0.0.0/8", "::1"] as const;
+const LOOPBACK_RANGES = ["127.0.0.0/8", "::1"] as const;
 
 const ZONE = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
 

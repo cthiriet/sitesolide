@@ -36,7 +36,7 @@ export function shownDns(name: string): string {
  * was typed or read from a configuration: what `--dns` takes, and what a
  * machine set up with a provider since removed does.
  */
-export const DNS_CHOICES: readonly string[] = [
+const DNS_CHOICES: readonly string[] = [
   `${CLOUDFLARE.name}, the default, is the one name --dns takes`,
   "the other DNS providers were removed: a machine set up with one goes on serving as it is",
   `it moves with setup --dns ${CLOUDFLARE.name}, once the zone's DNS is at Cloudflare; see docs/upgrading.md`,

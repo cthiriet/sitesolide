@@ -105,6 +105,8 @@ const identity: { id: string; label: string; email: string; expiresAt: null; sco
 let planScenario: "answers" | "old" = "answers";
 let planExisting = false;
 let planOverrides: Record<string, unknown> = {};
+/** How many reads of a deployment it takes to see it end: 2 to prove the log is followed across reads, each pause between them a second of the CLI's. */
+let followReads = 1;
 const LOG = ["-> manifest, validated on the machine", "   port 3002 chosen for the service", "-> verify", "   https://shop.test-zone.invalid/ 401, restricted: visitors are asked to sign in"];
 
 beforeAll(() => {
@@ -148,7 +150,7 @@ beforeAll(() => {
       if (url.pathname.startsWith("/api/v1/deployments/")) {
         reads++;
         const after = Number(url.searchParams.get("after") ?? "0");
-        const done = reads >= 2;
+        const done = reads >= followReads;
         const log = (done ? LOG : LOG.slice(0, 2)).slice(after);
         const failed = scenario === "fails" && done;
         return Response.json({
@@ -254,7 +256,10 @@ describe("deploy through the API", () => {
     const root = project(APP, APP_FILES);
     const home = folder("remote-home-");
     const before = readFileSync(join(root, "sitesolide.json"), "utf8");
-    const result = await cli(root, ["deploy"], { HOME: home, SITESOLIDE_API: api, SITESOLIDE_TOKEN: TOKEN });
+    followReads = 2;
+    const result = await cli(root, ["deploy"], { HOME: home, SITESOLIDE_API: api, SITESOLIDE_TOKEN: TOKEN }).finally(() => {
+      followReads = 1;
+    });
     expect(result.code).toBe(0);
     for (const line of [`-> project shop, through ${api}`, "-> archive", "-> upload", ...LOG, "   the machine chose port 3002"]) {
       expect(result.output).toContain(line);

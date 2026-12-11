@@ -85,7 +85,7 @@ function writableHeader(name: string, value: unknown): string {
 }
 
 /** Does the manifest carry its own `X-Robots-Tag`? */
-export function declaresRobots(manifest: Manifest): boolean {
+function declaresRobots(manifest: Manifest): boolean {
   return Object.keys(manifest.headers ?? {}).some((name) => name.toLowerCase() === "x-robots-tag");
 }
 

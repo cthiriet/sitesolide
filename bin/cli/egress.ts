@@ -46,7 +46,7 @@ export const EGRESS_PROXY_PORT = 3128;
 export const EGRESS_STATUS_PORT = 3129;
 
 /** What a manifest may list. A longer list is no longer a decision anyone reads. */
-export const MAX_EGRESS_ENTRIES = 64;
+const MAX_EGRESS_ENTRIES = 64;
 
 /** The unit `deploy` looks for before deploying a project that needs it. */
 export const EGRESS_UNIT = "sitesolide-egress";
@@ -63,7 +63,7 @@ export const EGRESS_UNIT = "sitesolide-egress";
  * refuses lowercase names in `env` anyway, for a rule of its own; this list
  * does not lean on it.
  */
-export const PROXY_VARIABLES = [
+const PROXY_VARIABLES = [
   "HTTPS_PROXY",
   "https_proxy",
   "HTTP_PROXY",
@@ -82,7 +82,7 @@ export type HostPattern = { wildcard: boolean; host: string; port: number | null
  * Ports a pattern without one lets through: 443 for HTTPS, 80 for plain HTTP.
  * Any other port has to be written in the entry, `db.example.com:8443`.
  */
-export const DEFAULT_PORTS: readonly number[] = [443, 80];
+const DEFAULT_PORTS: readonly number[] = [443, 80];
 
 const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
@@ -161,7 +161,7 @@ export function matchesEgress(patterns: readonly HostPattern[], host: string, po
 }
 
 /** Does the project list hosts to reach through the proxy? */
-export function declaresEgress(manifest: Manifest): boolean {
+function declaresEgress(manifest: Manifest): boolean {
   return Array.isArray(manifest.egress) && manifest.egress.length > 0;
 }
 
@@ -285,7 +285,7 @@ const OPENABLE_RANGES = ["10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.16
 const IPV6_METADATA = "fd00:ec2::254";
 
 /** What a manifest may list. A private network is a few ranges, not a routing table. */
-export const MAX_PRIVATE_NETWORKS = 16;
+const MAX_PRIVATE_NETWORKS = 16;
 
 /** An address as bits: the family's width and its value. */
 type Bits = { width: 32 | 128; value: bigint };

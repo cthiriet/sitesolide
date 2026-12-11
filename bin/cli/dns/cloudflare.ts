@@ -22,7 +22,7 @@ import {
 } from "../cloudflare";
 import { DnsError, type DnsEntry, type ZoneApi } from "./dns";
 
-export const TOKEN_VARIABLE = "CLOUDFLARE_API_TOKEN";
+const TOKEN_VARIABLE = "CLOUDFLARE_API_TOKEN";
 
 /** What a Cloudflare API token is made of, as setup has always checked it. */
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{20,200}$/;

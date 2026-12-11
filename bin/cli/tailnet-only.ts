@@ -59,7 +59,7 @@ const TAILNET_ONLY_VALUE = "true";
 
 /** The ranges Tailscale draws its addresses from: CGNAT's shared space, and its own unique-local prefix. */
 export const TAILNET_IPV4 = "100.64.0.0/10";
-export const TAILNET_IPV6 = "fd7a:115c:a1e0::/48";
+const TAILNET_IPV6 = "fd7a:115c:a1e0::/48";
 
 const ON_TAILNET: SshAccess = { from: [], interfaces: [TAILNET_INTERFACE] };
 

@@ -22,7 +22,7 @@ import type { GenerateFormat } from "./store";
 export type RestartVerdict = { kind: "active" | "looping" | "failure" | "scheduled"; state: string; subState: string; restarts: number; reason?: string };
 
 /** Whether a variable has a value in the store, or none yet. */
-export type VariableSource = "store" | "none";
+type VariableSource = "store" | "none";
 
 export type StoreVariableView = {
   name: string;
@@ -84,7 +84,7 @@ export function storeMissing(view: Pick<StoreView, "missing" | "files">): StoreM
  */
 export const MISSING_SECRET_SEVERITY = "warning";
 
-export type StoreTarget = { slug: string };
+type StoreTarget = { slug: string };
 export type StoreSetRequest = StoreTarget & { name: string; value: string };
 export type StoreRemoveRequest = StoreTarget & { names: string[] };
 export type StoreChangeRequest = StoreTarget & { set: Record<string, string>; remove: string[] };
@@ -101,7 +101,7 @@ export type StoreListResponse = { store: StoreView };
  * write made ahead, on a name the machine does not carry, taken back with
  * the name and kept as its previous versions. Names only.
  */
-export type StoreTakenBack = { slug: string; variables: string[]; files: string[] };
+type StoreTakenBack = { slug: string; variables: string[]; files: string[] };
 export type StoreChangeResponse = {
   store: StoreView;
   /** The store's folder was made by this request. */
@@ -121,5 +121,5 @@ export type StoreRestoreResponse = StoreChangeResponse & { appeared: string[]; d
 export type StoreApiChangeBody = { set?: Record<string, string>; remove?: string[]; restart?: boolean };
 export type StoreApiGenerateBody = { name: string; format?: GenerateFormat; bytes?: number; replace?: boolean; restart?: boolean };
 export type StoreApiFileBody = { content: string; restart?: boolean };
-export type StoreRestartOutcome = { verdict: RestartVerdict } | { error: string; message: string; wait?: number };
+type StoreRestartOutcome = { verdict: RestartVerdict } | { error: string; message: string; wait?: number };
 export type StoreApiChangeResponse = StoreChangeResponse & { restart: StoreRestartOutcome | null };

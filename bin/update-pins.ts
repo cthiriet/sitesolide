@@ -45,7 +45,7 @@ async function latestTag(repository: string): Promise<string> {
 }
 
 /** The SHA-256 of each build, from SHASUMS256.txt and from GitHub's digests, which must agree. */
-export async function bunSums(version: string): Promise<Record<BunBuild, string>> {
+async function bunSums(version: string): Promise<Record<BunBuild, string>> {
   const tag = `bun-v${version}`;
   const listed = new Map<string, string>();
   for (const line of (await (await get(`${BUN_RELEASES}/${tag}/SHASUMS256.txt`)).text()).split("\n")) {

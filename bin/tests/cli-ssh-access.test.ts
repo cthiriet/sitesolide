@@ -1,11 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeSsh, firewallCheck, firewallRun, proveAccessPath, sshCheck, sshdContent, sshdSettings, sshDisarm, sshRun, type HardenContext } from "../cli/harden";
-import { hintFor, DEFAULT_HINT, REMOTE_HINTS } from "../cli/hints";
-import { eventOutput, type Output } from "../cli/remote";
-import type { OutputEvent } from "../cli/output";
+import { hintFor, DEFAULT_HINT } from "../cli/hints";
 import { chooseAccess, parseSetupArguments, pinHostKey, recordedHostKeys, REFUSALS, runSetup, type SetupOptions } from "../cli/setup";
 import {
   accessFromConfig,

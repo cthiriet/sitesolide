@@ -23,7 +23,7 @@ export const PORTAL_PORT = 3026;
  * where the `path` matcher compares the decoded and cleaned path. That gap is
  * exactly what this rule closes.
  */
-export const AMBIGUOUS_EXPRESSION =
+const AMBIGUOUS_EXPRESSION =
   '`{http.request.uri}.matches("^[^?]*(%2[eEfF]|%5[cC]|//|/[.][.]?(/|[?]|$))")`';
 
 /** The two lines that answer 400 to such a path, before anything serves it. */
@@ -90,7 +90,7 @@ export type PortalGeneration = (typeof PORTAL_GENERATIONS)[number];
  * What a preview block announces to the portal: the host the visitor asked
  * for, which is the site's own address.
  */
-export const ANNOUNCED_HOST = "{host}";
+const ANNOUNCED_HOST = "{host}";
 
 /**
  * What the block of a site's own domain announces: the host the visitor asked

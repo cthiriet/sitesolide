@@ -20,7 +20,7 @@ export const MARKER_DONE = "DONE";
  * The ports no manifest declares, taken all the same: the landing's and the
  * shared service's, whose units are laid by their own scripts.
  */
-export const RESERVED_PORTS: ReadonlyMap<number, string> = new Map([
+const RESERVED_PORTS: ReadonlyMap<number, string> = new Map([
   [3000, "the landing"],
   [3001, "the shared service (api/)"],
 ]);
@@ -319,7 +319,7 @@ export const COMPONENTS_FOLDER = "/usr/local/lib/sitesolide";
  * block lets those programs listen there, or writes units that do.
  */
 export const BIND_COMPONENTS = ["backup", "installer"] as const;
-export type BindComponent = (typeof BIND_COMPONENTS)[number];
+type BindComponent = (typeof BIND_COMPONENTS)[number];
 export type ComponentState = "current" | "outdated" | "absent";
 
 /** The sections of secondBlockStateCommand's answer, in order. */

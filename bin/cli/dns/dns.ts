@@ -45,10 +45,10 @@ export class DnsError extends Error {
 }
 
 /** A zone as the API holds it: its id there, and its name, the one asked or a parent. */
-export type ZoneRef = { id: string; name: string };
+type ZoneRef = { id: string; name: string };
 
 /** One record a plan creates. */
-export type NewRecord = { name: string; type: "A" | "AAAA"; content: string };
+type NewRecord = { name: string; type: "A" | "AAAA"; content: string };
 
 /**
  * What setup asks of the zone's DNS API. Names are absolute, without a
@@ -68,14 +68,14 @@ export interface ZoneApi {
 }
 
 /** What the API is opened with: the environment its address variable is read from, for a local mock. */
-export type DnsContext = {
+type DnsContext = {
   credentials: Credentials;
   environment: Record<string, string | undefined>;
   fetcher: Fetch;
 };
 
 /** What Caddy needs on the machine to answer the DNS-01 challenge. */
-export type CaddyDns = {
+type CaddyDns = {
   /** The module's package, which infra/caddy/build.sh adds to the build at its pinned version: `github.com/caddy-dns/cloudflare`. */
   package: string;
   /** Its id, as `caddy list-modules` prints it: `dns.providers.cloudflare`. */

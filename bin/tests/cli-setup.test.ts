@@ -846,11 +846,6 @@ describe("switching the zone's DNS on an installed machine", () => {
 });
 
 describe("--dns", () => {
-  const byHand = [
-    { name: ZONE, type: "A", content: HOST, proxied: false, ttl: 1 },
-    { name: `*.${ZONE}`, type: "A", content: HOST, proxied: false, ttl: 1 },
-  ];
-
   test("--acme staging: the policy names Let's Encrypt's staging, the configuration records it, the next run keeps it, and the children are told", async () => {
     const { b, home: folder } = world();
     const r = await setup(b, options("--acme", "staging"));

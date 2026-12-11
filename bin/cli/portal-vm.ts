@@ -27,7 +27,7 @@
 import { isValidSlug } from "./manifest";
 
 /** Where `deploy` deposits each manifest, and where the gatekeeper rewrites it. */
-export const SITES_ROOT = "/srv/sites";
+const SITES_ROOT = "/srv/sites";
 
 /**
  * The markers of the remote reading, alone on their line. A manifest is JSON,
@@ -35,8 +35,8 @@ export const SITES_ROOT = "/srv/sites";
  * therefore not come from inside a valid manifest, and an invalid manifest
  * containing one would be refused by its reading.
  */
-export const MARKER_MANIFEST = "MANIFEST";
-export const MARKER_END = "END";
+const MARKER_MANIFEST = "MANIFEST";
+const MARKER_END = "END";
 export const MARKER_DONE = "DONE";
 
 export function depositedManifestPath(slug: string, root = SITES_ROOT): string {

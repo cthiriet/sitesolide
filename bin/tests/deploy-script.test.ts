@@ -530,12 +530,10 @@ describe("against the control API", () => {
 
   test("the placeholders from the deployment's answer, and a build secret in no command line: env, curl and sh record theirs", async () => {
     requests = [];
-    let polls = 0;
     answer = (request) => {
       if (request.method === "POST") return Response.json({ deployment: { id: "d1", state: "awaiting-bundle", creating: false, placeholders: { zone: "zone.invalid", contact: "owner@zone.invalid" } } }, { status: 201 });
       if (request.method === "PUT") return deployment("running", [], 0);
-      polls++;
-      return polls === 1 ? deployment("running", [], 0) : deployment("succeeded", ["-> deployed"], 1);
+      return deployment("succeeded", ["-> deployed"], 1);
     };
     const secret = "cms-value-never-on-a-line";
     const tools = recordingToolbox();

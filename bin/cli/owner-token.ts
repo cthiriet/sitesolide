@@ -31,7 +31,7 @@ import { askSteward, ownerWriteCommand, type RunOnMachine } from "./access";
 import { dashboardAddress } from "./config";
 import { call, describeIdentity, keepToken, readRemote, report, type Environment, type Fetch, type Output, type RemoteIdentity } from "./remote";
 
-export const OWNER_LOGIN_OPTIONS = ["--owner", "--replace", "--json"];
+const OWNER_LOGIN_OPTIONS = ["--owner", "--replace", "--json"];
 
 export type OwnerLoginDependencies = {
   environment: Environment;

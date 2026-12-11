@@ -12,7 +12,6 @@ import {
   setPortal,
   setLock,
   isValidSlug,
-  KNOWN_KEYS,
   validate,
   buildEnvOf,
   FILE_NAME_SHAPE,

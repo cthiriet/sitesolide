@@ -219,7 +219,7 @@ export function fakeKit(machine: FakeMachine): FakeKit {
  * the wildcard answering every name under the zone. `lag` answers nothing for that
  * many questions, as resolvers that have not caught up yet.
  */
-export function fakeResolver(source: () => { name: string; type: string; content: string }[], lag = { questions: 0 }) {
+function fakeResolver(source: () => { name: string; type: string; content: string }[], lag = { questions: 0 }) {
   const asked: string[] = [];
   const resolve = async (name: string): Promise<Observed> => {
     asked.push(name);

@@ -79,7 +79,7 @@ export type Service = {
  * archive holds that copy under `data/<folder>`, never the live files. See
  * dashboard/src/backup/README.md and docs/manifest.md.
  */
-export type ServiceBackup = {
+type ServiceBackup = {
   /** Relative to the data folder: the folder the service keeps live. */
   folder: string;
   /** Run like `start`, whose rules it follows: see commandErrors and commandWords. */
@@ -200,13 +200,13 @@ export const KNOWN_KEYS = [
 export const SERVICE_KEYS = ["start", "port", "publicPorts", "routes", "internal", "memory", "cpu", "env", "backup", "schedule", "timeout"];
 
 /** The keys of a service's `backup`, refused beyond these for the same reason. */
-export const BACKUP_KEYS = ["folder", "command"];
+const BACKUP_KEYS = ["folder", "command"];
 
 /** Caddy's admin API, on loopback: no project may listen there or be sent there. */
 export const CADDY_ADMIN_PORT = 2019;
 
 /** The lowest port an unprivileged account can bind: a public port starts here. */
-export const FIRST_UNPRIVILEGED_PORT = 1024;
+const FIRST_UNPRIVILEGED_PORT = 1024;
 
 /** A range of ports, both ends included: a single port has `first` equal to `last`. */
 export type PortRange = { readonly first: number; readonly last: number };
@@ -244,7 +244,7 @@ export const SERVICE_PORT_RANGES: readonly PortRange[] = [
 export const FIRST_BLOCK: PortRange = SERVICE_PORT_RANGES[0]!;
 
 /** Is `port` one of `range`'s? */
-export function inPortRange(range: PortRange, port: number): boolean {
+function inPortRange(range: PortRange, port: number): boolean {
   return Number.isInteger(port) && port >= range.first && port <= range.last;
 }
 
@@ -272,7 +272,7 @@ export function servicePortsProse(): string {
 export const PORTAL_SLUG = "portal";
 
 /** Default memory ceiling, the one of the units already in service. */
-export const DEFAULT_MEMORY = "256M";
+const DEFAULT_MEMORY = "256M";
 
 /**
  * How long a scheduled run may take when its service names no `timeout`. A
@@ -282,7 +282,7 @@ export const DEFAULT_MEMORY = "256M";
 export const DEFAULT_TIMEOUT = "1h";
 
 /** The longest a scheduled run may be given: a run of a day is a worker. */
-export const MAX_TIMEOUT_SECONDS = 24 * 3600;
+const MAX_TIMEOUT_SECONDS = 24 * 3600;
 
 /**
  * The slug becomes a DNS label, `<slug>.<zone>`, and a directory name inside a
@@ -317,7 +317,7 @@ export function isValidSlug(slug: string): boolean {
  * with this very validation. A token may not, see RESERVED_SLUGS in
  * dashboard/src/control/policy.ts.
  */
-export const SYSTEM_NAMES: readonly string[] = [
+const SYSTEM_NAMES: readonly string[] = [
   "www",
   "public",
   "caddy",
@@ -349,7 +349,7 @@ export const SYSTEM_NAMES: readonly string[] = [
 ];
 
 /** Whole families of units: systemd's own, and the platform's services, all `sitesolide-*`. */
-export const SYSTEM_PREFIXES: readonly string[] = ["systemd-", "sitesolide-"];
+const SYSTEM_PREFIXES: readonly string[] = ["systemd-", "sitesolide-"];
 
 export function isSystemName(slug: string): boolean {
   return SYSTEM_NAMES.includes(slug) || SYSTEM_PREFIXES.some((prefix) => slug.startsWith(prefix));
@@ -445,7 +445,7 @@ export function isValidTimeout(timeout: unknown): timeout is string {
 }
 
 /** A timeout in seconds, or null when it is not written as isValidTimeout takes it. */
-export function timeoutSeconds(timeout: unknown): number | null {
+function timeoutSeconds(timeout: unknown): number | null {
   if (typeof timeout !== "string") return null;
   const match = /^([0-9]{1,5})(s|m|min|h)$/.exec(timeout);
   if (match === null) return null;
@@ -927,13 +927,13 @@ export function isValidEnvValue(value: unknown): value is string {
 //   secrets.
 
 /** The long form of `secrets`, each list optional. */
-export type SecretsLongForm = { runtime?: string[]; files?: string[]; build?: string[] };
+type SecretsLongForm = { runtime?: string[]; files?: string[]; build?: string[] };
 
 /** The keys of the long form, refused beyond these for the same reason as KNOWN_KEYS. */
 const SECRETS_KEYS = ["runtime", "files", "build"];
 
 /** How a manifest declares its secrets: not at all, or as names. */
-export type SecretsForm = "none" | "names";
+type SecretsForm = "none" | "names";
 
 /** A manifest's secrets, read tolerantly: what parses is kept, nothing throws (the steward reads deployed manifests so). */
 export type SecretsDeclaration = {
@@ -1112,7 +1112,7 @@ export function readManifest(raw: string): { manifest?: Manifest; errors: string
  * local registry would lie from the first deployment made from somewhere else.
  */
 /** How many former names a manifest keeps: a project renamed more often forgets the oldest. */
-export const MAX_FORMER_SLUGS = 20;
+const MAX_FORMER_SLUGS = 20;
 
 /**
  * Why a name cannot be a project's slug, null when it can: the shape, then

@@ -106,7 +106,7 @@ export function readHolder(text: string): Holder | null {
   return { who: found[1]!, pid: Number(found[2]), since: Number(found[3]) };
 }
 
-export function holderLine(holder: Holder): string {
+function holderLine(holder: Holder): string {
   return `${holder.who} ${holder.pid} ${holder.since}`;
 }
 
@@ -411,7 +411,7 @@ export function readRelease(line: string, execution: Execution): Release {
 export type Ownership = { kind: "owned" } | { kind: "rejects"; message: string; details: string[] };
 
 /** Is the passed-on ownership real? Only the exact holder attests to it. */
-export function readOwnership(line: string, execution: Execution): Ownership {
+function readOwnership(line: string, execution: Execution): Ownership {
   const first = execution.code === 0 ? execution.output.split("\n")[0]?.trim() : undefined;
   if (first === MARKERS.owned) return { kind: "owned" };
   const message = `${HELD_VARIABLE} says the caller holds the Caddy lock, and the server does not confirm it`;

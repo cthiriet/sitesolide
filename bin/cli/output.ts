@@ -160,7 +160,7 @@ export function describeRuns(isApplication: boolean, runs: Runs): string {
 // --- status ------------------------------------------------------------------
 
 /** One unit of a project, as `status` reads it on the machine. Memory figures in megabytes. */
-export type UnitStatus = {
+type UnitStatus = {
   /**
    * `active`, `inactive`, `failed`...; null for a project with no unit, a
    * static site. `waiting` for a scheduled service between two runs, its

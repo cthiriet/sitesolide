@@ -30,7 +30,7 @@ import { cleanGuest } from "../../portal/src/email";
 import type { Failure, Output } from "./remote";
 
 /** The durations of password access the steward accepts, by what the command takes. */
-export const DURATIONS: Readonly<Record<string, number | null>> = { "24h": 24 * 3600, "7d": 7 * 24 * 3600, "30d": 30 * 24 * 3600, never: null };
+const DURATIONS: Readonly<Record<string, number | null>> = { "24h": 24 * 3600, "7d": 7 * 24 * 3600, "30d": 30 * 24 * 3600, never: null };
 
 export const OWNER_SOCKET = "/run/sitesolide-steward-owner/owner.sock";
 
@@ -82,8 +82,6 @@ export type ShareRequest = { action: "list" } | { action: "give"; who: string[];
 function usage(message: string, details: string[]): Failure {
   return { error: "usage", message, details };
 }
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * A name or an email, lowercase, or why not: the portal's own rule

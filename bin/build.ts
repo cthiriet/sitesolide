@@ -109,7 +109,7 @@ function entry(base: string, path: string): KitEntry {
  * The sources a release's kit leaves out once their component is built, its
  * output standing in for them: nothing reads them any more.
  */
-export const BUILT_FROM: ReadonlyArray<readonly [RegExp, string]> = [
+const BUILT_FROM: ReadonlyArray<readonly [RegExp, string]> = [
   [/^dashboard\/web\//, "the dashboard's interface, which the kit carries built, as dashboard/public"],
 ];
 

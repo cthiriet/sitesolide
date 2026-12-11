@@ -247,7 +247,7 @@ export const TLS_ZONE_RESTARTED = "tls-zone: Caddy restarted with it";
 const IMPORTS_POLICY = `grep -Eq '^[[:space:]]*import ${TLS_ZONE_FILE.replaceAll(".", "\\.")}' /etc/caddy/Caddyfile 2>/dev/null`;
 
 /** A Caddy that runs a Caddyfile importing the policy file: a new policy reaches it through tlsZoneRun's restart. */
-export const POLICY_LIVE = `${IMPORTS_POLICY} && systemctl is-active --quiet caddy`;
+const POLICY_LIVE = `${IMPORTS_POLICY} && systemctl is-active --quiet caddy`;
 
 /**
  * True when the tls-zone step will lay another policy than the one in place

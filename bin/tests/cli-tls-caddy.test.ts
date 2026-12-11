@@ -80,11 +80,6 @@ describe.skipIf(CADDY === null)(`the zone's TLS policy in a file, in Caddy${WITH
     return { code: run.exitCode, json: run.exitCode === 0 ? (JSON.parse(output) as Record<string, unknown>) : null, error: run.stderr.toString() };
   }
 
-  function validate(caddyfile: string): { code: number; output: string } {
-    const run = Bun.spawnSync([CADDY!, "validate", "--config", caddyfile, "--adapter", "caddyfile"], { stdout: "pipe", stderr: "pipe", env: environment() });
-    return { code: run.exitCode, output: `${run.stdout.toString()}${run.stderr.toString()}` };
-  }
-
   type Policy = { subjects?: string[]; on_demand?: boolean; key_type?: string; issuers?: Array<{ challenges?: { dns?: { provider?: { name?: string } } } }> };
   const policies = (json: Record<string, unknown> | null): Policy[] =>
     ((json?.apps as { tls?: { automation?: { policies?: Policy[] } } } | undefined)?.tls?.automation?.policies ?? []) as Policy[];

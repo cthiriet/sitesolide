@@ -185,7 +185,7 @@ export function shellQuote(value: string): string {
  * The list cloud-init installed up to 0.2, and sudo, which a minimal image
  * may lack while every step after the hardening runs through it.
  */
-export const PACKAGES = ["sudo", "ufw", "fail2ban", "unattended-upgrades", "rsync", "git", "curl", "unzip"] as const;
+const PACKAGES = ["sudo", "ufw", "fail2ban", "unattended-upgrades", "rsync", "git", "curl", "unzip"] as const;
 
 /**
  * apt waits for a lock held by the machine's own first-boot updates rather
@@ -193,7 +193,7 @@ export const PACKAGES = ["sudo", "ufw", "fail2ban", "unattended-upgrades", "rsyn
  */
 export const APT = "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600";
 
-export function packagesCheck(): string {
+function packagesCheck(): string {
   return machineCheck("setup:packages:check", [
     ...PACKAGES.map((name) => ({ label: name, test: `dpkg-query -W -f='\${Status}' ${name} | grep -q 'ok installed'` })),
     // The loopback rule is an nftables table: bin/deploy-loopback.sh needs nft.
@@ -252,7 +252,7 @@ function keysPrelude(user: string, operator: string): string {
 /** Every key line of the operator's file, comments and blank lines left out. */
 const SOURCE_KEY_LINES = `grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$source_keys"`;
 
-export function accountCheck(user: string, operator: string): string {
+function accountCheck(user: string, operator: string): string {
   const conditions = [
     { label: "account", test: `id -u ${shellQuote(user)}` },
     // Asked of sudo itself, as the account: whatever grants it, a group, a
@@ -319,7 +319,7 @@ const WEB_PORTS = [80, 443];
  * `ufw enable`, and the web's. Who may reach the ssh port is ssh-access.ts's:
  * everyone, or the networks and interfaces given.
  */
-export function firewallPorts(sshPort: number): number[] {
+function firewallPorts(sshPort: number): number[] {
   return [...new Set([sshPort, ...WEB_PORTS])].sort((a, b) => a - b);
 }
 
@@ -379,14 +379,14 @@ export function proveAccessPath(context: Pick<HardenContext, "sshAccess" | "conn
 
 // --- fail2ban, updates, directories ------------------------------------------------
 
-export function fail2banCheck(): string {
+function fail2banCheck(): string {
   return machineCheck("setup:fail2ban:check", [
     { label: "fail2ban-enabled", test: "systemctl is-enabled --quiet fail2ban" },
     { label: "fail2ban-active", test: "systemctl is-active --quiet fail2ban" },
   ]);
 }
 
-export const FAIL2BAN_IGNORE = "/etc/fail2ban/jail.d/00-sitesolide-setup.conf";
+const FAIL2BAN_IGNORE = "/etc/fail2ban/jail.d/00-sitesolide-setup.conf";
 
 /**
  * fail2ban started, the workstation's own address spared for the run.
@@ -441,9 +441,9 @@ export function fail2banRelease(address: string): string {
 }
 
 /** The file cloud-init wrote up to 0.2, word for word: apt reads it, and so does unattended-upgrades. */
-export const AUTO_UPGRADES = 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n';
+const AUTO_UPGRADES = 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n';
 
-export function updatesCheck(): string {
+function updatesCheck(): string {
   return machineCheck("setup:updates:check", [
     { label: "update-lists", test: `apt-config dump | grep -qx 'APT::Periodic::Update-Package-Lists "1";'` },
     { label: "unattended-upgrade", test: `apt-config dump | grep -qx 'APT::Periodic::Unattended-Upgrade "1";'` },
@@ -503,7 +503,7 @@ fi
 /** What cloud-init made up to 0.2: the served sites, the shared service's releases, and its data. */
 export const DIRECTORIES = ["/srv/sites", "/srv/api", "/srv/data"] as const;
 
-export function directoriesCheck(): string {
+function directoriesCheck(): string {
   return machineCheck(
     "setup:directories:check",
     DIRECTORIES.map((path) => ({ label: path.slice(1).replaceAll("/", "-"), test: `test -d ${path}` })),
@@ -518,8 +518,8 @@ export function directoriesRun(): string {
 
 export const SSHD_DROP_IN = "/etc/ssh/sshd_config.d/00-sitesolide.conf";
 /** The transient unit of the safety net, as the loopback rule has its own. */
-export const SSH_SAFETY_UNIT = "sitesolide-ssh-rollback";
-export const SSH_SAFETY_SECONDS = 120;
+const SSH_SAFETY_UNIT = "sitesolide-ssh-rollback";
+const SSH_SAFETY_SECONDS = 120;
 
 /**
  * What the drop-in sets, each with the label its check reports and the value
@@ -564,9 +564,9 @@ export function sshdSettings(user: string): readonly { key: string; value: strin
   ];
 }
 
-export const KEX_ALGORITHMS = ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com", "curve25519-sha256", "curve25519-sha256@libssh.org"] as const;
-export const CIPHERS = ["chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com", "aes128-gcm@openssh.com", "aes256-ctr", "aes192-ctr", "aes128-ctr"] as const;
-export const MACS = ["hmac-sha2-512-etm@openssh.com", "hmac-sha2-256-etm@openssh.com", "umac-128-etm@openssh.com"] as const;
+const KEX_ALGORITHMS = ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com", "curve25519-sha256", "curve25519-sha256@libssh.org"] as const;
+const CIPHERS = ["chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com", "aes128-gcm@openssh.com", "aes256-ctr", "aes192-ctr", "aes128-ctr"] as const;
+const MACS = ["hmac-sha2-512-etm@openssh.com", "hmac-sha2-256-etm@openssh.com", "umac-128-etm@openssh.com"] as const;
 
 export function sshdContent(user: string): string {
   return [

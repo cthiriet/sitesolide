@@ -75,7 +75,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
 import { DASHBOARD_SLUG, REACH_FILE, reachConditions, reachRun, type DashboardReach } from "./dashboard-reach";
-import { CONFIG_DIR_VARIABLE, IncompleteConfig, mergeConfig, privateFolder, writeConfig, type Config } from "./config";
+import { CONFIG_DIR_VARIABLE, IncompleteConfig, mergeConfig, privateFolder, writeConfigFile, type Config } from "./config";
 import { MACHINE_NOT_TAILNET_ONLY, machineTailnetOnlyRefusal, TAILNET_FILTER, tailnetOnlyFromConfig, TAILNET_INTERFACE, tailnetWebRulesRun, webRuleConditions, zoneFileMode } from "./tailnet-only";
 import { BAN_ADVICE, closeSsh, CONNECTION_LOST, HOST_KEY_CHANGED, hostKeyAdvice, machineCheck, proveAccessPath, RESOLVED_DROP_IN, resolverCheck, resolverRun, rootCheck, rootRun, runScript, SSHD_DROP_IN, sshCheck, webPorts, type Machine } from "./harden";
 import { ACCESS_KEYS, accessFromConfig, accessToConfig, connectionScript, describeAccess, parseInterfaces, parseNetworks, PUBLIC_SSH, readConnection, sameAccess, sshRuleConditions, sshRulesRun, type SshAccess, type SshConnection } from "./ssh-access";
@@ -130,7 +130,7 @@ export type UpgradeOptions = {
 
 export type Refusal = { message: string; details: string[] };
 
-export const UPGRADE_USAGE =
+const UPGRADE_USAGE =
   "usage: sitesolide upgrade [--dry-run] [--json] [--ssh-from <networks>] [--ssh-interface <name>] [--ssh-public] [--tailscale] [--dashboard-tailnet] [--dashboard-public]";
 
 const UPGRADE_FLAGS = ["--dry-run", "--json", "--ssh-public", "--dashboard-tailnet", "--dashboard-public", "--tailscale", "--tailscale-key-stdin"];
@@ -203,7 +203,7 @@ export type UpgradeDependencies = {
   tailscaleKey?(): Promise<string | null>;
 };
 
-export type UpgradeContext = {
+type UpgradeContext = {
   machine: Machine;
   /** The account the configuration names, which has sudo without a password. */
   operator: string;
@@ -863,14 +863,14 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
     const file = readJson(configFile) ?? {};
     delete file[ACCESS_KEYS.from];
     delete file[ACCESS_KEYS.interfaces];
-    await writeConfig(configFile, { ...(file as Record<string, string>), ...accessToConfig(sshAccess) });
+    writeConfigFile(configFile, { ...(file as Record<string, string>), ...accessToConfig(sshAccess) });
     out.say(`   ssh access recorded in ${configFile}: ${describeAccess(sshAccess)}`);
   }
 
   // The tag, recorded once the machine is in the tailnet with it.
   if (options.tailscale != null && !options.dryRun && options.tailscale !== recordedTag) {
     const file = readJson(configFile) ?? {};
-    await writeConfig(configFile, { ...(file as Record<string, string>), tailscale: options.tailscale });
+    writeConfigFile(configFile, { ...(file as Record<string, string>), tailscale: options.tailscale });
     out.say(`   tailnet recorded in ${configFile}: ${options.tailscale}`);
   }
 

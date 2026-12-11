@@ -133,7 +133,7 @@ export function parseNetworks(text: string): { networks: string[] } | { problem:
 }
 
 /** An interface name as Linux takes them: fifteen characters, no slash, no space. */
-export const INTERFACE = /^[A-Za-z][A-Za-z0-9_.-]{0,14}$/;
+const INTERFACE = /^[A-Za-z][A-Za-z0-9_.-]{0,14}$/;
 
 export function parseInterfaces(text: string): { interfaces: string[] } | { problem: string } {
   const items = text.split(",").map((item) => item.trim()).filter((item) => item !== "");
@@ -286,7 +286,7 @@ function interfaceTest(port: number, name: string): string {
  * lets everyone in a few times a minute and which the public test, reading
  * `ALLOW` alone, does not see.
  */
-export function nothingElseTest(port: number, access: SshAccess): string {
+function nothingElseTest(port: number, access: SshAccess): string {
   const what = port === 22 ? `(${port}(/tcp)?|OpenSSH)` : `${port}(/tcp)?`;
   const wanted = [...access.from.map((network) => networkPattern(port, network)), ...access.interfaces.map((name) => interfacePattern(port, name))];
   const others = wanted.map((pattern) => ` | grep -Ev '${pattern}'`).join("");

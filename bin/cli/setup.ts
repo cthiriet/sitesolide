@@ -71,7 +71,7 @@ import { DnsError, ensureZoneRecords, type DnsEntry, type ZoneApi } from "./dns/
 import { dnsEntry, dnsRefusalDetails, dnsVariables, shownDns } from "./dns/registry";
 import { fieldsToAsk, fromEnvironment, isFailure, missingFields, parseStdinCredentials, ProviderError, scrubSecrets, secretValues, type Credentials, type Fetch } from "./credentials";
 import { CADDY_RESTART, caddyRestartScript, policyPending, tlsZoneCheck, tlsZoneContent, tlsZoneRun, TLS_ZONE_FILE, TLS_ZONE_RESTARTED } from "./tls";
-import { ACME_STAGING, composeConfig, CONFIG_DIR_VARIABLE, privateFolder, writeConfig, type Config } from "./config";
+import { ACME_STAGING, composeConfig, CONFIG_DIR_VARIABLE, privateFolder, writeConfigFile, type Config } from "./config";
 import {
   ACCESS_KEYS,
   accessFromConfig,
@@ -179,7 +179,7 @@ const VALUED = ["--zone", "--email", "--contact", "--user", "--config-dir", "--d
 const FLAGS = ["--skip-dns", "--dns-replace", "--minimal", "--any-os", "--dry-run", "--cloudflare-token-stdin", "--json", "--ssh-public", "--tailscale", "--tailscale-key-stdin", "--tailnet-only"] as const;
 
 /** A host key's fingerprint as ssh-keygen -l prints it: SHA256 and 43 characters of base64. */
-export const HOST_KEY_FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
+const HOST_KEY_FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
 
 export const ACCOUNT = /^[a-z_][a-z0-9_-]{0,31}$/;
 export const HOST = /^[A-Za-z0-9][A-Za-z0-9.:-]*$/;
@@ -193,7 +193,7 @@ export const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(
 
 export type Refusal = { message: string; details: string[] };
 
-export const USAGE = "usage: sitesolide setup <user@host> --zone <dns.zone> --email <address>";
+const USAGE = "usage: sitesolide setup <user@host> --zone <dns.zone> --email <address>";
 
 /** The refusals setup can print before any step, each with its wording in one place: the tests read them back. */
 export const REFUSALS = {
@@ -592,13 +592,13 @@ function parseJsonList<T>(text: string): T[] {
 }
 
 /** Whether an IPv4 is one the Internet cannot reach: RFC 1918, shared, loopback, link-local. */
-export function privateIpv4(address: string): boolean {
+function privateIpv4(address: string): boolean {
   const [a = 0, b = 0] = address.split(".").map(Number);
   return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254);
 }
 
 /** Whether an IPv6 is global: not loopback, link-local (fe80::/10) nor unique-local (fc00::/7). */
-export function globalIpv6(address: string): boolean {
+function globalIpv6(address: string): boolean {
   const first = address.toLowerCase().split(":")[0] ?? "";
   if (address === "::1" || first === "") return false;
   const value = Number.parseInt(first.padStart(4, "0"), 16);
@@ -1093,7 +1093,7 @@ install -m 0640 -o root -g caddy "$next" ${CADDY_ENV_FILE}`,
 }
 
 /** Whether the file holds a credential line the provider in place does not read: its previous provider's. */
-export function dnsLeftoversCheck(text: string): string {
+function dnsLeftoversCheck(text: string): string {
   return machineCheck("setup:dns-leftovers:check", [{ label: "env-own-only", test: `! { ${otherCredentialLines(definedNames(text))}; } | grep -q .` }]);
 }
 
@@ -1157,7 +1157,7 @@ echo "portal-password: written"
 }
 
 /** Whether the workstation resolves a name to the machine, and nothing else. */
-export function resolvesToMachine(observed: Observed, addresses: { ipv4: string; ipv6: string | null }): boolean {
+function resolvesToMachine(observed: Observed, addresses: { ipv4: string; ipv6: string | null }): boolean {
   if (observed.ipv4.length === 0 || observed.ipv4.some((address) => address !== addresses.ipv4)) return false;
   // An AAAA the workstation does not see is not held against the zone, some
   // networks drop them; one that points elsewhere is.
@@ -1218,7 +1218,7 @@ async function waitForResolution(context: SetupContext): Promise<string> {
 }
 
 /** The steps that follow the hardening, every one of them run through the deploy account. */
-export function installSteps(): Step<SetupContext>[] {
+function installSteps(): Step<SetupContext>[] {
   const optional = (context: SetupContext): string | null => (context.options.minimal ? "--minimal" : null);
   const zoneFiles = installCheck("setup:caddy-zone:check", [present("zone-file", "/etc/caddy/sitesolide.env"), present("domain-table", "/etc/caddy/domaines.map")]);
   return [
@@ -1536,7 +1536,7 @@ function configurationStep(): Step<SetupContext> {
         mkdirSync(context.folder, { recursive: true });
         await Bun.write(join(context.folder, MARKER_NAME), `${JSON.stringify(written, null, 2)}\n`);
       }
-      await writeConfig(path(context), config);
+      writeConfigFile(path(context), config);
       return `written: ${path(context)}`;
     },
     inspect: (context) => `cat ${path(context)}`,
@@ -1615,7 +1615,7 @@ function dnsStep(): Step<SetupContext> {
 }
 
 /** Every step, in order. The records come first, so that they propagate while the machine installs. */
-export function setupSteps(tailscale = false): Step<SetupContext>[] {
+function setupSteps(tailscale = false): Step<SetupContext>[] {
   return [configurationStep(), dnsStep(), ...hardeningSteps<SetupContext>(), ...(tailscale ? [tailscaleStep()] : []), ...installSteps()];
 }
 
@@ -1906,7 +1906,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
 }
 
 /** The portal's password, shown once and forgotten: at the end of a run, failed or not, or on an interruption. */
-export function showSecrets(deps: Pick<SetupDependencies, "secrets" | "output">): void {
+function showSecrets(deps: Pick<SetupDependencies, "secrets" | "output">): void {
   const password = deps.secrets.portal;
   if (password === null) return;
   deps.secrets.portal = null;
@@ -1989,7 +1989,7 @@ export function sshMachine(host: string, environment: Record<string, string>, ou
  * compiled binary's kit is read only; the child's `workingFolder` (kit.ts)
  * moves it onto a writable copy, so nothing here has to.
  */
-export function componentFolder(name: "dashboard" | "portal"): string {
+function componentFolder(name: "dashboard" | "portal"): string {
   return join(kitRoot(), name);
 }
 
@@ -1999,7 +1999,7 @@ export function componentFolder(name: "dashboard" | "portal"): string {
  * that file stopped the first install from the binary at the dashboard. A
  * checkout runs its entry point with the Bun running this one.
  */
-export function selfCommand(...arguments_: string[]): string[] {
+function selfCommand(...arguments_: string[]): string[] {
   if (isCompiled()) return [process.execPath, ...arguments_];
   return [process.execPath, join(kitRoot(), "bin", "sitesolide.ts"), ...arguments_];
 }
@@ -2177,7 +2177,7 @@ export async function setupCommand(arguments_: readonly string[]): Promise<numbe
 }
 
 /** Setup with this workstation's ssh, kit, resolver and Cloudflare: the exit code. */
-export async function setupFromWorkstation(options: SetupOptions): Promise<number> {
+async function setupFromWorkstation(options: SetupOptions): Promise<number> {
   const json = options.json;
   const output = setupOutput(json);
   if (options.configDir !== null) process.env[CONFIG_DIR_VARIABLE] = resolve(options.configDir.replace(/^~(?=\/|$)/, homedir()));

@@ -108,7 +108,7 @@ export function acmeStaging(config: Pick<Config, "acme">): boolean {
 }
 
 /** What `mergeConfig` requires, and only the user can know. */
-export const REQUIRED_SETTINGS = ["server", "zone", "email"] as const;
+const REQUIRED_SETTINGS = ["server", "zone", "email"] as const;
 
 /**
  * The variable that moves the whole private folder elsewhere: the
@@ -197,7 +197,7 @@ export const OPTIONAL_SETTINGS = ["contact", "vault", "sites", "api", "dns", "ac
  * not drop the restriction on ssh, or the next setup would open it to all,
  * nor the tailnet-only mode, or it would open the web's ports to all.
  */
-export const SETUP_SETTINGS = ["sshFrom", "sshInterface", "tailscale", "tailnetOnly"] as const;
+const SETUP_SETTINGS = ["sshFrom", "sshInterface", "tailscale", "tailnetOnly"] as const;
 
 /**
  * The file `sitesolide init` writes, and `sitesolide setup` too: the three
@@ -238,10 +238,6 @@ export function writeConfigFile(path: string, config: Record<string, unknown>): 
   chmodSync(folder, 0o700);
   writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
   chmodSync(path, 0o600);
-}
-
-export async function writeConfig(path: string, config: Record<string, string>): Promise<void> {
-  writeConfigFile(path, config);
 }
 
 /** `~/Code/x` and `$HOME/Code/x` mean the same thing once written here. */

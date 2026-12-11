@@ -28,9 +28,9 @@ export const PASSKEY_USAGE = [
 export type PasskeyRequest = { action: "list" } | { action: "link" } | { action: "remove"; id: string };
 
 /** What the steward lists of a passkey: never its public key. */
-export type PasskeyLine = { id: string; name: string; createdAt: number; lastUsedAt: number | null };
+type PasskeyLine = { id: string; name: string; createdAt: number; lastUsedAt: number | null };
 
-export type PasskeyList = { passkeys: PasskeyLine[]; readable: boolean };
+type PasskeyList = { passkeys: PasskeyLine[]; readable: boolean };
 
 export type PasskeyTransport = {
   list: () => Promise<Reading<PasskeyList>>;
