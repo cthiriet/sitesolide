@@ -245,7 +245,7 @@ import { deploysOverSsh, eventOutput, humanOutput, login, promptWithoutEcho, rem
 import { ownerLogin } from "./cli/owner-token";
 import { buildEnv, KitUnavailable, kitEnv, kitRoot, projectEnv, VERSION, workingFolder } from "./cli/kit";
 import { ownerGeneralCommand, ownerWriteCommand, readShareArguments, SHARE_USAGE, share, sshAccess, sshGeneral, sshLifecycle, sshRename } from "./cli/access";
-import { commandRefusal } from "./cli/commands";
+import { commandRefusal, sshOptionRefusal } from "./cli/commands";
 import { remoteShell, sshOptions } from "./cli/ssh";
 import { PASSKEY_USAGE, passkeys, sshPasskeys } from "./cli/passkeys";
 import {
@@ -3605,6 +3605,10 @@ if (import.meta.main) {
       }),
     );
   }
+
+  // A mistyped option, before the machine is reached: see sshOptionRefusal.
+  const refusedOption = sshOptionRefusal(command, arguments_);
+  if (refusedOption !== null) die(refusedOption.message, refusedOption.details);
 
   switch (command) {
     case "deploy":

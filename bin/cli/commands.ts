@@ -62,3 +62,53 @@ export function commandRefusal(command: string): { message: string; details: str
     removed: removed !== null,
   };
 }
+
+/**
+ * The options each command takes over the owner's SSH, and whether one
+ * carries a value. The commands that read their own arguments (`share`,
+ * `passkey`, `secrets`, `refresh`, `run`) are not here, nor `restart`, which
+ * only points at the dashboard.
+ *
+ * Anything else is refused before the machine is reached, rather than passed
+ * over: `--dryrun` passed over is a `remove` that removes, on the one machine
+ * there is. The token's path refuses the same way (REMOTE_OPTIONS in
+ * ./remote.ts).
+ */
+const SSH_OPTIONS: Readonly<Record<string, Readonly<Record<string, boolean>>>> = {
+  deploy: { "--dry-run": false, "--build": false, "--compare": false, "--force": false, "--yes": false, "--slug": true, "--adopt": false },
+  status: { "--dry-run": false },
+  logs: { "--follow": false, "--lines": true, "--dry-run": false },
+  backups: { "--dry-run": false },
+  lock: { "--dry-run": false, "--status": false, "--new-code": false },
+  unlock: { "--dry-run": false },
+  domain: { "--dry-run": false, "--activate": false, "--deactivate": false, "--force": false },
+  remove: { "--dry-run": false, "--confirm": true },
+  rename: { "--dry-run": false },
+  disable: { "--dry-run": false },
+  enable: { "--dry-run": false },
+};
+
+/** Every command takes these: the output and the mode, read before here. */
+const SSH_GLOBAL_OPTIONS = ["--json", "--api"];
+
+/** The refusal of an option the command does not take over SSH, or null. */
+export function sshOptionRefusal(command: string, arguments_: readonly string[]): { message: string; details: string[] } | null {
+  if (!Object.hasOwn(SSH_OPTIONS, command)) return null;
+  const known = SSH_OPTIONS[command]!;
+  const rest = arguments_[0] === command ? arguments_.slice(1) : arguments_;
+  for (let i = 0; i < rest.length; i++) {
+    const option = rest[i]!;
+    if (SSH_GLOBAL_OPTIONS.includes(option)) continue;
+    if (Object.hasOwn(known, option)) {
+      if (known[option]) i++;
+      continue;
+    }
+    if (!option.startsWith("-")) continue;
+    const takes = Object.keys(known);
+    return {
+      message: `${option}: not an option of sitesolide ${command}: nothing was changed`,
+      details: [takes.length === 0 ? `sitesolide ${command} takes no option` : `sitesolide ${command} takes ${takes.join(", ")}`],
+    };
+  }
+  return null;
+}

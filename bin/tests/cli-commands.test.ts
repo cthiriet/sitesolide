@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COMMANDS, commandRefusal } from "../cli/commands";
+import { COMMANDS, commandRefusal, sshOptionRefusal } from "../cli/commands";
 import { CLI } from "./e2e/run";
 
 /** The CLI in a child process, on a workstation where init never ran. */
@@ -74,5 +74,41 @@ describe("a command the CLI does not run", () => {
       expect(result.error).toContain(said);
       expect(result.error).not.toContain("missing settings");
     }
+  });
+});
+
+describe("an option a command does not take over SSH", () => {
+  test("a mistyped --dry-run is refused rather than passed over, naming what the command takes", () => {
+    for (const [command, option] of [
+      ["lock", "--dryrun"],
+      ["remove", "--dry-ru"],
+      ["unlock", "--status"],
+      ["domain", "--active"],
+      ["disable", "-n"],
+    ] as const) {
+      const refused = sshOptionRefusal(command, [command, option]);
+      expect({ command, message: refused?.message }).toEqual({ command, message: `${option}: not an option of sitesolide ${command}: nothing was changed` });
+    }
+    expect(sshOptionRefusal("lock", ["lock", "--dryrun"])?.details).toEqual(["sitesolide lock takes --dry-run, --status, --new-code"]);
+    expect(sshOptionRefusal("unlock", ["unlock", "-x"])?.details).toEqual(["sitesolide unlock takes --dry-run"]);
+  });
+
+  test("what each command documents passes, a value that starts with a dash included", () => {
+    for (const arguments_ of [
+      ["deploy", "--dry-run", "--compare", "--json"],
+      ["deploy", "--yes", "--slug", "notes", "--force"],
+      ["logs", "--follow", "--lines", "200"],
+      ["lock", "--new-code", "--dry-run"],
+      ["domain", "--activate", "--force", "--dry-run"],
+      ["remove", "--confirm", "-odd-", "--dry-run"],
+      ["rename", "new-name", "--dry-run", "--json"],
+      ["status"],
+    ]) {
+      expect({ arguments_, refused: sshOptionRefusal(arguments_[0]!, arguments_) }).toEqual({ arguments_, refused: null });
+    }
+  });
+
+  test("a command that reads its own arguments is left to it", () => {
+    for (const command of ["share", "passkey", "secrets", "refresh", "run", "restart"]) expect(sshOptionRefusal(command, [command, "--anything"])).toBeNull();
   });
 });
