@@ -235,11 +235,15 @@ describe("the sshd drop-in", () => {
       "AllowAgentForwarding no",
       "X11Forwarding no",
       "PubkeyAuthOptions touch-required",
-      "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org",
+      "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com",
+      "Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes256-ctr",
+      "MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com",
     ]) {
       expect(content.split("\n")).toContain(line);
     }
     expect(content).not.toMatch(/diffie-hellman|sha1|cbc|hmac-md5/);
+    // No key exchange without a post-quantum half, no 128-bit cipher or MAC.
+    expect(content).not.toMatch(/curve25519-sha256|ecdh-|aes128|aes192|umac/);
     // The check reads what sshd applies, as `sshd -T` prints it: lowercase keys.
     expect(sshCheck("deploy")).toContain("grep -qxF 'allowusers deploy'");
     expect(scriptLabels(sshCheck("deploy"))).toEqual(sshdSettings("deploy").map((setting) => setting.label));

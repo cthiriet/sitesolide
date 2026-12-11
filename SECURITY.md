@@ -95,6 +95,25 @@ proving them:
   [docs/ssh.md](docs/ssh.md). The residual risk: a stolen workstation key,
   unlocked agent included, is root on the machine for as long as port 22
   reaches it.
+- **Post-quantum: the key exchanges are, the signatures are not yet.** What
+  is recorded today and decrypted later is closed: Caddy serves TLS 1.3 alone
+  and offers the hybrid X25519MLKEM768 first (RFC 10024), which every current
+  browser, curl with OpenSSL 3.5 and Bun take, and sshd accepts a hybrid key
+  exchange alone, ML-KEM or NTRU Prime beside X25519. A client without the
+  hybrid, an iPhone from before iOS 26 or macOS's own curl, still gets TLS 1.3
+  with a classical exchange: refusing it would cut `deploy.sh` and visitors
+  off, and the day that is acceptable is the day to write
+  `curves x25519mlkem768` beside `protocols`. What rests on a secret alone is
+  untouched by a quantum computer at these sizes: the backups (AES-256),
+  the passwords (Argon2id), the tokens and cookies (HMAC-SHA-256). What
+  authenticates is still classical, because nothing public issues or reads
+  anything else: the certificates (ECDSA, Let's Encrypt), the passkeys (ES256,
+  EdDSA), the SSH host and user keys (Ed25519), the release's attestation and
+  apt's signatures, and Tailscale's WireGuard. Forging one takes a quantum
+  computer at the time of the attack, not a recording, which is why the
+  exchange came first; each moves when its issuer does, ML-DSA or Merkle
+  Tree Certificates at the authority, a post-quantum key type in OpenSSH and
+  in WebAuthn.
 - **Port 22 is open to the internet by default**, keys only, behind
   fail2ban. `--ssh-from` and `--ssh-interface tailscale0` narrow it in ufw,
   and the owner narrows a provider's firewall in its console; nothing narrows

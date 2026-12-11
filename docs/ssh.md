@@ -86,10 +86,10 @@ other file of that folder since sshd keeps the first value it reads:
 | `MaxAuthTries 5`, `LoginGraceTime 30` | an attempt is short |
 | no X11, agent, TCP or stream forwarding, no tunnel, no user environment | nothing in sitesolide uses them, and each is a way through the machine |
 | `PubkeyAuthOptions touch-required` | a security key must be touched for every login |
-| `KexAlgorithms`, `Ciphers`, `MACs` | post-quantum key exchange first (`mlkem768x25519-sha256`, `sntrup761x25519-sha512`), then Curve25519; AEAD ciphers first, then AES-CTR, and encrypt-then-MAC MACs alone |
+| `KexAlgorithms`, `Ciphers`, `MACs` | post-quantum hybrid key exchange alone (`mlkem768x25519-sha256`, `sntrup761x25519-sha512`), so that a recorded session stays closed the day elliptic curves fall; 256-bit ciphers, AEAD first, then AES-CTR, and encrypt-then-MAC MACs alone |
 
 The algorithms are those of OpenSSH 10, Debian 13's; a client older than
-OpenSSH 7.4 cannot log in. `sshd -t` checks the drop-in before any reload, a
+OpenSSH 8.5, or one that knows no post-quantum key exchange, cannot log in. `sshd -t` checks the drop-in before any reload, a
 timer withdraws it two minutes later unless a second new login proves it, and
 the drop-in in place before is what the timer puts back. `sitesolide upgrade`
 brings the same drop-in to a machine installed by an earlier release, the

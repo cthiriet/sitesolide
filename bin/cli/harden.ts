@@ -527,10 +527,13 @@ const SSH_SAFETY_SECONDS = 120;
  * alone; no forwarding of any kind, which nothing sitesolide runs over ssh
  * uses (rsync and commands, never a tunnel); a short grace time; and the key
  * exchanges, ciphers and MACs OpenSSH 10 offers that a reviewer has no reason
- * to doubt: ML-KEM and Streamlined NTRU Prime hybrids first, against a
- * recorded session decrypted later, then curve25519; AEAD ciphers and CTR
- * with encrypt-then-MAC. Every OpenSSH client since 6.5 speaks them, macOS's
- * included.
+ * to doubt. The key exchange is a post-quantum hybrid or nothing, ML-KEM or
+ * Streamlined NTRU Prime beside X25519: a session carries secrets and
+ * passwords, and one agreed on curve25519 alone is one whoever records it
+ * decrypts the day elliptic curves fall. The ciphers are the 256-bit ones,
+ * AEAD first, and CTR goes with encrypt-then-MAC. Every OpenSSH client since
+ * 8.5 speaks them, macOS's included; an older one is refused, and the second
+ * login of `sshRun` is what proves this workstation's is not one of them.
  *
  * MaxAuthTries is 5 rather than 3: every key an agent offers before the right
  * one counts as a try, and a password manager's agent often holds several. A
@@ -564,9 +567,9 @@ export function sshdSettings(user: string): readonly { key: string; value: strin
   ];
 }
 
-const KEX_ALGORITHMS = ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com", "curve25519-sha256", "curve25519-sha256@libssh.org"] as const;
-const CIPHERS = ["chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com", "aes128-gcm@openssh.com", "aes256-ctr", "aes192-ctr", "aes128-ctr"] as const;
-const MACS = ["hmac-sha2-512-etm@openssh.com", "hmac-sha2-256-etm@openssh.com", "umac-128-etm@openssh.com"] as const;
+const KEX_ALGORITHMS = ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com"] as const;
+const CIPHERS = ["chacha20-poly1305@openssh.com", "aes256-gcm@openssh.com", "aes256-ctr"] as const;
+const MACS = ["hmac-sha2-512-etm@openssh.com", "hmac-sha2-256-etm@openssh.com"] as const;
 
 export function sshdContent(user: string): string {
   return [
