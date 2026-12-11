@@ -8,7 +8,7 @@
  * browser would protect nothing.
  */
 import { BACKUP_SEVERITY } from "../../../borrowed/backups"
-import { ago, capitalise, duration, size } from "./format"
+import { ago, capitalise, dateParts, duration, size } from "./format"
 import { severityTone, type Tone } from "./tones"
 import type { BackupsView, CheckView, RestoreView, RetentionPolicy, SnapshotKind, SnapshotView } from "./types"
 
@@ -52,7 +52,7 @@ export type Reading = { tone: Tone; label: string; detail: string | null }
  * page's banner says it in (`BACKUP_SEVERITY` in bin/cli/backups.ts), a
  * warning.
  */
-export const BACKUP_TROUBLE: Tone = severityTone(BACKUP_SEVERITY)
+const BACKUP_TROUBLE: Tone = severityTone(BACKUP_SEVERITY)
 
 /**
  * The state of the schedule for this site, in one line: the last run failed
@@ -113,7 +113,7 @@ export function addedText(snapshot: Pick<SnapshotView, "added">): string | null 
 
 // --- The status row --------------------------------------------------------------------
 
-export type StatusFact = { text: string; tone: Tone }
+type StatusFact = { text: string; tone: Tone }
 
 /**
  * The site's backups in one row: the freshness of its last snapshot first,
@@ -158,15 +158,13 @@ const DAY_MS = 24 * 3_600_000
 
 /** The calendar day of a moment, in the browser's zone or `timeZone`: "2026-10-25", to compare two moments. */
 function dayKey(ms: number, timeZone?: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "2-digit", day: "2-digit", timeZone }).formatToParts(ms)
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((piece) => piece.type === type)?.value ?? ""
+  const value = dateParts(ms, { year: "numeric", month: "2-digit", day: "2-digit", timeZone })
   return `${value("year")}-${value("month")}-${value("day")}`
 }
 
 /** "19:02", in the browser's zone or `timeZone`. Assembled from its parts, as `dateTime` is, so that every engine writes the same. */
 export function clockTime(ms: number, timeZone?: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).formatToParts(ms)
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((piece) => piece.type === type)?.value ?? ""
+  const value = dateParts(ms, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone })
   return `${value("hour")}:${value("minute")}`
 }
 
@@ -175,8 +173,7 @@ export function snapshotDay(ms: number, serverNow: number, timeZone?: string): s
   const key = dayKey(ms, timeZone)
   if (key === dayKey(serverNow, timeZone)) return "Today"
   if (key === dayKey(serverNow - DAY_MS, timeZone)) return "Yesterday"
-  const parts = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone }).formatToParts(ms)
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((piece) => piece.type === type)?.value ?? ""
+  const value = dateParts(ms, { weekday: "short", month: "short", day: "numeric", timeZone })
   return `${value("weekday")}, ${value("month")} ${value("day")}`
 }
 
@@ -187,8 +184,7 @@ export function takenLabel(ms: number, serverNow: number, timeZone?: string): st
 
 /** A snapshot's day and time in a sentence, without the zone: "Oct 25, 19:02". */
 export function snapshotMoment(ms: number, timeZone?: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone }).formatToParts(ms)
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((piece) => piece.type === type)?.value ?? ""
+  const value = dateParts(ms, { month: "short", day: "numeric", timeZone })
   return `${value("month")} ${value("day")}, ${clockTime(ms, timeZone)}`
 }
 

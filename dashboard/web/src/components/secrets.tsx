@@ -8,7 +8,7 @@ import { Banner, Panel, StateLabel, Status } from "@/components/page"
 import { fileKey, useSecretsActions, type FileTarget } from "@/components/secrets-actions"
 import { LockGlyph } from "@/components/unlock"
 import { ON_HOVER, RevealButtons, RevealMenuItems, ValueCell, useValueTable, type ValueTable } from "@/components/secrets-variables"
-import { ago, capitalise } from "@/lib/format"
+import { ago } from "@/lib/format"
 import { BREAK_GLASS, offersPasswordChange } from "@/lib/password"
 import { PENDING_LABEL, splitReason, fileOffer, variableOffer, projectProblems, fileSummary, type Problem } from "@/lib/secrets"
 import type { FileView, ProjectView } from "@/lib/types"
@@ -40,7 +40,8 @@ export function pendingSentence(problem: Problem, slug: string): string {
   if (problem.key !== "pending") return ""
   const pieces = [...(problem.variables ? ["The variables"] : []), ...problem.files]
   const names = pieces.length <= 1 ? pieces.join("") : `${pieces.slice(0, -1).join(", ")} and ${pieces[pieces.length - 1]}`
-  return `${capitalise(names)} changed since ${slug} last started. A restart applies them.`
+  // A file's name stays as it is written, first in the sentence or not: `registry.json`, never `Registry.json`.
+  return `${names} changed since ${slug} last started. A restart applies them.`
 }
 
 /**

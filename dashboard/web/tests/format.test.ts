@@ -3,6 +3,7 @@ import {
   ABSENT,
   currentAge,
   fromNow,
+  dateParts,
   dateTime,
   duration,
   ago,
@@ -108,5 +109,17 @@ describe("expiry dates", () => {
     expect(dateTime(Date.UTC(2026, 0, 5, 9, 0), "UTC")).toBe("Jan 5, 09:00 UTC")
     // Local time, its zone named: never a time that reads the same in two places.
     expect(dateTime(Date.UTC(2026, 8, 22, 21, 3), "America/New_York")).toMatch(/^Sep 22, 17:03 (EDT|GMT-4)$/)
+  })
+})
+
+describe("dateParts", () => {
+  test("reuses one formatter per set of options, without mixing zones or options", () => {
+    const at = Date.UTC(2026, 9, 24, 23, 30)
+    const hour = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const
+    expect(dateParts(at, { ...hour, timeZone: "UTC" })("hour")).toBe("23")
+    expect(dateParts(at, { ...hour, timeZone: "Europe/Paris" })("hour")).toBe("01")
+    expect(dateParts(at, { ...hour, timeZone: "UTC" })("hour")).toBe("23")
+    expect(dateParts(at, { day: "numeric", timeZone: "Europe/Paris" })("day")).toBe("25")
+    expect(dateParts(at, { day: "numeric", timeZone: "Europe/Paris" })("hour")).toBe("")
   })
 })

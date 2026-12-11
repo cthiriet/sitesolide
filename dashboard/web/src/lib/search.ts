@@ -115,8 +115,20 @@ function siteTexts(site: SearchableSite): string[] {
  * word never contains a space, so it cannot match across two fields.
  */
 function siteFingerprint(site: SearchableSite): string {
-  return normalize(siteTexts(site).join("\n"))
+  let text = FINGERPRINTS.get(site)
+  if (text === undefined) {
+    text = normalize(siteTexts(site).join("\n"))
+    FINGERPRINTS.set(site, text)
+  }
+  return text
 }
+
+/**
+ * Each site's text, kept for as long as its object lives: a snapshot's
+ * sites are new objects, never changed in place, so a keystroke searches
+ * them without building every row's text again.
+ */
+const FINGERPRINTS = new WeakMap<SearchableSite, string>()
 
 /** Every word has to be found in the site, in any field and at any position. */
 export function correspond(site: SearchableSite, words: string[]): boolean {

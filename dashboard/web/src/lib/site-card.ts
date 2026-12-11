@@ -52,6 +52,19 @@ export function siteDiscrepancies(discrepancies: readonly Discrepancy[], slug: s
   return sortDiscrepancies(discrepancies.filter((discrepancy) => discrepancy.slug === slug))
 }
 
+/** Every site's discrepancies, each list as `siteDiscrepancies` gives it: grouped once, rather than filtered again for every row. */
+export function discrepanciesBySlug(discrepancies: readonly Discrepancy[]): ReadonlyMap<string, Discrepancy[]> {
+  const groups = new Map<string, Discrepancy[]>()
+  for (const discrepancy of discrepancies) {
+    if (discrepancy.slug === null) continue
+    const group = groups.get(discrepancy.slug)
+    if (group === undefined) groups.set(discrepancy.slug, [discrepancy])
+    else group.push(discrepancy)
+  }
+  for (const [slug, group] of groups) groups.set(slug, sortDiscrepancies(group))
+  return groups
+}
+
 const TONE_RANK: Record<Tone, number> = { neutral: 0, ok: 1, attention: 2, error: 3 }
 
 /**
@@ -61,7 +74,7 @@ const TONE_RANK: Record<Tone, number> = { neutral: 0, ok: 1, attention: 2, error
  * error.
  */
 /** What a project its owner turned off says, everywhere its state is said: on purpose, never an error. */
-export const TURNED_OFF: ServiceState = { tone: "attention", label: "Turned off" }
+const TURNED_OFF: ServiceState = { tone: "attention", label: "Turned off" }
 
 export function siteState(site: Pick<Site, "type" | "service"> & { disabled?: boolean }, discrepancies: readonly Discrepancy[]): ServiceState {
   if (site.disabled === true) return TURNED_OFF
@@ -77,7 +90,7 @@ export function siteState(site: Pick<Site, "type" | "service"> & { disabled?: bo
 
 // --- The service -----------------------------------------------------------------
 
-export type ServiceGauge = {
+type ServiceGauge = {
   tile: Tile
   /** What the row says beside its track: "131 of 256 MB", or the memory alone with no ceiling. */
   amount: string
@@ -379,7 +392,7 @@ export function siteAddresses(site: Pick<Site, "slug" | "address" | "domain" | "
 // --- General access ------------------------------------------------------------------
 
 /** A setting seen from both sides: what the manifest asks for, what the machine applies. */
-export type Check = { setting: string; requested: string; applied: string; tone: Tone }
+type Check = { setting: string; requested: string; applied: string; tone: Tone }
 
 export type AccessReading = {
   access: Access

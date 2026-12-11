@@ -128,8 +128,19 @@ export function UnlockDialog({
   const [withPasskey, setWithPasskey] = useState<boolean | null>(null)
   useEffect(() => {
     if (!open) return
-    void readSession().then(({ body }) => setWithPasskey(body?.passkeys?.registered === true))
+    let current = true
+    void readSession().then(({ body }) => {
+      if (current) setWithPasskey(body?.passkeys?.registered === true)
+    })
+    return () => {
+      current = false
+    }
   }, [open])
+  // The form arrives after the dialog took its focus: the field or the button
+  // takes it then, as `initialFocus` gives it when the form is there at once.
+  useEffect(() => {
+    if (open && withPasskey !== null) (withPasskey ? button : field).current?.focus()
+  }, [open, withPasskey, button, field])
 
   return (
     <Dialog
@@ -141,9 +152,10 @@ export function UnlockDialog({
       <DialogContent initialFocus={withPasskey === true ? button : field} finalFocus={focusReturn} className={cn("sm:max-w-md", INPUT_DIALOG)}>
         <DialogHeader>
           <DialogTitle>{unlockTitle(purpose)}</DialogTitle>
-          <DialogDescription>{UNLOCK_SCOPE(withPasskey === true ? "Use your passkey" : "Enter the dashboard password")}</DialogDescription>
+          <DialogDescription>{UNLOCK_SCOPE(withPasskey === null ? "Unlock" : withPasskey ? "Use your passkey" : "Enter the dashboard password")}</DialogDescription>
         </DialogHeader>
-        {withPasskey === true ? (
+        {/* Until the session says which, neither form: the password's would flash before the passkey's. */}
+        {withPasskey === null ? null : withPasskey ? (
           <PasskeyUnlockForm button={button} inProgress={inProgress} setInProgress={setInProgress} onUnlocked={onUnlocked} onRefusal={onRefusal} />
         ) : (
           <UnlockForm

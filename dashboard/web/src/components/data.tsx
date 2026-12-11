@@ -42,7 +42,7 @@ const UNREACHABLE_RETRY_MS = 5_000
  * sidebar and the home page. Names and states, never a value: a value only
  * lives in the row that displays it.
  */
-export type SecretsData = {
+type SecretsData = {
   /** null before the first successful load. */
   projects: ProjectView[] | null
   /** End of the unlock, on the server's clock. */
@@ -62,10 +62,20 @@ export type SecretsData = {
  */
 function useSecrets(generation: number, onSessionExpired: () => void): SecretsData {
   const [projects, setProjects] = useState<ProjectView[] | null>(null)
-  const [until, setUnlockedUntil] = useState<number | null>(null)
+  const [until, setUntil] = useState<number | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const inFlight = useRef<Promise<void> | null>(null)
   const followUp = useRef(false)
+  // The list as last received, to keep the same array when nothing changed.
+  const received = useRef("")
+  // Bumped by every unlock or lock the page itself learns of: a read sent
+  // before it carries the older state, and does not undo it.
+  const told = useRef(0)
+
+  const setUnlockedUntil = useCallback((next: number | null) => {
+    told.current += 1
+    setUntil(next)
+  }, [])
 
   const reload = useCallback((): Promise<void> => {
     if (inFlight.current !== null) {
@@ -76,10 +86,16 @@ function useSecrets(generation: number, onSessionExpired: () => void): SecretsDa
       try {
         do {
           followUp.current = false
+          const asked = told.current
           const { status, body } = await readSecrets()
+          const current = asked === told.current
           if (status === 200 && body !== null && Array.isArray(body.projects)) {
-            setProjects(sortProjects(body.projects))
-            setUnlockedUntil(typeof body.until === "number" ? body.until : null)
+            const text = JSON.stringify(body.projects)
+            if (text !== received.current) {
+              received.current = text
+              setProjects(sortProjects(body.projects))
+            }
+            if (current) setUntil(typeof body.until === "number" ? body.until : null)
             setProblem(null)
             continue
           }
@@ -88,8 +104,8 @@ function useSecrets(generation: number, onSessionExpired: () => void): SecretsDa
             onSessionExpired()
             break
           }
-          if (refusal.kind === "locked") setUnlockedUntil(null)
-          else setProblem(refusal.message)
+          if (refusal.kind !== "locked") setProblem(refusal.message)
+          else if (current) setUntil(null)
         } while (followUp.current)
       } finally {
         inFlight.current = null
@@ -107,7 +123,7 @@ function useSecrets(generation: number, onSessionExpired: () => void): SecretsDa
 
   return useMemo(
     () => ({ projects, until, problem, reload, setUnlockedUntil, reportUnreachable }),
-    [projects, until, problem, reload, reportUnreachable],
+    [projects, until, problem, reload, setUnlockedUntil, reportUnreachable],
   )
 }
 
@@ -215,7 +231,10 @@ function OpenSession({ configured, onClosed, children }: { configured: boolean; 
   }, [expired, refresh])
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), CLOCK_MS)
+    // Nothing to move on in a hidden tab: the snapshot read on return sets the clock.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") setNow(Date.now())
+    }, CLOCK_MS)
     return () => window.clearInterval(timer)
   }, [])
 

@@ -179,12 +179,13 @@ function SidebarEntries({ entries, label }: { entries: NavEntry[]; label: string
 export function AppSidebar() {
   const { page } = useNavigation()
   const { signOut, snapshot } = useData()
-  const { toggleSidebar } = useSidebar()
+  const { toggleSidebar, state } = useSidebar()
+  const expanded = state === "expanded"
   const theme = useTheme()
   const entries = useNavEntries()
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar>
       <SidebarHeader className="h-[4.25rem] justify-center px-2 py-0">
         <InternalLink
           href="/"
@@ -255,6 +256,8 @@ export function AppSidebar() {
             <SidebarMenuButton
               tooltip="Expand sidebar"
               onClick={toggleSidebar}
+              aria-expanded={expanded}
+              aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
               aria-keyshortcuts="Meta+B Control+B"
               className={SIDEBAR_CONTROL}
             >

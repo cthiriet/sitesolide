@@ -12,9 +12,12 @@ export function useOwnerPasskeys(): OwnerPasskeys {
   const [state, setState] = useState<OwnerPasskeys>(NO_PASSKEYS)
   useEffect(() => {
     let live = true
+    // Only the latest load answers: two changes in a row must not end on the first one's listing.
+    let latest = 0
     const load = async () => {
+      const mine = ++latest
       const [session, listing] = await Promise.all([readSession(), readPasskeys()])
-      if (!live) return
+      if (!live || mine !== latest) return
       setState(ownerPasskeys(session.status === 200 ? session.body?.passkeys : null, listing.status === 200 ? listing.body : null))
     }
     const reload = () => void load()

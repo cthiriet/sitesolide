@@ -29,7 +29,7 @@ import type {
 export const REVEAL_MS = 30_000
 
 /** A generated token: 32 bytes, that is 256 bits, 43 characters in base64url. */
-export const TOKEN_BYTES = 32
+const TOKEN_BYTES = 32
 
 /** Like "Can't reach the dashboard." and "Can't reach the portal.": what did not answer, in a person's words. */
 export const UNREACHABLE = "Can't reach the server's secrets."
@@ -487,7 +487,7 @@ function generalVerb(detail: string | null): string {
 const STORE_PLACE = "store"
 
 /** A file of the store, by its name alone: `store/gcp.json` is `gcp.json`; anything else is null. */
-export function storeFileOf(place: string | null): string | null {
+function storeFileOf(place: string | null): string | null {
   if (place === null || !place.startsWith(`${STORE_PLACE}/`)) return null
   const name = place.slice(STORE_PLACE.length + 1)
   return name === "" ? null : name

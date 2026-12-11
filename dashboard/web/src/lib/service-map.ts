@@ -69,7 +69,7 @@ export type MapEdge = {
 export type ServiceMap = { nodes: MapNode[]; edges: MapEdge[] }
 
 /** A service's kind on the map: one that keeps a database live, by its backup command, is a database. */
-export function serviceKind(service: SiteService): NodeKind {
+function serviceKind(service: SiteService): NodeKind {
   return service.backup !== null ? "database" : service.kind
 }
 
@@ -328,14 +328,14 @@ export type Point = { x: number; y: number }
 export type Rect = Point & Size
 
 /** The room between two columns, and between two nodes of one. Wide enough for a route's label and the frame's margin. */
-export const COLUMN_GAP = 104
-export const ROW_GAP = 28
+const COLUMN_GAP = 104
+const ROW_GAP = 28
 /** Between two rows, laid top to bottom on a narrow screen: the frame's title fits in it. */
-export const ROW_GAP_VERTICAL = 72
-export const COLUMN_GAP_VERTICAL = 20
+const ROW_GAP_VERTICAL = 72
+const COLUMN_GAP_VERTICAL = 20
 
 /** A column's extent along the flow: from its left edge to its right one, or its top to its bottom laid vertically. */
-export type Band = { start: number; end: number }
+type Band = { start: number; end: number }
 
 /**
  * A laid map: each node's top left corner, the points each edge's lanes pass
@@ -446,7 +446,7 @@ export function bounds(rects: Iterable<Rect>): Rect {
 
 // --- The edges ---------------------------------------------------------------------
 
-export type Side = "left" | "right" | "top" | "bottom"
+type Side = "left" | "right" | "top" | "bottom"
 /** An edge's path as SVG draws it, the point its label prefers, its two ends, and the line it follows, for its label to slide along. */
 export type Route = { d: string; mid: Point; start: Point; end: Point; points: Point[] }
 

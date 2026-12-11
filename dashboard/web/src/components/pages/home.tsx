@@ -12,6 +12,7 @@ import { SetupPanel } from "@/components/setup-panel"
 import { SiteList } from "@/components/sites"
 import { FRESH_TITLE } from "@/lib/search"
 import { withSecrets } from "@/lib/secrets"
+import { discrepanciesBySlug } from "@/lib/site-card"
 import {
   BANNERS_SHOWN,
   PLATFORM_FACET,
@@ -145,8 +146,9 @@ function Sites({ snapshot, list, narrowed }: { snapshot: Snapshot; list: ListCon
   const rows = useMemo(() => sortSites(narrowed.rows, list.sort, worst), [narrowed.rows, list.sort, worst])
   const states = useMemo(() => {
     const map = new Map<string, RowState>()
+    const bySlug = discrepanciesBySlug(snapshot.discrepancies)
     for (const site of narrowed.rows) {
-      const state = rowState(site, snapshot.discrepancies)
+      const state = rowState(site, bySlug.get(site.slug) ?? [])
       if (state !== null) map.set(site.slug, state)
     }
     return map
@@ -242,7 +244,7 @@ export function HomePage() {
               message in that word's tooltip; the server's own issues sit above the list.
             </p>
             <p className="text-muted-foreground">
-              Load, memory and disk are ticked at 70 and 90 %. Press Memory or Disk to sort the sites by what each one holds.
+              Load, memory and disk are ticked at 70 and 90 %. Press Load, Memory or Disk to sort the sites by what each one uses.
             </p>
             <p className="text-muted-foreground">When the server itself lacks a setting, a setup guide sits under the strip.</p>
           </>

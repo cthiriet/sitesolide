@@ -62,18 +62,44 @@ export type ListControls = ListState & {
 export function useListState(spec: ListSpec): ListControls {
   const { params, path, navigate } = useNavigation()
   const query = params.toString()
-  const state = useMemo(() => readListState(new URLSearchParams(query), spec), [query, spec])
-  const write = (next: ListState) => navigate(`${path}${listSearch(query, next, spec)}`, { replace: true })
+  const read = useMemo(() => readListState(new URLSearchParams(query), spec), [query, spec])
+  // The search as typed, ahead of the address: the list follows every key, the address once typing pauses.
+  // Safari refuses more than a hundred `replaceState` in ten seconds, and a key each would reach that.
+  const [typed, setTyped] = useState<string | null>(null)
+  const state = typed === null ? read : { ...read, query: typed }
+  const timer = useRef<number | undefined>(undefined)
+  const latest = useRef({ state, path, query })
+  latest.current = { state, path, query }
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  // Another page, or the address changed by a back: a search still waiting is dropped.
+  useEffect(() => {
+    window.clearTimeout(timer.current)
+    setTyped(null)
+  }, [path])
+
+  const write = (next: ListState) => {
+    window.clearTimeout(timer.current)
+    setTyped(null)
+    const { path: at, query: from } = latest.current
+    navigate(`${at}${listSearch(from, next, spec)}`, { replace: true })
+  }
   return {
     ...state,
     active: activeFilters(state),
     narrowed: isNarrowed(state),
-    setQuery: (value) => write({ ...state, query: value }),
+    setQuery: (value) => {
+      setTyped(value)
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => write({ ...latest.current.state, query: value }), QUERY_WRITE_MS)
+    },
     setFacet: (name, value) => write({ ...state, facets: { ...state.facets, [name]: value } }),
     setSort: (sort) => write({ ...state, sort }),
     clear: () => write({ ...state, query: "", facets: Object.fromEntries(Object.keys(state.facets).map((name) => [name, null])) }),
   }
 }
+
+/** How long typing pauses before the search goes into the address. */
+const QUERY_WRITE_MS = 300
 
 // --- The search --------------------------------------------------------------------
 
@@ -82,7 +108,7 @@ export function useListState(spec: ListSpec): ListControls {
  * except while typing; Escape clears the field, then, with the field empty,
  * gives focus back to the element that had it before `/`.
  */
-export function SearchField({
+function SearchField({
   field,
   value,
   onValue,
@@ -185,7 +211,7 @@ export function SearchField({
 // --- The bar -----------------------------------------------------------------------
 
 /** One choice of a facet: its value in the address, its word, its icon (the rows' own), and how many it would show. */
-export type FacetOption = {
+type FacetOption = {
   value: string
   label: string
   icon?: LucideIcon

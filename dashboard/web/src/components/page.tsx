@@ -683,7 +683,7 @@ export function InfoButton({ label, children }: { label: string; children: React
  * The quiet way to a page's history: Activity, narrowed to this object
  * (lib/history.ts). A ghost button with its clock; the icon alone on a phone.
  */
-export function HistoryLink({ filter, className }: { filter: HistoryFilter; className?: string }) {
+function HistoryLink({ filter, className }: { filter: HistoryFilter; className?: string }) {
   return (
     <InternalLink
       href={historyUrl(filter)}

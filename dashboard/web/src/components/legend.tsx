@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils"
  */
 
 /** A project's kind: Files a static site, AppWindow an app, Cog background, CalendarClock scheduled, FileQuestion no manifest. */
-export const KIND_ICON: Readonly<Record<Kind, LucideIcon>> = {
+const KIND_ICON: Readonly<Record<Kind, LucideIcon>> = {
   static: Files,
   app: AppWindow,
   background: Cog,
@@ -22,7 +22,7 @@ export const KIND_ICON: Readonly<Record<Kind, LucideIcon>> = {
 }
 
 /** A general access: Globe public, Lock restricted, KeyRound anyone with the code, ShieldAlert a disagreement. */
-export const ACCESS_ICON: Readonly<Record<AccessKey, LucideIcon>> = {
+const ACCESS_ICON: Readonly<Record<AccessKey, LucideIcon>> = {
   public: Globe,
   restricted: Lock,
   code: KeyRound,
@@ -51,7 +51,7 @@ function LegendIcon({ icon: Icon, lines, className }: { icon: LucideIcon; lines:
       </TooltipTrigger>
       <TooltipContent className="grid max-w-72 justify-items-start gap-0.5 text-left">
         {lines.map((line, index) => (
-          <span key={line} className={index === 0 ? "font-semibold" : "font-normal opacity-85"}>
+          <span key={index} className={index === 0 ? "font-semibold" : "font-normal opacity-85"}>
             {line}
           </span>
         ))}

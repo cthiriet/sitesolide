@@ -66,7 +66,7 @@ export function creationOptions(options: Options): PublicKeyCredentialCreationOp
 }
 
 /** What `get` answered, as the steward reads it. */
-export function assertionJson(credential: PublicKeyCredential): Record<string, unknown> {
+function assertionJson(credential: PublicKeyCredential): Record<string, unknown> {
   const response = credential.response as AuthenticatorAssertionResponse
   return {
     id: credential.id,
@@ -82,7 +82,7 @@ export function assertionJson(credential: PublicKeyCredential): Record<string, u
 }
 
 /** What `create` answered, as the steward reads it. */
-export function registrationJson(credential: PublicKeyCredential): Record<string, unknown> {
+function registrationJson(credential: PublicKeyCredential): Record<string, unknown> {
   const response = credential.response as AuthenticatorAttestationResponse
   return {
     id: credential.id,

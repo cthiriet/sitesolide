@@ -33,7 +33,7 @@ export type ListState = {
 /** The search's parameter. */
 export const QUERY_PARAM = "q"
 /** The sort's parameter. */
-export const SORT_PARAM = "sort"
+const SORT_PARAM = "sort"
 
 /** A FilterBar is shown from this many items, except where the page always needs it (Sites, Activity). */
 export const FILTER_BAR_FROM = 10

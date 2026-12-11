@@ -464,7 +464,16 @@ function FileForm({
       setError(message)
       return announce(message)
     }
-    setChosen({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) })
+    let bytes: Uint8Array
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer())
+    } catch {
+      // A file moved or deleted since it was chosen, or one the browser may not read.
+      const message = `Couldn't read ${file.name}. Choose it again.`
+      setError(message)
+      return announce(message)
+    }
+    setChosen({ name: file.name, bytes })
     if (!fixed && name === "") setName(file.name)
     announce(`Loaded ${file.name}`)
   }
@@ -665,9 +674,12 @@ function RestoreBody({
     })()
   }, [target.slug, onRefusal])
 
+  // A refused restore can be pressed again once the reason is dealt with, an unlock for one.
+  const reading = state.phase === "checking" ? null : state.reading
+  const pressable = state.phase === "ready" || (state.phase === "error" && reading !== null)
+
   async function restore() {
-    if (state.phase !== "ready") return
-    const reading = state.reading
+    if (!pressable || reading === null) return
     setState({ phase: "working", reading })
     setBusy(true)
     try {
@@ -680,7 +692,6 @@ function RestoreBody({
     }
   }
 
-  const reading = state.phase === "checking" ? null : state.reading
   return (
     <>
       <AlertDialogHeader className="text-left max-sm:place-items-start">
@@ -713,7 +724,7 @@ function RestoreBody({
           Cancel
         </AlertDialogCancel>
         <AlertDialogAction
-          disabled={state.phase !== "ready"}
+          disabled={!pressable}
           onClick={(event) => {
             // The dialog stays open for the answer: the server sees the restore through.
             event.preventDefault()

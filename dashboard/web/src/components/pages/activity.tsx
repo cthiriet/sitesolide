@@ -174,6 +174,8 @@ export function ActivityPage() {
   const [log, setLog] = useState<LogState>({ state: "loading" })
   const [seen, setSeen] = useState<SourceStatus[]>([])
   const [more, setMore] = useState(false)
+  // Why the last "Load older" failed, said beside the button as well as aloud.
+  const [olderError, setOlderError] = useState("")
   const [range, setRange] = useState(false)
   // The read that counts: an answer to filters changed since is dropped.
   const sequence = useRef(0)
@@ -198,14 +200,15 @@ export function ActivityPage() {
   // What the server is asked changed: the log is read again from its newest page. The search alone reads nothing.
   useEffect(() => {
     setLog({ state: "loading" })
+    setOlderError("")
     void load()
   }, [key, load])
 
   // With every snapshot, the newest page again, put on top of what is shown.
   useEffect(() => {
-    if (seenGeneration.current === generation) return
+    // A snapshot that arrives while the log loads or reads older pages waits for them, rather than being lost.
+    if (seenGeneration.current === generation || log.state !== "ready" || more) return
     seenGeneration.current = generation
-    if (log.state !== "ready" || more) return
     const mine = sequence.current
     const { filter: wanted, keep: kept } = current.current
     void (async () => {
@@ -230,11 +233,15 @@ export function ActivityPage() {
       const mine = sequence.current
       const { filter: wanted, keep: kept } = current.current
       setMore(true)
+      setOlderError("")
       try {
         const fetched = await fetchPages(wanted, log.cursor, kept)
         if (mine !== sequence.current) return
         if (fetched.kind === "session") return sessionExpired()
-        if (fetched.kind === "error") return announce(fetched.message)
+        if (fetched.kind === "error") {
+          setOlderError(fetched.message)
+          return announce(fetched.message)
+        }
         setSeen((before) => mergeStatuses(before, fetched.statuses))
         setLog((before) => {
           if (before.state !== "ready") return before
@@ -279,6 +286,12 @@ export function ActivityPage() {
   }, [search, filter.until, path, navigate])
 
   const { retrying, retry } = useRetry(load)
+
+  const olderButton = (
+    <Button variant="link" className="h-auto p-0" disabled={more} onClick={() => void loadOlder()}>
+      {more ? "Loading…" : "Load older"}
+    </Button>
+  )
 
   function exportRows(kind: "csv" | "jsonl") {
     if (visible.length === 0) return
@@ -402,9 +415,14 @@ export function ActivityPage() {
               icon={History}
               action={
                 ready.cursor !== null ? (
-                  <Button variant="link" className="h-auto p-0" disabled={more} onClick={() => void loadOlder()}>
-                    {more ? "Loading…" : "Load older"}
-                  </Button>
+                  olderError === "" ? (
+                    olderButton
+                  ) : (
+                    <span className="grid justify-items-center gap-1">
+                      {olderButton}
+                      <span className="text-xs text-pretty text-destructive">{olderError}</span>
+                    </span>
+                  )
                 ) : narrowed ? (
                   <Button variant="link" className="h-auto p-0" onClick={clearAll}>
                     Clear filters
@@ -437,6 +455,7 @@ export function ActivityPage() {
               >
                 {more ? "Loading…" : "Load older"}
               </Button>
+              {olderError !== "" && <span className="min-w-0 flex-1 text-xs text-pretty text-destructive">{olderError}</span>}
               <span className="px-2 text-xs text-muted-foreground tabular-nums">
                 {visible.length === rows.length ? `${rows.length} events read` : `${visible.length} of ${rows.length} read`}
               </span>

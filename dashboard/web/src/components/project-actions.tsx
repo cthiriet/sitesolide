@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label"
 import { useAnnounce } from "@/components/copy"
 import { useData } from "@/components/data"
 import { RowMenu } from "@/components/data-table"
-import { useNavigation } from "@/components/navigation"
+import { useNavigate } from "@/components/navigation"
 import { FormError, INPUT_DIALOG } from "@/components/page"
 import { RenameButton } from "@/components/rename-dialog"
 import { WriteMenuItem } from "@/components/unlock"
@@ -68,7 +68,7 @@ type Phase = { phase: "form" } | { phase: "in-progress" } | { phase: "succeeded"
 function LifecycleFlow({ slug, action, busy, onClose }: { slug: string; action: LifecycleAction; busy: { current: boolean }; onClose: () => void }) {
   const announce = useAnnounce()
   const { refresh, sessionExpired, secrets } = useData()
-  const { navigate } = useNavigation()
+  const navigate = useNavigate()
   const texts = lifecycleTexts(slug, action)
   const [phase, setPhase] = useState<Phase>({ phase: "form" })
   const [entry, setEntry] = useState("")

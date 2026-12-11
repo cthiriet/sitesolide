@@ -104,7 +104,7 @@ export const LEGACY_PATHS: Readonly<Record<string, Legacy>> = {
  * The path without `index.html` and with its trailing slash: `/site`, `/site/`
  * and `/site/index.html` all name the same file.
  */
-export function normalizePath(path: string): string {
+function normalizePath(path: string): string {
   let clean = path.replace(/\/index\.html$/, "/")
   if (!clean.startsWith("/")) clean = `/${clean}`
   if (!clean.endsWith("/")) clean = `${clean}/`

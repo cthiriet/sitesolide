@@ -126,7 +126,8 @@ describe("a row in words", () => {
     expect(auditWords(row({ source: "dashboard", action: "token.revoke", detail: { email: "ada@test-zone.invalid" } })).summary).toBe("Revoked a token")
     expect(auditWords(row({ source: "dashboard", action: "deploy.start", detail: { creating: true } })).summary).toBe("Started deploying a new project")
     expect(auditWords(row({ source: "dashboard", action: "deploy.success", detail: { creating: false } })).summary).toBe("Deployed")
-    expect(auditWords(row({ source: "dashboard", action: "deploy.failure", detail: { error: "install-failed" } }))).toEqual({ summary: "Deployment failed", note: "install-failed", tone: "error" })
+    expect(auditWords(row({ source: "dashboard", action: "deploy.failure", detail: { error: "install-failed" } }))).toEqual({ summary: "Deployment failed", note: "install command failed", tone: "error" })
+    expect(auditWords(row({ source: "dashboard", action: "deploy.failure", detail: { error: "some-new-code" } })).note).toBe("some-new-code")
   })
 
   test("the portal: sign-ins, refusals, sign-outs, and the changes of rows written before the access registry, in today's words", () => {
@@ -141,6 +142,9 @@ describe("a row in words", () => {
     expect(auditWords(row({ action: "portal.signin_failed", detail: { method: "oidc", reason: "not-shared" } }))).toEqual({ summary: "Sign-in refused", note: "no access to the site", tone: "attention" })
     expect(auditWords(row({ action: "portal.signin_failed", detail: { method: "password" } })).note).toBe("wrong password")
     expect(auditWords(row({ action: "portal.signin_failed", detail: { method: "oidc", reason: "constructor" } })).note).toBe("constructor")
+    expect(auditWords(row({ action: "portal.signin_failed", detail: { method: "passkey", reason: "unknown-passkey" } })).note).toBe("passkey not recognised")
+    expect(auditWords(row({ action: "portal.signin_failed", detail: { method: "passkey", reason: "no-challenge" } })).note).toBe("sign-in expired")
+    expect(auditWords(row({ action: "portal.signin_failed", detail: { method: "passkey", reason: "malformed" } })).note).toBe("malformed request")
     expect(auditWords(row({ action: "portal.signout" })).summary).toBe("Signed out of cms")
     expect(
       auditWords(row({ actor: "owner", action: "sharing.update", detail: { mode: "people", previousMode: "admins", peopleAdded: ["bob@test-zone.invalid"], peopleRemoved: [], domainsAdded: [], domainsRemoved: [] } })),

@@ -2,7 +2,7 @@ import { useId, type CSSProperties, type MouseEvent, type ReactNode } from "reac
 import { Ellipsis } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { InternalLink, useNavigation } from "@/components/navigation"
+import { InternalLink, useNavigate } from "@/components/navigation"
 import { SeverityIcon } from "@/components/page"
 import { INTERACTIVE, rowClickOutcome } from "@/lib/rows"
 import { cn } from "@/lib/utils"
@@ -27,7 +27,7 @@ import type { Severity } from "@/lib/verdict"
  */
 
 /** Where a cell goes when the row takes two lines. */
-export type Slot = "primary" | "state" | "meta" | "time" | "hide"
+type Slot = "primary" | "state" | "meta" | "time" | "hide"
 
 export type Column<Row> = {
   /** React's key, and the column's identity. */
@@ -208,7 +208,7 @@ export function DataTable<Row>({
   heading?: ReactNode
   className?: string
 }) {
-  const { navigate } = useNavigation()
+  const navigate = useNavigate()
   const captionId = useId()
   const wide = WIDE[narrowBelow]
   const gutter = severity !== undefined
@@ -249,6 +249,16 @@ export function DataTable<Row>({
     )
   }
 
+  // No rows, no table: the empty state is a message, not a table's content.
+  if (rows.length === 0) {
+    return (
+      <div className={cn("@container/table text-sm", className)} style={style}>
+        {empty}
+        {foot !== undefined && <div className="border-t px-4 py-2">{foot}</div>}
+      </div>
+    )
+  }
+
   return (
     <div
       role="table"
@@ -262,9 +272,6 @@ export function DataTable<Row>({
           {caption}
         </span>
       )}
-      {rows.length === 0 ? (
-        empty
-      ) : (
         <>
           {heading !== undefined && (
             <div aria-hidden="true" className="sticky top-[var(--page-header,0px)] z-10 flex h-9 items-center border-b bg-cell px-4 mono-label">
@@ -342,7 +349,6 @@ export function DataTable<Row>({
             })}
           </div>
         </>
-      )}
       {foot !== undefined && <div className="border-t px-4 py-2">{foot}</div>}
     </div>
   )

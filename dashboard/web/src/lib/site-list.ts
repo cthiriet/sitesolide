@@ -30,7 +30,7 @@ export type ListedSite = Site & Partial<SiteSecretsPanel>
  * every other value leaves out while they need nothing of the owner.
  */
 export type KindFacet = Kind | "platform"
-export const KIND_FACETS: readonly KindFacet[] = [...KINDS, "platform"]
+const KIND_FACETS: readonly KindFacet[] = [...KINDS, "platform"]
 
 /** The facet item of the platform's own projects, and the tag beside their name. */
 export const PLATFORM_FACET = "Platform"
@@ -66,7 +66,7 @@ export function figureOf(sort: string | null): "cpu" | "disk" | null {
  * name, "CPU 18%": nearly one core in six on a six-core machine. Below it a
  * site's CPU says nothing worth a glance, and the CPU sort ranks them all.
  */
-export const BUSY_PROCESSOR_SHARE = 15
+const BUSY_PROCESSOR_SHARE = 15
 
 /** The share of the processor a row names, or null below BUSY_PROCESSOR_SHARE or with nothing measured. */
 export function busyShare(site: ListedSite, cores: number | null): number | null {
@@ -209,7 +209,7 @@ export type RowState = {
 
 export const PENDING_LINE = "Restart pending: a secret changed after the service last started"
 
-export const TURNED_OFF_LINE = "Turned off by its owner: its services are stopped and every address says so. Turn it on from its Overview"
+const TURNED_OFF_LINE = "Turned off by its owner: its services are stopped and every address says so. Turn it on from its Overview"
 
 export function rowState(
   site: Pick<Site, "slug"> & Partial<Pick<SiteSecretsPanel, "restartPending">> & { disabled?: boolean },

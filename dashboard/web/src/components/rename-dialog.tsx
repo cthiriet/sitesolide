@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useAnnounce } from "@/components/copy"
 import { useData } from "@/components/data"
-import { useNavigation } from "@/components/navigation"
+import { useNavigate } from "@/components/navigation"
 import { FormError, INPUT_DIALOG } from "@/components/page"
 import { WriteButton } from "@/components/unlock"
 import { renameProject } from "@/lib/api"
@@ -63,7 +63,7 @@ export function RenameButton({ slug, zone }: { slug: string; zone: string | null
 function RenameFlow({ slug, zone, busy, onClose }: { slug: string; zone: string | null; busy: { current: boolean }; onClose: () => void }) {
   const announce = useAnnounce()
   const { refresh, sessionExpired, secrets } = useData()
-  const { navigate } = useNavigation()
+  const navigate = useNavigate()
   const [phase, setPhase] = useState<Phase>({ phase: "form" })
   const [entry, setEntry] = useState("")
   const [error, setError] = useState("")
@@ -102,8 +102,10 @@ function RenameFlow({ slug, zone, busy, onClose }: { slug: string; zone: string 
       return setError("Changes locked again meanwhile: unlock, then rename.")
     }
     if (status === 200 && body !== null && typeof body.url === "string") {
-      setPhase({ phase: "succeeded", to, url: body.url })
-      announce(`${slug} is now ${to}`)
+      // The name the server gave, which is the one its new page answers to.
+      const renamed = typeof body.to === "string" && body.to !== "" ? body.to : to
+      setPhase({ phase: "succeeded", to: renamed, url: body.url })
+      announce(`${slug} is now ${renamed}`)
       refresh()
       return
     }

@@ -280,7 +280,7 @@ function TokenDetails({ token, now, onRevoke }: { token: TokenView; now: number;
 }
 
 export function TokensPage() {
-  const { now, offset, snapshot, sessionExpired } = useData()
+  const { now, offset, snapshot, sessionExpired, secrets } = useData()
   const actions = useSecretsActions()
   const announce = useAnnounce()
   const serverNow = now + offset
@@ -325,7 +325,7 @@ export function TokensPage() {
       return sessionExpired()
     }
     if (status !== 200) {
-      setRevoking((previous) => ({ ...previous, inProgress: false, error: body?.message ?? `Refused (${status}).` }))
+      setRevoking((previous) => ({ ...previous, inProgress: false, error: body?.message ?? (status === 0 ? "Can't reach the dashboard. Check your connection." : `Refused (${status}).`) }))
       return
     }
     setRevoking((previous) => ({ ...previous, open: false, inProgress: false }))
@@ -493,7 +493,11 @@ export function TokensPage() {
         now={serverNow}
         onClose={() => setCreating((previous) => ({ ...previous, open: false }))}
         onCreated={() => void reload()}
-        onLocked={() => actions.unlock({ purpose: "create a token" })}
+        onLocked={() => {
+          // The service forgot the unlock: the page forgets it too, or the unlock would not be asked.
+          secrets.setUnlockedUntil(null)
+          actions.unlock({ purpose: "create a token" })
+        }}
         onSessionExpired={sessionExpired}
       />
       <RevokeTokenDialog

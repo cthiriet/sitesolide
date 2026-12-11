@@ -198,7 +198,7 @@ function Content({ site, connections }: { site: Site; connections: boolean }) {
           This server doesn't read its connections yet: the map shows what sitesolide.json declares. Run sitesolide upgrade to see who talks to whom.
         </Banner>
       )}
-      <ServiceMap site={site} now={serverNow} selected={sheet.id} onSelect={sheet.open} className={CANVAS_HEIGHT} />
+      <ServiceMap site={site} map={graph} now={serverNow} selected={sheet.id} onSelect={sheet.open} className={CANVAS_HEIGHT} />
       <ServiceSheet site={site} graph={graph} unit={sheet.id} now={serverNow} onClose={sheet.close} />
     </>
   )

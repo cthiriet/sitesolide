@@ -15,7 +15,7 @@ import { InternalLink } from "@/components/navigation"
 import { WithSnapshot, PageBody, EmptyState, PageHeader, Panel } from "@/components/page"
 import type { HistoryFilter } from "@/lib/history"
 import { pageTitle, siteUrl, type Section } from "@/lib/pages"
-import { headerState, kindLine, siteDiscrepancies } from "@/lib/site-card"
+import { discrepanciesBySlug, headerState, kindLine, siteDiscrepancies } from "@/lib/site-card"
 import type { ServiceState } from "@/lib/sites"
 import { TONE_DOT, TONE_TEXT } from "@/lib/tones"
 import type { Discrepancy, ProjectView, Site } from "@/lib/types"
@@ -57,8 +57,9 @@ function useSiteStates(): { slug: string; state: ServiceState | null }[] {
   const { snapshot } = useData()
   return useMemo(() => {
     if (snapshot === null) return []
+    const bySlug = discrepanciesBySlug(snapshot.discrepancies)
     return snapshot.sites
-      .map((site) => ({ slug: site.slug, state: headerState(site, siteDiscrepancies(snapshot.discrepancies, site.slug)) }))
+      .map((site) => ({ slug: site.slug, state: headerState(site, bySlug.get(site.slug) ?? []) }))
       .sort((a, b) => a.slug.localeCompare(b.slug, "en"))
   }, [snapshot])
 }

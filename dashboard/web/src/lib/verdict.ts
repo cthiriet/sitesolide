@@ -9,7 +9,7 @@ import type { Discrepancy } from "./types"
 
 export type Severity = Discrepancy["severity"]
 
-export type VerdictTone = "ok" | "warning" | "error" | "stale"
+type VerdictTone = "ok" | "warning" | "error" | "stale"
 
 export type Verdict = { tone: VerdictTone; label: string }
 

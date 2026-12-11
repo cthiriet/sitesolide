@@ -11,7 +11,6 @@ export type {
   Snapshot,
   RawMachine,
   Service,
-  Network,
   Site,
   SiteLink,
   SiteService,
@@ -80,7 +79,7 @@ export type { GenerateFormat } from "../../../borrowed/store"
  * them, and what they may do. `import type` as above: the rules of who may
  * deploy what stay with the steward and the installer.
  */
-export type { Scope, TokenView, DeploymentState, AuditEntry, TeamPageResponse, CreatedTokenResponse } from "../../../src/control/protocol"
+export type { Scope, TokenView, TeamPageResponse, CreatedTokenResponse } from "../../../src/control/protocol"
 
 /**
  * The session and the owner's passkey offer, from the passkeys' contract
@@ -106,8 +105,6 @@ export type { AuditResponse, AuditRow, AuditSource, SourceStatus } from "../../.
  * to say, and the page shows its reason.
  */
 export type {
-  AuditEntry as BackupAuditEntry,
-  BackupAuditResponse,
   BackupsResponse,
   BackupsView,
   CheckView,

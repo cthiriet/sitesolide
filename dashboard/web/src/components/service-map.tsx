@@ -36,7 +36,6 @@ import { accessKey } from "@/lib/legend"
 import {
   EDGE_WORDS,
   bounds,
-  buildMap,
   FRAME_PADDING,
   FRAME_TITLE,
   LABEL_HEIGHT,
@@ -51,6 +50,7 @@ import {
   routeEdges,
   scheduleLabel,
   type EdgeState,
+  type ServiceMap as Graph,
   type MapEdge,
   type MapNode,
   type NodeKind,
@@ -374,12 +374,15 @@ type Gesture =
 
 export function ServiceMap({
   site,
+  map,
   now,
   selected,
   onSelect,
   className,
 }: {
   site: Site
+  /** `buildMap(site)`, which the page builds once for the map and its sheet. */
+  map: Graph
   /** The server's clock, which the links' dates are on. */
   now: number
   /** The service whose sheet is open. */
@@ -387,7 +390,6 @@ export function ServiceMap({
   onSelect: (unit: string) => void
   className?: string
 }) {
-  const map = useMemo(() => buildMap(site), [site])
   const markerPrefix = useId().replace(/:/g, "")
   const help = useId()
   const container = useRef<HTMLDivElement>(null)
@@ -772,12 +774,12 @@ export function ServiceMap({
               onPointerLeave={() => setHovered(null)}
               onFocus={() => setHovered(node.id)}
               onBlur={() => setHovered(null)}
-              onClick={() => {
-                if (swallowClick.current) {
-                  swallowClick.current = false
-                  return
-                }
-                onSelect(node.id)
+              onClick={(event) => {
+                // The click that ends a drag is the drag's. One from the keyboard (`detail` 0) never is: a pan
+                // on the ground leaves the flag up, with no click on a card to take it down.
+                const swallow = swallowClick.current && event.detail !== 0
+                swallowClick.current = false
+                if (!swallow) onSelect(node.id)
               }}
             >
               <Card node={node} site={site} now={now} />

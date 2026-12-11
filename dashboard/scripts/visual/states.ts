@@ -144,7 +144,6 @@ const DEFAULT: State[] = [
   { name: "sheet-token", url: "/tokens/", steps: [["click", "button", "Laptop"], ["wait", "[data-slot=sheet-content]"]] },
   { name: "sheet-service", url: "/site/services/?s=playground", steps: [["click", "button", "api, Server"], ["wait", "[data-slot=sheet-content]"]] },
   { name: "sheet-filters", url: "/", widths: PHONE, steps: [["click", "button", "Filter"], ["wait", "[data-slot=sheet-content]"]] },
-  { name: "sidebar-mobile", url: "/", widths: PHONE, steps: [["chord", "b"], ["wait", "[data-slot=sidebar-content]"]] },
   { name: "dialog-unlock", url: "/tokens/", steps: [["click", "button", "New token"], ["wait", "[data-slot=dialog-content]"]] },
   { name: "backups-details", url: "/site/backups/?s=cms", steps: [["click", "button", "Details"]] },
 

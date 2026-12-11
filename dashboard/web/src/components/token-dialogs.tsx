@@ -267,6 +267,10 @@ export function CreateTokenDialog({
       onOpenChange={(next) => {
         if (!next) askToClose()
       }}
+      // The token's value goes with the dialog, once it has finished closing: it is shown once, then kept nowhere.
+      onOpenChangeComplete={(next) => {
+        if (!next) setCreated(null)
+      }}
     >
       {/* The fields scroll between the title and the buttons, which stay in view: the summary and Create token are never below the fold. */}
       <DialogContent
@@ -317,7 +321,7 @@ export function CreateTokenDialog({
                       Every project on the server and every permission below: the token you deploy with. Also takes a name back from another token, and replaces a unit or a block edited by hand.
                     </Choice>
                   </div>
-                <div className={cn("overflow-clip rounded-lg border border-input", every && "pointer-events-none opacity-50")} aria-disabled={every || undefined}>
+                <div className={cn("overflow-clip rounded-lg border border-input", every && "pointer-events-none opacity-50")} inert={every}>
                   {offered.length === 0 ? (
                     <p className="px-3 py-2.5 text-xs text-muted-foreground">No project on the server yet.</p>
                   ) : (

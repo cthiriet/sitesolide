@@ -45,7 +45,7 @@ export type RowId = Exclude<SettingId, "format">
 /** The rows a guide sets up, in the order the Sites panel lists them. */
 export type GuideId = "heartbeat" | "webhook" | "offsite"
 
-export const GUIDE_ROWS: readonly GuideId[] = ["heartbeat", "webhook", "offsite"]
+const GUIDE_ROWS: readonly GuideId[] = ["heartbeat", "webhook", "offsite"]
 
 export type RowSpec = {
   id: RowId
@@ -135,7 +135,7 @@ export function changedWords(ms: number): string {
 }
 
 /** The variables a row stands for: the webhook's carry its message format. */
-export function rowVariables(id: RowId): string[] {
+function rowVariables(id: RowId): string[] {
   const own = settingById(id).variables.map((variable) => variable.name)
   return id === "webhook" ? [...own, ...settingById("format").variables.map((variable) => variable.name)] : own
 }
@@ -233,7 +233,7 @@ export function waitingWords(alerting: Alerting | null | undefined, serverNow: n
 /** Where a guide opens: its first step, the step that takes the value (Change), or the heartbeat's wait. */
 export type GuideStart = "start" | "value" | "wait"
 
-export type RowAction =
+type RowAction =
   | { kind: "guide"; label: string; start: GuideStart; primary: boolean }
   /** The passwords keep their own dialog. */
   | { kind: "password" }
@@ -302,7 +302,7 @@ const guide = (label: string, start: GuideStart, primary = false): RowAction => 
  * refuses one (`alertUrl` in monitor/src/notify.ts). Not merely waiting for
  * its next pass.
  */
-export function monitorRefusesHeartbeat(state: SettingState, alerting: Alerting | null | undefined): boolean {
+function monitorRefusesHeartbeat(state: SettingState, alerting: Alerting | null | undefined): boolean {
   if (alerting === null || alerting === undefined || state.presence !== "set" || state.changedAt === null) return false
   return alerting.heartbeat === "unconfigured" && alerting.at > state.changedAt
 }
@@ -500,7 +500,7 @@ const SAVED_LINES: Readonly<Record<GuideId, string>> = {
  * A row of the Sites panel. `primary`: this row's button is the panel's one
  * primary, which `sitesRows` gives the first row left to do.
  */
-export function sitesRow(id: GuideId, inputs: SitesInputs, primary = false): RowView & { todo: boolean } {
+function sitesRow(id: GuideId, inputs: SitesInputs, primary = false): RowView & { todo: boolean } {
   const { states, alerting, serverNow, proof } = inputs
   const state = states[id]
   const spec = rowSpec(id)
@@ -652,7 +652,7 @@ export function missingFile(id: GuideId, presence: Presence): string | null {
 }
 
 /** Where the platform's flat files live: a path of every install, which names no machine. */
-export const VAULT = "/etc/sitesolide"
+const VAULT = "/etc/sitesolide"
 
 /**
  * The command that makes an empty file the steward then manages: shown cut
@@ -718,7 +718,7 @@ export function serviceName(id: WebhookService): string {
   return WEBHOOK_SERVICES.find((service) => service.id === id)?.name ?? "Other"
 }
 
-export function formatLabel(format: WebhookFormat): string {
+function formatLabel(format: WebhookFormat): string {
   return WEBHOOK_FORMATS.find((one) => one.value === format)?.label ?? "JSON"
 }
 

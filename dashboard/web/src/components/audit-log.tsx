@@ -422,6 +422,16 @@ export function RangeDialog({
   const [from, setFrom] = useState(since)
   const [to, setTo] = useState(until)
   const [error, setError] = useState("")
+  // Seeded from the address on every opening: the page opens it, so `onOpenChange(true)` never comes.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setFrom(since)
+      setTo(until)
+      setError("")
+    }
+  }
 
   function apply() {
     if (!isDay(from)) return setError("Choose the first day.")
@@ -432,17 +442,7 @@ export function RangeDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) {
-          setFrom(since)
-          setTo(until)
-          setError("")
-        }
-        onOpenChange(next)
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className={cn("sm:max-w-sm", INPUT_DIALOG)}>
         <DialogHeader>
           <DialogTitle>Custom range</DialogTitle>

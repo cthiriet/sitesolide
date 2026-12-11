@@ -9,7 +9,7 @@
  */
 import { callApi } from "./api"
 import { readHistory, serverAction, sinceStart, type HistoryFilter } from "./history"
-import { capitalise, dateTime, plural } from "./format"
+import { capitalise, dateParts, dateTime, plural } from "./format"
 import { QUERY_PARAM } from "./list-state"
 import { normalize, queryWords } from "./search"
 import { operationOutcome, operationParts } from "./secrets"
@@ -210,6 +210,33 @@ const SIGNIN_REFUSALS: Readonly<Record<string, string>> = {
   "provider-unreachable": "provider unreachable",
   "not-shared": "no access to the site",
   "expired-session": "session expired",
+  "unknown-passkey": "passkey not recognised",
+  "no-challenge": "sign-in expired",
+  malformed: "malformed request",
+}
+
+/**
+ * A failed deployment's `error`, the step that stopped it (docs/access.md),
+ * in words. A code not listed here is shown as it came.
+ */
+const DEPLOY_FAILURES: Readonly<Record<string, string>> = {
+  "install-failed": "install command failed",
+  "service-failed": "service didn't start",
+  "verify-failed": "site check failed",
+  "bundle-refused": "upload refused",
+  "invalid-manifest": "invalid sitesolide.json",
+  "edited-by-hand": "unit or block edited by hand",
+  "system-unit": "name taken by a system unit",
+  "caddy-busy": "web server busy",
+  "caddy-refused": "web server refused the configuration",
+  "caddy-inactive": "web server not running",
+  "port-taken": "port already taken",
+  "domain-taken": "domain already taken",
+  "public-empty": "public folder empty",
+  "store-refused": "secrets store refused",
+  "store-failed": "secrets store couldn't be laid",
+  "taken-meanwhile": "name taken meanwhile",
+  "out-of-scope": "outside the token's reach",
 }
 
 const SHARING_MODES: Readonly<Record<string, string>> = {
@@ -547,7 +574,7 @@ export function auditWords(row: AuditRow, timeZone?: string): AuditWords {
     case "deploy.success":
       return { summary: detail.creating === true ? "Deployed a new project" : "Deployed", note: null, tone: "neutral" }
     case "deploy.failure":
-      return { summary: "Deployment failed", note: text(detail.error), tone: "error" }
+      return { summary: "Deployment failed", note: word(DEPLOY_FAILURES, text(detail.error)), tone: "error" }
 
     case "portal.signin": {
       const method = text(detail.method)
@@ -655,8 +682,7 @@ export type ActivityDay = { day: string; label: string; items: ActivityItem[] }
 /** A day where the person is, `2026-10-25`; "" for a time that does not read. */
 export function dayKey(ms: number, timeZone?: string): string {
   if (!Number.isFinite(ms)) return ""
-  const parts = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "2-digit", day: "2-digit", timeZone }).formatToParts(ms)
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((piece) => piece.type === type)?.value ?? ""
+  const value = dateParts(ms, { year: "numeric", month: "2-digit", day: "2-digit", timeZone })
   return `${value("year")}-${value("month")}-${value("day")}`
 }
 
@@ -684,8 +710,7 @@ export function dayHeading(day: string, now: number, timeZone?: string): string 
 /** The time of day, `14:05`, where the person is: what a row says under a day's heading, once that day is gone. */
 export function clockTime(ms: number, timeZone?: string): string {
   if (!Number.isFinite(ms)) return "-"
-  const parts = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).formatToParts(ms)
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((piece) => piece.type === type)?.value ?? ""
+  const value = dateParts(ms, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone })
   return `${value("hour")}:${value("minute")}`
 }
 

@@ -9,7 +9,7 @@
  * to learn a field is missing.
  */
 import { isPlatform } from "./access"
-import { ago, dateTime, duration, fromNow } from "./format"
+import { ago, dateParts, dateTime, duration, fromNow } from "./format"
 import { normalize } from "./search"
 import type { Tone } from "./tones"
 import type { Scope, Site, TokenView } from "./types"
@@ -65,9 +65,8 @@ export function foldLabel(count: number, open: boolean): string {
  * tests; the page takes the browser's.
  */
 export function shortDate(ms: number, now: number, timeZone?: string): string {
-  const year = (at: number) => new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone }).format(at)
-  const parts = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone }).formatToParts(ms)
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((piece) => piece.type === type)?.value ?? ""
+  const year = (at: number) => dateParts(at, { year: "numeric", timeZone })("year")
+  const value = dateParts(ms, { month: "short", day: "numeric", timeZone })
   const day = `${value("month")} ${value("day")}`
   return year(ms) === year(now) ? day : `${day}, ${year(ms)}`
 }
@@ -173,7 +172,7 @@ const MORE_WIDTH = 3
 const CHIP_GAP = 1
 
 /** The characters a Permissions or Projects cell holds at the table's narrowest one-line width. */
-export const CELL_BUDGET = 24
+const CELL_BUDGET = 24
 
 /** The Permissions cell, in their order. */
 export function permissionChips(permissions: readonly PermissionKey[]): { shown: PermissionKey[]; more: number } {

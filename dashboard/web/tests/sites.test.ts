@@ -3,11 +3,11 @@ import {
   siteAccess,
   siteAddress,
   serviceState,
-  rowClickOutcome,
   computeCpuShare,
   serviceSummaryOf,
   siteWeight,
 } from "../src/lib/sites"
+import { rowClickOutcome } from "../src/lib/rows"
 import type { Click } from "../src/lib/pages"
 import { scheduledService, service, site, siteService } from "./factory"
 

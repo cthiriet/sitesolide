@@ -95,6 +95,25 @@ export function currentAge(age: number, receivedAt: number, now: number): number
   return age + Math.max(0, now - receivedAt)
 }
 
+const FORMATTERS = new Map<string, Intl.DateTimeFormat>()
+
+/**
+ * A moment's parts, in English, as `options` cut it: `value("month")` is
+ * "Sep". The page's dates are assembled from their parts, see `dateTime`.
+ * One formatter per set of options, kept: building one costs some fifty
+ * times what using it does, and a list asks for one or two per row.
+ */
+export function dateParts(ms: number, options: Intl.DateTimeFormatOptions): (type: Intl.DateTimeFormatPartTypes) => string {
+  const key = JSON.stringify(options)
+  let formatter = FORMATTERS.get(key)
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat("en-US", options)
+    FORMATTERS.set(key, formatter)
+  }
+  const parts = formatter.formatToParts(ms)
+  return (type) => parts.find((piece) => piece.type === type)?.value ?? ""
+}
+
 /**
  * A deadline, "Sep 22, 21:03 GMT+2". The time of day matters: a 24 hour
  * access created at 9 pm does not end at midnight. The dashboard says local
@@ -107,15 +126,6 @@ export function currentAge(age: number, receivedAt: number, now: number): number
  * for password access must not depend on the engine that produced it.
  */
 export function dateTime(ms: number, timeZone?: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZoneName: "short",
-    timeZone: timeZone,
-  }).formatToParts(ms)
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((piece) => piece.type === type)?.value ?? ""
+  const value = dateParts(ms, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short", timeZone })
   return `${value("month")} ${value("day")}, ${value("hour")}:${value("minute")} ${value("timeZoneName")}`.trimEnd()
 }

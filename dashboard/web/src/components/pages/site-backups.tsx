@@ -80,9 +80,13 @@ function useBackups(slug: string) {
   const { generation, sessionExpired } = useData()
   const [load, setLoad] = useState<Load>({ state: "loading" })
   const [following, setFollowing] = useState(false)
+  // Only the latest read answers: polled every two seconds during a restore, an older one arriving last would bring back a finished restore.
+  const latest = useRef(0)
 
   const reload = useCallback(async () => {
+    const read = ++latest.current
     const { status, body } = await readBackups(slug)
+    if (read !== latest.current) return null
     if (status === 200 && body !== null && typeof body.backups === "object" && body.backups !== null) {
       setLoad({ state: "ready", view: body.backups })
       return body.backups

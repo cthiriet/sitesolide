@@ -28,7 +28,7 @@ export const GENERAL_CHOICES: readonly GeneralChoice[] = [
 ]
 
 /** sitesolide.json and the server disagree: what it means, in words. */
-export type GeneralProblem = { title: string; detail: string }
+type GeneralProblem = { title: string; detail: string }
 
 export type GeneralState = {
   /** How the site opens right now, as the server serves it. */

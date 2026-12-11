@@ -84,7 +84,7 @@ export const GROUP_LABELS: Readonly<Record<SettingGroup, string>> = {
   offsite: "Backups",
 }
 
-export type SettingVariable = {
+type SettingVariable = {
   /** The name in the file. */
   name: string
   /** What a row or a field calls it. */
@@ -361,7 +361,7 @@ export type Presence = "unknown" | "no-file" | "unmanaged" | "not-set" | "incomp
  *   a refusal);
  * - `unknown`: the monitor says nothing now, which is not that it works.
  */
-export type Channel = "ok" | "idle" | "failed" | "waiting" | "unknown"
+type Channel = "ok" | "idle" | "failed" | "waiting" | "unknown"
 
 export type SettingState = {
   id: SettingId

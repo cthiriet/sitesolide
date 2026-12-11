@@ -39,6 +39,12 @@ export type Navigation = {
 
 const NavigationContext = createContext<Navigation | null>(null)
 
+/**
+ * `navigate` alone, which never changes: the links and the rows that only
+ * move the page are not drawn again at every change of address.
+ */
+const NavigateContext = createContext<Navigation["navigate"] | null>(null)
+
 const listeners = new Set<() => void>()
 let fromHistory = false
 
@@ -64,10 +70,11 @@ const currentAddress = () => window.location.pathname + window.location.search
 export function Router({ path, children }: { path: string; children: ReactNode }) {
   const address = useSyncExternalStore(subscribe, currentAddress, () => path)
 
-  const navigate = useCallback((href: string, options: { replace?: boolean } = {}) => {
+  const go = useCallback((href: string, options: { replace?: boolean; redirect?: boolean } = {}) => {
     const target = new URL(href, window.location.href)
     if (target.origin !== window.location.origin) {
-      window.location.assign(target)
+      // Only a web address leaves the page: a `javascript:` one would run here.
+      if (target.protocol === "https:" || target.protocol === "http:") window.location.assign(target)
       return
     }
     const nextUrl = target.pathname + target.search + target.hash
@@ -76,23 +83,29 @@ export function Router({ path, children }: { path: string; children: ReactNode }
       if (options.replace === true) window.history.replaceState(null, "", nextUrl)
       else window.history.pushState(null, "", nextUrl)
     }
-    fromHistory = false
+    // A redirect replaces an address reached by a back or a forward: it stays one.
+    if (options.redirect !== true) fromHistory = false
     notify()
   }, [])
+  const navigate = useCallback((href: string, options: { replace?: boolean } = {}) => go(href, options), [go])
 
   // Read in the effect, not in the render: at hydration, `address` is still
   // the served file's, without its query.
   useEffect(() => {
     const target = redirect(window.location.pathname, window.location.search)
-    if (target !== null) navigate(target, { replace: true })
-  }, [address, navigate])
+    if (target !== null) go(target, { replace: true, redirect: true })
+  }, [address, go])
 
   const value = useMemo<Navigation>(
     () => ({ ...readAddress(address), path: new URL(address, "http://page.invalid").pathname, fromHistory, navigate }),
     [address, navigate],
   )
 
-  return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>
+  return (
+    <NavigateContext.Provider value={navigate}>
+      <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>
+    </NavigateContext.Provider>
+  )
 }
 
 export function useNavigation(): Navigation {
@@ -101,13 +114,19 @@ export function useNavigation(): Navigation {
   return navigation
 }
 
+export function useNavigate(): Navigation["navigate"] {
+  const navigate = useContext(NavigateContext)
+  if (navigate === null) throw new Error("useNavigate used outside Router")
+  return navigate
+}
+
 /**
  * A link to another dashboard page. A real `<a href>`: middle click, Cmd+click
  * and "Open in a new tab" do what they do everywhere. Only the plain click
  * stays inside the page.
  */
 export function InternalLink({ href, onClick, target, ...props }: ComponentProps<"a"> & { href: string }) {
-  const { navigate } = useNavigation()
+  const navigate = useNavigate()
   function handleClick(event: MouseEvent<HTMLAnchorElement>) {
     onClick?.(event)
     if (!plainClick(event, target ?? null)) return

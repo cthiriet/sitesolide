@@ -35,12 +35,14 @@ const ONE_PASSKEY = "Add a second one on another device or a security key. Lose 
  * browser's prompt and relays.
  */
 export function PasskeysPanel() {
-  const { secrets } = useData()
+  const { secrets, offset } = useData()
   const actions = useSecretsActions()
   const [list, setList] = useState<PasskeyView[] | null>(null)
   const [problem, setProblem] = useState("")
   const [name, setName] = useState("")
   const [busy, setBusy] = useState(false)
+  // Which work keeps the panel busy: the button only waits for a passkey while one is being added.
+  const [adding, setAdding] = useState(false)
   const [unlock, setUnlock] = useState<{ purpose: string; then: () => void } | null>(null)
   // The passkey whose removal waits for the owner's confirmation.
   const [confirming, setConfirming] = useState<PasskeyView | null>(null)
@@ -59,7 +61,8 @@ export function PasskeysPanel() {
     void load()
   }, [load])
 
-  const unlocked = secrets.until !== null && secrets.until > Date.now()
+  // `until` is on the server's clock.
+  const unlocked = secrets.until !== null && secrets.until > Date.now() + offset
 
   /** Runs `work` once changes are unlocked, asking for the unlock first when they are not. */
   function whenUnlocked(purpose: string, work: () => Promise<void>) {
@@ -69,6 +72,7 @@ export function PasskeysPanel() {
 
   async function register() {
     setBusy(true)
+    setAdding(true)
     setProblem("")
     try {
       const result = await registerPasskey(name.trim() === "" ? "Passkey" : name.trim())
@@ -77,10 +81,14 @@ export function PasskeysPanel() {
         announcePasskeysChanged()
         return void (await load())
       }
-      if (result.status === 423) return secrets.setUnlockedUntil(null)
+      if (result.status === 423) {
+        secrets.setUnlockedUntil(null)
+        return setProblem("Changes locked again meanwhile: unlock, then add the passkey.")
+      }
       setProblem(result.status <= 0 ? ceremonyMessage(result.status, null) : (actions.refusal(refusalOf(result.status, result.body)) ?? ""))
     } finally {
       setBusy(false)
+      setAdding(false)
     }
   }
 
@@ -138,7 +146,7 @@ export function PasskeysPanel() {
           </div>
           <Button ref={add} type="submit" disabled={busy || !passkeysSupported()} className="max-sm:h-11">
             <KeyRound />
-            {busy ? "Waiting for the passkey…" : "Add a passkey"}
+            {adding ? "Waiting for the passkey…" : "Add a passkey"}
           </Button>
         </form>
         {!passkeysSupported() && <p className="text-sm text-muted-foreground">This browser doesn't offer passkeys.</p>}

@@ -3,6 +3,7 @@ import {
   SAME_DEPLOYMENT_MS,
   addressSummary,
   deployedBy,
+  discrepanciesBySlug,
   headerState,
   kindLine,
   secretsHeadline,
@@ -33,6 +34,19 @@ describe("a site's discrepancies", () => {
     ]
     expect(siteDiscrepancies(discrepancies, "cms").map((e) => e.message)).toEqual(["port", "peak", "domain"])
     expect(siteDiscrepancies(discrepancies, "unknown")).toEqual([])
+  })
+
+  test("grouped once by site, each group as siteDiscrepancies orders it, the machine's left out", () => {
+    const discrepancies = [
+      discrepancy("warning", "cms", "peak"),
+      discrepancy("error", "calendar", "other site"),
+      discrepancy("error", null, "machine"),
+      discrepancy("warning", "cms", "domain"),
+      discrepancy("error", "cms", "port"),
+    ]
+    const bySlug = discrepanciesBySlug(discrepancies)
+    expect([...bySlug.keys()].sort()).toEqual(["calendar", "cms"])
+    for (const slug of ["cms", "calendar"]) expect(bySlug.get(slug)).toEqual(siteDiscrepancies(discrepancies, slug))
   })
 })
 

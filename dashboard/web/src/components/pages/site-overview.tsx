@@ -35,7 +35,7 @@ function Summary({ site, discrepancies }: { site: Site; discrepancies: readonly 
         {kind.text}
       </span>
       {state !== null && <StateLabel tone={state.tone}>{state.label}</StateLabel>}
-      {site.description !== null && <span lang="fr">{site.description}</span>}
+      {site.description !== null && <span>{site.description}</span>}
       {!site.headless && (
         <ExternalLink href={address.href} className="font-mono text-[0.8125rem] text-foreground">
           {address.text}

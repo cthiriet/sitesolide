@@ -1314,6 +1314,12 @@ const steward =
             },
           },
           "/signin/state": { GET: async () => Response.json({ configured: true, fingerprint: await hashFingerprint(hash) }) },
+          // The owner's passkeys (src/passkeys/protocol.ts): none, so the
+          // password keeps signing in, and a ceremony is refused in the
+          // steward's shape rather than as an unknown route, which the
+          // Server page would print under its Passkeys card.
+          "/passkeys": { GET: () => Response.json({ passkeys: [], readable: true }) },
+          "/passkeys/challenge": { POST: () => refusal(503, "unavailable", "Passkeys are not simulated on the bench.") },
           "/unlock": {
             POST: async (req) => {
               const remaining = waitEnd - Date.now();

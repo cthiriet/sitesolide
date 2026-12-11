@@ -23,7 +23,7 @@ export const CRITICAL_THRESHOLD = 90
  * tests/agreement-page.test.ts checks on the service side.
  */
 export const PEAK_WARNING_SHARE = 0.8
-export const MEMORY_CRITICAL_SHARE = 0.9
+const MEMORY_CRITICAL_SHARE = 0.9
 
 export type Level = "normal" | "warn" | "critical"
 

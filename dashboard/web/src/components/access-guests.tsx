@@ -381,7 +381,7 @@ export function Guests({
           </AlertDialogHeader>
           {pending !== null && pending.error !== "" && <Banner tone="error">{pending.error}</Banner>}
           <AlertDialogFooter>
-            <AlertDialogCancel className="max-sm:h-11">Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={pending?.inProgress ?? false} className="max-sm:h-11">Cancel</AlertDialogCancel>
             <AlertDialogAction variant="destructive" disabled={pending?.inProgress ?? false} onClick={() => void confirm()} className="max-sm:h-11">
               {pending?.inProgress ? "Removing…" : "Remove"}
             </AlertDialogAction>

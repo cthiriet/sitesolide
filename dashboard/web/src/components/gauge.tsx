@@ -13,7 +13,7 @@ import type { Snapshot } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 /** The figure takes its bar's colour beyond the first threshold, on the plate as on a service's card. */
-export const LEVEL_TEXT: Record<Level, string> = {
+const LEVEL_TEXT: Record<Level, string> = {
   normal: "",
   warn: "text-attention-text",
   critical: "text-destructive",
@@ -31,7 +31,7 @@ const RING_STROKE: Record<Level, string> = {
  * the page shows it (`MemoryUsage`), read at a glance down a column. A
  * share under 1 % still draws a dot, the round cap of a zero-length arc.
  */
-export function UsageRing({ percent, level = "normal" }: { percent: number; level?: Level }) {
+function UsageRing({ percent, level = "normal" }: { percent: number; level?: Level }) {
   const radius = 7
   const length = 2 * Math.PI * radius
   const share = Math.min(Math.max(percent, 0), 100) / 100

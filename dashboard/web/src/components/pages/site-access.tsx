@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { GeneralAccessLine, GeneralAccessPanel } from "@/components/access-general"
 import { Guests } from "@/components/access-guests"
 import { useData } from "@/components/data"
@@ -32,11 +32,15 @@ type Loaded = { state: "loading" } | { state: "failed"; message: string } | { st
 function useAccess(slug: string, enabled: boolean) {
   const { generation, sessionExpired } = useData()
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" })
+  // Only the latest read answers: an older one arriving last would bring back a list already changed.
+  const latest = useRef(0)
 
   const reload = useCallback(
     async (showLoading = false) => {
       if (showLoading) setLoaded({ state: "loading" })
+      const read = ++latest.current
       const { status, body } = await readAccess(slug)
+      if (read !== latest.current) return
       if (status === 401) return sessionExpired()
       if (status === 200 && body !== null && Array.isArray(body.entries)) return setLoaded({ state: "ready", page: body })
       const message = status === 502 ? ACCESS_UNREACHABLE : refusalText(status, body)

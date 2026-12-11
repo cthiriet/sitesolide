@@ -363,8 +363,3 @@ export function serviceSummaryOf(site: Pick<Site, "type" | "service"> & Partial<
     next: soonest === null ? null : soonest <= now ? "next run due now" : `next run ${fromNow(soonest - now)}`,
   }
 }
-
-// --- The click on a row ----------------------------------------------------------
-
-/** Every list's row click, which the sites list was the first to need: see lib/rows.ts. */
-export { rowClickOutcome, INTERACTIVE } from "./rows"

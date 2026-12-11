@@ -277,8 +277,13 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
   const unlockedNow = useRef(unlocked)
   useEffect(() => {
     unlockedNow.current = unlocked
-    if (!unlocked) setRevealed(null)
+    if (!unlocked) {
+      setRevealed(null)
+      setRevealError(null)
+    }
   }, [unlocked])
+  // The reveal that counts: one asked since, of another row or the same, makes an earlier one's answer moot.
+  const revealSequence = useRef(0)
   useEffect(() => {
     if (revealed === null) return
     const timer = window.setTimeout(() => setRevealed(null), revealed.at + REVEAL_MS - Date.now())
@@ -327,6 +332,7 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
       setRevealed(null)
       return announce(`${rowSpec(id).name} hidden`)
     }
+    const mine = ++revealSequence.current
     const setting = settingById(id)
     setRevealing(id)
     setRevealError(null)
@@ -334,6 +340,7 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
       const values: Revealed["values"] = []
       for (const { variable, label } of revealedOf(id, states)) {
         const result = await actions.read({ slug: setting.slug, file: setting.file, variable })
+        if (mine !== revealSequence.current) return
         if (!("value" in result)) {
           if (result.message !== null) setRevealError({ id, message: result.message })
           return
@@ -345,7 +352,7 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
       setRevealed({ id, values, at: Date.now() })
       announce(`${rowSpec(id).name} shown for ${REVEAL_MS / 1000} seconds`)
     } finally {
-      setRevealing(null)
+      if (mine === revealSequence.current) setRevealing(null)
     }
   }
 
@@ -502,7 +509,7 @@ export function useSettingStates(): Readonly<Record<SettingId, SettingState>> | 
  * meaning (web/DESIGN.md section 5, *Icons*): `Cloud` is the offsite copy
  * there as here.
  */
-export const ROW_ICONS: Readonly<Record<RowId, LucideIcon>> = {
+const ROW_ICONS: Readonly<Record<RowId, LucideIcon>> = {
   heartbeat: HeartPulse,
   webhook: BellRing,
   offsite: Cloud,

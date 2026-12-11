@@ -302,3 +302,14 @@ describe("the / shortcut", () => {
     expect(searchShortcut(key(), button)).toBe(false)
   })
 })
+
+describe("a site's search text", () => {
+  test("is kept per site object, and a new snapshot's object is read afresh", () => {
+    const before = site({ slug: "cms", description: "Old words" })
+    expect(correspond(before, queryWords("old"))).toBe(true)
+    expect(correspond(before, queryWords("old"))).toBe(true)
+    const after = { ...before, description: "New words" }
+    expect(correspond(after, queryWords("old"))).toBe(false)
+    expect(correspond(after, queryWords("new"))).toBe(true)
+  })
+})

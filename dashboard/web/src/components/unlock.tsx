@@ -32,6 +32,13 @@ export function useWrite(): { locked: boolean; run: (action: () => void, options
   return { locked: !actions.state.open, run: actions.require }
 }
 
+const LOCKED_WORDS = ", asks to unlock first"
+
+/** An `aria-label` given to a write replaces its contents, the glyph's words with them: they go at its end. */
+function lockedLabel(label: string | undefined, locked: boolean): string | undefined {
+  return label === undefined || !locked ? label : `${label}${LOCKED_WORDS}`
+}
+
 /**
  * The glyph a write carries while changes are locked: small, after the
  * label, in the label's colour. Its words reach a screen reader.
@@ -40,7 +47,7 @@ export function LockGlyph({ className }: { className?: string }) {
   return (
     <>
       <Lock aria-hidden="true" data-icon="inline-end" className={cn("size-3! opacity-70", className)} strokeWidth={2.25} />
-      <span className="sr-only">, asks to unlock first</span>
+      <span className="sr-only">{LOCKED_WORDS}</span>
     </>
   )
 }
@@ -68,6 +75,7 @@ export function WriteButton({ onPress, unlock = true, purpose, children, ...prop
   return (
     <Button
       {...props}
+      aria-label={lockedLabel(props["aria-label"], unlock && locked)}
       onClick={() => (unlock ? run(onPress, { purpose }) : onPress())}
     >
       {children}
@@ -88,6 +96,7 @@ export function WriteMenuItem({ onPress, unlock = true, purpose, children, class
   return (
     <DropdownMenuItem
       {...props}
+      aria-label={lockedLabel(props["aria-label"], unlock && locked)}
       onClick={() => (unlock ? run(onPress, { purpose }) : onPress())}
       className={cn("h-9", className)}
     >
