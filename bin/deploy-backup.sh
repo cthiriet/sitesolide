@@ -49,13 +49,7 @@ case "$MODE" in
   *) sed -n '6,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 
-fail() {
-  echo "!! $1" >&2
-  shift
-  for line in "$@"; do echo "   $line" >&2; done
-  echo "   journal: ssh $SITESOLIDE_SERVER 'sudo journalctl -u sitesolide-backup -n 50'" >&2
-  exit 1
-}
+JOURNAL_UNIT="sitesolide-backup"
 
 # Whether version $1 is at least $2, both as restic prints them (0.18.0).
 version_at_least() {
@@ -109,7 +103,7 @@ if [ "$MODE" = check ]; then
   echo "-> the checks"
   echo "$checks"
   [ -n "$checks" ] || fail "the run wrote no check: read the journal"
-  ! printf '%s\n' "$checks" | grep -q ': failed' || fail "a repository failed its check: read the journal, then restic check by hand"
+  ! grep -q ': failed' <<<"$checks" || fail "a repository failed its check: read the journal, then restic check by hand"
   [ "$run_code" -eq 0 ] || fail "the run did not save every project: read the status above"
   exit 0
 fi

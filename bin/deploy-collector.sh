@@ -32,13 +32,7 @@ TARGET_JS="/usr/local/lib/sitesolide/collector.js"
 DATA_DIR="/srv/sites/dashboard/data"
 STATE="$DATA_DIR/state.json"
 
-fail() {
-  echo "!! $1" >&2
-  shift
-  for line in "$@"; do echo "   $line" >&2; done
-  echo "   journal: ssh $SITESOLIDE_SERVER 'sudo journalctl -u $UNIT -n 50'" >&2
-  exit 1
-}
+JOURNAL_UNIT="$UNIT"
 
 FINGERPRINT_ONLY=""
 case "${1:-}" in

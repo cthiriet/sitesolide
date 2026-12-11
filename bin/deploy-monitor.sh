@@ -36,13 +36,7 @@ ALERTING="/etc/sitesolide/dashboard-monitor.env"
 STATE_DIR="/var/lib/sitesolide-monitor"
 STATUS="$STATE_DIR/status.json"
 
-fail() {
-  echo "!! $1" >&2
-  shift
-  for line in "$@"; do echo "   $line" >&2; done
-  echo "   journal: ssh $SITESOLIDE_SERVER 'sudo journalctl -u $UNIT -n 50'" >&2
-  exit 1
-}
+JOURNAL_UNIT="$UNIT"
 
 FINGERPRINT_ONLY=""
 case "${1:-}" in

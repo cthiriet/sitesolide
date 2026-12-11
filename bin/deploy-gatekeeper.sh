@@ -54,13 +54,6 @@ DOOR_PAGES_FOLDER="/srv/garde"
 TARGET_JS="/usr/local/lib/sitesolide/gatekeeper.js"
 UNITS_FOLDER="/etc/systemd/system"
 
-fail() {
-  echo "!! $1" >&2
-  shift
-  for line in "$@"; do echo "   $line" >&2; done
-  exit 1
-}
-
 FINGERPRINT_ONLY=""
 case "${1:-}" in
   "") ;;

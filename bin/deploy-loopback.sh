@@ -152,13 +152,13 @@ UNREADY="$(cd "$REPO_ROOT" && ANSWER="$STATE_ANSWER" MANIFESTS="$MANIFESTS_ANSWE
   ];
   if (lines.length > 0) console.log(lines.join("\n"));
 ')" || { echo "the VM did not read: its units, a systemctl that failed or answered for fewer units than it has, its components, its listening sockets, its manifests or its reserved ports; nothing is set" >&2; exit 1; }
-if printf '%s\n' "$UNREADY" | grep -q '^component '; then
+if grep -q '^component ' <<<"$UNREADY"; then
   echo "these components were built before the second block of the services' ports, and run a project's programs where they may listen there:" >&2
   printf '%s\n' "$UNREADY" | sed -n 's/^component /   /p' >&2
   echo "bring them up to date first: sitesolide upgrade. Then run this script again. Nothing is set." >&2
   exit 1
 fi
-if printf '%s\n' "$UNREADY" | grep -q '^listener '; then
+if grep -q '^listener ' <<<"$UNREADY"; then
   # Named down to the process and its unit: a run started under an earlier
   # unit, a scheduled one up to 24 hours long, holds its socket through any
   # reload, and would take the visitors of the next project given the port.
@@ -170,7 +170,7 @@ if printf '%s\n' "$UNREADY" | grep -q '^listener '; then
   echo "stop it first, its unit or the process, or wait for a scheduled run to end. Then run this script again. Nothing is set." >&2
   exit 1
 fi
-if printf '%s\n' "$UNREADY" | grep -q '^unit '; then
+if grep -q '^unit ' <<<"$UNREADY"; then
   echo "these units run as a project's account and may listen on the services' ports, the second block's among them, as systemd has them loaded:" >&2
   printf '%s\n' "$UNREADY" | sed -n 's/^unit /   /p' >&2
   echo "write them again first: sitesolide refresh --all, from a workstation with this release; one it keeps" >&2
@@ -329,7 +329,7 @@ while read -r port _ uid; do
   [ -n "$port" ] || continue
   # A port declared by a project whose service is not listening cannot answer
   # either way: only the ports in use are tried.
-  if ! printf '%s\n' "$PORTS" | grep -qx "$port"; then
+  if ! grep -qx "$port" <<<"$PORTS"; then
     printf "   %-6s uid %s, nothing listening\n" "$port" "$uid"
     continue
   fi

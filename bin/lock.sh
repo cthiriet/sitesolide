@@ -33,8 +33,8 @@ sitesolide_require_config
 
 # The folder of locks is the one the Caddyfile imports by glob. The fragment
 # keeps the name the machine carries, verrous.caddy.
-LOCKS_DIR="${LOCKS_DIR:-/etc/caddy/locks}"
-SITES_DIR="${SITES_DIR:-/srv/sites}"
+LOCKS_DIR="/etc/caddy/locks"
+SITES_DIR="/srv/sites"
 
 usage() {
   sed -n '3,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
@@ -134,7 +134,7 @@ case "$SUBCOMMAND" in
       { read -r wanted; read -r domain; read -r active; } <<<"$fields"
       installed=no
       with_code="-"
-      if printf '%s\n' "$FRAGMENT" | grep -q "^# Preview lock: $name\$"; then
+      if grep -q "^# Preview lock: $name\$" <<<"$FRAGMENT"; then
         installed=yes
         installed_code="$(printf '%s\n' "$FRAGMENT" | grep -o "@lock_key_$name query key=[A-Z0-9]*" | head -1 | sed 's/.*key=//')"
         # The host AND the site's name are passed explicitly: the cookie is

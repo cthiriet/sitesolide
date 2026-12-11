@@ -489,8 +489,9 @@ ssh "$SITESOLIDE_SERVER" "sudo grep -q SITESOLIDE_ZONE $BACKUP/Caddyfile" || FIR
 
 echo "-> deposit"
 WORK="$(ssh "$SITESOLIDE_SERVER" 'mktemp -d /tmp/caddy.XXXXXXXX')"
-rsync -a "$CADDYFILE" "$SITESOLIDE_SERVER:$WORK/Caddyfile"
-for block in ${BLOCKS[@]+"${BLOCKS[@]}"}; do rsync -a "$block" "$SITESOLIDE_SERVER:$WORK/$(basename "$block")"; done
+# One transfer for all of them, each under its own name: a block's ends in
+# .caddy, so none lands on the Caddyfile.
+rsync -a "$CADDYFILE" ${BLOCKS[@]+"${BLOCKS[@]}"} "$SITESOLIDE_SERVER:$WORK/"
 
 # The variables Caddy substitutes in the Caddyfile BEFORE reading it: the zone,
 # the contact address of the authority, and the placeholder that carries the

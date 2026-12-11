@@ -194,10 +194,12 @@ done
 [ "${#missing[@]}" -eq 0 ] || fail "missing: ${missing[*]}"
 
 # GNU tar and bsdtar say the same things with different words, and BusyBox's
-# says too little: it reads no NUL-separated list.
-if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+# says too little: it reads no NUL-separated list. Read once, and not piped to
+# grep -q, whose early exit could fail the pipe under pipefail.
+tar_version="$(tar --version 2>/dev/null || true)"
+if [[ $tar_version == *'GNU tar'* ]]; then
   TAR_OPTIONS=(--format=pax --pax-option=delete=atime,delete=ctime,delete=mtime --owner=0 --group=0 --numeric-owner)
-elif tar --version 2>/dev/null | grep -q 'bsdtar'; then
+elif [[ $tar_version == *bsdtar* ]]; then
   TAR_OPTIONS=(--format=paxr --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname root)
 else
   fail "tar is neither GNU tar nor bsdtar: install one of them"

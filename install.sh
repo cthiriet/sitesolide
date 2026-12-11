@@ -100,9 +100,18 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# From an https address, nothing but https, redirects included: GitHub's
+# downloads redirect to another host, and a redirect to plain http would hand
+# both the binary and its SHA256SUMS to whoever sits on the way. A mirror or a
+# test given over http keeps what it asked for.
+case "$base" in
+  https://*) protocols="=https" ;;
+  *) protocols="all" ;;
+esac
+
 echo "downloading $asset from $base"
-curl -fsSL --retry 3 -o "$work/SHA256SUMS" "$base/SHA256SUMS" || fail "cannot download $base/SHA256SUMS"
-curl -fSL --retry 3 --progress-bar -o "$work/$asset" "$base/$asset" || fail "cannot download $base/$asset"
+curl -fsSL --proto "$protocols" --retry 3 -o "$work/SHA256SUMS" "$base/SHA256SUMS" || fail "cannot download $base/SHA256SUMS"
+curl -fSL --proto "$protocols" --retry 3 --progress-bar -o "$work/$asset" "$base/$asset" || fail "cannot download $base/$asset"
 
 expected="$(awk -v name="$asset" '$2 == name || $2 == "*" name { print $1; exit }' "$work/SHA256SUMS")"
 [ -n "$expected" ] || fail "SHA256SUMS lists no $asset"

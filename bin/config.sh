@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # The workstation's settings, for the scripts of bin/. To be sourced, never run:
 #
 #   REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -68,9 +69,9 @@ eval "$(bun "$REPO_ROOT/bin/cli/settings.ts")"
 # a shared one whose network died.
 if [ -n "${SITESOLIDE_SSH_OPTIONS:-}" ]; then
   ssh() {
+    # shellcheck disable=SC2086
     case " $* " in
       *" ConnectTimeout="*) command ssh "$@" ;;
-      # shellcheck disable=SC2086
       *) command ssh $SITESOLIDE_SSH_OPTIONS "$@" ;;
     esac
   }
@@ -94,6 +95,18 @@ sitesolide_borrow() {
 # the script only for a component whose files differ. See bin/cli/upgrade.ts.
 sitesolide_fingerprint() {
   printf '%s  %s\n' "$(shasum -a 256 < "$1" | cut -d' ' -f1)" "$2"
+}
+
+# How a deploy script stops: the reason, then each further line indented, and
+# where to read the component's journal when the script names its unit in
+# JOURNAL_UNIT, empty here whatever the environment says.
+JOURNAL_UNIT=""
+fail() {
+  echo "!! $1" >&2
+  shift
+  for line in "$@"; do echo "   $line" >&2; done
+  [ -z "${JOURNAL_UNIT:-}" ] || echo "   journal: ssh $SITESOLIDE_SERVER 'sudo journalctl -u $JOURNAL_UNIT -n 50'" >&2
+  exit 1
 }
 
 sitesolide_require_config() {

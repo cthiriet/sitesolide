@@ -44,13 +44,6 @@ ENV_FILE="/etc/sitesolide-installer.env"
 # The projects' stores of secrets, bin/cli/store.ts's STORE_ROOT.
 STORE_ROOT="/etc/sitesolide/projects"
 
-fail() {
-  echo "!! $1" >&2
-  shift
-  for line in "$@"; do echo "   $line" >&2; done
-  exit 1
-}
-
 FINGERPRINT_ONLY=""
 case "${1:-}" in
   "") ;;

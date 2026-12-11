@@ -25,13 +25,7 @@ PROXY_PORT=3128
 # The dashboard's read-only routes, /status and /audit.
 STATUS_PORT=3129
 
-fail() {
-  echo "!! $1" >&2
-  shift
-  for line in "$@"; do echo "   $line" >&2; done
-  echo "   journal: ssh $SITESOLIDE_SERVER 'sudo journalctl -u $UNIT -n 50'" >&2
-  exit 1
-}
+JOURNAL_UNIT="$UNIT"
 
 FINGERPRINT_ONLY=""
 case "${1:-}" in
