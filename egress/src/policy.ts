@@ -68,7 +68,7 @@ export type Policy = {
  * nothing. Read on every request, like the manifest's stat: it lives for the
  * minutes of an install.
  */
-export function installRuns(folder: string, owner: number, now: number): boolean {
+function installRuns(folder: string, owner: number, now: number): boolean {
   const path = join(folder, INSTALL_MARKER);
   try {
     const stat = lstatSync(path);

@@ -114,10 +114,17 @@ describe("what the origin receives for plain HTTP", () => {
 describe("a refusal", () => {
   test("a status, a sentence, its length, and the connection closed", () => {
     const text = refusal(403, "egress: refused, é");
-    expect(text.startsWith("HTTP/1.1 403 Forbidden\r\n")).toBe(true);
+    // The sentence as the reason phrase, cut to printable ASCII.
+    expect(text.startsWith("HTTP/1.1 403 egress: refused, ?\r\n")).toBe(true);
     expect(text).toContain("Content-Length: 20\r\n");
     expect(text).toContain("X-Sitesolide-Egress: refused\r\n");
     expect(text).toContain("Connection: close\r\n");
     expect(text.endsWith("\r\n\r\negress: refused, é\n")).toBe(true);
+  });
+
+  test("a client's own bytes in the sentence never reach the status line as they came", () => {
+    // A CONNECT target is any run of non-space bytes, read one character per byte.
+    const text = refusal(400, "egress: got a\u0001\u007fÿ\tb");
+    expect(text.split("\r\n")[0]).toBe("HTTP/1.1 400 egress: got a????b");
   });
 });

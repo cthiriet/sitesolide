@@ -151,7 +151,10 @@ account alone, identified like any caller.
 
 - An app reaching a host its manifest does not list: directly, the kernel
   drops the packets (`IPAddressDeny=any`); through the proxy, it is refused
-  with a sentence naming the host and the manifest.
+  with a sentence naming the host and the manifest. The sentence is the
+  answer's reason phrase as well as its body: a client refused a CONNECT
+  shows the status line alone, Bun's fetch since 1.4.3 as
+  `Proxy refused to open a tunnel: 403 egress: refused, ...`.
 - An app resolving names of its choosing: it has no DNS at all, the proxy
   resolves only the listed hosts, which closes the DNS channel an app would
   otherwise use to leak data in the names it looks up.
@@ -249,7 +252,7 @@ says why, 2 attempts in 40 on a loaded test machine. So the proxy answers,
 sends a FIN behind the answer, and reads and drops what still comes until the
 client closes, as nginx's lingering close does. Bun 1.3.11 needs care there:
 `end()` closes the descriptor at once, and a socket shut down while paused is
-closed too; see `linger()` in [src/proxy.ts](src/proxy.ts).
+closed too; see `createLingering()` in [src/sockets.ts](src/sockets.ts).
 
 ## Deployment
 

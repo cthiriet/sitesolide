@@ -44,7 +44,7 @@ import { isDown, type Notice, type Tracked } from "./alerts";
 export const MAX_MESSAGE = 1900;
 
 /** What the outside service keeps of a ping is plenty with that. */
-export const MAX_HEARTBEAT_BODY = 2000;
+const MAX_HEARTBEAT_BODY = 2000;
 
 /**
  * The body the webhook gets. `json` carries the message twice, as `text` and
@@ -115,7 +115,7 @@ export function webhookFormat(raw: string | null | undefined, url: string | null
 }
 
 /** A time a person reads anywhere: UTC, to the minute. */
-export function utc(ms: number): string {
+function utc(ms: number): string {
   return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
@@ -185,7 +185,7 @@ export function compose(notices: readonly Notice[], zone: string): { text: strin
  * host, a unit's name, a line of systemctl: defence in depth, nothing in it
  * gets to wake a channel.
  */
-export function slackEscape(text: string): string {
+function slackEscape(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
@@ -232,7 +232,7 @@ export function webhookRequest(
 }
 
 /** The dashboard's directory, served at `dashboard.<zone>` like any project. */
-export const DASHBOARD_SLUG = "dashboard";
+const DASHBOARD_SLUG = "dashboard";
 
 /** The kinds that are the platform's whatever they name. */
 const PLATFORM_KINDS: ReadonlySet<Tracked["kind"]> = new Set(["caddy", "disk", "memory", "monitor"]);
@@ -246,7 +246,7 @@ const PLATFORM_KINDS: ReadonlySet<Tracked["kind"]> = new Set(["caddy", "disk", "
  * site, and a monitor that cannot read the machine cannot be trusted when it
  * says all is well. And where projects may listen, when critical.
  */
-export function platformWide(tracked: Tracked, zone: string): boolean {
+function platformWide(tracked: Tracked, zone: string): boolean {
   if (PLATFORM_KINDS.has(tracked.kind)) return true;
   // Where projects may listen, once the second block is open (critical): a
   // project that can take another's visitors, the owner's password typed on

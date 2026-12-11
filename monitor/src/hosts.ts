@@ -25,7 +25,7 @@ export type Target = { host: string; slug: string | null };
 export type CertificateTarget = { id: string; label: string; sni: string; slug: string | null };
 
 /** The unit of the landing, which does not bear its directory's name. */
-export const LANDING_UNIT = "sitesolide-landing";
+const LANDING_UNIT = "sitesolide-landing";
 
 /**
  * The directories of /srv/sites that are sites: a slug, or the landing's,

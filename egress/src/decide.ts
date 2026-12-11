@@ -161,7 +161,7 @@ export function decide(caller: Caller, egress: HostPattern[] | null, destination
  * Headers a proxy consumes and never forwards: those of the hop between the
  * client and it, and the proxy's own.
  */
-export const HOP_BY_HOP: readonly string[] = [
+const HOP_BY_HOP: readonly string[] = [
   "connection",
   "keep-alive",
   "proxy-connection",
@@ -189,20 +189,20 @@ export function forwardedHead(head: RequestHead, destination: Destination & { pa
   return `${lines.join("\r\n")}\r\n\r\n`;
 }
 
-/** A refusal the client reads: a status, a sentence, and the connection closed. */
+/**
+ * A refusal the client reads: a status, a sentence, and the connection closed.
+ *
+ * The sentence is the reason phrase as well as the body. A client refused a
+ * CONNECT never shows the body: Bun's fetch, since 1.4.3, rejects with
+ * ERR_PROXY_TUNNEL carrying the status line alone ("Proxy refused to open a
+ * tunnel: 403 <reason>"), and Go and Python's clients put the status line in
+ * their error too. The phrase is cut to printable ASCII, a part of the
+ * client's own target being in some sentences.
+ */
 export function refusal(status: number, message: string): string {
-  const reasons: Record<number, string> = {
-    400: "Bad Request",
-    403: "Forbidden",
-    405: "Method Not Allowed",
-    431: "Request Header Fields Too Large",
-    502: "Bad Gateway",
-    503: "Service Unavailable",
-    504: "Gateway Timeout",
-  };
   const body = `${message}\n`;
   return [
-    `HTTP/1.1 ${status} ${reasons[status] ?? "Error"}`,
+    `HTTP/1.1 ${status} ${message.replace(/[^ -~]/g, "?")}`,
     "Content-Type: text/plain; charset=utf-8",
     `Content-Length: ${new TextEncoder().encode(body).length}`,
     "X-Sitesolide-Egress: refused",

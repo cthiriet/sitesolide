@@ -15,7 +15,7 @@
  */
 import type { Database } from "bun:sqlite";
 
-export const SCHEMA = [
+const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY,
     at TEXT NOT NULL,
@@ -50,7 +50,7 @@ export const MAX_TRACKED_KEYS = 10_000;
 export const RETENTION_DAYS = 90;
 
 /** The actor of what the proxy observed itself: its refusals. */
-export const SYSTEM_ACTOR = "system";
+const SYSTEM_ACTOR = "system";
 
 type Denied = { count: number; first: string; last: string; target: string | null; destination: string | null; reason: string; account: string | null };
 

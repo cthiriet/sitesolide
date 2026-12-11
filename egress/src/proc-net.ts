@@ -43,7 +43,7 @@ export type SocketLine = {
   uid: number;
 };
 
-export const TCP_ESTABLISHED = 1;
+const TCP_ESTABLISHED = 1;
 
 /**
  * Four bytes from the hexadecimal word the kernel prints. It prints the

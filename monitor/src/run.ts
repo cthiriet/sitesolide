@@ -95,7 +95,7 @@ export async function bounded<T, R>(
  * first of the next and every host gets its turn. Stable: when everything
  * fits, every run probes in the order of what is served.
  */
-export function probeOrder<T>(items: readonly T[], idOf: (item: T) => string, checks: Readonly<Record<string, Tracked>>): T[] {
+function probeOrder<T>(items: readonly T[], idOf: (item: T) => string, checks: Readonly<Record<string, Tracked>>): T[] {
   const ranked = items.map((item, index) => {
     const tracked = checks[idOf(item)];
     return { item, index, bad: isBad(tracked) ? 0 : 1, checkedAt: tracked?.checkedAt ?? Number.NEGATIVE_INFINITY };
@@ -113,7 +113,10 @@ export async function run(config: Config, machine: Machine, now: number, clock: 
   /** Probes and readings skipped for lack of time, for the status and the journal. */
   let unchecked = 0;
 
-  const [caddy, units, backup] = await Promise.all([machine.caddy(), machine.units(), machine.backup()]);
+  // Where the projects may listen, as systemd has their units loaded, read
+  // alongside the others rather than after the probes: its systemctl call
+  // over every service unit no longer adds to the run's wall time.
+  const [caddy, units, backup, binds] = await Promise.all([machine.caddy(), machine.units(), machine.backup(), machine.binds()]);
   const folders = machine.folders();
   const domains = machine.domains();
 
@@ -191,8 +194,6 @@ export async function run(config: Config, machine: Machine, now: number, clock: 
   for (const { path, stats } of machine.disks(config.diskPaths)) {
     results.push(judgeDisk(path, stats, isBad(state.checks[`disk:${path}`])));
   }
-  // Where the projects may listen, as systemd has their units loaded.
-  const binds = await machine.binds();
   if ("error" in binds) {
     problems.push(binds.error);
     unknownKinds.add("binds");

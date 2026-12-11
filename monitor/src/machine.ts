@@ -71,13 +71,13 @@ export type Machine = {
 export type Execution = { code: number; stdout: string; stderr: string };
 
 /** systemctl answers a reading in milliseconds; a bus that hangs must not eat the run. */
-export const SYSTEMCTL_TIMEOUT_MS = 5_000;
+const SYSTEMCTL_TIMEOUT_MS = 5_000;
 
 /** At most this much of a command's output is kept. */
 const MAX_OUTPUT = 512 * 1024;
 
 /** Runs a command, bounded in time, with a minimal PATH. Never throws. */
-export async function spawn(command: string[], timeoutMs: number): Promise<Execution> {
+async function spawn(command: string[], timeoutMs: number): Promise<Execution> {
   try {
     const timeout = AbortSignal.timeout(timeoutMs);
     const process = Bun.spawn(command, {
@@ -150,7 +150,7 @@ function readOptional(path: string): Reading<string | null> {
  * Writes through a temporary file and a rename, in the same directory: the
  * collector copies status.json every minute and must never read half of it.
  */
-export function writeAtomically(path: string, content: string): void {
+function writeAtomically(path: string, content: string): void {
   const temp = `${path}.tmp`;
   writeFileSync(temp, content);
   renameSync(temp, path);

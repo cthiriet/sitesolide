@@ -74,12 +74,13 @@ export type Config = {
 
 /**
  * The unit's TimeoutStartSec is 50 s, and the heartbeat must leave before it:
- * the readings take 5 s at most (SYSTEMCTL_TIMEOUT_MS), the probes 25, the
- * heartbeat and the webhook 10 together, which leaves 10 to spare.
+ * the readings take 10 s at most (all at once, the units' two systemctl calls
+ * in a row of SYSTEMCTL_TIMEOUT_MS each), the probes 25, the heartbeat and the
+ * webhook 10 together, which leaves 5 to spare.
  */
-export const PROBE_BUDGET_MS = 25_000;
-export const PROBE_TIMEOUT_MS = 5_000;
-export const CONCURRENCY = 8;
+const PROBE_BUDGET_MS = 25_000;
+const PROBE_TIMEOUT_MS = 5_000;
+const CONCURRENCY = 8;
 
 /**
  * The argument that lets a test tree move the paths. The unit never passes it,

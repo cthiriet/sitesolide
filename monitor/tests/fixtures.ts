@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 export const OPENSSL = Bun.which("openssl");
 
-export function openssl(folder: string, ...arguments_: string[]): void {
+function openssl(folder: string, ...arguments_: string[]): void {
   const output = Bun.spawnSync([OPENSSL!, ...arguments_], { cwd: folder, stdout: "ignore", stderr: "pipe" });
   if (output.exitCode !== 0) throw new Error(`openssl ${arguments_[0]}: ${output.stderr.toString()}`);
 }

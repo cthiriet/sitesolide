@@ -75,7 +75,7 @@ export function parseIPv6(text: string): number[] | null {
   return [...left, ...Array<number>(8 - known).fill(0), ...right, ...tail];
 }
 
-export function parseAddress(text: string): ParsedAddress | null {
+function parseAddress(text: string): ParsedAddress | null {
   const v4 = parseIPv4(text);
   if (v4 !== null) return { family: 4, bytes: v4 };
   const v6 = parseIPv6(text.startsWith("[") && text.endsWith("]") ? text.slice(1, -1) : text);

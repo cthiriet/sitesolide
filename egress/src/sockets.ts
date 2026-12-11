@@ -51,7 +51,7 @@ export function resume(side: Side): void {
  * limit: gigabytes held in seconds. resume() then pause() puts the polling
  * and the flag back in step.
  */
-export function write(side: Side, chunk: Uint8Array): number {
+function write(side: Side, chunk: Uint8Array): number {
   const socket = side.socket!;
   const written = Math.max(socket.write(chunk), 0);
   if (written < chunk.length && side.paused) {
@@ -92,8 +92,6 @@ export type Pipe<T extends Piped> = {
   /** Its sides stop reading, but one whose peer is gone, which is read to see it close. */
   stopReading: (connection: T) => void;
   startReading: (connection: T) => void;
-  /** A side reads again once nothing it sent waits for the other side, and no budget holds it back. */
-  resumeIfAllowed: (connection: T, from: Side, to: Side) => void;
   /** Writes what it can, keeps the rest, and pauses the other side while too much waits. */
   send: (connection: T, to: Side, from: Side, chunk: Uint8Array) => void;
   /** Writes what waits for a side that drained, and closes the connection once an ending side has it all. */
@@ -114,6 +112,7 @@ export function createPipe<T extends Piped>(admission: Admission, bufferBytes: n
     if (connection.client.socket !== null && !connection.upstream.paused) pause(connection.upstream);
   }
 
+  /** A side reads again once nothing it sent waits for the other side, and no budget holds it back. */
   function resumeIfAllowed(connection: T, from: Side, to: Side): void {
     if (connection.phase !== "open" || from.socket === null || to.socket === null) return;
     if (to.queue.length > 0 || !admission.mayRead(connection)) return;
@@ -166,7 +165,7 @@ export function createPipe<T extends Piped>(admission: Admission, bufferBytes: n
     resumeIfAllowed(connection, from, to);
   }
 
-  return { stopReading, startReading, resumeIfAllowed, send, flush };
+  return { stopReading, startReading, send, flush };
 }
 
 export type LingerLimits = {

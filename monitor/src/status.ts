@@ -18,7 +18,7 @@
 import { isDown, type Tracked } from "./alerts";
 import type { Kind, Severity } from "./checks";
 
-export const STATUS_VERSION = 1;
+const STATUS_VERSION = 1;
 
 export type StatusProblem = {
   id: string;

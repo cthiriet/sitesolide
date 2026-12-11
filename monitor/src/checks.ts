@@ -217,10 +217,10 @@ export function judgeRestarts(
 // --- units -------------------------------------------------------------------
 
 /** The unit this very run belongs to, which never judges itself. */
-export const SELF_UNIT = "sitesolide-monitor.service";
+const SELF_UNIT = "sitesolide-monitor.service";
 
 /** The platform's own units carry this prefix, the landing's aside. */
-export const PLATFORM_PREFIX = "sitesolide-";
+const PLATFORM_PREFIX = "sitesolide-";
 
 /**
  * A unit that crashes in a loop is `activating (auto-restart)` most of the
@@ -451,10 +451,10 @@ export function judgeCertificate(
  * A disk that hovers at 90 % would otherwise go down and recover every few
  * minutes, which is exactly the storm this monitor must never produce.
  */
-export const DISK_ALERT_PERCENT = 90;
-export const DISK_CLEAR_PERCENT = 85;
-export const MEMORY_ALERT_PERCENT = 10;
-export const MEMORY_CLEAR_PERCENT = 15;
+const DISK_ALERT_PERCENT = 90;
+const DISK_CLEAR_PERCENT = 85;
+const MEMORY_ALERT_PERCENT = 10;
+const MEMORY_CLEAR_PERCENT = 15;
 
 export type DiskStats = { bsize: number; blocks: number; bfree: number; bavail: number };
 
@@ -555,6 +555,12 @@ export function ago(ms: number): string {
 /** At most this many project names in a summary, then a count. */
 const MAX_NAMED = 5;
 
+/** The first MAX_NAMED names, then how many more. */
+function named(names: readonly string[]): string {
+  const more = names.length > MAX_NAMED ? ` and ${names.length - MAX_NAMED} more` : "";
+  return `${names.slice(0, MAX_NAMED).join(", ")}${more}`;
+}
+
 /**
  * The status the backup job leaves in /var/lib/sitesolide-backup/last-run.json:
  *
@@ -603,9 +609,7 @@ export function judgeBackup(reading: BackupReading, now: number): Result | null 
   const age = ago(Math.max(0, now - finished));
 
   if (!record.ok || failed.length > 0) {
-    const named = failed.slice(0, MAX_NAMED).join(", ");
-    const more = failed.length > MAX_NAMED ? ` and ${failed.length - MAX_NAMED} more` : "";
-    const which = failed.length > 0 ? ` for ${named}${more}` : "";
+    const which = failed.length > 0 ? ` for ${named(failed)}` : "";
     return { ...base, verdict: "fail", summary: `The last backup run failed${which}, ${age} ago` };
   }
   if (now - finished > BACKUP_MAX_AGE_MS) {
@@ -675,12 +679,10 @@ export function judgeBinds(reading: BindsReading): Result {
   if (unbound.length === 0) {
     return { ...base, verdict: "ok", summary: `Every project unit keeps to its own port, ${projects} unit${projects === 1 ? "" : "s"}` };
   }
-  const named = unbound.slice(0, MAX_NAMED).join(", ");
-  const more = unbound.length > MAX_NAMED ? ` and ${unbound.length - MAX_NAMED} more` : "";
   return {
     ...base,
     verdict: "fail",
-    summary: `${named}${more} may listen on the services' ports, where Caddy sends other projects' visitors: sitesolide refresh --all, or the missing SocketBindDeny= lines, daemon-reload and a restart`,
+    summary: `${named(unbound)} may listen on the services' ports, where Caddy sends other projects' visitors: sitesolide refresh --all, or the missing SocketBindDeny= lines, daemon-reload and a restart`,
   };
 }
 
@@ -697,12 +699,10 @@ export function judgeListeners(reading: BindsReading): Result {
   const base = { id: "listeners", kind: "binds", label: "second block of ports", severity: reading.open ? "critical" : "warning", slug: null } as const;
   const stray = strayListeners(reading.listeners, reading.manifests).map(describeListener);
   if (stray.length === 0) return { ...base, verdict: "ok", summary: "Nothing listens on the second block's ports but the projects that declare them" };
-  const named = stray.slice(0, MAX_NAMED).join(", ");
-  const more = stray.length > MAX_NAMED ? ` and ${stray.length - MAX_NAMED} more` : "";
   return {
     ...base,
     verdict: "fail",
-    summary: `Port ${named}${more} listened on in the second block, declared by no project or held by another account: it would take the visitors of the project given the port; stop what holds it`,
+    summary: `Port ${named(stray)} listened on in the second block, declared by no project or held by another account: it would take the visitors of the project given the port; stop what holds it`,
   };
 }
 

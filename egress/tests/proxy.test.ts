@@ -145,7 +145,7 @@ describe.skipIf(OPENSSL === null)("the egress proxy", () => {
     const script = [
       `const allowed = await fetch("https://${API}/v1/app");`,
       "console.log(allowed.status, JSON.stringify(await allowed.json()));",
-      `const refused = await fetch("https://evil.test-zone.invalid/").then(async (r) => r.status + " " + (await r.text()).trim(), () => "failed");`,
+      `const refused = await fetch("https://evil.test-zone.invalid/").then(async (r) => "answered " + r.status, (e) => e.message);`,
       "console.log(refused);",
     ].join("\n");
     const app = Bun.spawn(["bun", "-e", script], {
@@ -154,11 +154,13 @@ describe.skipIf(OPENSSL === null)("the egress proxy", () => {
       stderr: "pipe",
     });
     const [output] = await Promise.all([new Response(app.stdout).text(), app.exited]);
-    // Bun hands the proxy's refusal to the app as the answer: a 403 whose
-    // body names the host and the manifest, readable in the app's own log.
+    // Bun 1.4.3 and later reject a refused CONNECT with ERR_PROXY_TUNNEL,
+    // whose message carries the status line and not the body (1.4.2 handed
+    // the 403 to the app as the answer): the sentence is the reason phrase so
+    // that the error the app logs names the host and the manifest.
     expect(output.trim().split("\n")).toEqual([
       `200 {"host":"${API}","path":"/v1/app"}`,
-      "403 egress: refused, evil.test-zone.invalid:443 is not in the egress list of shop's sitesolide.json",
+      "Proxy refused to open a tunnel: 403 egress: refused, evil.test-zone.invalid:443 is not in the egress list of shop's sitesolide.json",
     ]);
   });
 
@@ -246,8 +248,10 @@ describe.skipIf(OPENSSL === null)("the egress proxy", () => {
   test("a host the manifest does not list is refused, with a sentence naming it", async () => {
     allow(API);
     const answer = await rawExchange(proxy.port, "CONNECT evil.test-zone.invalid:443 HTTP/1.1\r\nHost: evil.test-zone.invalid:443\r\n\r\n");
-    expect(answer.startsWith("HTTP/1.1 403 Forbidden\r\n")).toBe(true);
-    expect(answer).toContain("evil.test-zone.invalid:443 is not in the egress list of shop's sitesolide.json");
+    // In the status line too: a client refused a CONNECT shows no body.
+    const sentence = "egress: refused, evil.test-zone.invalid:443 is not in the egress list of shop's sitesolide.json";
+    expect(answer).toStartWith(`HTTP/1.1 403 ${sentence}\r\n`);
+    expect(answer).toEndWith(`\r\n\r\n${sentence}\n`);
     expect(recorded.denied.at(-1)).toEqual({ target: "shop", destination: "evil.test-zone.invalid:443", reason: "not in the list", account: null });
     // Refused before resolving: a refused name is not even looked up.
     expect(lookup.asked).not.toContain("evil.test-zone.invalid");
