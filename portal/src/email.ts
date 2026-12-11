@@ -1,5 +1,6 @@
 /**
- * The shape of an email, which names who a password access was given to.
+ * The shape of an email and of a name, either of which says who a password
+ * access was given to.
  *
  * Pure and with no import at all: the dashboard borrows this file, its page
  * included, so that the page refuses an address with the exact rule the
@@ -54,4 +55,29 @@ export function cleanEmail(value: unknown): string | null {
   if (local.length > 64 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(local)) return null;
   if (local.startsWith(".") || local.endsWith(".") || local.includes("..")) return null;
   return cleanDomain(cleaned.slice(at + 1)) === cleaned.slice(at + 1) ? cleaned : null;
+}
+
+/** The longest name a guest is given access under. */
+export const GUEST_NAME_MAX = 64;
+
+const GUEST_NAME = new RegExp(`^[a-z0-9][a-z0-9._-]{0,${GUEST_NAME_MAX - 1}}$`);
+
+/**
+ * A guest's name in lowercase, or `null`: letters, digits, `.`, `_` and `-`,
+ * a letter or a digit first.
+ *
+ * No email is ever sent and a guest types a password alone, so who an access
+ * was given to is a label for the owner to tell guests apart: `bob` says as
+ * much as an address. Narrow on purpose, like `cleanEmail`: no space and no
+ * capital, so that two names never differ by what the eye does not see.
+ */
+export function cleanGuestName(value: unknown): string | null {
+  if (typeof value !== "string" || !RAW_TEXT.test(value)) return null;
+  const cleaned = value.trim().toLowerCase();
+  return GUEST_NAME.test(cleaned) ? cleaned : null;
+}
+
+/** Who a guest is, as it is kept: an email or a name, in lowercase, or `null`. */
+export function cleanGuest(value: unknown): string | null {
+  return cleanEmail(value) ?? cleanGuestName(value);
 }

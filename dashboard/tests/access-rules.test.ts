@@ -32,6 +32,12 @@ describe("who may be named", () => {
     expect(readWho(" Alice@ACME.test ")).toBe("alice@acme.test");
   });
 
+  test("a short name, lowercased: nobody is sent anything, so a label is enough", () => {
+    expect(readWho(" Bob ")).toBe("bob");
+    expect(readWho("jean.dupont_2-x")).toBe("jean.dupont_2-x");
+    for (const bad of ["Bob Smith", ".bob", "-bob", "bob!", "a".repeat(65), "", "zoë", "a@b"]) expect(readWho(bad)).toMatchObject({ code: "invalid" });
+  });
+
   test("a whole domain is named no more; anything else is refused", () => {
     expect(readWho("@acme.test")).toMatchObject({ refusal: expect.stringContaining("one by one"), code: "invalid" });
     expect(readWho("not an address")).toMatchObject({ code: "invalid" });

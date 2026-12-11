@@ -153,7 +153,7 @@ a CI deploys with a token you mint on the dashboard's *Tokens* page, scoped to
 some projects or to all of them, instead of root SSH: send its holder to
 [access.md](access.md). A token never gives anyone access to a site. To let a
 guest open a restricted site, give them password access from the site's
-*Access* section in the dashboard, or with `sitesolide share <email>` in its
+*Access* section in the dashboard, or with `sitesolide share <name|email>` in its
 folder: a password shown once, for that site alone.
 
 ## A zone elsewhere than Cloudflare

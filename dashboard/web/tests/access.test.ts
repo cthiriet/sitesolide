@@ -266,7 +266,9 @@ describe("guests", () => {
     expect(planGuest("  ", entries)).toMatchObject({ state: "empty", who: null })
     expect(planGuest(" Bob@Acme.Test ", entries)).toMatchObject({ state: "ready", who: "bob@acme.test" })
     expect(planGuest("@acme.test", entries)).toMatchObject({ state: "invalid", who: null, hint: expect.stringContaining("whole domain") })
-    expect(planGuest("bob", entries)).toMatchObject({ state: "invalid", who: null })
+    expect(planGuest(" Bob ", entries)).toMatchObject({ state: "ready", who: "bob" })
+    expect(planGuest("Bob Smith", entries)).toMatchObject({ state: "invalid", who: null })
+    expect(planGuest("bob@acme", entries)).toMatchObject({ state: "invalid", who: null })
     expect(planGuest("ANN@acme.test", entries)).toEqual({ state: "existing", who: "ann@acme.test", hint: "ann@acme.test is already a guest." })
   })
 

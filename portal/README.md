@@ -128,7 +128,7 @@ which puts the portal in front before the files.
 
 For a guest: one site, and a password for it, nothing more. The owner gives
 it, from the site's *Access* section in the dashboard or with `sitesolide
-share <email>` over SSH, with an expiry chosen then: 24 hours, 7 days (the
+share <name|email>` over SSH, with an expiry chosen then: 24 hours, 7 days (the
 default), 30 days or none. A token never gives it.
 
 - **The steward draws the password at random**, four groups of four

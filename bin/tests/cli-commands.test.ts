@@ -32,7 +32,7 @@ describe("a command the CLI does not run", () => {
     expect(commandRefusal("frobnicate")).toMatchObject({ message: "unknown command: frobnicate", removed: false });
     const people = commandRefusal("people")!;
     expect(people.message).toBe("unknown command: people");
-    expect(people.details.join(" ")).toContain("sitesolide share <email>");
+    expect(people.details.join(" ")).toContain("sitesolide share <name|email>");
     // `machine` stayed among the known commands after its code left: it read
     // the configuration, then fell to the usage.
     expect(COMMANDS.has("machine")).toBe(false);
@@ -44,7 +44,7 @@ describe("a command the CLI does not run", () => {
     const people = await bare(["people"]);
     expect(people.code).toBe(1);
     expect(people.error.split("\n")[0]).toBe("!! unknown command: people");
-    expect(people.error).toContain("sitesolide share <email>");
+    expect(people.error).toContain("sitesolide share <name|email>");
     expect(people.error).not.toContain("missing settings");
 
     const machine = await bare(["machine", "create"]);

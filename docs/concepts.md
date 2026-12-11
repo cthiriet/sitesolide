@@ -147,7 +147,7 @@ a site's general access, whoever asks.
 
 **Who may open a site is judged as root.** Per project, a general access,
 Public, Restricted or Anyone with the code, which the machine carries, and a
-list of guests, each a password access: an email, a password the steward
+list of guests, each a password access: a name or an email, a password the steward
 draws and shows once, an expiry. A guest opens the site and nothing more. The
 steward keeps the guests in one registry,
 `/var/lib/sitesolide-steward/access.json`, root's alone, and writes after

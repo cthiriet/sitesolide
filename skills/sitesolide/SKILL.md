@@ -141,7 +141,7 @@ address than the one the user gave.
    7d by default). A guest opens the site and nothing more. Access lets real
    people into the app and its data: tell the user who will get in, and wait
    for their yes. The password comes back once, in the result's `changes`,
-   for the user to send; never store or repeat it. `--remove <email>` takes
+   for the user to send; never store or repeat it. `--remove <name|email>` takes
    access away. With a token, `share` is refused `needs-ssh`: a token never
    gives anyone access; the owner gives it from the dashboard.
 

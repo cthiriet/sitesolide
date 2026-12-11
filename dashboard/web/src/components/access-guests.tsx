@@ -59,7 +59,7 @@ const fromChoice = (choice: string) => (choice === NONE ? null : Number(choice))
 
 type Created = { who: string; password: string; expiresAt: number | null }
 
-/** The field that gives a guest access: their email, how long it lasts, and Give access. */
+/** The field that gives a guest access: their name or email, how long it lasts, and Give access. */
 function AddGuest({ page, now, onAdded }: { page: AccessPageResponse; now: number; onAdded: (created: Created | null, entry: EntryView) => void }) {
   const actions = useSecretsActions()
   const [text, setText] = useState("")
@@ -117,11 +117,10 @@ function AddGuest({ page, now, onAdded }: { page: AccessPageResponse; now: numbe
           ref={field}
           id={id}
           value={text}
-          inputMode="email"
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
-          placeholder="name@example.com"
+          placeholder="Name or email"
           onChange={(event) => {
             setText(event.target.value)
             setError("")
@@ -153,7 +152,7 @@ function AddGuest({ page, now, onAdded }: { page: AccessPageResponse; now: numbe
           </p>
         ) : (
           <p role={fault ? "alert" : undefined} className={fault ? "text-destructive" : "text-muted-foreground"}>
-            {plan.state === "invalid" && !tried ? "Keep typing: an email, like name@example.com." : plan.hint}
+            {plan.state === "invalid" && !tried && text.includes("@") ? "Keep typing: an email, like name@example.com." : plan.hint}
           </p>
         )}
         {plan.state === "ready" && error === "" && <p className="text-muted-foreground tabular-nums">{plannedEnd(fromChoice(duration), now)}</p>}
@@ -162,7 +161,7 @@ function AddGuest({ page, now, onAdded }: { page: AccessPageResponse; now: numbe
   )
 }
 
-/** One guest: their email, who gave it and when, its expiry, and Remove. */
+/** One guest: their name or email, who gave it and when, its expiry, and Remove. */
 function GuestLine({ entry, now, busy, onRemove }: { entry: EntryView; now: number; busy: boolean; onRemove: () => void }) {
   const expired = isExpired(entry, now)
   const expiry = guestExpiry(entry, now)

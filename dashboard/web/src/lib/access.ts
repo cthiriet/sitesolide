@@ -5,11 +5,12 @@
  *
  * The rules are the steward's (dashboard/src/access/rules.ts): it judges
  * every change and the page shows its refusal as it stands. The page reads
- * an email with the very function the steward does (borrowed/email.ts).
+ * a guest's name or email with the very function the steward does
+ * (borrowed/email.ts).
  * `modifiable` and `reason` for general access come from the steward too:
  * only it knows which site may change.
  */
-import { cleanEmail } from "../../../borrowed/email"
+import { cleanGuest } from "../../../borrowed/email"
 import { ago, dateTime, duration } from "./format"
 import { siteAccess } from "./sites"
 import type { Tone } from "./tones"
@@ -342,23 +343,23 @@ export const DEFAULT_PASSWORD_DURATION_S = 7 * 24 * 3600
 /** What the field holds, read the way the steward will read it (`readWho` in src/access/registry.ts). */
 export type GuestPlan = {
   state: "empty" | "invalid" | "existing" | "ready"
-  /** The email as the steward keeps it, lowercase. */
+  /** The name or the email as the steward keeps it, lowercase. */
   who: string | null
   /** The line under the field. */
   hint: string
 }
 
-const EMPTY_HINT = "Their email. They get a password that opens this site, and nothing else."
+const EMPTY_HINT = "Their name or email. They get a password that opens this site, and nothing else."
 
 /** What adding this text will do, said before it is sent. */
 export function planGuest(text: string, entries: readonly Pick<EntryView, "who">[]): GuestPlan {
   const typed = text.trim()
   if (typed === "") return { state: "empty", who: null, hint: EMPTY_HINT }
-  if (typed.startsWith("@")) return { state: "invalid", who: null, hint: "A whole domain can't be given access. Add one email at a time." }
-  const email = cleanEmail(typed)
-  if (email === null) return { state: "invalid", who: null, hint: "Enter an email, like name@example.com." }
-  if (entries.some((entry) => entry.who === email)) return { state: "existing", who: email, hint: `${email} is already a guest.` }
-  return { state: "ready", who: email, hint: EMPTY_HINT }
+  if (typed.startsWith("@")) return { state: "invalid", who: null, hint: "A whole domain can't be given access. Add one guest at a time." }
+  const who = cleanGuest(typed)
+  if (who === null) return { state: "invalid", who: null, hint: "Enter a name, like alice, or an email. Letters, digits, dots, dashes and underscores." }
+  if (entries.some((entry) => entry.who === who)) return { state: "existing", who, hint: `${who} is already a guest.` }
+  return { state: "ready", who, hint: EMPTY_HINT }
 }
 
 /** Who gave a guest access, in the quiet words of its row; null for what was carried over, whose giver was not kept. */

@@ -495,7 +495,7 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
       const password = drawPassword();
       const put = putEntry(registry, slug, who, OWNER, at, () => ({ id: drawId(), hash: passwordHash(password), expiresAt: duration === null ? null : at + (duration as number) * 1000 }));
       if ("refusal" in put) return refuse(slug, whoValue, put.code ?? "invalid", put.refusal);
-      await journal({ operation: "access.add", result: "ok", actor: OWNER, member: who, slug, detail: `${who}: password access ${untilText(put.entry.password.expiresAt)}` });
+      await journal({ operation: "access.add", result: "ok", actor: OWNER, member: cleanEmail(who), slug, detail: `${who}: password access ${untilText(put.entry.password.expiresAt)}` });
       console.log(`access: ${who} given password access to ${slug}`);
       const body: EntryResponse = { slug, entry: entryView(put.entry, at), change: "add", password };
       return { registry: put.registry, value: Response.json(body, { status: 201 }) };

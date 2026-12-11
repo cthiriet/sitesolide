@@ -10,7 +10,7 @@
  *   sitesolide status               what the VM actually carries
  *   sitesolide logs [--follow]      journalctl for the service
  *   sitesolide backups              the project's data snapshots, read only
- *   sitesolide share [<email>...]   general access and guests with password access
+ *   sitesolide share [<name|email>...]   general access and guests with password access
  *   sitesolide remove --confirm <slug>  take the project off the machine
  *   sitesolide rename <new-slug>    the project and its address renamed on the machine
  *   sitesolide disable | enable     the project turned off, kept whole, or on again
@@ -3363,9 +3363,9 @@ function usage(zone: string | null): string {
     "     --lines <n>                  how many lines back, 50 by default",
     "  sitesolide backups              this project's data snapshots, read only",
     "  sitesolide share                this project's general access and guests",
-    "     <email>...                   give them password access to the site, nothing more",
+    "     <name|email>...              give them password access to the site, nothing more",
     "     --expires <24h|7d|30d|never> how long it lasts, 7d by default",
-    "     --remove <email>...          take it away; a guest of before by the name it is listed under",
+    "     --remove <name|email>...     take it away; a guest of before by the name it is listed under",
     "  sitesolide passkey              the owner's passkeys for the dashboard and protected sites",
     "     link                         a one-time link that registers one, the way in without a passkey",
     "     remove <id>                  remove one; the last one gives the dashboard's password back",

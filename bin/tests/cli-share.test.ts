@@ -222,7 +222,7 @@ describe("share as the owner, over SSH to the steward's owner socket", () => {
       [["share", "--domain", "acme.test"], "--domain is gone: a guest opens the site with a password and nothing more, and general access is chosen in the dashboard's Access section"],
       [["share", "--public"], "--public: not an option of sitesolide share: nothing was changed"],
       [["share", "@acme.test"], "@acme.test: a whole domain is given access no more, name its people one by one; nothing was changed"],
-      [["share", "acme.test"], "acme.test is not an email address: nothing was changed"],
+      [["share", "Bob Smith"], "Bob Smith is neither a name, like alice, nor an email: nothing was changed"],
       [["share", "--remove", "a@acme.test", "--expires", "7d"], "--remove takes access away: it takes no --expires"],
     ] as const) {
       const result = await owner(root, [...arguments_, "--json"]);
@@ -487,10 +487,13 @@ describe("the pure parts", () => {
     expect(readShareArguments(["share", "--public"])).toMatchObject({ error: "unknown-option" });
   });
 
-  test("an email, lowercased; a domain or anything else said what it lacks", () => {
+  test("a name or an email, lowercased; a domain or anything else said what it lacks", () => {
     expect(readWho(" A@Acme.Test ")).toBe("a@acme.test");
+    expect(readWho(" Bob ")).toBe("bob");
+    expect(readWho("jean.dupont_2")).toBe("jean.dupont_2");
     expect(readWho("@acme.test")).toMatchObject({ error: "invalid", message: expect.stringContaining("a whole domain is given access no more") });
-    expect(readWho("acme.test")).toMatchObject({ error: "invalid", message: "acme.test is not an email address: nothing was changed" });
+    expect(readWho("Bob Smith")).toMatchObject({ error: "invalid", message: "Bob Smith is neither a name, like alice, nor an email: nothing was changed" });
+    expect(readWho("a@b")).toMatchObject({ error: "invalid" });
   });
 
   test("a guest in words: until when, expired, or no expiry", () => {

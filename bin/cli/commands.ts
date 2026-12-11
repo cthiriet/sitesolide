@@ -42,7 +42,7 @@ export const COMMANDS: ReadonlySet<string> = new Set([
 export const REMOVED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   people: [
     "sitesolide people is gone, with company sign-in: the owner alone signs in to the dashboard",
-    "a guest opens one site with a password: sitesolide share <email>, in the project's folder",
+    "a guest opens one site with a password: sitesolide share <name|email>, in the project's folder",
     "an agent or a CI deploys with a token the owner mints on the dashboard's Tokens page",
   ],
   machine: [

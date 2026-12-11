@@ -77,9 +77,9 @@ sitesolide logs [--follow]      journalctl for this project
    --lines <n>                  how many lines back, 50 by default
 sitesolide backups              this project's data snapshots, read only
 sitesolide share                this project's general access and guests
-   <email>...                   give them password access to the site, nothing more
+   <name|email>...              give them password access to the site, nothing more
    --expires <24h|7d|30d|never> how long it lasts, 7d by default
-   --remove <email>...          take it away; a guest of before by the name it is listed under
+   --remove <name|email>...     take it away; a guest of before by the name it is listed under
 sitesolide passkey              the owner's passkeys for the dashboard and protected sites
    link                         a one-time link that registers one, the way in without a passkey
    remove <id>                  remove one; the last one gives the dashboard's password back
@@ -501,12 +501,12 @@ $ sitesolide share --remove client@example.org
 ```
 
 With no argument it shows the project's general access and its guests, each
-with the expiry of their password access. An email is given password access:
+with the expiry of their password access. A guest, named by a short name (`alice`) or an email, is given password access:
 the machine draws a password, which the command prints once and keeps only as
 a hash, and the access lasts what `--expires` says, 7 days by default. Someone
 who already has it is left as they are: remove them first to draw a new
 password. `--remove` takes access away, from the guest's next request; a guest
-of before, listed under a name rather than an email, is removed by that name.
+of before, listed under a name with spaces or capitals, is removed by that name.
 Several guests are handled one by one: a refusal stops before the next, and
 says who was already done.
 

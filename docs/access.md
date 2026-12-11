@@ -10,7 +10,7 @@ upgrading the machine and for its machine-wide commands; nobody else needs
 it, and nobody else should have it. Two things reach the machine beside the
 owner, and neither is root:
 
-- **guests**: someone, by their email, opens a restricted site with a
+- **guests**: someone, by a name or an email, opens a restricted site with a
   password the machine drew for them, and nothing more: no dashboard, no
   token;
 - **tokens**: a key, revocable, minted by the owner, with which `sitesolide
@@ -46,11 +46,12 @@ for them, for that one site, shown once to the owner, who sends it on, with
 an expiry chosen then, 24 hours, 7 days (the default), 30 days or none
 ([portal/README.md](../portal/README.md#password-access)). The owner gives
 it from the site's *Access* section, under the unlock, or with `sitesolide
-share <email>` from the project's folder over SSH
+share <name|email>` from the project's folder over SSH
 ([commands.md](commands.md#access-to-a-project)); removing it, from either,
 needs no unlock and holds from the guest's next request. The site learns
 `X-Sitesolide-Role: visitor` for a guest and `admin` for the owner, and no
-identity: the email was typed by the owner, never verified. A guest matters
+identity: the name or email was typed by the owner, never verified, and
+nothing is ever sent to it. A guest matters
 only while the site is Restricted: a Public site keeps its list for when it
 is restricted again.
 

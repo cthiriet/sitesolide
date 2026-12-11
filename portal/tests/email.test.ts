@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cleanDomain, cleanEmail } from "../src/email";
+import { cleanDomain, cleanEmail, cleanGuest, cleanGuestName } from "../src/email";
 
 describe("an email", () => {
   test("is kept in lowercase, edges trimmed", () => {
@@ -58,5 +58,26 @@ describe("a domain", () => {
     expect(cleanDomain("*.acme.test")).toBeNull();
     expect(cleanDomain("acme.test/")).toBeNull();
     expect(cleanDomain("")).toBeNull();
+  });
+});
+
+describe("a guest's name", () => {
+  test("letters, digits, dots, dashes and underscores, lowercased and trimmed", () => {
+    expect(cleanGuestName(" Bob ")).toBe("bob");
+    expect(cleanGuestName("jean.dupont_2-x")).toBe("jean.dupont_2-x");
+    expect(cleanGuestName("a".repeat(64))).toBe("a".repeat(64));
+  });
+
+  test("anything two names could differ by unseen is refused", () => {
+    for (const bad of ["", " ", "Bob Smith", ".bob", "-bob", "_bob", "bob!", "bob@", "@bob", "a".repeat(65), "zoë", "\u212Aim", "bob\n", 42, null, undefined]) {
+      expect({ bad, clean: cleanGuestName(bad) }).toEqual({ bad, clean: null });
+    }
+  });
+
+  test("a guest is an email or a name, and an address that is not one is no name either", () => {
+    expect(cleanGuest("Alice@Acme.TEST")).toBe("alice@acme.test");
+    expect(cleanGuest("Alice")).toBe("alice");
+    expect(cleanGuest("alice@acme")).toBeNull();
+    expect(cleanGuest("alice@")).toBeNull();
   });
 });

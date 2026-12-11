@@ -18,7 +18,7 @@
  * parameter. Reading and writing the file are system.ts's.
  */
 import { encodeProjection, isAccessId, PROJECTION_MAX_BYTES, PROJECTION_VERSION, readProjection, WHO_MAX, type PasswordGrant, type Projection, type SiteAccess } from "../../borrowed/access";
-import { cleanEmail } from "../../borrowed/email";
+import { cleanGuest } from "../../borrowed/email";
 import { isValidSlug } from "../../borrowed/manifest";
 import { MAX_ENTRIES, REGISTRY_MAX_BYTES, type EntryView } from "./protocol";
 
@@ -67,15 +67,15 @@ const LEGACY_NAME = new RegExp(`^[\\x20-\\x7e]{1,${WHO_MAX}}$`);
 /** Who acted: `owner`, and before the owner alone did, `migration`, an email, a token. */
 const BY = /^(owner|migration|token:[A-Za-z0-9_-]{1,64}|[^\s]{1,254})$/;
 
-/** An email, cleaned by the portal's own rules (borrowed/email.ts); or the refusal. */
+/** A name or an email, cleaned by the portal's own rules (borrowed/email.ts); or the refusal. */
 export function readWho(value: unknown): string | Refusal {
-  if (typeof value !== "string") return { refusal: "who: an email, like alice@acme.com", code: "invalid" };
+  if (typeof value !== "string") return { refusal: "who: a name or an email, like alice or alice@acme.com", code: "invalid" };
   const text = value.trim();
   if (text.length > WHO_MAX) return { refusal: `who: ${WHO_MAX} characters at most, the longest an email address may be`, code: "invalid" };
   if (text.startsWith("@")) return { refusal: `${text.slice(0, 80)}: a whole domain is given access no more, name its people one by one`, code: "invalid" };
-  const email = cleanEmail(text);
-  if (email !== null) return email;
-  return { refusal: `${JSON.stringify(text).slice(0, 80)} is not an email address, like alice@acme.com`, code: "invalid" };
+  const who = cleanGuest(text);
+  if (who !== null) return who;
+  return { refusal: `${JSON.stringify(text).slice(0, 80)} is neither a name, like alice, nor an email, like alice@acme.com`, code: "invalid" };
 }
 
 // --- the file ----------------------------------------------------------------------

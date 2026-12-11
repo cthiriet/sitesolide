@@ -3,9 +3,9 @@
  * folder, over the owner's SSH.
  *
  *   sitesolide share                                  general access and guests
- *   sitesolide share <email>... [--expires <24h|7d|30d|never>]
+ *   sitesolide share <name|email>... [--expires <24h|7d|30d|never>]
  *                                                     give them password access, 7 days by default
- *   sitesolide share --remove <email|name>...         take it away
+ *   sitesolide share --remove <name|email>...         take it away
  *
  * A guest opens the site and nothing more: no dashboard, no token. The
  * machine draws their password, which the command shows once and keeps
@@ -26,6 +26,7 @@
  *
  * The decisions are pure; the transports and the output are handed in.
  */
+import { cleanGuest } from "../../portal/src/email";
 import type { Failure, Output } from "./remote";
 
 /** The durations of password access the steward accepts, by what the command takes. */
@@ -71,9 +72,9 @@ export type AccessTransport = {
 
 export const SHARE_USAGE = [
   "sitesolide share                 this project's general access and guests",
-  "   <email>...                    give them password access to the site, nothing more",
+  "   <name|email>...               give them password access to the site, nothing more",
   "   --expires <24h|7d|30d|never>  how long it lasts, 7d by default",
-  "   --remove <email>...           take it away; a guest of before by the name it is listed under",
+  "   --remove <name|email>...      take it away; a guest of before by the name it is listed under",
 ];
 
 export type ShareRequest = { action: "list" } | { action: "give"; who: string[]; expiresInS: number | null | undefined } | { action: "remove"; who: string[] };
@@ -85,14 +86,14 @@ function usage(message: string, details: string[]): Failure {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
- * An email, lowercase, or why not. The steward judges it again by the
- * portal's own rules; this only catches a typo before anything is sent.
+ * A name or an email, lowercase, or why not: the portal's own rule
+ * (portal/src/email.ts), which the steward judges it by again.
  */
 export function readWho(value: string): string | Failure {
-  const text = value.trim().toLowerCase();
-  if (text.startsWith("@")) return { error: "invalid", message: `${value}: a whole domain is given access no more, name its people one by one; nothing was changed` };
-  if (EMAIL.test(text)) return text;
-  return { error: "invalid", message: `${value} is not an email address: nothing was changed` };
+  if (value.trim().startsWith("@")) return { error: "invalid", message: `${value}: a whole domain is given access no more, name its people one by one; nothing was changed` };
+  const who = cleanGuest(value);
+  if (who !== null) return who;
+  return { error: "invalid", message: `${value} is neither a name, like alice, nor an email: nothing was changed` };
 }
 
 /** The request the arguments make, or what is wrong with them. Nothing is read or sent before this passes. */
@@ -131,7 +132,7 @@ export function readShareArguments(arguments_: string[]): ShareRequest | Failure
     if (!who.includes(read)) who.push(read);
   }
   if (removing) {
-    if (who.length === 0) return usage("--remove: an email address must follow", SHARE_USAGE);
+    if (who.length === 0) return usage("--remove: a name or an email must follow", SHARE_USAGE);
     if (expires !== undefined) return usage("--remove takes access away: it takes no --expires", SHARE_USAGE);
     return { action: "remove", who };
   }

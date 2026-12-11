@@ -69,10 +69,10 @@ owner's SSH, `share` does it:
 - `sitesolide share --json` reads a project's general access (Public,
   Restricted, or Anyone with the code) and its guests, each with the expiry
   of their password access;
-- `sitesolide share <email>... --json` gives each one **password access**,
+- `sitesolide share <name|email>... --json` gives each one **password access**,
   which opens the site and nothing more, no dashboard and no token;
   `--expires` sets how long it lasts, `24h`, `7d` (the default), `30d` or
-  `never`; `--remove <email>...` takes it away. One direction per call.
+  `never`; `--remove <name|email>...` takes it away. One direction per call.
 
 **Giving access lets real people into the app and the data it holds**, from
 their next request. An agent asks the user before every call, naming the
