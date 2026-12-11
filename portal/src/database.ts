@@ -33,7 +33,7 @@ export const PRAGMAS = [
   "cache_size = -16000",
 ] as const;
 
-export const SCHEMA = [
+const SCHEMA = [
   // The shape every component of the repository shares, so that one Activity
   // view can read them all side by side.
   `CREATE TABLE IF NOT EXISTS audit (
@@ -111,7 +111,7 @@ export const AUDIT_RETENTION_MS = 180 * 24 * 3600 * 1000;
  * cause are bounded where they happen, this bounds the file whatever happens.
  * A hundred thousand rows weigh a few tens of megabytes.
  */
-export const AUDIT_MAX_ROWS = 100_000;
+const AUDIT_MAX_ROWS = 100_000;
 
 /**
  * Except the rows of the last thirty days, which the row cap never forgets.
@@ -133,13 +133,13 @@ export const AUDIT_FLOOR_MS = 30 * 24 * 3600 * 1000;
  * the rate limiting of src/routes.ts and the per-minute bound of
  * src/passkey-signin.ts.
  */
-export const COLLAPSED_ACTIONS: ReadonlySet<string> = new Set(["portal.signin", "portal.signout"]);
+const COLLAPSED_ACTIONS: ReadonlySet<string> = new Set(["portal.signin", "portal.signout"]);
 export const COLLAPSE_WINDOW_MS = 60 * 1000;
 
 /** The forgetting runs at most once an hour, on the write that comes after. */
 const PRUNE_EVERY_MS = 3600 * 1000;
 
-export const AUDIT_PAGE_MAX = 500;
+const AUDIT_PAGE_MAX = 500;
 
 type AuditRow = { id: number; at: string; actor: string; action: string; target: string | null; detail: string | null };
 

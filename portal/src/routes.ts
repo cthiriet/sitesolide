@@ -70,7 +70,7 @@ function refuse(text: string, status: number): Response {
 }
 
 /** How long a site's sign-in failures are kept once nobody fails there any more. */
-export const QUIET_PERIOD_MS = 24 * 60 * 60 * 1000;
+const QUIET_PERIOD_MS = 24 * 60 * 60 * 1000;
 
 /** How many clients' failures the portal remembers at once. */
 export const ATTEMPTS_KEPT = 10_000;

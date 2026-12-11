@@ -33,18 +33,18 @@ import type { Decision } from "./domains";
  */
 export function cachedFile<T>(path: string, ttlMs: number, parse: (content: string) => T, absent: T): { get: (now: number) => T } {
   let value = absent;
-  let lastRead = 0;
-  let neverRead = true;
+  // A failed read waits out the window too, the very first one included: the
+  // endpoint is called during a TLS handshake, and a file that cannot be read
+  // would otherwise be read again, and logged, on every one of them.
+  let lastRead = -Infinity;
   return {
     get(now) {
-      if (!neverRead && now - lastRead < ttlMs) return value;
+      if (now - lastRead < ttlMs) return value;
       try {
         value = parse(readFileSync(path, "utf8"));
-        neverRead = false;
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === "ENOENT") {
           value = absent;
-          neverRead = false;
         } else {
           console.error(`could not read ${path}:`, err);
         }

@@ -26,12 +26,12 @@ import type { AuditStore } from "./database";
 import type { AccessReader } from "./projection";
 
 /** The admin routes' answer, never cached. */
-export function respond(body: unknown, status = 200): Response {
+function respond(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 /** What has come through Caddy has no business here. */
-export function isRelayed(req: Request): boolean {
+function isRelayed(req: Request): boolean {
   return req.headers.has("x-forwarded-for") || req.headers.has("x-portal-hote");
 }
 

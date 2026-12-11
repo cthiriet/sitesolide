@@ -115,9 +115,9 @@ export function decodeCbor(bytes: Uint8Array, at = 0, depth = 0): { value: Cbor;
 
 /* --- COSE keys ------------------------------------------------------------------ */
 
-export const ES256 = -7;
-export const EDDSA = -8;
-export const RS256 = -257;
+const ES256 = -7;
+const EDDSA = -8;
+const RS256 = -257;
 export const ALGORITHMS = [ES256, EDDSA, RS256] as const;
 
 /** A COSE key (RFC 9052) as a WebCrypto key, and the algorithm to verify with. Throws on one this service does not take. */

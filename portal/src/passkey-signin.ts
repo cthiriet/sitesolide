@@ -68,7 +68,7 @@ import {
 import { bindingHash, drawBinding, FLOW_DURATION_S, isBinding, type HandoffStore } from "./handoff";
 import { passkeyPage, portalPage, signInPage } from "./page";
 import { EMPTY_PASSKEYS, PASSKEYS_MAX_BYTES, passkeyRef, readPasskeyProjection, type PasskeyProjection, type ProjectedPasskey } from "./passkeys";
-import { identityOf, readText, READ_RETRY_MS, type Read } from "./projection";
+import { readText, watchFile, type Read } from "./projection";
 import { CHALLENGE_MS, Challenges, fromB64url, RateLimit, readPostedAssertion, Refused, verifyAssertion } from "./webauthn";
 
 // --- The projection, read again when it changes --------------------------------
@@ -93,57 +93,28 @@ export type PasskeyReaderOptions = {
  * file that does not read opens nothing by passkey, and is said once.
  */
 export function createPasskeyReader(options: PasskeyReaderOptions): PasskeyReader {
-  const log = options.log ?? ((line: string) => console.log(line));
-  const now = options.now ?? Date.now;
-  let seen: string | null = null;
-  let failure: { identity: string; at: number } | null = null;
-  let current: { projection: PasskeyProjection; refs: Map<string, ProjectedPasskey> } = { projection: EMPTY_PASSKEYS, refs: new Map() };
-  let said: string | null = null;
-
-  function say(state: string, line: string): void {
-    if (said === state) return;
-    said = state;
-    log(line);
-  }
-
-  function refresh(): void {
-    const identity = identityOf(options.file);
-    if (identity === null) {
-      seen = null;
-      current = { projection: EMPTY_PASSKEYS, refs: new Map() };
-      say("missing", "passkeys: none projected, the owner signs in to the sites with the password");
-      return;
-    }
-    if (identity === seen) return;
-    if (failure !== null && failure.identity === identity && now() - failure.at < READ_RETRY_MS) return;
-    const text = (options.read ?? ((path: string) => readText(path, PASSKEYS_MAX_BYTES)))(options.file);
-    if ("failed" in text) {
-      failure = { identity, at: now() };
-      current = { projection: EMPTY_PASSKEYS, refs: new Map() };
-      say(`failed:${text.failed}`, `passkeys: ${options.file} could not be read (${text.failed}), read again in a few seconds`);
-      return;
-    }
-    failure = null;
-    seen = identity;
-    const read = "refused" in text ? { unreadable: text.refused } : readPasskeyProjection(text.text);
-    if ("unreadable" in read) {
-      current = { projection: EMPTY_PASSKEYS, refs: new Map() };
-      say(`unreadable:${identity}`, `passkeys: ${read.unreadable}, no passkey signs until the steward writes it again`);
-      return;
-    }
-    current = { projection: read, refs: new Map(read.credentials.map((one) => [passkeyRef(one.id), one])) };
-    say(`read:${read.writtenAt}`, `passkeys: ${read.credentials.length} of the owner's projected`);
-  }
+  const { file } = options;
+  const refresh = watchFile<{ projection: PasskeyProjection; refs: Map<string, ProjectedPasskey> }>({
+    file,
+    empty: { projection: EMPTY_PASSKEYS, refs: new Map() },
+    judge(text) {
+      const read = readPasskeyProjection(text);
+      return "unreadable" in read ? read : { projection: read, refs: new Map(read.credentials.map((one) => [passkeyRef(one.id), one])) };
+    },
+    read: options.read ?? ((path: string) => readText(path, PASSKEYS_MAX_BYTES)),
+    now: options.now ?? Date.now,
+    log: options.log ?? ((line: string) => console.log(line)),
+    lines: {
+      missing: "passkeys: none projected, the owner signs in to the sites with the password",
+      failed: (why) => `passkeys: ${file} could not be read (${why}), read again in a few seconds`,
+      unreadable: (why) => `passkeys: ${why}, no passkey signs until the steward writes it again`,
+      read: ({ projection }) => [`read:${projection.writtenAt}`, `passkeys: ${projection.credentials.length} of the owner's projected`],
+    },
+  });
 
   return {
-    current() {
-      refresh();
-      return current.projection;
-    },
-    byRef(ref) {
-      refresh();
-      return current.refs.get(ref) ?? null;
-    },
+    current: () => refresh().projection,
+    byRef: (ref) => refresh().refs.get(ref) ?? null,
   };
 }
 
@@ -159,7 +130,7 @@ function isLoopback(hostname: string): boolean {
  * alone, for a workstation. Never a user and password in it, never a
  * fragment.
  */
-export function isAcceptableUrl(text: unknown): text is string {
+function isAcceptableUrl(text: unknown): text is string {
   if (typeof text !== "string" || text.length > 2048) return false;
   let url: URL;
   try {
@@ -318,7 +289,7 @@ export type PasskeySignIn = {
 };
 
 /** The binding cookie of a passkey flow on the site. */
-export const PASSKEY_BINDING_SUFFIX = "-passkey";
+const PASSKEY_BINDING_SUFFIX = "-passkey";
 
 /**
  * Challenges asked for and assertions verified, per minute and per client: a
@@ -326,7 +297,7 @@ export const PASSKEY_BINDING_SUFFIX = "-passkey";
  * addresses reached it, and the owner was refused with them, as on the
  * dashboard (dashboard/src/passkeys/steward.ts).
  */
-export const OPTIONS_PER_CLIENT = 20;
+const OPTIONS_PER_CLIENT = 20;
 export const VERIFICATIONS_PER_CLIENT = 10;
 
 /**
@@ -441,14 +412,9 @@ export function createPasskeySignIn(options: PasskeySignInOptions, clock: () => 
       const now = clock();
       const binding = drawBinding();
       const flow = issuePasskeyFlow(options.key, { host, returnTo, binding: bindingHash(binding) }, Math.floor(now / 1000));
-      return new Response(null, {
-        status: 303,
-        headers: (() => {
-          const headers = new Headers(noStore({ Location: `${options.place!.origin}/passkey?${new URLSearchParams({ flow })}` }));
-          headers.append("Set-Cookie", setCookie(binding, online, FLOW_DURATION_S, PASSKEY_BINDING_SUFFIX));
-          return headers;
-        })(),
-      });
+      const headers = new Headers(noStore({ Location: `${options.place.origin}/passkey?${new URLSearchParams({ flow })}` }));
+      headers.append("Set-Cookie", setCookie(binding, online, FLOW_DURATION_S, PASSKEY_BINDING_SUFFIX));
+      return new Response(null, { status: 303, headers });
     },
 
     page(req) {

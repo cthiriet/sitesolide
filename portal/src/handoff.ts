@@ -45,7 +45,7 @@ export const FLOW_DURATION_S = 10 * 60;
  * minting refuses rather than forgetting, since forgetting would let a flow
  * be replayed.
  */
-export const SPENT_FLOWS_MAX = 100_000;
+const SPENT_FLOWS_MAX = 100_000;
 
 /** 32 drawn bytes in base64url: the shape of a binding and of a code. */
 const DRAWN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -78,13 +78,13 @@ export type Handoff = {
   passkey: string;
 };
 
-export type Redemption = { handoff: Handoff } | { refusal: "unknown-code" | "expired-code" | "wrong-host" | "wrong-browser" };
+type Redemption = { handoff: Handoff } | { refusal: "unknown-code" | "expired-code" | "wrong-host" | "wrong-browser" };
 
 /**
  * A fresh code, or why none: `spent-flow` when this flow already minted its
  * own, `too-many` when too many are in flight.
  */
-export type Minting = { code: string } | { refusal: "spent-flow" | "too-many" };
+type Minting = { code: string } | { refusal: "spent-flow" | "too-many" };
 
 export type HandoffStore = {
   mint: (handoff: Handoff, now: number) => Minting;

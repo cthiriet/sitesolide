@@ -84,7 +84,7 @@ export const EARLIER_CODE_LENGTH = 6;
 export const DOOR_PAGES_DIR = "/srv/garde";
 
 /** Thirty days: the client does not retype their code on every visit. */
-export const COOKIE_MAX_AGE_S = 2_592_000;
+const COOKIE_MAX_AGE_S = 2_592_000;
 
 /** Randomness source, received as a parameter so the tests can control it. */
 export type RandomSource = (bytes: number) => Uint8Array;

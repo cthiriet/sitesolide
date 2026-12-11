@@ -63,7 +63,7 @@ export const READ_RETRY_MS = 3_000;
  * its rights are repaired (the change time). Read without following a link:
  * a link in its place is no projection, dangling or not.
  */
-export function identityOf(path: string): string | null {
+function identityOf(path: string): string | null {
   try {
     const info = lstatSync(path);
     return `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
@@ -118,72 +118,116 @@ export function readText(path: string, max: number = PROJECTION_MAX_BYTES): Read
   }
 }
 
-export function createAccessReader(options: AccessReaderOptions): AccessReader {
-  const log = options.log ?? ((line: string) => console.log(line));
-  const now = options.now ?? Date.now;
+/** What a watched file says of itself to the journal, each line once until its state changes. */
+export type WatchedLines<T> = {
+  missing: string;
+  failed: (why: string) => string;
+  unreadable: (why: string) => string;
+  /** The state a value read stands for, and its line. */
+  read: (value: T) => [state: string, line: string];
+};
+
+/**
+ * A file of the steward's, as the rules above read it, for the access
+ * projection and the passkeys' (src/passkey-signin.ts) alike: one `lstat`
+ * when it has not moved, a read and a judgement when it has, `empty` for a
+ * file missing, refused or judged unreadable, and a read that failed on the
+ * way tried again `READ_RETRY_MS` later.
+ */
+export function watchFile<T>(options: {
+  file: string;
+  empty: T;
+  judge: (text: string) => T | { unreadable: string };
+  read: (path: string) => Read;
+  now: () => number;
+  log: (line: string) => void;
+  lines: WatchedLines<T>;
+}): () => T {
+  const { file, empty, lines } = options;
   let seen: string | null = null;
   /** A read that failed on the way: the identity it was for, and when, so that it is tried again a few seconds later and not at every request. */
   let failure: { identity: string; at: number } | null = null;
-  let current: { reading: Reading; projection: Projection; index: ReturnType<typeof passwordIndex> } = {
-    reading: "unreadable",
-    projection: EMPTY_PROJECTION,
-    index: new Map(),
-  };
+  let current = empty;
   let said: string | null = null;
 
   function say(state: string, line: string): void {
     if (said === state) return;
     said = state;
-    log(line);
+    options.log(line);
   }
 
-  function refresh(): void {
-    const identity = identityOf(options.file);
+  return () => {
+    const identity = identityOf(file);
     if (identity === null) {
       seen = null;
-      current = { reading: "unreadable", projection: EMPTY_PROJECTION, index: new Map() };
-      say("missing", `access: ${options.file} is missing: only the owner opens a site until the steward writes it again`);
-      return;
+      current = empty;
+      say("missing", lines.missing);
+      return current;
     }
-    if (identity === seen) return;
-    if (failure !== null && failure.identity === identity && now() - failure.at < READ_RETRY_MS) return;
-    const text = (options.read ?? readText)(options.file);
+    if (identity === seen) return current;
+    if (failure !== null && failure.identity === identity && options.now() - failure.at < READ_RETRY_MS) return current;
+    const text = options.read(file);
     if ("failed" in text) {
       // Nothing is known of the file: nothing opens from it for now, and it is
       // read again in a few seconds, changed or not.
-      failure = { identity, at: now() };
-      current = { reading: "unreadable", projection: EMPTY_PROJECTION, index: new Map() };
-      say(`failed:${text.failed}`, `access: ${options.file} could not be read (${text.failed}): only the owner opens a site, read again in a few seconds`);
-      return;
+      failure = { identity, at: options.now() };
+      current = empty;
+      say(`failed:${text.failed}`, lines.failed(text.failed));
+      return current;
     }
     failure = null;
     // Judged from here on: a file refused stays refused until it changes.
     seen = identity;
-    const read = "refused" in text ? { unreadable: text.refused } : readProjection(text.text);
-    if ("unreadable" in read) {
-      current = { reading: "unreadable", projection: EMPTY_PROJECTION, index: new Map() };
-      say(`unreadable:${identity}`, `access: ${read.unreadable}: only the owner opens a site until the steward writes it again`);
-      return;
+    const read = "refused" in text ? { unreadable: text.refused } : options.judge(text.text);
+    if (typeof read === "object" && read !== null && "unreadable" in read) {
+      current = empty;
+      say(`unreadable:${identity}`, lines.unreadable(read.unreadable));
+      return current;
     }
-    current = { reading: "steward", projection: read, index: passwordIndex(read) };
-    say(`steward:${read.writtenAt}`, `access: projection of ${new Date(read.writtenAt).toISOString()} read, ${Object.keys(read.sites).length} site(s)`);
-  }
+    current = read as T;
+    say(...lines.read(current));
+    return current;
+  };
+}
+
+type AccessState = { reading: Reading; projection: Projection; index: ReturnType<typeof passwordIndex> };
+
+export function createAccessReader(options: AccessReaderOptions): AccessReader {
+  const { file } = options;
+  const refresh = watchFile<AccessState>({
+    file,
+    empty: { reading: "unreadable", projection: EMPTY_PROJECTION, index: new Map() },
+    judge(text) {
+      const read = readProjection(text);
+      return "unreadable" in read ? read : { reading: "steward", projection: read, index: passwordIndex(read) };
+    },
+    read: options.read ?? readText,
+    now: options.now ?? Date.now,
+    log: options.log ?? ((line: string) => console.log(line)),
+    lines: {
+      missing: `access: ${file} is missing: only the owner opens a site until the steward writes it again`,
+      failed: (why) => `access: ${file} could not be read (${why}): only the owner opens a site, read again in a few seconds`,
+      unreadable: (why) => `access: ${why}: only the owner opens a site until the steward writes it again`,
+      read: ({ projection }) => [
+        `steward:${projection.writtenAt}`,
+        `access: projection of ${new Date(projection.writtenAt).toISOString()} read, ${Object.keys(projection.sites).length} site(s)`,
+      ],
+    },
+  });
 
   return {
     state() {
-      refresh();
+      const current = refresh();
       return { reading: current.reading, writtenAt: current.reading === "steward" ? current.projection.writtenAt : null };
     },
 
     passwordByHash(hash, host, now) {
-      refresh();
-      const found = current.index.get(hash);
+      const found = refresh().index.get(hash);
       return found !== undefined && found.host === host && grantOpens(found.grant, now) ? found.grant : null;
     },
 
     passwordById(host, id, now) {
-      refresh();
-      const grant = current.projection.sites[host]?.passwords.find((one) => one.id === id);
+      const grant = refresh().projection.sites[host]?.passwords.find((one) => one.id === id);
       return grantOpens(grant, now) ? grant : null;
     },
   };

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseDomainTable, createTable, normalizeHost } from "../src/domains";
@@ -114,6 +114,28 @@ describe("decide", () => {
     rmSync(path);
     // A deleted file is a normal case and empties the table.
     expect(table.decide("sample-agency.example", T0 + 20_000).allowed).toBe(false);
+  });
+
+  test("a table that cannot be read from the start is read again once per window, not on every handshake", () => {
+    // A folder in the file's place: EISDIR, a failure that is not a missing file.
+    const path = tableOnDisk(null);
+    mkdirSync(path);
+    const table = createTable(path, 10_000);
+    const original = console.error;
+    let errors = 0;
+    console.error = () => void errors++;
+    try {
+      for (let i = 0; i < 5; i++) expect(table.decide("sample-agency.example", T0 + i).allowed).toBe(false);
+      expect(errors).toBe(1);
+
+      rmSync(path, { recursive: true });
+      writeFileSync(path, "\tsample-agency.example agency");
+      expect(table.decide("sample-agency.example", T0 + 9_999).allowed).toBe(false);
+      expect(table.decide("sample-agency.example", T0 + 10_000).allowed).toBe(true);
+      expect(errors).toBe(1);
+    } finally {
+      console.error = original;
+    }
   });
 
   test("counts the authorized domains", () => {
