@@ -78,7 +78,7 @@ describe.skipIf(CADDY === null)("the file servers hide .git and .env, in Caddy",
     const wildcard = local(block(caddyfile, "*.{$SITESOLIDE_ZONE} {")).replace("*.{$SITESOLIDE_ZONE} {", `http://*.localhost:${ports.wildcard} {`);
     const domain = local(block(caddyfile, "https:// {"))
       .replace("https:// {", `http://:${ports.domain} {`)
-      .replace(/\ttls \{\n\t\ton_demand\n\t\}\n/, "");
+      .replace(/\ttls \{\n\t\ton_demand\n\t\tprotocols tls1\.3\n\t\}\n/, "");
     writeFileSync(
       join(folder, "Caddyfile"),
       ["{", "\tadmin off", "\tauto_https off", "}", block(caddyfile, "(commun) {"), fragment, wildcard, domain].join("\n"),

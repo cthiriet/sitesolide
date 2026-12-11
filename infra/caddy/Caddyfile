@@ -71,8 +71,28 @@
 # the block's automation policy is identical to that of the wildcard block. A
 # client block that diverged here would obtain its own certificate without
 # anything signalling it.
+#
+# TLS 1.3 alone, here and in every block that certifies on demand. The
+# post-quantum key exchange, X25519MLKEM768, exists in TLS 1.3 only: a TLS 1.2
+# handshake is a classical one, which whoever records it today decrypts the day
+# elliptic curves fall, and what goes through here is passwords, tokens and
+# secrets shown once. Caddy offers the hybrid first by default since 2.10 and
+# a client that knows it takes it; the classical curves stay for the clients
+# that do not, an iPhone from before iOS 26 or a stock macOS curl, which
+# TLS 1.3 still serves. The curves are left to Caddy on purpose: naming them
+# would freeze today's list, and keep the next hybrid out until someone
+# remembers. See SECURITY.md, "Post-quantum".
+#
+# A second tls directive beside the policy's own is merged by Caddy, and only
+# the connection policy reads this one: the automation policy, the one that
+# must stay identical to the wildcard's, is untouched. It is written per block
+# and not in (commun), which app blocks import inside a handle, where tls
+# cannot stand.
 (tls-zone) {
 	import /etc/caddy/tls-zone.caddy
+	tls {
+		protocols tls1.3
+	}
 }
 
 # Settings shared by every site.
@@ -288,6 +308,7 @@ import /etc/caddy/sites/*.caddy
 https:// {
 	tls {
 		on_demand
+		protocols tls1.3
 	}
 
 	import commun

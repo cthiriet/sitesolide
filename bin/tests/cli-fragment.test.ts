@@ -521,7 +521,7 @@ describe("the site's own domain", () => {
     const domainBlock = block(gated, "sample-agency.example {");
     const outside = gated.replace(domainBlock, domainBlock.replace("\t\timport budget-routes\n", "").replace("\thandle {\n", "\timport budget-routes\n\thandle {\n"));
     const aliases = block(gated, "www.sample-agency.example, sample-agency.test, www.sample-agency.test {");
-    const bare = gated.replace(aliases, "www.sample-agency.example, sample-agency.test, www.sample-agency.test {\n\ttls {\n\t\ton_demand\n\t}\n\tredir https://sample-agency.example{uri} permanent\n}");
+    const bare = gated.replace(aliases, "www.sample-agency.example, sample-agency.test, www.sample-agency.test {\n\ttls {\n\t\ton_demand\n\t\tprotocols tls1.3\n\t}\n\tredir https://sample-agency.example{uri} permanent\n}");
     for (const edited of [outside, bare]) {
       expect(edited).not.toBe(gated);
       expect(isEarlierGeneration(edited, withAlias)).toBe(false);
