@@ -44,7 +44,7 @@ export type PortalReading = "steward" | "unreadable" | "unknown";
  * MemoryMax, would be killed at the next Access page anyone opened, every
  * unlock on the machine with it.
  */
-export const MAX_ANSWER_BYTES = 64 * 1024;
+const MAX_ANSWER_BYTES = 64 * 1024;
 
 /** The answer's text read piece by piece, or null past the bound: the rest is never pulled. */
 async function boundedText(response: Response): Promise<string | null> {

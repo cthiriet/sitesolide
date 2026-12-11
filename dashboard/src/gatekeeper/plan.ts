@@ -48,14 +48,14 @@ export type Deployed = {
   sites: { slug: string; lock: unknown }[] | { error: string };
 };
 
-export type BlockAction =
+type BlockAction =
   | { kind: "write"; text: string }
   /** A static site that loses its door: `installerFragment` puts no block in place for it. */
   | { kind: "remove" }
   | { kind: "none" };
 
 /** The preview locks once the action is done. */
-export type LocksChange = {
+type LocksChange = {
   /** The codes file, null when it stays as it is. */
   codes: string | null;
   /** The fragment, null when it stays as it is. */

@@ -92,7 +92,7 @@ export type Machine = {
  * The installer, which never changes a site's general access, mounts the
  * same machine and asks none of it.
  */
-export type LockFiles = {
+type LockFiles = {
   /** `/etc/caddy/locks-codes.json`, null when missing. Throws if it is there but not readable without risk. */
   readCodes: () => Promise<string | null>;
   /**

@@ -54,7 +54,7 @@ const BLOCK = 512;
 /** A pax or long-name record has no reason to be any bigger. */
 const MAX_RECORD_BYTES = 64 * 1024;
 /** The two trees a deployment carries. */
-export const TOP_LEVEL = ["app", "public"] as const;
+const TOP_LEVEL = ["app", "public"] as const;
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -133,7 +133,7 @@ export function checkPath(raw: string, limits: TarLimits): string | null {
 }
 
 /** The records of a pax header, `<length> <key>=<value>\n` each. */
-export function paxRecords(bytes: Uint8Array): Map<string, string> {
+function paxRecords(bytes: Uint8Array): Map<string, string> {
   const records = new Map<string, string>();
   let offset = 0;
   while (offset < bytes.length) {

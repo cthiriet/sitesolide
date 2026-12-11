@@ -25,7 +25,7 @@ import { recoveryPlan } from "./recovery";
 import { excludedFromRestore, isActor, judgeResult, restoreUnit } from "./request";
 import type { BackupAuditResponse, BackupsResponse, BackupsView, CheckView, RestoreResponse, RestoreView, SnapshotView } from "./protocol";
 
-export type Command = { code: number; output: string };
+type Command = { code: number; output: string };
 type Body = Record<string, unknown>;
 
 export type BackupRouteDependencies = {
@@ -50,7 +50,7 @@ export type BackupRoutes = {
 export const NOT_INSTALLED_REASON = "backups are not set up on this server: run sitesolide setup again for this machine, without --minimal";
 export const RUNNING_REASON = "a restore of this site is in progress";
 /** The requester the owner's route records: the holder of the dashboard's password, as every component's audit names them. */
-export const OWNER_ACTOR = "owner";
+const OWNER_ACTOR = "owner";
 /** The audit entries a page reads at once. */
 export const AUDIT_ENTRIES = 50;
 const SHOW_TIMEOUT_MS = 5000;

@@ -21,7 +21,7 @@ export type EgressAudit = {
 };
 
 /** Where systemd reads the proxy's unit, as bin/cli/egress.ts looks for it before a deployment. */
-export const EGRESS_UNIT_FILE = `/etc/systemd/system/${EGRESS_UNIT}.service`;
+const EGRESS_UNIT_FILE = `/etc/systemd/system/${EGRESS_UNIT}.service`;
 
 export function localEgressAudit(base: string, unitFile = EGRESS_UNIT_FILE, timeoutMs = 5_000): EgressAudit {
   return {

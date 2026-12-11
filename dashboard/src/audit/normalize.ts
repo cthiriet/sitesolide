@@ -11,6 +11,7 @@
  * tested where each one writes. This module only makes sure that a component
  * gone wrong cannot make the answer, or the page, grow without limit.
  */
+import type { Operation } from "../secrets/protocol";
 import type { AuditRow, AuditSource } from "./protocol";
 
 /**
@@ -128,8 +129,9 @@ export function fromTableRow(source: AuditSource, raw: unknown): SourceRow | nul
  * The steward's operations, and the action each one is listed under. The
  * secrets' own keep their name under `secrets.`; the two that are not about a
  * secret say what they change: a site's general access, a service's restart.
+ * Keyed by every operation: one left out would be a journal line the page drops.
  */
-export const STEWARD_ACTIONS: Readonly<Record<string, string>> = {
+export const STEWARD_ACTIONS: Readonly<Record<Operation, string>> = {
   unlock: "secrets.unlock",
   lock: "secrets.lock",
   read: "secrets.read",
@@ -172,6 +174,7 @@ export const STEWARD_ACTIONS: Readonly<Record<string, string>> = {
   "token.revoke": "token.revoke",
   "project.create": "project.create",
   "project.remove": "project.remove",
+  "project.rename": "project.rename",
   // The owner's passkeys, under their own names.
   "passkey.add": "passkey.add",
   "passkey.remove": "passkey.remove",
@@ -186,7 +189,7 @@ export const STEWARD_ACTIONS: Readonly<Record<string, string>> = {
  * then. A line written since names its actor itself, as the steward verified
  * it: `owner`, or a member's email.
  */
-export const STEWARD_ACTOR = "owner";
+const STEWARD_ACTOR = "owner";
 
 function optional(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? cut(value, MAX_DETAIL_STRING) : null;
@@ -236,7 +239,7 @@ export function fromJournal(entries: readonly unknown[]): SourceRow[] {
         source: "steward",
         at: new Date(ms).toISOString(),
         actor,
-        action: STEWARD_ACTIONS[operation]!,
+        action: STEWARD_ACTIONS[operation as Operation],
         target: slug ?? member,
         detail,
       },

@@ -76,10 +76,10 @@ import { join } from "node:path";
 import { TarWriter, type EntryMeta, type Sink } from "./tar";
 
 /** The first 16 bytes of every SQLite 3 database. */
-export const SQLITE_HEADER = "SQLite format 3\u0000";
+const SQLITE_HEADER = "SQLite format 3\u0000";
 
 /** The files SQLite keeps beside a database, which its copy already holds. */
-export const SQLITE_COMPANIONS = ["-wal", "-shm", "-journal"];
+const SQLITE_COMPANIONS = ["-wal", "-shm", "-journal"];
 
 /** The archive's top folder, and the description that ends it. */
 export const DATA_ROOT = "data";
@@ -88,7 +88,7 @@ export const DESCRIPTION_NAME = "sitesolide-backup.json";
  * 2: the description names its folder and its time. 1, before, did not, and
  * an archive of that format is extracted without the check.
  */
-export const DESCRIPTION_FORMAT = 2;
+const DESCRIPTION_FORMAT = 2;
 
 /**
  * The entries of an archive, `data/`, its folders, its files and the
@@ -107,7 +107,7 @@ export const GROWTH_FLOOR = 64 * 1024 * 1024;
 /** Prefix of the copies this mode leaves in its staging folder, and removes. */
 const COPY_PREFIX = ".copy-";
 
-export type Skipped = { path: string; reason: string };
+type Skipped = { path: string; reason: string };
 
 export type CopySummary = {
   files: number;
@@ -126,7 +126,7 @@ export type CopySummary = {
 };
 
 /** The lists of a summary, each bounded, each counted in full. */
-export type Listed = "databases" | "skipped" | "changed" | "fromBackupCommand" | "liveAsFiles";
+type Listed = "databases" | "skipped" | "changed" | "fromBackupCommand" | "liveAsFiles";
 
 /**
  * What a summary lists of each kind, at most, in bytes of JSON: beyond, a
@@ -187,7 +187,7 @@ function describeError(error: unknown): string {
 }
 
 /** Does this file start like a SQLite database? Opened without following a link, never blocking. */
-export function isSqlite(path: string): boolean {
+function isSqlite(path: string): boolean {
   let fd: number;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -344,7 +344,7 @@ export function measureCopy(dataDir: string, live: readonly LiveFolder[], maxEnt
  * other server keeps the same need, and the same answer, a `backup` in its
  * service's manifest (docs/manifest.md).
  */
-export function runningServer(entries: readonly { name: string; stat: Stats }[]): "PostgreSQL" | "MongoDB" | null {
+function runningServer(entries: readonly { name: string; stat: Stats }[]): "PostgreSQL" | "MongoDB" | null {
   const file = (name: string) => entries.find((entry) => entry.name === name && entry.stat.isFile())?.stat ?? null;
   if (file("PG_VERSION") !== null && file("postmaster.pid") !== null) return "PostgreSQL";
   const lock = file("mongod.lock");
@@ -367,7 +367,7 @@ export function copyBudget(measured: number, room: number): number {
 }
 
 /** Removes the copies a previous, interrupted run may have left in the staging folder. */
-export function cleanStaging(stagingDir: string): void {
+function cleanStaging(stagingDir: string): void {
   for (const name of readdirSync(stagingDir)) {
     if (name.startsWith(COPY_PREFIX)) rmSync(join(stagingDir, name), { force: true });
   }

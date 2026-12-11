@@ -53,7 +53,7 @@ export type PasskeyRoutesDependencies = {
 const NO_CACHE = { "Cache-Control": "no-store" };
 
 /** An assertion or a registration is a few kilobytes: the steward bounds each field to 16 KiB. */
-export const MAX_BODY_BYTES = 64 * 1024;
+const MAX_BODY_BYTES = 64 * 1024;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_CACHE });
 const refusedOrigin = () => json({ error: "origin-refused" }, 403);

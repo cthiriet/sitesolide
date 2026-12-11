@@ -84,9 +84,9 @@ export type BackupConfig = {
   contact: string;
 };
 
-export const DEFAULT_RESERVE_BYTES = 1024 * 1024 * 1024;
+const DEFAULT_RESERVE_BYTES = 1024 * 1024 * 1024;
 /** Where the units read the bucket's settings, managed from the dashboard's Secrets. */
-export const OFFSITE_FILE = "/etc/sitesolide/dashboard-backup.env";
+const OFFSITE_FILE = "/etc/sitesolide/dashboard-backup.env";
 /**
  * A copy of several gigabytes takes minutes, not twenty: beyond, the child is
  * stuck, and the run must still have time for the others and for its status.

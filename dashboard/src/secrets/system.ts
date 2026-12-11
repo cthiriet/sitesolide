@@ -356,7 +356,7 @@ function openPlain(path: string): number | "absent" | "not-plain" {
  * the same. A last line without its newline is visited too. `visit` must be
  * done with the bytes it is handed before it returns: they are reused.
  */
-export function eachLine(path: string, visit: (line: Uint8Array) => void): "absent" | "not-plain" | "read" {
+function eachLine(path: string, visit: (line: Uint8Array) => void): "absent" | "not-plain" | "read" {
   const fd = openPlain(path);
   if (typeof fd === "string") return fd;
   try {
@@ -413,7 +413,7 @@ function holds(line: Uint8Array, needle: Uint8Array): boolean {
  * leave a megabyte of garbage for every megabyte of the file. Null when
  * absent.
  */
-export function readWindow(path: string, need: number, keep: (line: string) => boolean, needle: Uint8Array | null = null): string | null | "not-plain" {
+function readWindow(path: string, need: number, keep: (line: string) => boolean, needle: Uint8Array | null = null): string | null | "not-plain" {
   const fd = openPlain(path);
   if (fd === "absent") return null;
   if (fd === "not-plain") return fd;
@@ -524,7 +524,7 @@ export function writeAtomically(root: string, name: string, bytes: Uint8Array, p
  * as many times as it needs: a file bigger than anyone would hold in memory
  * at once, the access log pruned, is rewritten whole all the same.
  */
-export function writeAtomicallyWith(root: string, name: string, permissions: Permissions, fill: (write: (bytes: Uint8Array) => void) => void): void {
+function writeAtomicallyWith(root: string, name: string, permissions: Permissions, fill: (write: (bytes: Uint8Array) => void) => void): void {
   const final = subState(root, name);
   const folder = dirname(final);
   const temporary = join(folder, `.${basename(final)}.${randomSuffix()}.tmp`);

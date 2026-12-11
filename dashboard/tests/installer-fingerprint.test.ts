@@ -65,6 +65,22 @@ describe("rewriteReferences", () => {
     ]);
     expect(rewriteReferences(`href="/shop/a.css"`, two)).toBe(`href="/shop/a.22222222.css"`);
   });
+
+  test("a name carrying $& or $1 is written as it is, never expanded", () => {
+    const dollars = new Map([
+      ["/a$&.png", "/a$&.12345678.png"],
+      ["/b$1.png", "/b$1.87654321.png"],
+    ]);
+    expect(rewriteReferences(`<img src="/a$&.png"> url(/b$1.png)`, dollars)).toBe(`<img src="/a$&.12345678.png"> url(/b$1.87654321.png)`);
+  });
+
+  test("references side by side, each with its own delimiters", () => {
+    const two = new Map([
+      ["/a.png", "/a.11111111.png"],
+      ["/b.png", "/b.22222222.png"],
+    ]);
+    expect(rewriteReferences(`srcset="/a.png 1x,/b.png 2x" "/b.png"`, two)).toBe(`srcset="/a.11111111.png 1x,/b.22222222.png 2x" "/b.22222222.png"`);
+  });
 });
 
 describe("withOrigins", () => {

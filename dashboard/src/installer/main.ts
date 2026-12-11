@@ -39,10 +39,10 @@ import { readLifecycleLaunch, readLifecycleRequest, runLifecycle } from "./lifec
 import { LIFECYCLE_FOLDER, lifecycleResultName, type LifecycleResult } from "../control/protocol";
 import { BIND_LINES_FEATURE } from "../../borrowed/unit";
 
-export const LIMITS = { maxBytes: MAX_EXTRACTED_BYTES, maxEntries: MAX_ENTRIES, maxPathBytes: MAX_PATH_BYTES };
+const LIMITS = { maxBytes: MAX_EXTRACTED_BYTES, maxEntries: MAX_ENTRIES, maxPathBytes: MAX_PATH_BYTES };
 
 /** The extraction mode: the archive on standard input, the summary on standard output. */
-export async function extractMain(destination: string | undefined, input: ReadableStream<Uint8Array>): Promise<number> {
+async function extractMain(destination: string | undefined, input: ReadableStream<Uint8Array>): Promise<number> {
   if (destination === undefined) {
     console.log(JSON.stringify({ ok: false, reason: "usage: installer.js --extract <directory>" }));
     return 2;
@@ -252,7 +252,7 @@ function hostConfig(
  * installer's run folder, root's 0600. The exit code does not carry the
  * verdict: 0 as soon as a result is written.
  */
-export async function renameMain(argv: string[], env: Environment, overrides: { commands?: Commands; systemctl?: Systemctl } = {}): Promise<number> {
+async function renameMain(argv: string[], env: Environment, overrides: { commands?: Commands; systemctl?: Systemctl } = {}): Promise<number> {
   const launch = readRenameLaunch(argv);
   if (!launch.ok) {
     console.error(`rename: refused to start: ${launch.reason} (got ${JSON.stringify((argv[1] ?? "").slice(0, 80))})`);
@@ -273,40 +273,10 @@ export async function renameMain(argv: string[], env: Environment, overrides: { 
     return 0;
   }
   const { request } = read;
-  const folder = env.INSTALLER_FOLDER ?? INSTALLER_RUN_FOLDER;
   const result: RenameResult = { slug, to: request.to, requestedAt: request.requestedAt, state: "running", startedAt: Date.now(), finishedAt: null, log: [], error: null, url: null };
-  const write = () => {
-    try {
-      writeAtomically(folder, renameResultName(slug), new TextEncoder().encode(`${JSON.stringify(result)}\n`), { owner: null, mode: 0o600 });
-    } catch (error) {
-      console.log(`rename ${slug}: result not written (${(error as Error).message})`);
-    }
-  };
-  const log = (line: string) => {
-    console.log(`rename ${slug}: ${line}`);
-    result.log.push(line.length > MAX_LOG_LINE ? `${line.slice(0, MAX_LOG_LINE - 3)}...` : line);
-    if (result.log.length > MAX_LOG_LINES) result.log.splice(0, result.log.length - MAX_LOG_LINES);
-    write();
-  };
+  const { write, log } = resultFile(env.INSTALLER_FOLDER ?? INSTALLER_RUN_FOLDER, renameResultName(slug), `rename ${slug}`, result);
   write();
-
-  const machineConfig = { ...configFrom(env, overrides.systemctl), holder: "installer" as const };
-  const deployAccount = env.DEPLOY_ACCOUNT ?? "";
-  const config = hostConfig(env, machineConfig, stateFolder, deployAccount, overrides.commands, log, () => undefined);
-  const installer = createHost(config);
-  const systemctl = config.commands.systemctl;
-  const host = createRenameHost({
-    installer,
-    sitesDir: config.sitesDir,
-    secretsFolder: config.secretsFolder,
-    storePreviousFolder: config.storePreviousFolder,
-    accountsFile: config.accountsFile,
-    domainTableFile: env.DOMAINS_FILE ?? DOMAIN_TABLE_FILE,
-    usermod: env.USERMOD ?? "/usr/sbin/usermod",
-    groupmod: env.GROUPMOD ?? "/usr/sbin/groupmod",
-    systemctl,
-    backupRunFolder: env.BACKUP_RUN_FOLDER ?? BACKUP_RUN_FOLDER,
-  });
+  const host = machineHost(env, overrides, stateFolder, log);
   const outcome = await runRename(host, request, { zone });
   result.state = outcome.ok ? "succeeded" : "failed";
   result.finishedAt = Date.now();
@@ -340,6 +310,27 @@ function machineHost(env: Environment, overrides: { commands?: Commands; systemc
   });
 }
 
+/**
+ * A rename's or a lifecycle's result file, root's 0600, rewritten on every
+ * line of its log so that the steward follows the run as it goes.
+ */
+function resultFile(folder: string, name: string, prefix: string, result: { log: string[] }) {
+  const write = () => {
+    try {
+      writeAtomically(folder, name, new TextEncoder().encode(`${JSON.stringify(result)}\n`), { owner: null, mode: 0o600 });
+    } catch (error) {
+      console.log(`${prefix}: result not written (${(error as Error).message})`);
+    }
+  };
+  const log = (line: string) => {
+    console.log(`${prefix}: ${line}`);
+    result.log.push(line.length > MAX_LOG_LINE ? `${line.slice(0, MAX_LOG_LINE - 3)}...` : line);
+    if (result.log.length > MAX_LOG_LINES) result.log.splice(0, result.log.length - MAX_LOG_LINES);
+    write();
+  };
+  return { write, log };
+}
+
 /** Where the backup run and the restore keep their lock, the backup units' RuntimeDirectory. */
 const BACKUP_RUN_FOLDER = "/run/sitesolide-backup";
 
@@ -348,7 +339,7 @@ const BACKUP_RUN_FOLDER = "/run/sitesolide-backup";
  * steward asked, its result `lifecycle-<slug>.json` in the installer's run
  * folder, rewritten on every line of its log. 0 as soon as a result is written.
  */
-export async function lifecycleMain(argv: string[], env: Environment, overrides: { commands?: Commands; systemctl?: Systemctl } = {}): Promise<number> {
+async function lifecycleMain(argv: string[], env: Environment, overrides: { commands?: Commands; systemctl?: Systemctl } = {}): Promise<number> {
   const launch = readLifecycleLaunch(argv);
   if (!launch.ok) {
     console.error(`lifecycle: refused to start: ${launch.reason} (got ${JSON.stringify((argv[1] ?? "").slice(0, 80))})`);
@@ -369,21 +360,8 @@ export async function lifecycleMain(argv: string[], env: Environment, overrides:
     return 0;
   }
   const { request } = read;
-  const folder = env.INSTALLER_FOLDER ?? INSTALLER_RUN_FOLDER;
   const result: LifecycleResult = { slug, action: request.action, requestedAt: request.requestedAt, state: "running", startedAt: Date.now(), finishedAt: null, log: [], error: null };
-  const write = () => {
-    try {
-      writeAtomically(folder, lifecycleResultName(slug), new TextEncoder().encode(`${JSON.stringify(result)}\n`), { owner: null, mode: 0o600 });
-    } catch (error) {
-      console.log(`lifecycle ${slug}: result not written (${(error as Error).message})`);
-    }
-  };
-  const log = (line: string) => {
-    console.log(`lifecycle ${slug}: ${line}`);
-    result.log.push(line.length > MAX_LOG_LINE ? `${line.slice(0, MAX_LOG_LINE - 3)}...` : line);
-    if (result.log.length > MAX_LOG_LINES) result.log.splice(0, result.log.length - MAX_LOG_LINES);
-    write();
-  };
+  const { write, log } = resultFile(env.INSTALLER_FOLDER ?? INSTALLER_RUN_FOLDER, lifecycleResultName(slug), `lifecycle ${slug}`, result);
   write();
   const outcome = await runLifecycle(machineHost(env, overrides, stateFolder, log), request, { zone });
   result.state = outcome.ok ? "succeeded" : "failed";

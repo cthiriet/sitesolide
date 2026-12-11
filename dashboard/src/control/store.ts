@@ -20,7 +20,7 @@
 import type { Database } from "bun:sqlite";
 import { MAX_RUNNING, type DeploymentState } from "./protocol";
 
-export const CONTROL_SCHEMA = [
+const CONTROL_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS audit (
      id INTEGER PRIMARY KEY,
      at TEXT NOT NULL,

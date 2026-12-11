@@ -33,7 +33,7 @@ import { runBackups } from "./run";
 import { STATUS_NAME, readStatus, writeStatus } from "./status";
 
 /** systemctl as an array of arguments, never a shell line, and bounded in time. */
-export function realSystemctl(path: string): (args: string[], timeoutMs: number) => Promise<Command> {
+function realSystemctl(path: string): (args: string[], timeoutMs: number) => Promise<Command> {
   return async (args, timeoutMs) => {
     const child = Bun.spawn([path, ...args], { stdin: "ignore", stdout: "pipe", stderr: "inherit", timeout: timeoutMs, killSignal: "SIGKILL" });
     const [output, code] = await Promise.all([child.stdout.text(), child.exited]);

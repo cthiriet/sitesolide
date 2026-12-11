@@ -65,7 +65,7 @@ export const OPERATIONS: Operation[] = [
  * Who a line written before the journal named its actor speaks for: the
  * dashboard's password, the only way the steward could be asked anything then.
  */
-export const EARLIER_ACTOR = "owner";
+const EARLIER_ACTOR = "owner";
 
 /**
  * An actor as the steward writes one: `owner`, `anonymous` for a sign-in that
@@ -74,7 +74,7 @@ export const EARLIER_ACTOR = "owner";
  * place.
  */
 const ACTOR = /^(owner|anonymous|system|token:[A-Za-z0-9_-]{1,64}|[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+)$/;
-export const RESULTS: OperationResult[] = ["ok", "rejects", "failure"];
+const RESULTS: OperationResult[] = ["ok", "rejects", "failure"];
 
 /** A slug, a file name, a variable name, a short reason: nothing longer. */
 export const MAX_FIELD = 160;
@@ -84,7 +84,7 @@ export const MAX_FIELD = 160;
  * characters, and an accepted change for such an address must be kept like
  * any other, never dropped for its length.
  */
-export const MAX_WHO = 254;
+const MAX_WHO = 254;
 
 /** Beyond `MAX_LINES`, the file is rewritten with its last `KEPT_LINES` lines. */
 export const MAX_LINES = 1000;
@@ -147,7 +147,7 @@ export const EARLIER_RESULTS: Readonly<Record<string, OperationResult>> = {
  * writes it as the first word of `detail`, before the systemd state, so only
  * that word is translated and the rest of the line is left as it was written.
  */
-export const EARLIER_VERDICTS: Readonly<Record<string, VerdictKind>> = {
+const EARLIER_VERDICTS: Readonly<Record<string, VerdictKind>> = {
   actif: "active",
   boucle: "looping",
   programme: "scheduled",
@@ -178,7 +178,7 @@ function currentDetail(operation: unknown, detail: unknown): unknown {
  * current, and anything that is not an entry at all, comes back untouched:
  * `isValidEntry` stays the only judge of what is kept.
  */
-export function underCurrentNames(entry: unknown): unknown {
+function underCurrentNames(entry: unknown): unknown {
   if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return entry;
   const e: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(entry)) {
@@ -223,7 +223,7 @@ export function isValidEntry(entry: unknown): entry is LogEntry {
  * fields it carried then, read as the owner's, about no member. Anything else
  * comes back untouched, for `isValidEntry` to judge.
  */
-export function withActor(entry: unknown): unknown {
+function withActor(entry: unknown): unknown {
   if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return entry;
   const e = entry as Record<string, unknown>;
   if (Object.keys(e).sort().join(",") !== "a,detail,file,operation,result,slug,variable") return entry;
@@ -465,7 +465,7 @@ export function isAccessLogFull(count: { lines: number; bytes: number }, max: nu
 }
 
 /** What tells two lines apart: every field, in the order `encodeEntry` writes them. */
-export function entryKey(entry: LogEntry): string {
+function entryKey(entry: LogEntry): string {
   return JSON.stringify([entry.a, entry.operation, entry.result, entry.actor, entry.member, entry.slug, entry.file, entry.variable, entry.detail]);
 }
 

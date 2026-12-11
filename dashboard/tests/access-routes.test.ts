@@ -118,6 +118,24 @@ describe("changing it", () => {
     ]);
   });
 
+  test("a body past its bound, sent without a length, is given up as it streams, never read whole", async () => {
+    const { routes, calls } = setup("owner");
+    let pulled = 0;
+    const piece = new TextEncoder().encode(" ".repeat(16 * 1024));
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        if (pulled > 200) controller.close();
+        else controller.enqueue(piece);
+      },
+    });
+    const response = await routes.put(new Request(`${PUBLIC_URL}/api/access/entry`, { method: "PUT", headers: { origin: PUBLIC_URL }, body, duplex: "half" } as RequestInit));
+    expect(response.status).toBe(400);
+    expect(calls).toEqual([]);
+    // Three megabytes offered: a few pieces past the 16 KiB bound are read, then the rest is left.
+    expect(pulled).toBeLessThan(10);
+  });
+
   test("the steward's `locked` becomes the page's 423, the stale unlock forgotten", async () => {
     const { routes, tokens, request } = setup("owner", { status: 401, body: { error: "locked", message: "locked" } });
     tokens.set("h1", { token: "unlock-1234567890ab", expiresAt: NOW + 1000 });

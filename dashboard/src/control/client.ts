@@ -47,7 +47,7 @@ export type ControlSteward = {
 };
 
 /** How long a rename may take on the machine, under the 255 seconds Bun lets a request wait. */
-export const RENAME_TIMEOUT_MS = 250_000;
+const RENAME_TIMEOUT_MS = 250_000;
 
 /**
  * Every control route answers within seconds: the installer is started without
@@ -58,7 +58,7 @@ export const RENAME_TIMEOUT_MS = 250_000;
  * (`longMs`): cut sooner, the API would answer a 502 for a change the steward
  * still makes.
  */
-export const CONTROL_TIMEOUT_MS = 20_000;
+const CONTROL_TIMEOUT_MS = 20_000;
 
 export function localControlSteward(socket: string, timeoutMs = CONTROL_TIMEOUT_MS, longMs = DEFAULT_TIMEOUTS.longMs): ControlSteward {
   const call = (method: string, path: string, requested?: object, limitMs = timeoutMs) => callSteward(socket, method, path, requested, limitMs);

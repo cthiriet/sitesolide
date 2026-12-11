@@ -37,7 +37,7 @@ export type Project = {
 };
 
 /** Why a project has no snapshot this time, on purpose. */
-export type Exclusion = "opted out by its sitesolide.json" | "no data folder" | "empty data folder";
+type Exclusion = "opted out by its sitesolide.json" | "no data folder" | "empty data folder";
 
 export type Found = { project: Project; excluded: Exclusion | null } | { folder: string; error: string };
 
@@ -55,7 +55,7 @@ function readText(path: string, max: number): string | null {
 }
 
 /** The account's ids from /etc/passwd, or null if it is not there. */
-export function accountOf(accountsFile: string, account: string): { uid: number; gid: number } | null {
+function accountOf(accountsFile: string, account: string): { uid: number; gid: number } | null {
   const text = readText(accountsFile, 4 * 1024 * 1024);
   return text === null ? null : readAccount(text, account);
 }
@@ -102,7 +102,7 @@ export function readProject(sitesDir: string, folder: string, accountsFile: stri
 }
 
 /** Where `find` is, on Debian as on the workstation: an absolute path, nothing looked up. */
-export const FIND = "/usr/bin/find";
+const FIND = "/usr/bin/find";
 
 /**
  * True if the folder holds nothing. Asked of `find`, which stops at the first
@@ -119,7 +119,7 @@ export const FIND = "/usr/bin/find";
  * first: some tens of megabytes at worst, for an instant, in the unit's
  * cgroup. Its output is one path at most, and only its presence counts.
  */
-export function isEmptyFolder(path: string): boolean {
+function isEmptyFolder(path: string): boolean {
   const found = Bun.spawnSync([FIND, path, "-mindepth", "1", "-maxdepth", "1", "-print", "-quit"], {
     stdin: "ignore",
     stdout: "pipe",

@@ -29,7 +29,7 @@ export type PasskeyStateDependencies = {
 };
 
 /** The steward is asked at most this often: /api/session runs at every page load. */
-export const CACHE_MS = 5_000;
+const CACHE_MS = 5_000;
 
 export function createPasskeyState(dependencies: PasskeyStateDependencies): PasskeyState {
   const clock = dependencies.clock ?? Date.now;

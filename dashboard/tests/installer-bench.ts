@@ -26,7 +26,7 @@ import { createHost, spawn, type Commands, type ProjectRun } from "../src/instal
 export const ZONE = "test-zone.invalid";
 export const INSTALLER = join(import.meta.dir, "..", "installer.ts");
 /** The uid of whoever runs the tests: the files they lay belong to it. */
-export const OWN_UID = process.getuid?.() ?? 2000;
+const OWN_UID = process.getuid?.() ?? 2000;
 const encoder = new TextEncoder();
 
 export type BenchOptions = {
@@ -113,7 +113,7 @@ export function createBench(options: BenchOptions = {}): Bench {
 }
 
 /** /proc/net/tcp as the kernel writes it, its header and one listening socket on 127.0.0.1 per entry. */
-export function procNetTcp(listening: { port: number; uid: number }[]): string {
+function procNetTcp(listening: { port: number; uid: number }[]): string {
   const header = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode";
   const lines = listening.map(({ port, uid }, i) => `   ${i}: 0100007F:${port.toString(16).toUpperCase().padStart(4, "0")} 00000000:0000 0A 00000000:00000000 00:00000000 00000000 ${String(uid).padStart(5)}        0 ${20311 + i} 1 0000000000000000 100 0 0 10 0`);
   return `${[header, ...lines].join("\n")}\n`;
@@ -126,7 +126,7 @@ export function storeMadeBy(bench: Bench, slug: string, token: string): void {
   writeFileSync(file, JSON.stringify({ version: 1, claims: { ...current, [slug]: { creator: token, deployer: null, deployment: null, at: 1 } } }));
 }
 
-export function machineOf(bench: Bench): Machine {
+function machineOf(bench: Bench): Machine {
   const blockPath = (slug: string) => join(bench.blocks, `${slug}.caddy`);
   const manifestPath = (slug: string) => join(bench.sites, slug, "sitesolide.json");
   return {

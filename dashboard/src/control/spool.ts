@@ -14,7 +14,7 @@
  * looked at, the gzip signature, so that a wrong upload is refused at once
  * rather than after the installer has started.
  */
-import { closeSync, mkdirSync, openSync, readdirSync, rmSync, unlinkSync, writeSync, constants } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, rmSync, writeSync, constants } from "node:fs";
 import { join } from "node:path";
 import { BUNDLE_NAME, DEPLOYMENT_ID_SHAPE } from "./protocol";
 
@@ -84,11 +84,6 @@ export function createSpool(root: string): Spool {
       }
       if (outcome === null && total < 2) outcome = { kind: "empty" };
       if (outcome !== null) {
-        try {
-          unlinkSync(path);
-        } catch {
-          // already gone
-        }
         rmSync(folder, { recursive: true, force: true });
         return outcome;
       }

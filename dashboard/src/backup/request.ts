@@ -25,17 +25,17 @@ import { isBackupFolder, MACHINE_FOLDER, readSnapshotName } from "../../borrowed
 import { PORTAL_SLUG } from "../../borrowed/manifest";
 import { DASHBOARD_SLUG } from "../gatekeeper/rules";
 
-export const RESTORE_PREFIX = "sitesolide-restore";
+const RESTORE_PREFIX = "sitesolide-restore";
 export const REQUESTS_NAME = "requests";
 export const RESULTS_NAME = "restore";
 
 /** A request older than this is not acted on: the page that sent it has long moved on. */
-export const REQUEST_MAX_AGE_MS = 5 * 60 * 1000;
+const REQUEST_MAX_AGE_MS = 5 * 60 * 1000;
 /** Nor one from the future beyond a clock's hesitation. */
 const REQUEST_FUTURE_MS = 60 * 1000;
 export const MAX_REQUEST_BYTES = 4096;
 export const MAX_RESULT_BYTES = 8192;
-export const MESSAGE_MAX = 400;
+const MESSAGE_MAX = 400;
 
 export const DASHBOARD_REFUSAL = "the dashboard's own data is not restored from the dashboard: see the Backups README to do it by hand";
 export const MACHINE_REFUSAL = "the machine's own state is not restored from the dashboard: see the Backups README to put its files back by hand";
@@ -110,7 +110,7 @@ export function readRequest(folder: string, text: string, now: number): { reques
   return { request: { nonce, snapshot, actor, requestedAt } };
 }
 
-export type RestoreState = "running" | "ok" | "failure" | "rejects";
+type RestoreState = "running" | "ok" | "failure" | "rejects";
 
 export type RestoreResult = {
   nonce: string | null;

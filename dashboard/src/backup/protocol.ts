@@ -45,14 +45,14 @@ export type SnapshotView = {
 export type CheckView = { at: number; ok: boolean; error: string | null };
 
 /** This project's line of the last run, the times in milliseconds. */
-export type LastRunView = { startedAt: number; finishedAt: number; ok: boolean; snapshot: string | null; error: string | null };
+type LastRunView = { startedAt: number; finishedAt: number; ok: boolean; snapshot: string | null; error: string | null };
 
 /**
  * `running`: started, or in progress, `message` says the phase.
  * `ok`, `failure`, `rejects`: over, `message` says how; `failure` says in
  * which state it left the site. `unknown`: a result the steward cannot trust.
  */
-export type RestoreState = "running" | "ok" | "failure" | "rejects" | "unknown";
+type RestoreState = "running" | "ok" | "failure" | "rejects" | "unknown";
 
 export type RestoreView = {
   state: RestoreState;

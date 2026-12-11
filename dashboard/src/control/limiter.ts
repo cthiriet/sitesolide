@@ -16,7 +16,7 @@
  */
 import { remainingWait } from "../auth";
 
-export const MAX_ADDRESSES = 10_000;
+const MAX_ADDRESSES = 10_000;
 
 export type Limiter = {
   /** Milliseconds before this address may try again, zero if it may now. */

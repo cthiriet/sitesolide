@@ -62,12 +62,12 @@ export function judgeTarget(active: boolean, host: string, response: ProbeRespon
  * redirect counts, an app may send its home elsewhere; the door page and the
  * portal never redirect, they answer 401.
  */
-export function opens(response: ProbeResponse): boolean {
+function opens(response: ProbeResponse): boolean {
   return "code" in response && response.code >= 200 && response.code < 400;
 }
 
 /** The door page's 401: a 401 the portal did not write. */
-export function fromDoor(response: ProbeResponse): boolean {
+function fromDoor(response: ProbeResponse): boolean {
   return "code" in response && response.code === 401 && !response.door;
 }
 

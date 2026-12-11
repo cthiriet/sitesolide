@@ -139,7 +139,7 @@ export class RenameStop extends Error {
 }
 
 /** The unit this run is started as, for a slug. */
-export function renameUnit(slug: string): string {
+function renameUnit(slug: string): string {
   return `${RENAME_PREFIX}@${slug}.service`;
 }
 

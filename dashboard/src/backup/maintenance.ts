@@ -34,12 +34,12 @@ import { freeBytes } from "./projects";
 import { resticFailure, resticJournal, runExclusive, runRestic, type Repository } from "./restic";
 import type { Check, Checks } from "./status";
 
-export const MAINTENANCE_EVERY_MS = 24 * 60 * 60 * 1000;
+const MAINTENANCE_EVERY_MS = 24 * 60 * 60 * 1000;
 /** No maintenance starts this long after the run's start: it would eat the time of the bucket and the status. */
-export const MAINTENANCE_START_MS = 30 * 60 * 1000;
-export const LOCAL_SUBSETS = 7;
-export const OFFSITE_SUBSETS = 28;
-export const OFFSITE_MAX_UNUSED = "10%";
+const MAINTENANCE_START_MS = 30 * 60 * 1000;
+const LOCAL_SUBSETS = 7;
+const OFFSITE_SUBSETS = 28;
+const OFFSITE_MAX_UNUSED = "10%";
 
 /**
  * What the component's database keeps: when the last maintenance began; when
@@ -57,7 +57,7 @@ export type Maintenance = {
   parts: { local: number; offsite: number };
 };
 
-export const MAINTENANCE_SETTING = "maintenance";
+const MAINTENANCE_SETTING = "maintenance";
 
 /**
  * A file the operator lays in the state folder, root's, to have the next run

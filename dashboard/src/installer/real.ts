@@ -131,7 +131,7 @@ export type HostConfig = {
 };
 
 /** Entries a staged tree may hold once `install` has run: node_modules counts tens of thousands. */
-export const MAX_TREE_ENTRIES = 500_000;
+const MAX_TREE_ENTRIES = 500_000;
 
 const STAGING = ".incoming";
 const ASIDE = ".previous-";
@@ -324,7 +324,7 @@ function servedFile(folder: string, relative: string, size: number): string | nu
  * asked for `ExecMainStatus`, by unit as named; a unit systemd says nothing
  * of is left out.
  */
-export function exitStatuses(output: string, units: string[]): Map<string, number> {
+function exitStatuses(output: string, units: string[]): Map<string, number> {
   const byId = new Map(units.map((unit) => [unitFileName(unit), unit]));
   const statuses = new Map<string, number>();
   for (const block of output.split(/\n\s*\n/)) {

@@ -42,7 +42,7 @@ import { DATA_ROOT, DESCRIPTION_NAME } from "./copy";
 import { syncFolder } from "./status";
 import { ArchiveError, quoted, readTar, type EntryType, type Limits } from "./tar";
 
-export type ExtractSummary = {
+type ExtractSummary = {
   files: number;
   directories: number;
   bytes: number;
@@ -51,7 +51,7 @@ export type ExtractSummary = {
 };
 
 /** A description bigger than this is not one of ours: the copy keeps its own far below (copy.ts, LISTED_BYTES). */
-export const MAX_DESCRIPTION_BYTES = 1024 * 1024;
+const MAX_DESCRIPTION_BYTES = 1024 * 1024;
 
 /** The snapshot an extraction was asked for: its project's folder and its time, to the second. */
 export type Expected = { folder: string; takenAt: number };

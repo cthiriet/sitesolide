@@ -63,7 +63,7 @@ export type Team = {
 };
 
 /** Slugs one token may be granted. A longer list is a team sharing one token. */
-export const MAX_GRANTED = 100;
+const MAX_GRANTED = 100;
 
 /** The registry's last-use date moves by whole hours, so that a busy token does not rewrite it on every call. */
 export const LAST_USE_STEP_MS = 60 * 60 * 1000;
@@ -291,6 +291,14 @@ export function pruneTeam(team: Team, now: number, maxBytes: number): Team | nul
   return without(high);
 }
 
+/**
+ * The token that created this project, or null. An own property alone: a
+ * slug such as `constructor` must not read what every object inherits.
+ */
+export function ownerOf(team: Team, slug: string): string | null {
+  return Object.hasOwn(team.owners, slug) ? team.owners[slug]! : null;
+}
+
 /** The projects a token created, sorted. */
 export function ownedBy(team: Team, id: string): string[] {
   return Object.entries(team.owners)
@@ -305,7 +313,7 @@ export function viewOf(team: Team, record: TokenRecord): TokenView {
 }
 
 /** The holder as minted. */
-export function identityOf(team: Team, record: TokenRecord): Identity {
+function identityOf(team: Team, record: TokenRecord): Identity {
   return {
     id: record.id,
     label: record.label,
@@ -431,16 +439,16 @@ export function touch(team: Team, id: string, now: number): Team | null {
  * may then create a project of that name. Its tokens stay as they are.
  */
 export function forgetOwnership(team: Team, slug: string): { team: Team; id: string } | null {
-  if (!Object.hasOwn(team.owners, slug)) return null;
+  const id = ownerOf(team, slug);
+  if (id === null) return null;
   const owners = { ...team.owners };
-  const id = owners[slug]!;
   delete owners[slug];
   return { team: { version: team.version, tokens: team.tokens, owners }, id };
 }
 
 /** The registry with this slug recorded as the token's, or null when it already is. */
 export function recordOwnership(team: Team, slug: string, id: string): Team | null {
-  if (team.owners[slug] === id) return null;
+  if (ownerOf(team, slug) === id) return null;
   return { version: team.version, tokens: team.tokens, owners: { ...team.owners, [slug]: id } };
 }
 

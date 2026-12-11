@@ -52,17 +52,17 @@ export type Repository = {
 export const SNAPSHOT_HOST = "sitesolide";
 
 /** What restic may use: two CPUs, a soft memory ceiling, two connections per backend. */
-export const RESTIC_PROCS = "2";
-export const RESTIC_MEMORY = "128MiB";
-export const RESTIC_CONNECTIONS = 2;
+const RESTIC_PROCS = "2";
+const RESTIC_MEMORY = "128MiB";
+const RESTIC_CONNECTIONS = 2;
 /** restic's `oom_score_adj`: the first process the kernel kills in the unit. */
-export const RESTIC_OOM_SCORE = 1000;
+const RESTIC_OOM_SCORE = 1000;
 /** Between SIGTERM, which lets restic remove its lock, and SIGKILL. */
 export const RESTIC_STOP_GRACE_MS = 10_000;
 /** What is read of restic's standard output when it is a document: a listing of thousands of snapshots stays far below. */
-export const MAX_RESTIC_OUTPUT = 64 * 1024 * 1024;
+const MAX_RESTIC_OUTPUT = 64 * 1024 * 1024;
 
-export const KINDS: readonly SnapshotKind[] = ["scheduled", "pre-restore"];
+const KINDS: readonly SnapshotKind[] = ["scheduled", "pre-restore"];
 
 /** What a call needs of the configuration: a download child, which has no BackupConfig, builds its own. */
 export type ResticSettings = Pick<BackupConfig, "restic" | "choom" | "isolation" | "resticCache"> & {
@@ -282,7 +282,7 @@ export function commandFailed(stderr: string): boolean {
 export type Watched = { ended: ResticResult } | { stopped: "deadline" | "disk"; late: ResticResult | null };
 
 /** How often, while restic writes, the free space is measured again. */
-export const DISK_EVERY_MS = 1000;
+const DISK_EVERY_MS = 1000;
 
 /**
  * A call that writes into a repository, waited for until `deadline`, a time

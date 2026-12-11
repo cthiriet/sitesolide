@@ -103,7 +103,7 @@ export type SessionReader = (req: Request, now: number) => Promise<Session | nul
  * The most of a sign-in's body that is read: a password of PASSWORD_MAX
  * characters, each escaped as `\uXXXX`, fits five times over.
  */
-export const SIGN_IN_MAX_BYTES = 8 * 1024;
+const SIGN_IN_MAX_BYTES = 8 * 1024;
 
 /**
  * The password attempts that wait behind the one being verified. Past it, an

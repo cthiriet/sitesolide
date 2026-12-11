@@ -881,3 +881,16 @@ describe("a declared secret the store lacks", () => {
     expect(after.discrepancies.some((discrepancy) => discrepancy.slug === "gone")).toBe(false);
   });
 });
+
+describe("a slug every object already answers to", () => {
+  // `constructor` is a valid slug, and a plain object read under it hands
+  // back Object's own function rather than nothing.
+  test("a project named constructor, with no Caddy block and no earlier reading, reads as any other", () => {
+    const manifest = { slug: "constructor", port: 3030, publicDir: "public", start: "bun run server.ts" };
+    const snapshot = buildSnapshot(
+      raw([folder("constructor", manifest, { unit: unit() })], { ports: [3030], previous: { generated: 1_756_400_000_000 - 60_000, cpu: {} } }),
+    );
+    expect(snapshot.sites[0]?.portal.installed).toBe(false);
+    expect(snapshot.sites[0]?.service?.cpuShare).toBeNull();
+  });
+});

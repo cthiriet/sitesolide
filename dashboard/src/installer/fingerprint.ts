@@ -77,14 +77,18 @@ export function fingerprintedName(path: string, value: string): string {
  * the path: a quote, the parenthesis of `url(`, a space, or the comma of a
  * `srcset`. After it: the same, plus the `?` of a query and the `#` of an
  * anchor, left in place.
+ *
+ * One pattern for the whole table, its alternatives longest first, and one
+ * pass over the text: a pattern and a pass per path took seconds on a site of
+ * a few thousand files. The new name is inserted by a function, never as a
+ * replacement string, in which a `$&` or a `$1` of a file's name would expand.
  */
 export function rewriteReferences(text: string, table: Map<string, string>): string {
+  if (table.size === 0) return text;
   const paths = [...table.keys()].sort((a, b) => b.length - a.length);
-  for (const path of paths) {
-    const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-    text = text.replace(new RegExp(String.raw`(["'(\s,])` + escaped + String.raw`(?=["')\s,?#])`, "g"), `$1${table.get(path)!}`);
-  }
-  return text;
+  const escaped = paths.map((path) => path.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`));
+  const pattern = new RegExp(String.raw`(["'(\s,])(` + escaped.join("|") + String.raw`)(?=["')\s,?#])`, "g");
+  return text.replace(pattern, (_, before: string, path: string) => `${before}${table.get(path)!}`);
 }
 
 /**

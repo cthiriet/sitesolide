@@ -290,8 +290,8 @@ export const MAX_BODY_BYTES = 64 * 1024;
  */
 export const MAX_CONTENT_BODY_BYTES = 512 * 1024;
 
-export const OBSERVATION_MS = 8000;
-export const STEP_MS = 500;
+const OBSERVATION_MS = 8000;
+const STEP_MS = 500;
 
 /**
  * Sixteen requests at a time fit in a few MiB, 8 MiB at worst with sixteen
@@ -301,16 +301,16 @@ export const STEP_MS = 500;
  */
 export const MAX_IN_FLIGHT = 16;
 export const MAX_QUEUED = 4;
-export const BODY_TIMEOUT_MS = 5_000;
-export const CACHE_SHOW_MS = 2_000;
-export const MAX_PARALLEL_SHOW = 2;
+const BODY_TIMEOUT_MS = 5_000;
+const CACHE_SHOW_MS = 2_000;
+const MAX_PARALLEL_SHOW = 2;
 
 /**
  * The time left to the `scheduled` answer to leave the socket, cross the relay
  * and Caddy, before the dashboard restarts underneath it. One second is enough
  * for an answer of a few hundred bytes on the same machine.
  */
-export const SCHEDULED_DELAY_MS = 1_000;
+const SCHEDULED_DELAY_MS = 1_000;
 
 const STATUSES: Record<ErrorCode, number> = {
   locked: 401,
@@ -1105,7 +1105,9 @@ export function createSteward(system: System, options: StewardOptions): StewardH
       console.error(`rate limiting: cannot write (${errorName(e)}), ${operation} refused`);
       return error("failure", GENERIC_MESSAGE);
     }
-    state = pessimistic;
+    // The count alone: a lock that landed during the write revoked the token,
+    // and the state read before it must not bring that token back.
+    state = { ...state, failures: pessimistic.failures, lastFailureAt: pessimistic.lastFailureAt };
 
     if (!(await check(submitted, hash))) {
       await writeLog(operation, "rejects", body, hash === "" ? "no password hash" : "wrong password", variable);

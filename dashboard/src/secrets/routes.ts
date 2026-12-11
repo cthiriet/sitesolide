@@ -126,7 +126,7 @@ export const MAX_LOG_SLUG = 128;
  * long enough not to be there by chance. It is only the second lock, the first
  * being that the steward never copies out a request.
  */
-export const MIN_SEARCHED_SECRET = 12;
+const MIN_SEARCHED_SECRET = 12;
 
 // The fields the page sends, and the only ones that go out to the steward: a
 // `token` slipped into the body by the page does not replace the dashboard's.
@@ -239,7 +239,7 @@ const extractPassword: Extraction<WithoutToken<PasswordRequest>> = (body) => {
 export const SESSION_ACTOR = "owner";
 
 /** The file that carries the dashboard's own hash, as the steward names it. */
-export const DASHBOARD_HASH_FILE = "dashboard.env";
+const DASHBOARD_HASH_FILE = "dashboard.env";
 
 /** `/backups/restore`: the slug, the snapshot and the retyped slug; the requester is the relay's to say. */
 const extractRestore: Extraction<WithoutToken<RestoreRequest>> = (body) => {
@@ -267,7 +267,7 @@ function optional<T>(body: Record<string, unknown>, name: string, type: "boolean
  * those alone.
  * What a name, a value, a format or a size may be is the steward's to judge.
  */
-export const STORE_EXTRACTIONS = {
+const STORE_EXTRACTIONS = {
   set: fields(["slug", "name", "value"] as const) as Extraction<StoreSetRequest>,
   remove: ((body) => {
     const named = fields(["slug"] as const)(body);
@@ -302,7 +302,7 @@ export const STORE_EXTRACTIONS = {
 };
 
 /** What a store's request must never get back: the value set, the file's content. */
-export const STORE_WITHHELD = {
+const STORE_WITHHELD = {
   set: (requested: StoreSetRequest) => [requested.value],
   file: (requested: StoreFileRequest) => withheldOf([], requested.content),
 };

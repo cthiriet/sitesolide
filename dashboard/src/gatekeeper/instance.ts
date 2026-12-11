@@ -40,7 +40,7 @@ export type Action = "on" | "off" | "code" | "renew";
 
 export const ACTIONS: readonly Action[] = ["on", "off", "code", "renew"];
 
-export type Instance = { slug: string; action: Action };
+type Instance = { slug: string; action: Action };
 
 /** What a site serves once the action succeeded: `renew` keeps the code, with another one. */
 export function targetOf(action: Action): GeneralAccess {
@@ -57,7 +57,7 @@ export function actionFor(access: GeneralAccess, renew = false): Action {
 }
 
 /** The common prefix of the templates, before `-<action>@`. */
-export const UNIT_PREFIX = "sitesolide-gatekeeper";
+const UNIT_PREFIX = "sitesolide-gatekeeper";
 
 /** Where the gatekeeper leaves results, backups and Caddy's lock. */
 export const RUN_FOLDER = "/run/sitesolide-gatekeeper";

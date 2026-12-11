@@ -38,6 +38,7 @@
  * it. Removing someone is never refused for either: the rows it writes are
  * bounded by the ones that gave access before it.
  */
+import { encodeProjection } from "../../borrowed/access";
 import { isValidSlug } from "../../borrowed/manifest";
 import { cleanEmail } from "../../borrowed/email";
 import { generatePassword } from "../password";
@@ -45,7 +46,6 @@ import { createQueue, errorName, type Body, type Handler, type Routes } from "..
 import { OWNER, type AccessResponse, type EntryResponse, type GeneralView } from "./protocol";
 import {
   EMPTY_REGISTRY,
-  encodeProjection,
   encodeRegistry,
   entryView,
   entryViews,
@@ -105,12 +105,12 @@ export const LOG_FULL =
   "the access log is full of changes younger than 180 days, which are never pushed out: nobody more is let in until older ones age out, while removing still works; the owner may still change access from their workstation, with sitesolide share, and reads journalctl -u sitesolide-steward";
 
 /** Accepted changes per hour that let someone in: the owner in the dashboard, and over SSH. */
-export const CHANGES_PER_HOUR = 120;
-export const OWNER_SSH_CHANGES_PER_HOUR = 2_000;
+const CHANGES_PER_HOUR = 120;
+const OWNER_SSH_CHANGES_PER_HOUR = 2_000;
 
 /** The first wait before an attempt to begin the registry that failed is tried again, and the longest. */
 export const BEGIN_RETRY_MS = 5_000;
-export const BEGIN_RETRY_MAX_MS = 10 * 60_000;
+const BEGIN_RETRY_MAX_MS = 10 * 60_000;
 
 // --- the store ---------------------------------------------------------------------
 
@@ -451,13 +451,9 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
     if (registry instanceof Response) return registry;
     const refusal = projectRefusal(slug, machine, entriesOf(registry, slug).length > 0);
     if (refusal !== null) return fail(refusal.code ?? "invalid", refusal.refusal);
-    const body: AccessResponse = {
-      slug,
-      ...hostAndUrl(slug),
-      general: await dependencies.general(slug),
-      entries: entryViews(entriesOf(registry, slug), now()),
-      portal: await dependencies.portalReading(),
-    };
+    // Independent: the portal's word, up to its three seconds when it is down, is not waited for after the machine's.
+    const [general, portal] = await Promise.all([dependencies.general(slug), dependencies.portalReading()]);
+    const body: AccessResponse = { slug, ...hostAndUrl(slug), general, entries: entryViews(entriesOf(registry, slug), now()), portal };
     return Response.json(body);
   }
 

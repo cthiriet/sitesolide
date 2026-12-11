@@ -50,10 +50,10 @@ export type StoreRequester = "owner" | "token";
 export const STORE_EXPECTED: Expected = { owner: "root", group: "root", mode: 0o600 };
 
 /** How a variable name is described in a refusal that may not quote it. */
-export const NAME_SHAPE = `letters, digits and underscores, not starting with a digit, ${MAX_KEY} characters at most`;
+const NAME_SHAPE = `letters, digits and underscores, not starting with a digit, ${MAX_KEY} characters at most`;
 
 /** How a file name is described in a refusal that may not quote it. */
-export const FILE_NAME_RULE = "letters, digits, `.`, `_` and `-`, starting with a letter or a digit, 64 characters at most, no `..`";
+const FILE_NAME_RULE = "letters, digits, `.`, `_` and `-`, starting with a letter or a digit, 64 characters at most, no `..`";
 
 // --- The slug --------------------------------------------------------------
 

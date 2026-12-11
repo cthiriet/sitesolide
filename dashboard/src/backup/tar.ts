@@ -31,12 +31,12 @@
 
 export const BLOCK = 512;
 /** GNU tar's record: 20 blocks. The end is padded to it, as `tar` itself does. */
-export const RECORD = 20 * BLOCK;
+const RECORD = 20 * BLOCK;
 /** A pax or long-name header holds a name, never a payload. */
 const MAX_META_BYTES = 1024 * 1024;
 /** PATH_MAX on Linux, and NAME_MAX for one component. */
-export const MAX_PATH_BYTES = 4096;
-export const MAX_COMPONENT_BYTES = 255;
+const MAX_PATH_BYTES = 4096;
+const MAX_COMPONENT_BYTES = 255;
 /** What the octal size field can carry: 11 digits, 8 GiB minus one byte. Beyond, base 256. */
 const OCTAL_SIZE_MAX = 0o77777777777;
 
@@ -55,7 +55,7 @@ export type Sink = {
  * A stream read by exact counts: a header is 512 bytes, a content its size.
  * Bytes are pulled only as needed, so a file of any size crosses in chunks.
  */
-export class ByteSource {
+class ByteSource {
   private readonly reader: { read: () => Promise<{ done: boolean; value?: Uint8Array }>; cancel: () => Promise<void> };
   private pending: Uint8Array[] = [];
   private available = 0;

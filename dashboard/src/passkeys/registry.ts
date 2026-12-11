@@ -31,7 +31,7 @@ export type StoredPasskey = {
 
 export type Registry = { version: 1; credentials: StoredPasskey[] };
 
-export const EMPTY_REGISTRY: Registry = { version: 1, credentials: [] };
+const EMPTY_REGISTRY: Registry = { version: 1, credentials: [] };
 
 /** The registry's file in the steward's state folder. */
 export const REGISTRY_NAME = "passkeys.json";
@@ -40,7 +40,7 @@ export const REGISTRY_NAME = "passkeys.json";
 export const REGISTRY_MAX_BYTES = 256 * 1024;
 
 /** A passkey's name: printable, short, given by the owner. */
-export const NAME_MAX = 60;
+const NAME_MAX = 60;
 
 /** What the page lists of a passkey: never its key. */
 export type PasskeyView = { id: string; name: string; createdAt: number; lastUsedAt: number | null };

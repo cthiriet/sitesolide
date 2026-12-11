@@ -67,7 +67,7 @@ import type { BackupConfig } from "./config";
 import { DENIED_BINDS, UNDECLARED_BIND_LINE } from "../../borrowed/unit";
 import { offsiteEnvironment, type Offsite } from "./offsite";
 
-export type ChildMode = "copy" | "extract" | "measure" | "download" | "hook" | "discard";
+type ChildMode = "copy" | "extract" | "measure" | "download" | "hook" | "discard";
 
 export type Job = {
   mode: ChildMode;
@@ -115,10 +115,10 @@ export type Job = {
 };
 
 /** What PID 1 allows a stopped unit before SIGKILL: a copy has nothing to save on its way out. */
-export const STOP_GRACE = "15s";
+const STOP_GRACE = "15s";
 
 /** A memory ceiling for a copy or an extraction: Bun, SQLite's cache, one chunk at a time. */
-export const CHILD_MEMORY = "512M";
+const CHILD_MEMORY = "512M";
 
 function hex(bytes: number): string {
   return [...crypto.getRandomValues(new Uint8Array(bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -264,7 +264,7 @@ export type ChildReport = {
  * report, the last line it writes, and what explains a failure. A child that
  * writes more is read to its end all the same, so that it never blocks.
  */
-export const MAX_REPORT_BYTES = 256 * 1024;
+const MAX_REPORT_BYTES = 256 * 1024;
 
 export function readReport(text: string): ChildReport {
   let summary: Record<string, unknown> | null = null;

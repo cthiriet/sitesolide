@@ -40,7 +40,7 @@ export type RetentionPolicy = {
 export const DEFAULT_RETENTION: RetentionPolicy = { hourly: 24, daily: 7, weekly: 4, preRestore: 3 };
 
 /** A count above this is a typing mistake, not a policy. */
-export const MAX_KEEP = 1000;
+const MAX_KEEP = 1000;
 
 export type Dated = { name: string; takenAt: number; kind: SnapshotKind };
 

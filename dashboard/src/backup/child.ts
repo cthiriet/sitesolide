@@ -38,7 +38,7 @@ function emit(event: Record<string, unknown>): void {
 }
 
 /** The identity the parent expects, checked; a message if it is not the one. */
-export function identityRefusal(env: ChildEnvironment, uid: number | undefined = process.getuid?.()): string | null {
+function identityRefusal(env: ChildEnvironment, uid: number | undefined = process.getuid?.()): string | null {
   const expected = env.BACKUP_EXPECTED_UID;
   if (expected === undefined || expected === "") return null;
   if (!/^[0-9]+$/.test(expected)) return "BACKUP_EXPECTED_UID is not a uid";
@@ -78,7 +78,7 @@ function emitFailure(error: unknown, what: string): void {
 }
 
 /** One `live:<folder>[=<source>]` of the copy's command line, or null. */
-export function readLiveArgument(argument: string): LiveFolder | null {
+function readLiveArgument(argument: string): LiveFolder | null {
   const match = /^live:([^=]+)(?:=(\/.+))?$/.exec(argument);
   if (match === null || !isDataFolder(match[1])) return null;
   return { folder: match[1]!, source: match[2] ?? null };
@@ -262,7 +262,7 @@ export async function extractMain(args: string[], env: ChildEnvironment): Promis
 export const HOOK_EXIT = { prepare: 10, start: 11, failed: 12, timeout: 13, empty: 14 } as const;
 
 /** What the journal keeps of a backup command's own output: its last lines, never its first. */
-export const COMMAND_TAIL_BYTES = 8 * 1024;
+const COMMAND_TAIL_BYTES = 8 * 1024;
 
 /** How long the command's output is still read once it has exited: a child it left may hold the pipes. */
 const OUTPUT_GRACE_MS = 500;

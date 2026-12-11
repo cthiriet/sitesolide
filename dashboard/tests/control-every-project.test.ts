@@ -164,6 +164,16 @@ describe("the steward", () => {
     expect(await (await call(s, "DELETE", "/control/claim", { bearer: ci, slug: "blog" })).json()).toMatchObject({ error: "out-of-scope" });
   });
 
+  test("a project named after a property every object inherits is nobody's token's", async () => {
+    const s = setup();
+    const created = await call(s, "POST", "/tokens/create", { token: UNLOCK, label: "Laptop", holder: "owner", expiresAt: null, scope: { ...NONE, all: true } });
+    const { secret } = (await created.json()) as { secret: string };
+    deployed(s, "constructor", { publicDir: "public" });
+    const who = (await (await call(s, "POST", "/control/authenticate", { bearer: secret })).json()) as { identity: Identity };
+    expect(who.identity.scope.slugs).toEqual(["constructor"]);
+    expect(await (await call(s, "POST", "/control/preflight", { bearer: secret, slug: "constructor" })).json()).toMatchObject({ creating: false });
+  });
+
   test("a plan judges and writes nothing; --force is carried to the installer for it alone", async () => {
     const s = setup();
     const created = await call(s, "POST", "/tokens/create", { token: UNLOCK, label: "Laptop", holder: "owner", expiresAt: null, scope: { ...NONE, all: true } });

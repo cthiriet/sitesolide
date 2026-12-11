@@ -26,7 +26,7 @@ export const FAILED = ".restore-failed";
 
 export type Present = { data: boolean; incoming: boolean; previous: boolean; failed: boolean };
 
-export type Step = { rename: [from: string, to: string] } | { remove: string };
+type Step = { rename: [from: string, to: string] } | { remove: string };
 
 export type Plan = { kind: "clean"; steps: Step[]; note: string | null } | { kind: "refuse"; reason: string };
 

@@ -39,44 +39,44 @@ export type RenameJudgement = { kind: "read"; result: RenameResult } | { kind: "
  * run's, an earlier request's above all, is no answer to this one.
  */
 export function judgeRenameResult(examination: Examination, slug: string, requestedAt: number, uidRoot: number | null): RenameJudgement {
-  if (examination.kind === "absent") return { kind: "absent" };
-  const { info, bytes } = examination;
-  if (bytes === null) return { kind: "unreadable", reason: "the rename's result is not a plain file" };
-  if (uidRoot !== null && info.uid !== uidRoot) return { kind: "unreadable", reason: "the rename's result is not owned by root" };
-  if ((info.mode & 0o022) !== 0) return { kind: "unreadable", reason: "the rename's result is writable by other accounts" };
-  let value: unknown;
-  try {
-    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch {
-    return { kind: "unreadable", reason: "the rename's result does not read" };
-  }
-  const result = value as Partial<RenameResult> | null;
-  if (result === null || typeof result !== "object" || result.slug !== slug || typeof result.to !== "string") return { kind: "unreadable", reason: "the rename's result names another project" };
-  if (result.requestedAt !== requestedAt) return { kind: "absent" };
-  if (result.state !== "running" && result.state !== "succeeded" && result.state !== "failed") return { kind: "unreadable", reason: "the rename's result has no state" };
-  if (!Array.isArray(result.log) || !result.log.every((line) => typeof line === "string")) return { kind: "unreadable", reason: "the rename's result has no log" };
-  return { kind: "read", result: result as RenameResult };
+  return judgeRun<RenameResult>(examination, slug, requestedAt, uidRoot, "the rename's result", (result) => typeof result.to === "string");
 }
 
 export type LifecycleJudgement = { kind: "read"; result: LifecycleResult } | { kind: "absent" } | { kind: "unreadable"; reason: string };
 
 /** The lifecycle run's result, trusted as a rename's is: root's, for this request. */
 export function judgeLifecycleResult(examination: Examination, slug: string, requestedAt: number, uidRoot: number | null): LifecycleJudgement {
+  return judgeRun<LifecycleResult>(examination, slug, requestedAt, uidRoot, "the result", () => true);
+}
+
+/**
+ * A run's result as both judges read it: root's, not writable by another
+ * account, for this slug (`names`, what else it must hold to be this run's)
+ * and this request, with a state and a log. `what` names it in a reason.
+ */
+function judgeRun<T extends RenameResult | LifecycleResult>(
+  examination: Examination,
+  slug: string,
+  requestedAt: number,
+  uidRoot: number | null,
+  what: string,
+  names: (result: Partial<T>) => boolean,
+): { kind: "read"; result: T } | { kind: "absent" } | { kind: "unreadable"; reason: string } {
   if (examination.kind === "absent") return { kind: "absent" };
   const { info, bytes } = examination;
-  if (bytes === null) return { kind: "unreadable", reason: "the result is not a plain file" };
-  if (uidRoot !== null && info.uid !== uidRoot) return { kind: "unreadable", reason: "the result is not owned by root" };
-  if ((info.mode & 0o022) !== 0) return { kind: "unreadable", reason: "the result is writable by other accounts" };
+  if (bytes === null) return { kind: "unreadable", reason: `${what} is not a plain file` };
+  if (uidRoot !== null && info.uid !== uidRoot) return { kind: "unreadable", reason: `${what} is not owned by root` };
+  if ((info.mode & 0o022) !== 0) return { kind: "unreadable", reason: `${what} is writable by other accounts` };
   let value: unknown;
   try {
     value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
-    return { kind: "unreadable", reason: "the result does not read" };
+    return { kind: "unreadable", reason: `${what} does not read` };
   }
-  const result = value as Partial<LifecycleResult> | null;
-  if (result === null || typeof result !== "object" || result.slug !== slug) return { kind: "unreadable", reason: "the result names another project" };
+  const result = value as Partial<T> | null;
+  if (result === null || typeof result !== "object" || result.slug !== slug || !names(result)) return { kind: "unreadable", reason: `${what} names another project` };
   if (result.requestedAt !== requestedAt) return { kind: "absent" };
-  if (result.state !== "running" && result.state !== "succeeded" && result.state !== "failed") return { kind: "unreadable", reason: "the result has no state" };
-  if (!Array.isArray(result.log) || !result.log.every((line) => typeof line === "string")) return { kind: "unreadable", reason: "the result has no log" };
-  return { kind: "read", result: result as LifecycleResult };
+  if (result.state !== "running" && result.state !== "succeeded" && result.state !== "failed") return { kind: "unreadable", reason: `${what} has no state` };
+  if (!Array.isArray(result.log) || !result.log.every((line) => typeof line === "string")) return { kind: "unreadable", reason: `${what} has no log` };
+  return { kind: "read", result: result as T };
 }

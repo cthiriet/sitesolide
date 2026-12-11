@@ -19,7 +19,7 @@ import { tokenHash, generateToken, isRotationDetected, OWNER_IDENTITY, type Sess
  * `busy_timeout` first, on purpose: the connection must already know how to
  * wait for a lock before the log mode changes.
  */
-export const PRAGMAS = [
+const PRAGMAS = [
   "busy_timeout = 10000",
   "journal_mode = WAL",
   "journal_size_limit = 67108864",
@@ -29,7 +29,7 @@ export const PRAGMAS = [
   "cache_size = -16000",
 ] as const;
 
-export const SCHEMA = [
+const SCHEMA = [
   // `identity`: `owner`. A person's email in a row from when people signed
   // in with a company account: read as no session, purged at the next sign-in.
   `CREATE TABLE IF NOT EXISTS sessions (
@@ -133,7 +133,7 @@ export function closeOtherOwnerSessions(keptHash: string): void {
  * steward does not answer: the password stays refused rather than coming
  * back the moment the steward is down.
  */
-export const OWNER_PASSKEYS_KEY = "owner_passkeys";
+const OWNER_PASSKEYS_KEY = "owner_passkeys";
 
 export function readOwnerPasskeys(): boolean | null {
   const value = queries.setting.get(OWNER_PASSKEYS_KEY)?.value ?? null;

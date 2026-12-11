@@ -18,10 +18,10 @@ export type AccessSteward = {
 };
 
 /** Every access route answers within seconds. */
-export const ACCESS_TIMEOUT_MS = 20_000;
+const ACCESS_TIMEOUT_MS = 20_000;
 
 /** A change of general access waits for the gatekeeper, up to ninety seconds, and for the steward's lock. */
-export const PORTAL_TIMEOUT_MS = 200_000;
+const PORTAL_TIMEOUT_MS = 200_000;
 
 export function localAccessSteward(socket: string): AccessSteward {
   const call = (method: string, path: string, requested?: object, timeoutMs = ACCESS_TIMEOUT_MS) => callSteward(socket, method, path, requested, timeoutMs);

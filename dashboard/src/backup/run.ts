@@ -152,7 +152,11 @@ function errorCode(error: unknown): string {
  */
 export function forgotten(stored: readonly Stored[], policy: RetentionPolicy): { keep: Stored[]; forget: Stored[] } {
   const byFolder = new Map<string, Stored[]>();
-  for (const snapshot of stored) byFolder.set(snapshot.folder, [...(byFolder.get(snapshot.folder) ?? []), snapshot]);
+  for (const snapshot of stored) {
+    const list = byFolder.get(snapshot.folder);
+    if (list === undefined) byFolder.set(snapshot.folder, [snapshot]);
+    else list.push(snapshot);
+  }
   const keep: Stored[] = [];
   const forget: Stored[] = [];
   for (const snapshots of byFolder.values()) {

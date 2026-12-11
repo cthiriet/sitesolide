@@ -38,13 +38,13 @@ import { LANDING_FOLDER } from "../state";
 import type { ErrorCode } from "./protocol";
 
 /** Beyond that, it is no longer a secret's file name. */
-export const MAX_FILE_NAME = 128;
+const MAX_FILE_NAME = 128;
 
 /** The prefix of the landing's account, whose directory is the bare domain. */
 export const LANDING_LABEL = "landing";
 
 /** A site's account, as bin/cli/unit.ts generates it. */
-export const ACCOUNT_PREFIX = "site-";
+const ACCOUNT_PREFIX = "site-";
 
 /**
  * The files allowed to belong to root, and expected so. Any other file
@@ -328,7 +328,7 @@ export function newPasswordReason(password: string): string | null {
  * stay editable: changed alone, they stop the copies and send nothing
  * elsewhere, and keys are rotated.
  */
-export const SET_ONCE: Readonly<Record<string, readonly string[]>> = {
+const SET_ONCE: Readonly<Record<string, readonly string[]>> = {
   "dashboard-backup.env": ["BACKUP_S3_ENDPOINT", "BACKUP_S3_BUCKET"],
 };
 
@@ -357,7 +357,7 @@ export function setOnceRefusal(name: string, variable: string, current: string |
  * on the machine alone; the passphrase is in its owner's password manager
  * before it is anywhere else.
  */
-export const NEVER_READ_BACK: Readonly<Record<string, readonly string[]>> = {
+const NEVER_READ_BACK: Readonly<Record<string, readonly string[]>> = {
   "dashboard-backup.env": ["BACKUP_S3_SECRET_ACCESS_KEY", "BACKUP_ENCRYPTION_PASSPHRASE"],
 };
 

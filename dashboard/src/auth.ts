@@ -44,7 +44,7 @@ export function clientKey(forwardedFor: string | null): string {
 }
 
 /** Beyond this many clients counted at once, those whose wait has passed are forgotten, then the oldest. */
-export const MAX_COUNTED_CLIENTS = 10_000;
+const MAX_COUNTED_CLIENTS = 10_000;
 
 /** Failures nobody added to for this long are forgotten. */
 export const FORGET_AFTER_MS = 24 * 60 * 60 * 1000;

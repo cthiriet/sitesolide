@@ -16,12 +16,12 @@ import { join } from "node:path";
 export const LOCK_NAME = "lock";
 export const HOLDER_NAME = "holder";
 
-export type Holder = { who: string; pid: number; since: number };
+type Holder = { who: string; pid: number; since: number };
 
 export type Taken = { ok: true; release: () => void } | { ok: false; holder: Holder | null };
 
 /** True if the process exists. `EPERM` means it does, under another identity. */
-export function isAlive(pid: number): boolean {
+function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -30,7 +30,7 @@ export function isAlive(pid: number): boolean {
   }
 }
 
-export function readHolder(text: string): Holder | null {
+function readHolder(text: string): Holder | null {
   const parts = /^([a-z-]+) ([0-9]+) ([0-9]+)$/.exec(text.trim());
   if (parts === null) return null;
   return { who: parts[1]!, pid: Number(parts[2]), since: Number(parts[3]) };
@@ -40,7 +40,7 @@ export function readHolder(text: string): Holder | null {
  * A lock whose holder cannot be read is taken over only once it is older than
  * this: it may be a taker between its `mkdir` and its write of `holder`.
  */
-export const UNREADABLE_STALE_MS = 60_000;
+const UNREADABLE_STALE_MS = 60_000;
 
 export function takeLock(runFolder: string, who: string, alive: (pid: number) => boolean = isAlive, now: () => number = Date.now): Taken {
   const path = join(runFolder, LOCK_NAME);
@@ -50,25 +50,36 @@ export function takeLock(runFolder: string, who: string, alive: (pid: number) =>
     } catch (error) {
       if ((error as { code?: string }).code !== "EEXIST") throw error;
       let holder: Holder | null = null;
-      let age = 0;
+      let judged;
       try {
         holder = readHolder(readFileSync(join(path, HOLDER_NAME), "utf8"));
       } catch {
         holder = null;
       }
       try {
-        age = now() - statSync(path).mtimeMs;
+        judged = statSync(path);
       } catch {
         // Gone in the meantime: the next attempt takes it.
         continue;
       }
-      const stale = holder === null ? age > UNREADABLE_STALE_MS : !alive(holder.pid);
+      const stale = holder === null ? now() - judged.mtimeMs > UNREADABLE_STALE_MS : !alive(holder.pid);
       if (!stale) return { ok: false, holder };
       const aside = `${path}.stale-${process.pid}-${now()}`;
       try {
         renameSync(path, aside);
       } catch {
         // Another taker set it aside first; it is theirs now, or free.
+        continue;
+      }
+      // Another taker may have set the stale lock aside and taken a fresh one
+      // between the judgement above and this rename, which then took that
+      // live lock from it: given back, and judged again.
+      if (statSync(aside).ino !== judged.ino) {
+        try {
+          renameSync(aside, path);
+        } catch {
+          // Taken again meanwhile by a third: theirs.
+        }
         continue;
       }
       rmSync(aside, { recursive: true, force: true });

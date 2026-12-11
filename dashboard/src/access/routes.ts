@@ -18,6 +18,7 @@
 import { reach, type Reached } from "../control/client";
 import { read } from "../read";
 import type { SessionReader } from "../routes";
+import { readBody as readBoundedBody } from "../secrets/routes";
 import { isAcceptableOrigin } from "../sessions";
 import type { Tokens } from "../secrets/tokens";
 import type { AccessSteward } from "./client";
@@ -50,7 +51,7 @@ function json(body: unknown, status = 200): Response {
 const error = (status: number, code: string, message: string) => json({ error: code, message }, status);
 
 /** What the page says when the steward does not carry the access registry yet. */
-export const ACCESS_NOT_AVAILABLE = "The steward on this machine does not keep guests yet: run sitesolide upgrade.";
+const ACCESS_NOT_AVAILABLE = "The steward on this machine does not keep guests yet: run sitesolide upgrade.";
 
 /** What the page reads when a change needs the unlock. */
 export const ACCESS_LOCKED = "Unlock first: giving password access, making a site public, or a code needs it.";
@@ -58,22 +59,8 @@ export const ACCESS_LOCKED = "Unlock first: giving password access, making a sit
 /** Any bigger, it is no change of access. */
 const MAX_BODY_BYTES = 16 * 1024;
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The request's JSON object, or null when it is missing, past the bound or not an object. */
-async function readBody(req: Request): Promise<Record<string, unknown> | null> {
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return null;
-  try {
-    const text = await req.text();
-    if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return null;
-    const body: unknown = JSON.parse(text);
-    return isObject(body) ? body : null;
-  } catch {
-    return null;
-  }
-}
+/** The request's JSON object, or null when it is missing, past the bound or not an object: read piece by piece, never whole. */
+const readBody = (req: Request) => readBoundedBody(req, MAX_BODY_BYTES);
 
 function relayed(reached: Reached): Response {
   if (reached.kind === "unreachable") return error(502, "failure", "Can't reach the access service on the server.");

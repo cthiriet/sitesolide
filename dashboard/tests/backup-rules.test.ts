@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MACHINE_FOLDER, snapshotName } from "../borrowed/backups";
@@ -133,6 +133,23 @@ describe("the lock shared by a run and a restore", () => {
     writeFileSync(join(run, LOCK_NAME, HOLDER_NAME), "run 999999 1\n");
     const taken = takeLock(run, "restore", (pid) => pid !== 999999);
     expect(taken.ok).toBe(true);
+  });
+
+  test("a stale holder another taker replaced in the meantime is left to that taker", () => {
+    const run = join(FOLDER, "lock-race");
+    mkdirSync(join(run, LOCK_NAME), { recursive: true });
+    writeFileSync(join(run, LOCK_NAME, HOLDER_NAME), "run 999999 1\n");
+    let rival: ReturnType<typeof takeLock> | null = null;
+    // Between this taker's judgement and its rename, a rival takes the dead
+    // holder's lock over and holds it.
+    const alive = (pid: number) => {
+      if (pid === 999999 && rival === null) rival = takeLock(run, "restore", () => false);
+      return pid !== 999999;
+    };
+    const taken = takeLock(run, "run", alive);
+    expect(rival!.ok).toBe(true);
+    expect(taken.ok).toBe(false);
+    expect(readFileSync(join(run, LOCK_NAME, HOLDER_NAME), "utf8")).toStartWith("restore ");
   });
 
   test("a holder that cannot be read is respected for a minute: it may be writing it", () => {

@@ -246,7 +246,7 @@ export function hookJob(config: BackupConfig, project: Project, hook: Hook, time
  * its output, about 50 MiB resident, measured on 8 October 2026 with Bun
  * 1.3.11, and a margin.
  */
-export const HOOK_RUNNER_MEMORY = 128 * 1024 * 1024;
+const HOOK_RUNNER_MEMORY = 128 * 1024 * 1024;
 
 /** The command's memory ceiling: its service's, and room for the program that runs it. */
 export function hookMemory(memory: string): string {

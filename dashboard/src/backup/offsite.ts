@@ -33,13 +33,13 @@ export type Offsite = {
 /** `null`: no bucket, local only. `{ error }`: a configuration started and not finished. */
 export type OffsiteSetting = Offsite | null | { error: string };
 
-export const DEFAULT_PREFIX = "sitesolide";
+const DEFAULT_PREFIX = "sitesolide";
 
 /** What follows the prefix in the repository's path. */
-export const REPOSITORY_SUFFIX = "-restic";
+const REPOSITORY_SUFFIX = "-restic";
 
 /** A passphrase shorter than this is refused: offsite copies stay off rather than weakly sealed. */
-export const MIN_PASSPHRASE = 16;
+const MIN_PASSPHRASE = 16;
 
 export const OFFSITE_VARIABLES = [
   "BACKUP_S3_ENDPOINT",

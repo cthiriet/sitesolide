@@ -929,6 +929,32 @@ describe("POST /unlock", () => {
     expect((await bench.call("POST", "/lock", { token: second })).status).toBe(204);
     expect((await bench.call("POST", "/value", body(second))).status).toBe(401);
   });
+
+  test("a lock during a wrong attempt's count stays locked: the count does not bring the token back", async () => {
+    let release: (() => void) | null = null;
+    let held: Promise<void> | null = null;
+    // The attempt's count held on its way to disk until released, the lock landing meanwhile.
+    const slowBench = await mount({
+      overrides: {
+        writeRateLimit: async () => {
+          if (held !== null) await held;
+        },
+      },
+    });
+    const body = (token: string) => ({ token, slug: "dashboard", file: "dashboard-monitor.env", variable: "TOKEN" });
+    const token = await unlock(slowBench);
+
+    held = new Promise<void>((resolve) => (release = resolve));
+    const attempt = slowBench.call("POST", "/unlock", { password: "not the password" });
+    await settle();
+    expect((await slowBench.call("POST", "/lock", { token })).status).toBe(204);
+    release!();
+    expect((await attempt).status).toBe(401);
+
+    const after = await slowBench.call("POST", "/value", body(token));
+    expect(after.status).toBe(401);
+    expect((await errorOf(after)).error).toBe("locked");
+  });
 });
 
 describe("the write queue", () => {

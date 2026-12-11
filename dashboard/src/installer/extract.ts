@@ -19,7 +19,7 @@ import { closeSync, constants, futimesSync, lstatSync, mkdirSync, openSync, read
 import { join } from "node:path";
 import { createTarReader, TarRefusal, type TarLimits } from "./tar";
 
-export type ExtractSummary = { files: number; directories: number; bytes: number };
+type ExtractSummary = { files: number; directories: number; bytes: number };
 
 export type ExtractOutcome = { ok: true; summary: ExtractSummary } | { ok: false; reason: string };
 

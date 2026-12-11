@@ -47,7 +47,7 @@ export type AuditQuery = {
 };
 
 /** Long enough for a page's positions, short enough to stay a parameter. */
-export const MAX_CURSOR = 2048;
+const MAX_CURSOR = 2048;
 
 function single(params: URLSearchParams, key: string): string | null | { error: string } {
   const values = params.getAll(key);

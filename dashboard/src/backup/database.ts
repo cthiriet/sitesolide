@@ -39,7 +39,7 @@ export const PRAGMAS = [
   "cache_size = -16000",
 ] as const;
 
-export const SCHEMA = [
+const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS audit (
      id INTEGER PRIMARY KEY,
      at TEXT NOT NULL,

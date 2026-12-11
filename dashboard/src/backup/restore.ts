@@ -89,8 +89,8 @@ export type RestoreDependencies = {
 
 /** A run takes minutes; a restore waits that long for it, the page showing why. */
 export const RESTORE_LOCK_WAIT_MS = 10 * 60 * 1000;
-export const OBSERVATION_MS = 8000;
-export const STEP_MS = 500;
+const OBSERVATION_MS = 8000;
+const STEP_MS = 500;
 const SYSTEMCTL_TIMEOUT_MS = 90_000;
 
 /** sitesolide-restore@.service's TimeoutStartSec, which tests/backup-units.test.ts holds equal. */
@@ -127,7 +127,7 @@ function errorText(error: unknown): string {
 }
 
 /** The request, read once and removed: a request is never acted on twice. */
-export function consumeRequest(stateFolder: string, folder: string, checkOwners: boolean, now: number): { request: RestoreRequest } | { refusal: string } {
+function consumeRequest(stateFolder: string, folder: string, checkOwners: boolean, now: number): { request: RestoreRequest } | { refusal: string } {
   const path = join(stateFolder, REQUESTS_NAME, `${folder}.json`);
   let text: string;
   try {
@@ -150,7 +150,7 @@ export function consumeRequest(stateFolder: string, folder: string, checkOwners:
 }
 
 /** A project's units as a restore handles them, named as systemctl takes them. */
-export type ProjectUnits = {
+type ProjectUnits = {
   /** Every unit, the main one first, timers included: what is stopped, and what the mark names. */
   all: string[];
   /**
@@ -170,7 +170,7 @@ export type ProjectUnits = {
  * which must therefore be the folder's own: a manifest naming another project
  * would have this restore stop and start that project's services. Null then.
  */
-export function projectUnits(project: Project): ProjectUnits | null {
+function projectUnits(project: Project): ProjectUnits | null {
   const main = unitOf(project.folder);
   if (project.manifest === null) return { all: [main], running: [main], anchored: false };
   if (project.manifest.slug !== label(project.folder)) return null;
@@ -675,7 +675,7 @@ function readOwn(path: string, checkOwners: boolean): string | null {
 }
 
 /** The units a restore stopped and has not started again, from its mark; null when there is none. */
-export function readStoppedMark(text: string | null): string[] | null {
+function readStoppedMark(text: string | null): string[] | null {
   if (text === null) return null;
   try {
     const parsed = JSON.parse(text) as { units?: unknown };

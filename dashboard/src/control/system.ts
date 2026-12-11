@@ -148,6 +148,23 @@ export function createControlSystem(config: ControlSystemConfig): ControlSystem 
     writeAtomically(config.stateFolder, name, encoder.encode(text), ROOT_ONLY);
   }
 
+  /** A run's request for this slug, `<slug>.json` in its folder, root's alone. */
+  function writeSlugRequest(folder: string, slug: string, text: string): void {
+    if (!isValidSlug(slug)) throw new Error("not a slug");
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    writeAtomically(folder, `${slug}.json`, encoder.encode(text), ROOT_ONLY);
+  }
+
+  /** Is this run's template unit in place, and readable? */
+  function templateInstalled(name: string): boolean {
+    try {
+      readFileSync(join(config.unitsFolder, name));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Throws on anything but a folder that is there or one that is not: what cannot be read is never taken for nothing. */
   function storeExists(slug: string): boolean {
     if (!isValidSlug(slug)) throw new Error("not a slug");
@@ -169,11 +186,7 @@ export function createControlSystem(config: ControlSystemConfig): ControlSystem 
     readClaims: async () => readState(CLAIMS_NAME),
     writeClaims: async (text) => writeState(CLAIMS_NAME, text),
 
-    async writeRequest(slug, text) {
-      if (!isValidSlug(slug)) throw new Error("not a slug");
-      mkdirSync(requests, { recursive: true, mode: 0o700 });
-      writeAtomically(requests, `${slug}.json`, encoder.encode(text), ROOT_ONLY);
-    },
+    writeRequest: async (slug, text) => writeSlugRequest(requests, slug, text),
 
     async projectExists(slug) {
       if (!isValidSlug(slug)) return false;
@@ -207,14 +220,7 @@ export function createControlSystem(config: ControlSystemConfig): ControlSystem 
 
     storeExists: async (slug) => storeExists(slug),
 
-    async installerInstalled() {
-      try {
-        readFileSync(join(config.unitsFolder, INSTALLER_TEMPLATE));
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    installerInstalled: async () => templateInstalled(INSTALLER_TEMPLATE),
 
     async readManifests() {
       const manifests = new Map<string, string>();
@@ -251,42 +257,18 @@ export function createControlSystem(config: ControlSystemConfig): ControlSystem 
       }
     },
 
-    async writeRenameRequest(slug, text) {
-      if (!isValidSlug(slug)) throw new Error("not a slug");
-      const folder = join(config.stateFolder, RENAMES_FOLDER);
-      mkdirSync(folder, { recursive: true, mode: 0o700 });
-      writeAtomically(folder, `${slug}.json`, encoder.encode(text), ROOT_ONLY);
-    },
+    writeRenameRequest: async (slug, text) => writeSlugRequest(join(config.stateFolder, RENAMES_FOLDER), slug, text),
 
-    async renameInstalled() {
-      try {
-        readFileSync(join(config.unitsFolder, RENAME_TEMPLATE));
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    renameInstalled: async () => templateInstalled(RENAME_TEMPLATE),
 
     async readRenameResult(slug) {
       if (!isValidSlug(slug)) return { kind: "absent" };
       return readBounded(join(config.installerFolder, renameResultName(slug)), MAX_CONTROL_FILE_BYTES);
     },
 
-    async writeLifecycleRequest(slug, text) {
-      if (!isValidSlug(slug)) throw new Error("not a slug");
-      const folder = join(config.stateFolder, LIFECYCLE_FOLDER);
-      mkdirSync(folder, { recursive: true, mode: 0o700 });
-      writeAtomically(folder, `${slug}.json`, encoder.encode(text), ROOT_ONLY);
-    },
+    writeLifecycleRequest: async (slug, text) => writeSlugRequest(join(config.stateFolder, LIFECYCLE_FOLDER), slug, text),
 
-    async lifecycleInstalled() {
-      try {
-        readFileSync(join(config.unitsFolder, LIFECYCLE_TEMPLATE));
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    lifecycleInstalled: async () => templateInstalled(LIFECYCLE_TEMPLATE),
 
     async readLifecycleResult(slug) {
       if (!isValidSlug(slug)) return { kind: "absent" };

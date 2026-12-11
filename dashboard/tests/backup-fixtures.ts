@@ -21,7 +21,7 @@ import { configFrom, type BackupConfig } from "../src/backup/config";
 import { readListing, type Stored } from "../src/backup/restic";
 
 /** restic on this workstation, which the tests run for real. */
-export const RESTIC = Bun.which("restic");
+const RESTIC = Bun.which("restic");
 export const NO_RESTIC = RESTIC === null;
 if (NO_RESTIC) {
   console.warn("backup tests: restic is not installed, the tests that store snapshots are skipped (brew install restic, or apt-get install restic)");
@@ -202,7 +202,7 @@ function copyFolder(from: string, to: string): void {
 }
 
 /** A copy of the template repository at `path`, with the template's key. */
-export function copyRepository(path: string): void {
+function copyRepository(path: string): void {
   copyFolder(repositoryTemplate().repository, path);
 }
 

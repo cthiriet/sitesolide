@@ -22,8 +22,6 @@ import { cleanGuest } from "../../borrowed/email";
 import { isValidSlug } from "../../borrowed/manifest";
 import { MAX_ENTRIES, REGISTRY_MAX_BYTES, type EntryView } from "./protocol";
 
-export { encodeProjection };
-
 /** A password access as the registry keeps it: the identifier its cookie carries, the hash, the expiry. */
 export type PasswordRecord = { id: string; hash: string; expiresAt: number | null };
 

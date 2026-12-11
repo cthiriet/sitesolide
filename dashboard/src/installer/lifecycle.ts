@@ -39,7 +39,7 @@ import { domainHosts } from "../../borrowed/manifest";
 
 export type LifecycleOutcome = { ok: true } | { ok: false; code: string; message: string };
 
-export function lifecycleUnit(slug: string): string {
+function lifecycleUnit(slug: string): string {
   return `${LIFECYCLE_PREFIX}@${slug}.service`;
 }
 

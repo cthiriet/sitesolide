@@ -241,7 +241,7 @@ function listOf<T>(value: unknown, read: (one: unknown) => T | null): T[] | null
  * narrow view whatever the steward sends, its writes as the steward says,
  * never a reveal nor a restore, which are the owner's in the dashboard. Null when it does not read.
  */
-export function storeViewOf(value: unknown): StoreView | null {
+function storeViewOf(value: unknown): StoreView | null {
   if (!isObject(value)) return null;
   const variables = listOf(value.variables, storeVariableOf);
   const files = listOf(value.files, storeFileOf);

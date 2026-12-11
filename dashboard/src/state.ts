@@ -89,7 +89,7 @@ export function codeAddress(slug: string, zone: string, manifest: Manifest | nul
 export const STALE_AFTER_MS = 3 * 60 * 1000;
 
 /** A peak beyond this share of the limit deserves to be seen before the OOM. */
-export const WORRYING_PEAK_SHARE = 0.8;
+const WORRYING_PEAK_SHARE = 0.8;
 
 /** What `systemctl show` returned, one property per key, with no interpretation. */
 export type RawUnit = Record<string, string>;
@@ -770,7 +770,7 @@ function namesPort(text: string, port: number): boolean {
  * or its `start`, or by the project's `env`, which every service receives.
  * A service naming its own port declares nothing.
  */
-export function siteLinks(manifest: Manifest, views: readonly ServiceView[], services: readonly SiteService[], seen: readonly RawLink[]): SiteLink[] {
+function siteLinks(manifest: Manifest, views: readonly ServiceView[], services: readonly SiteService[], seen: readonly RawLink[]): SiteLink[] {
   const units = new Set(services.map((service) => service.unit));
   const byPort = new Map<number, string>();
   for (const service of services) if (service.port !== null) byPort.set(service.port, service.unit);
@@ -817,6 +817,14 @@ export function siteLinks(manifest: Manifest, views: readonly ServiceView[], ser
   return [...found.values()];
 }
 
+/**
+ * A record's own entry under a slug, never an inherited one: `constructor` is
+ * a valid slug, and a plain object read under it hands back Object's function.
+ */
+function ownEntry<T>(record: Record<string, T> | undefined, slug: string): T | undefined {
+  return record !== undefined && Object.hasOwn(record, slug) ? record[slug] : undefined;
+}
+
 /** The complete snapshot, sites sorted by slug and discrepancies sorted by severity. */
 export function buildSnapshot(raw: Raw): Snapshot {
   const table = readTable(raw.domains);
@@ -837,7 +845,7 @@ export function buildSnapshot(raw: Raw): Snapshot {
   for (const folder of folders) {
     const { slug } = folder;
     const { manifest, error } = readManifest(folder.manifest);
-    const service = readService(unitOf(slug), folder.unit, raw.previous?.cpu[slug], windowMs);
+    const service = readService(unitOf(slug), folder.unit, ownEntry(raw.previous?.cpu, slug), windowMs);
 
     if (error !== null) {
       // This manifest is the one the domain table and the lock generator read:
@@ -895,7 +903,7 @@ export function buildSnapshot(raw: Raw): Snapshot {
       disabled: manifest?.disabled === true,
       domain,
       lock: readLock(slug, manifest, codes, raw.zone),
-      portal: readPortal(manifest, raw.blocks[slug]),
+      portal: readPortal(manifest, ownEntry(raw.blocks, slug)),
       port,
       listening: port === null ? null : raw.ports.includes(port),
       service,
@@ -942,7 +950,7 @@ function listNames(names: readonly string[]): string {
  * (src/routes.ts), the collector never reading the store. Only for a site
  * the snapshot holds: a store whose folder is gone has no row to carry it.
  */
-export function secretDiscrepancies(sites: readonly Pick<Site, "slug">[], missing: ReadonlyMap<string, StoreMissing>): Discrepancy[] {
+function secretDiscrepancies(sites: readonly Pick<Site, "slug">[], missing: ReadonlyMap<string, StoreMissing>): Discrepancy[] {
   const found: Discrepancy[] = [];
   for (const { slug } of sites) {
     const names = missing.get(slug);
@@ -1011,7 +1019,7 @@ function scheduleDiscrepancies(slug: string, name: string | null, schedule: Sche
  * api/src/locks.ts), so that a disagreement shows here before stopping a
  * change of general access on a completely different site.
  */
-export function findDiscrepancies(sites: Site[], raw: Raw): Discrepancy[] {
+function findDiscrepancies(sites: Site[], raw: Raw): Discrepancy[] {
   const discrepancies: Discrepancy[] = [];
   const known = new Set(sites.map((site) => site.slug));
 

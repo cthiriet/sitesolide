@@ -119,6 +119,7 @@ import {
   forgetOwnership,
   MAX_UNCARRIED_NAMES,
   ownedBy,
+  ownerOf,
   pruneTeam,
   readTeam,
   readTokenRequest,
@@ -257,7 +258,7 @@ function failure(code: ControlErrorCode, message: string, details?: string[]): R
   return Response.json(body, { status: CONTROL_STATUSES[code] });
 }
 
-export function installerUnit(slug: string): string {
+function installerUnit(slug: string): string {
   return `${INSTALLER_PREFIX}@${slug}.service`;
 }
 
@@ -386,8 +387,8 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
     const slugs = new Set(identity.scope.slugs);
     for (const slug of folders) {
       if (reservedReason(slug, options.zone) !== null) continue;
-      const holder = registry.owners[slug];
-      if (holder !== undefined && holder !== identity.id && !(await releasedNow(claims, slug, holder, true))) continue;
+      const holder = ownerOf(registry, slug);
+      if (holder !== null && holder !== identity.id && !(await releasedNow(claims, slug, holder, true))) continue;
       slugs.add(slug);
     }
     return { ...identity, scope: { ...identity.scope, slugs: [...slugs].sort() } };
@@ -458,7 +459,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
     if (registry instanceof Response) return registry;
     const exists = await system.projectExists(slug);
     const claims = await claimsNow();
-    const named = registry.owners[slug] ?? null;
+    const named = ownerOf(registry, slug);
     const gone = named !== null && (claims === null || (await releasedNow(claims, slug, named, exists)));
     return { exists, owner: gone ? null : named, claims };
   }
@@ -1065,7 +1066,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
     }
     const registry = await team();
     if (registry instanceof Response) return registry;
-    const owner = registry.owners[slug] ?? null;
+    const owner = ownerOf(registry, slug);
     if (judgeSlug(holder, slug, { exists: false, owner }).kind === "refused") return failure("not-found", `no project ${slug} for this token`);
     if (holder.identity.scope.secrets !== true) return noSecrets(holder, slug, operation, quiet);
     let left: Leftovers;
@@ -1090,7 +1091,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
   async function roomForStore(holder: Holder, slug: string): Promise<Response | null> {
     const registry = await team();
     if (registry instanceof Response) return registry;
-    if (registry.owners[slug] === holder.identity.id) return null;
+    if (ownerOf(registry, slug) === holder.identity.id) return null;
     const bounded = await uncarriedBound(registry, holder.identity.id, slug);
     if (bounded !== null) return bounded;
     const claims = await claimsWithRoom(slug);
@@ -1483,7 +1484,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
 
   /** The token the registry names for a slug, but one whose hold is released (`releasedNow`). */
   async function holderOf(registry: Team, claims: Claims, slug: string, onMachine: boolean): Promise<string | null> {
-    const named = registry.owners[slug] ?? null;
+    const named = ownerOf(registry, slug);
     return named !== null && (await releasedNow(claims, slug, named, onMachine)) ? null : named;
   }
 
@@ -1568,7 +1569,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
       const claims = await claimsToChange();
       if (claims instanceof Response) return claims;
       const claim = claimOf(claims, slug);
-      const holder = registry.owners[slug] ?? null;
+      const holder = ownerOf(registry, slug);
       if (holder === null && claim === null) return { released: null, dropped: nothing };
       if (adopting && (await deployingNow(claims, slug))) {
         return failure("busy", `a deployment of ${slug} is under way: wait for it to end, then take the name back`);
@@ -1673,7 +1674,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
       let claims = read;
       const given: string[] = [];
       for (const slug of new Set([...Object.keys(registry.owners), ...Object.keys(claims)])) {
-        const holder = Object.hasOwn(registry.owners, slug) ? registry.owners[slug]! : null;
+        const holder = ownerOf(registry, slug);
         const claim = claimOf(claims, slug);
         const onMachine = await system.projectExists(slug);
         const outcome = claim === null || claim.deployment === null ? null : await outcomeOf(claim.deployment, slug, claim.at);

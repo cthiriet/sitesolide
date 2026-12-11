@@ -14,7 +14,7 @@ import type { ServiceView, Verdict } from "./protocol";
  * exit status of the main process's last run, 243 when its secret files
  * could not be loaded (see withCredentials).
  */
-export const SHOW_PROPERTIES = ["LoadState", "ActiveState", "SubState", "NRestarts", "ActiveEnterTimestamp", "ExecMainStatus"];
+const SHOW_PROPERTIES = ["LoadState", "ActiveState", "SubState", "NRestarts", "ActiveEnterTimestamp", "ExecMainStatus"];
 
 /**
  * `--timestamp=us+utc` returns `Wed 2026-09-16 21:14:12.162297 UTC`, to the

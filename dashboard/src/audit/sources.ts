@@ -31,7 +31,7 @@ import { fromJournal, fromTableRow, isAfter, isObject, type Position, type Sourc
 import type { AuditSource } from "./protocol";
 
 /** The most the portal and the egress proxy hand over at once; they bound a larger ask to it without a word. */
-export const PAGE_MAX = 500;
+const PAGE_MAX = 500;
 
 /**
  * What the steward's two routes hand over when asked for no page, which is all

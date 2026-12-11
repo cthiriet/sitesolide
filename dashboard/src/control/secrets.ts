@@ -24,12 +24,12 @@ import { MAX_SECRET_NAMES } from "./protocol";
 export type SecretsChange = { set: [string, string][]; remove: string[] };
 
 /** Does this start like a provider's key, or Stripe's publishable one? A value, never a name. */
-export function isValueLike(name: string): boolean {
+function isValueLike(name: string): boolean {
   return VALUE_LIKE_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
 
 /** May a message quote this name? Only a variable name's shape that does not start like a key. */
-export function isQuotable(name: unknown): name is string {
+function isQuotable(name: unknown): name is string {
   return isVariableName(name) && !isValueLike(name);
 }
 
@@ -37,7 +37,7 @@ export function isQuotable(name: unknown): name is string {
  * The refusal of one name, worded so that a name is quoted only once: the
  * reasons of `checkKey` that name the variable start with it.
  */
-export function variableRefusal(list: "set" | "remove", name: string, reason: string): string {
+function variableRefusal(list: "set" | "remove", name: string, reason: string): string {
   return reason.startsWith(`${name} `) ? `${list}: ${reason}` : `${list}: ${name}: ${reason}`;
 }
 

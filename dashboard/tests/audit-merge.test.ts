@@ -25,6 +25,7 @@ import {
 } from "../src/audit/merge";
 import { AUDIT_SOURCES, MAX_LIMIT, type AuditRow, type AuditSource } from "../src/audit/protocol";
 import type { Snapshot } from "../src/state";
+import { OPERATIONS } from "../src/secrets/log";
 
 /**
  * The pure half of the Activity page's route: how each component's rows come
@@ -168,6 +169,7 @@ describe("each source's rows, in one shape", () => {
       "portal",
       "project.create",
       "project.remove",
+      "project.rename",
       "read",
       "remove",
       "replace",
@@ -195,6 +197,17 @@ describe("each source's rows, in one shape", () => {
       detail: { result: "ok", file: "store", variable: "SESSION_KEY", note: "hex" },
     });
     expect(fromJournal([{ a: "now", operation: "set" }, null, 4])).toEqual([]);
+  });
+
+  test("a project renamed on the machine is listed, under its old slug", () => {
+    // Every operation the steward's log accepts reaches the page: one missing
+    // here is a journal line the Activity page silently drops.
+    expect(OPERATIONS.filter((operation) => !Object.hasOwn(STEWARD_ACTIONS, operation))).toEqual([]);
+    expect(fromJournal([{ a: T, operation: "project.rename", result: "ok", actor: "owner", member: null, slug: "blog", file: null, variable: null, detail: "renamed journal" }])[0]?.row).toMatchObject({
+      action: "project.rename",
+      target: "blog",
+      detail: { result: "ok", note: "renamed journal" },
+    });
   });
 
   test("older means a smaller first part, or the same and a larger second", () => {

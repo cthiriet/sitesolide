@@ -84,6 +84,20 @@ export function createTeamRoutes(dependencies: TeamDependencies, clock: () => nu
   }
 
   /**
+   * The answer of a run on the machine, a rename or a lifecycle action: its
+   * body when done, otherwise its refusal with the run's log, or the
+   * relay's own.
+   */
+  function runAnswer(reached: Awaited<ReturnType<typeof reach>> | Response): Record<string, unknown> | Response {
+    if (reached instanceof Response) return reached;
+    if (reached.kind !== "received") return relayRefusal(reached);
+    if (reached.status !== 200) {
+      return json({ error: reached.body.error, message: reached.body.message, log: Array.isArray(reached.body.details) ? reached.body.details : [] }, reached.status);
+    }
+    return reached.body;
+  }
+
+  /**
    * A call under the session's unlock, the token never back in the answer.
    * Without a live unlock, the 423 `refused` words, without disturbing the
    * steward; so too when the steward forgot the token before the dashboard,
@@ -150,13 +164,10 @@ export function createTeamRoutes(dependencies: TeamDependencies, clock: () => nu
       const reached = await underUnlock(open, "Unlock first: renaming a project needs the dashboard password.", (token) =>
         steward.rename({ token, slug: body.slug as string, to: body.to as string }),
       );
-      if (reached instanceof Response) return reached;
-      if (reached.kind === "received" && reached.status !== 200) {
-        return json({ error: reached.body.error, message: reached.body.message, log: Array.isArray(reached.body.details) ? reached.body.details : [] }, reached.status);
-      }
-      if (reached.kind !== "received") return relayRefusal(reached);
+      const ran = runAnswer(reached);
+      if (ran instanceof Response) return ran;
       store.recordAudit({ at: clock(), actor: "owner", action: "project.rename", target: body.slug as string, detail: { to: body.to } });
-      return json(reached.body);
+      return json(ran);
     },
 
     /** The owner turns a project off or on, or removes it, under the session's unlock. */
@@ -169,13 +180,10 @@ export function createTeamRoutes(dependencies: TeamDependencies, clock: () => nu
       const reached = await underUnlock(open, "Unlock first: this needs the dashboard password.", (token) =>
         steward.lifecycle({ token, slug: body.slug as string, action: body.action as string, confirmation }),
       );
-      if (reached instanceof Response) return reached;
-      if (reached.kind === "received" && reached.status !== 200) {
-        return json({ error: reached.body.error, message: reached.body.message, log: Array.isArray(reached.body.details) ? reached.body.details : [] }, reached.status);
-      }
-      if (reached.kind !== "received") return relayRefusal(reached);
+      const ran = runAnswer(reached);
+      if (ran instanceof Response) return ran;
       store.recordAudit({ at: clock(), actor: "owner", action: `project.${body.action}`, target: body.slug as string, detail: {} });
-      return json(reached.body);
+      return json(ran);
     },
 
     async revokeToken(req) {
