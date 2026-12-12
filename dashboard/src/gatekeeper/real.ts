@@ -49,6 +49,7 @@ import {
   readSync,
   renameSync,
   rmSync,
+  rmdirSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
@@ -813,6 +814,17 @@ export function createMachine(config: MachineConfig): GeneralMachine {
       }
       requireFolder(folder);
       writeAtomically(folder, "index.html", text, 0o644, owner);
+    },
+
+    async removeDoorPage(slug) {
+      const folder = join(config.doorPagesDir, siteFolderName(slug));
+      rmSync(join(folder, "index.html"), { force: true });
+      try {
+        rmdirSync(folder);
+      } catch (error) {
+        // Already gone, or holding something this component did not write: left as it is.
+        if (code(error) !== "ENOENT" && code(error) !== "ENOTEMPTY") throw error;
+      }
     },
   };
 }

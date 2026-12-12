@@ -307,6 +307,15 @@ describe("the preview locks", () => {
     await machine.writeDoorPage("sample", "<p>door, again</p>", null);
     expect(readdirSync(join(config.doorPagesDir, "sample"))).toEqual(["index.html"]);
     await expect(machine.writeDoorPage("../etc", "x", null)).rejects.toThrow("invalid slug");
+    await machine.removeDoorPage("sample");
+    expect(existsSync(join(config.doorPagesDir, "sample"))).toBe(false);
+    // Missing: nothing to do. With something else in it: the page goes, the folder stays.
+    await machine.removeDoorPage("sample");
+    await machine.writeDoorPage("kept", "<p>door</p>", null);
+    writeFileSync(join(config.doorPagesDir, "kept", "logo.png"), "x");
+    await machine.removeDoorPage("kept");
+    expect(readdirSync(join(config.doorPagesDir, "kept"))).toEqual(["logo.png"]);
+    await expect(machine.removeDoorPage("../etc")).rejects.toThrow("invalid slug");
   });
 
   test("a backup with the preview locks keeps the codes and the fragment, or says they were absent", async () => {

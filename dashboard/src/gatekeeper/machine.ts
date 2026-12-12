@@ -115,6 +115,8 @@ type LockFiles = {
   readDoorPage: (slug: string) => Promise<string | null>;
   /** Atomic, 0644 in a 0755 folder, both given to `owner` when there is one. */
   writeDoorPage: (slug: string, text: string, owner: { uid: number; gid: number } | null) => Promise<void>;
+  /** The page, then its folder when nothing else is in it; nothing when it is missing. */
+  removeDoorPage: (slug: string) => Promise<void>;
 };
 
 /** The machine of a change of general access. */

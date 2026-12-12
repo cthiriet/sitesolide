@@ -320,6 +320,22 @@ async function placeDoorPage(machine: GeneralMachine, slug: string, contact: str
   return true;
 }
 
+/**
+ * The door page of a site that no longer opens with a code, taken away once
+ * Caddy has stopped sending anyone to it: the generated one alone, a page a
+ * site placed itself staying for its next code. Whether it goes or not
+ * changes nothing of what is served, so a failure is said and nothing more.
+ */
+async function removeDoorPage(machine: GeneralMachine, slug: string): Promise<void> {
+  try {
+    const current = await machine.readDoorPage(slug);
+    if (current === null || !current.includes(DOOR_PAGE_MARKER)) return;
+    await machine.removeDoorPage(slug);
+  } catch (error) {
+    machine.log(`gatekeeper ${slug}: its door page was not removed (${errorMessage(error)}): nothing serves it any more`);
+  }
+}
+
 /** What the action did, in the words its message opens with. */
 function actionWords(action: Action, portalChanged: boolean, leavingCode: boolean): string {
   switch (action) {
@@ -534,6 +550,7 @@ async function underLock(
   }
 
   await cleanUp(machine, slug);
+  if (leavingCode) await removeDoorPage(machine, slug);
 
   const others = hosts.filter((one) => !targets.includes(one) && answers(reading.get(one) ?? { error: "" })).length;
   const silent = alreadySilent(reading, targets);

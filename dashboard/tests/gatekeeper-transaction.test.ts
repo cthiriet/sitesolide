@@ -7,7 +7,7 @@ import { fragmentIsProtected } from "../borrowed/portal";
 import { MESSAGE_MAX } from "../src/secrets/portal";
 import { MAX_PORTAL_MS } from "../src/secrets/protocol";
 import { buildFragment, cookieName, installedCode, stanzaClosesEveryAddress } from "../borrowed/locks";
-import { DOOR_PAGE_MARKER } from "../borrowed/page";
+import { DOOR_PAGE_MARKER, doorPage } from "../borrowed/page";
 import type { Action } from "../src/gatekeeper/instance";
 import type { Command, Permissions, GeneralMachine, ManifestRead } from "../src/gatekeeper/machine";
 import { redact } from "../src/gatekeeper/real";
@@ -281,6 +281,10 @@ function simulate(options: Options = {}) {
     writeDoorPage: async (_s, page) => {
       number("writeDoorPage");
       disk.doorPage = page;
+    },
+    removeDoorPage: async () => {
+      number("removeDoorPage");
+      disk.doorPage = null;
     },
   };
 
@@ -868,12 +872,27 @@ describe("Anyone with the code", () => {
     quiet(s, result, CODE);
   });
 
+  test("leaving a code takes the generated door page away, after the reload, and leaves a site's own", async () => {
+    const locked = { manifest: LOCKED, block: blockOf(LOCKED), codes: `{"library":"${CODE}"}`, fragment: locksFor({ library: CODE }) };
+    const generated = simulate({ ...locked, doorPage: doorPage("owner@test-zone.invalid") });
+    expect((await generated.spawn("off")).result).toBe("ok");
+    expect(generated.disk.doorPage).toBeNull();
+    expect(generated.calls.indexOf("removeDoorPage")).toBeGreaterThan(generated.calls.indexOf("reload"));
+
+    const own = simulate({ ...locked, doorPage: "<p>Our own page</p>" });
+    expect((await own.spawn("off")).result).toBe("ok");
+    expect(own.disk.doorPage).toBe("<p>Our own page</p>");
+    expect(own.count("removeDoorPage")).toBe(0);
+  });
+
   test("back to Public: the stanza gone, the site opens without a code", async () => {
     const s = simulate({ manifest: LOCKED, block: blockOf(LOCKED), codes: `{"library":"${CODE}","other":"${NEW_CODE}"}`, fragment: locksFor({ library: CODE, other: NEW_CODE }), lockSites: [["other", true]] });
     const result = await s.spawn("off");
 
     expect(result.result).toBe("ok");
     expect(result.message).toStartWith("code removed: validated, reloaded, library.test-zone.invalid answers without a code");
+    // No door page was there to take away.
+    expect(s.count("removeDoorPage")).toBe(0);
     expect(readManifest(s.disk.manifest!.text).manifest?.lock).toBeUndefined();
     // The other site keeps its code and its stanza.
     expect(codesOf(s)).toEqual({ other: NEW_CODE });
