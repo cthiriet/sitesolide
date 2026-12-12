@@ -19,9 +19,7 @@ others. The architecture they carry is described in
 
 The machine itself is not described here. Its owner orders it at a provider,
 and `sitesolide setup` hardens and installs any Debian 13 machine
-([docs/setup.md](../docs/setup.md)). Up to 0.2, Terraform did the first and
-cloud-init part of the second; see [docs/upgrading.md](../docs/upgrading.md)
-for what that leaves on a workstation.
+([docs/setup.md](../docs/setup.md)).
 
 ## The zone's TLS policy
 

@@ -240,7 +240,7 @@ export function createReaders(dependencies: AuditDependencies): Readers {
       const rows = readRows("backups", entries, "The steward");
       if (!Array.isArray(rows)) return rows;
       if (after === null && rows.length === 0 && (await backupsNotInstalled())) {
-        return failed("not-installed", "Backups aren't set up on this server. Run sitesolide setup again for this machine, without --minimal.");
+        return failed("not-installed", "Backups aren't set up on this server. Run sitesolide setup again for this machine.");
       }
       const listed = (entries as unknown[]).length;
       if (answer.body?.paged === true) return { kind: "rows", rows, end: listed < asked, window: null };

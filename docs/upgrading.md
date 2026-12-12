@@ -88,7 +88,7 @@ portal and the monitor; the machine's own settings last.
 - **Install a component.** One the machine does not carry is reported
   `missing`, and left alone: `sitesolide setup`, run again for that machine,
   installs it, the backups, the installer and the egress proxy of a
-  machine set up with `--minimal` for instance.
+  machine an earlier release set up without them for instance.
 - **Touch a secret.** No file of `/etc/sitesolide` is read, no password is drawn
   nor rotated: those are setup's first install and the dashboard's.
 - **Force.** A unit or a Caddy block someone edited on the machine stays as
@@ -200,11 +200,39 @@ A machine set up before the pin runs whatever Bun's installer gave it then;
 its next `sitesolide setup` brings it to the pinned version, a downgrade when
 the installer had given a newer one.
 
-A machine upgrades one release at a time, reading the notes below for each.
-They begin at 0.14.0: a machine on an earlier release is brought to 0.16
-first, with that release's binary and [its
-notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
-which go back to 0.1; this release converts nothing an earlier one left.
+A machine upgrades one release at a time, reading that release's notes. The
+sections below are the notes of the releases after 0.21.0, and those of
+earlier releases that a message or another page of this repository still
+points to. The notes of every release up to 0.21.0 are in [this file at that
+tag](https://github.com/cthiriet/sitesolide/blob/v0.21.0/docs/upgrading.md);
+this release converts nothing a release before 0.14 left.
+
+## Options and routes nothing used removed
+
+**What changes**, on the workstation:
+
+- `setup --dns` goes: Cloudflare serves the zone's DNS, the one provider, and
+  the option had that one value.
+- `setup --any-os` goes: setup installs Debian 13 and nothing else.
+- `setup --minimal` goes: setup always installs backups and the egress proxy.
+  A machine set up with it earlier keeps working, `upgrade` reports the two
+  as missing, and `sitesolide setup` run again installs them.
+- A flat `config.json`, `server`, `zone` and `email` at the top, is refused
+  with the shape to write instead: see
+  [commands.md](commands.md#the-configuration-and-several-installations).
+  The files `secrets/team-token` and `secrets/team-token-api` are no longer
+  looked for.
+- `sitesolide init --zone <zone> --token "op://<vault>/<item>/<field>"`
+  writes the entry of someone who deploys with a token alone, no `--server`
+  needed.
+
+**What `sitesolide upgrade` brings**: the steward loses `POST /tokens/owner`,
+which nothing called since `login --owner` went, and the dashboard loses
+`/api/secrets/log`: the Server page dates each setting by its own file.
+
+**What to do by hand**: nothing on the machine. On a workstation whose
+`config.json` is still flat, move its settings into an entry of
+`installations` under the zone.
 
 ## The monitor's alert webhook removed
 
@@ -249,16 +277,13 @@ removed. Each installation's vault is `secrets/<zone>/`. See
 [commands.md](commands.md#the-configuration-and-several-installations).
 
 **What `sitesolide upgrade` brings**: nothing. The machine is untouched; this
-is the workstation's alone, and the steward's owner socket keeps
-`POST /tokens/owner`, which the CLI no longer calls.
+is the workstation's alone.
 
 **What to do, on the workstation:**
 
 1. Install the new binary. A flat configuration, `server`, `zone` and
-   `email` at the top, keeps working as it is: it is read as one
-   installation named by its `zone`. The next `sitesolide init` or
-   `sitesolide setup` rewrites it as `installations`, carrying every setting
-   into that zone's entry.
+   `email` at the top, is refused: move every setting into an entry of
+   `installations`, under its `zone`.
 2. A second installation driven with `SITESOLIDE_CONFIG_DIR` becomes an
    entry of the same file: run `sitesolide setup <user@host> --zone <its
    zone> --email <you>` without the variable, or `sitesolide init --zone
@@ -270,15 +295,13 @@ is the workstation's alone, and the steward's owner socket keeps
    a new one on the dashboard's *Tokens* page, then name its reference:
    `sitesolide init --zone <zone> --token "op://<vault>/<item>/<field>"`, and
    check it with `sitesolide login`. Then delete `secrets/team-token` and
-   `secrets/team-token-api`: nothing reads them, and a command that needs the
-   token says so once while they remain. A token that sat in that file is
+   `secrets/team-token-api`: nothing reads them. A token that sat in that file is
    worth revoking on the *Tokens* page once its replacement works. An agent
    or a CI with `SITESOLIDE_API` and `SITESOLIDE_TOKEN` changes nothing.
-4. The vault: once the configuration is in the new shape, an installation's
-   default vault is `~/.config/sitesolide/secrets/<zone>/`. Move its
+4. The vault: an installation's default vault is
+   `~/.config/sitesolide/secrets/<zone>/`. Move its
    `<slug>.env` files there by hand; a build secret or a `sitesolide run`
-   that misses one says which path it looked at. A flat configuration keeps
-   `secrets/` itself until it is rewritten, and a `vault` set in the entry
+   that misses one says which path it looked at. A `vault` set in the entry
    wins as before.
 
 **Going back.** The previous release reads a flat file alone: write the
@@ -286,101 +309,10 @@ installation's settings back at the top of `config.json`, its `zone` among
 them, move the `<slug>.env` files back to `secrets/`, and run `sitesolide
 login --url https://dashboard.<zone>` to keep a token in the vault again.
 
-## A storage folder kept between deployments
-
-**What the release brings.** A manifest may name `storage`, a
-folder of `publicDir` whose files stay on the machine from one deployment to
-the next. A deployment sends only the files that are new or changed, and the
-installer checks each one's SHA-256. See
-[the manifest](manifest.md#storage).
-
-**What to do.** `sitesolide upgrade`, then the new binary on the workstation.
-A machine that was not upgraded refuses a manifest that names `storage`. A
-project that does not name the key deploys as before.
-
-**Going back.** Remove the key and deploy: the files travel in the archive
-again.
-
-## The dashboard's service no longer holds the password hash
-
-**What the release brings.** The owner's argon2id hash stays in
-`/etc/sitesolide/dashboard.env`, root's, and reaches the steward alone. The
-dashboard's service, the process that faces the internet, used to receive it
-in its environment, where a compromise of it read it and cracked it offline:
-its unit no longer names the file, and the service asks the steward for what
-it used the hash for. The steward verifies every sign-in, as it has since
-[sign-ins were verified as they stand](#sign-ins-verified-as-they-stand-and-protected-sites-framed-by-themselves-alone),
-and answers `GET /signin/state` on the dashboard's socket: whether a password
-is configured, and a SHA-256 of the hash, by which the dashboard notices at
-its start that the password changed and closes the sessions opened under the
-old one. See [dashboard/README.md](../dashboard/README.md#the-password).
-
-**What `sitesolide upgrade` brings**: the steward, with its route, then the
-dashboard, in the usual order. The dashboard's unit in service is recognised
-as the generator's own and replaced without `--force`, the one 0.20 laid and
-the one a deployment from `main` laid since; the service restarts without
-the hash. The owner stays signed in: the fingerprint the steward answers is
-the value the dashboard's database already kept. The file is not touched,
-and neither is the portal, which verifies its own password in its own
-process. Nothing differs on a tailnet-only machine. To check, on the machine:
-
-```bash
-systemctl show dashboard -p EnvironmentFiles     # EnvironmentFiles=
-sudo cat /proc/$(systemctl show dashboard -p MainPID --value)/environ | tr '\0' '\n' | grep -c PASSWORD_HASH   # 0
-```
-
-**What changes for you.** *Change password* on the dashboard's password says
-that it applies at once, and no longer offers a restart, which applied
-nothing since the steward verifies the sign-in. A dashboard that restarts
-while the steward is down, or before it at boot, does not honour the
-sessions opened before that restart until the steward answers, a few
-seconds at boot: it used to have the answer in its environment, and cannot
-tell meanwhile whether the password changed. The page asks to sign in, and
-the session comes back by itself once the steward is up, the password
-unchanged.
-
-**What stays by hand.** A dashboard unit edited on the machine is kept and
-reported, as any other, and goes on handing the hash over: read it, then
-`sitesolide deploy --force` in `dashboard/`. And the password itself: the
-hash was within the service's reach until this release. A password the
-platform drew, twenty-four random characters, is out of reach of any
-cracking; one you chose is worth changing, with *Change password*, if you
-doubt that service was ever read.
-
-**The order, and a dashboard ahead of its steward.** `upgrade` brings the
-steward first and stops there if that fails, so the dashboard never runs
-ahead of it. Deployed by hand before the steward, it fails closed: in front
-of a steward of 0.20, which has no `/signin`, nobody signs in until the
-steward follows, the dashboard having no hash to fall back on any more; in
-front of one that has `/signin` and not `/signin/state`, the
-password signs in, and the sessions opened before the dashboard restarted
-wait for the steward's upgrade. The steward of this release in front of the
-dashboard of 0.20 changes nothing: that dashboard keeps its unit and its
-hash until it is deployed.
-
-**Going back.** `sitesolide deploy --force` in `dashboard/` with the
-previous release: it reads this release's unit as edited by hand and would
-keep it, and its dashboard, started without the file, finds no hash and
-disables the password sign-in. The steward's route is left unused.
-
-## Steward routes nothing calls removed
-
-**What changes**: the steward no longer answers `POST /portal` on the
-dashboard's socket, the route a dashboard from before 0.4 called to set or
-remove a portal. Every dashboard since 0.4 asks `POST /general`, and nothing
-else ever called the old one.
-
-**What `sitesolide upgrade` brings**: the steward.
-
-**What to do by hand**: nothing. These notes begin at 0.14, whose dashboard
-already asks `POST /general`: the steward of this release in front of the
-dashboard of any release they cover changes a site's general access as
-before.
-
 ## Manual DNS removed
 
-**What changes**: `setup --dns` takes `cloudflare`, the default, and nothing
-else. `manual`, records made by hand and one certificate per name of the zone
+**What changes**: Cloudflare serves the zone's DNS, and nothing else does.
+`manual`, records made by hand and one certificate per name of the zone
 on demand, goes: the mode put a second way of certifying the zone on the
 path of every deployment. With it go the `on_demand` policy `setup` wrote into
 `/etc/caddy/tls-zone.caddy`, the list of the zone's sites,
@@ -399,8 +331,8 @@ to the byte and are not written, and no certificate is asked for. The shared
 service, the dashboard and the monitor take the new code and restart as on
 any upgrade, and the Caddyfile, whose comments alone changed, is deposited
 and Caddy reloaded, once. On a machine set up with manual DNS, `upgrade`
-stops before it reaches the machine, and `setup` and `init` refuse the same
-way, each saying the way out.
+stopped before it reached the machine in the release that removed the mode;
+a later release no longer reads the setting at all.
 
 **What to do by hand**: nothing on a Cloudflare zone. A machine set up with
 manual DNS, `"dns": "manual"` in `config.json`, goes on serving as it is with
@@ -413,7 +345,7 @@ what it holds; either
 
   ```bash
   read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
-  sitesolide setup <user@host> --zone <zone> --email <address> --dns cloudflare
+  sitesolide setup <user@host> --zone <zone> --email <address>
   ```
 
   which builds Cloudflare's module into Caddy, lays the token and the
@@ -425,201 +357,8 @@ what it holds; either
   list of its sites is no longer written, so a new site would get no
   certificate.
 
-**Going back.** The previous binary takes `--dns manual` again. A machine
-moved to Cloudflare goes back with that binary's
-`setup ... --dns manual`, which lays the `on_demand` policy and the list
-again.
-
-## The zone file's values, quoted and checked
-
-**What changes**: `/etc/caddy/sitesolide.env` is read by systemd and sourced
-by bash as root, to validate Caddy's configuration. `bin/deploy-caddy.sh`
-wrote the zone, the email and the contact address raw, so one holding `;` or
-`$(...)` was a command there. It now refuses any of the three unless made of
-letters, digits and `_ - . / : + = @ % ,` alone, and writes them
-single-quoted; `setup` refuses such an `--email` or `--contact`.
-
-**What `sitesolide upgrade` brings**: the file's text changed, so the
-Caddyfile's component runs once, deposits it, reloads Caddy and restarts the
-shared service and the steward. The values are the same.
-
-**What to do by hand**: nothing, unless the run stops on a value it names:
-correct it in `config.json`.
-
-## LLMNR off, and the tailnet-only mode read from the machine
-
-**What changes**: a new component, `resolver`, runs after `monitor`, and
-setup's step of the same name after `updates`: where systemd-resolved is
-installed, `/etc/systemd/resolved.conf.d/no-llmnr.conf` turns LLMNR and
-multicast DNS off, since systemd-resolved answers LLMNR on port 5355 of every
-interface by default, the tailnet's included. Setup, upgrade and
-`bin/deploy-caddy.sh` also read `SITESOLIDE_TAILNET_ONLY` from the machine's
-`/etc/caddy/sitesolide.env` first, and refuse a configuration that lacks the
-tailnet-only mode the machine records, rather than make it public. See
-[setup.md](setup.md#a-tailnet-only-installation---tailnet-only).
-
-**What `sitesolide upgrade` brings**: `resolver` lays the file and restarts
-systemd-resolved, once; a machine without systemd-resolved is left as it is.
-A tailnet-only machine upgraded from a configuration without
-`"tailnetOnly": "true"` now stops before any component, the way out said.
-
-**What to do by hand**: on a tailnet-only installation, or one whose ssh
-answers on tailscale0, check the tailnet's policy: on tailscale0 it is the
-only filter, ufw's rules applying to the other interfaces alone. See
-[setup.md](setup.md#on-tailscale0-the-tailnets-policy-is-the-firewall).
-
-## A tailnet-only installation
-
-**What changes**: `sitesolide setup --tailnet-only` installs a machine that
-only its tailnet reaches: the records at its tailnet addresses, Cloudflare's
-DNS challenge alone, 80 and 443 closed in ufw but on tailscale0. A new component,
-`web-firewall`, runs after `ssh-firewall`. See
-[setup.md](setup.md#a-tailnet-only-installation---tailnet-only).
-
-**What `sitesolide upgrade` brings**: the zone file,
-`/etc/caddy/sitesolide.env`, states the mode on every machine,
-`SITESOLIDE_TAILNET_ONLY=1` or empty, so the Caddyfile's component runs once
-everywhere, deposits it, and restarts the shared service and the steward to
-read it. Where the configuration records `"tailnetOnly": "true"`, the ask
-endpoint then refuses every name on demand, the monitor stops probing the
-bare domain and the customer domains, a deployment refuses a `domain`, and
-`www.<zone>` answers 404 rather than send to the bare domain: no certificate
-authority reaches the machine, so none of those could get a certificate. The
-Caddyfile's component deposits the new Caddyfile and reloads Caddy; a public
-installation's www still sends to the bare domain. `web-firewall` keeps 80 and 443 closed but on tailscale0; elsewhere
-the machine is not even asked.
-
-## The dashboard on the tailnet alone
-
-**What changes**: `sitesolide upgrade --dashboard-tailnet` closes the
-dashboard, and with it the API a token deploys through, to everything but the
-machine's tailnet; `--dashboard-public` opens it again. A new component,
-`dashboard-reach`, runs last. See [ssh.md](ssh.md#the-dashboard-on-the-tailnet-alone).
-
-**What `sitesolide upgrade` brings**: nothing, without the option. The
-component finds the dashboard open and leaves it so; on a machine where it was
-closed, it keeps the file that closes it current and never removes it.
-
-## A machine in service joins a tailnet
-
-**What changes**: `sitesolide upgrade --tailscale` joins a machine already in
-service to a tailnet, with `--tailscale-tag` and `--tailscale-key-stdin` as
-setup has them. Setup refuses to change a machine it did not install, which
-left no command for it. A new component, `tailscale`, runs before
-`ssh-firewall`. See [ssh.md](ssh.md#a-machine-already-in-service).
-
-**What `sitesolide upgrade` brings**: nothing where neither the option nor the
-configuration names a tag; the machine is not even asked.
-
-## Units older than the previous release read as edited by hand
-
-**What the release brings.** A deployment, `sitesolide refresh` and the
-installer recognise two generations of a project's unit as the generator's
-own: this release's, and the one the release before wrote, which is replaced
-without `--force`. The units of every older release were recognised too,
-each by code of its own, which is removed: such a unit now reads as edited
-by hand, is kept, and is reported.
-
-**What you do, before upgrading.** With the previous release's binary:
-
-```bash
-sitesolide refresh --all
-```
-
-Every unit in service is then that release's, and this one takes it from
-there. `sitesolide refresh --all --dry-run` with this release, after the
-upgrade, lists what is left.
-
-**What stays by hand.** A unit of an older release found after the upgrade
-is kept by `refresh`, which has no `--force`: `sitesolide deploy --force` in
-the project's folder, with the owner's token for every project, replaces it
-with this release's. Read the unit first, as for any other reported as
-edited by hand: nothing tells the two apart any more.
-
-**Going back.** The previous binary recognises the older units again.
-
-## Machines, the setup wizard and Cloudflare Tunnel removed
-
-**What the release brings.** sitesolide no longer orders a machine, nor
-serves one through a Cloudflare Tunnel. `sitesolide machine` goes, `create`,
-`list`, `destroy`, `firewall` and `providers`, with the eight clouds it
-ordered from, their pages in `docs/providers/` and `docs/machine.md`; so does
-the wizard `sitesolide setup` ran when typed alone at a terminal, which now
-prints its usage and stops; so does serving a machine through a Cloudflare
-Tunnel, `setup --tunnel`, its connector, its component of `upgrade` and
-`docs/tunnel.md`. `sitesolide setup <user@host> --zone <dns.zone> --email
-<address>` takes a Debian 13 machine its owner reaches over SSH, as it always
-has. The CLI reads no cloud's credentials any more, and has no dependency at
-run time.
-
-**What `sitesolide upgrade` brings**: nothing of its own on a machine served
-directly, whose units, loopback table and setup steps stay what they were.
-
-**What stays by hand.**
-
-1. A new machine is ordered at its provider, in its console or with its own
-   CLI: Debian 13, your public key for `root`, then `sitesolide setup
-   root@<address> --zone <your zone> --email <you>`. See
-   [install.md](install.md#2-a-machine).
-2. A machine `sitesolide machine create` ordered goes on serving, and is
-   yours at the provider as before: it is listed, resized and deleted there.
-   So is its firewall: narrowing port 22 to networks, closing it once the
-   owner comes in over a tailnet and opening it again are edits of its
-   inbound rule for TCP 22 in the provider's console, which checks nothing of
-   the path you came in by. ufw on the machine is still narrowed by
-   `sitesolide setup` and `sitesolide upgrade`, `--ssh-from` and
-   `--ssh-interface`, which do. See [ssh.md](ssh.md#at-the-providers-firewall).
-3. A cloud's token kept for `sitesolide machine`, in a password manager or a
-   shell profile, is read by nothing of sitesolide's: revoke it at the
-   provider unless something else of yours uses it.
-4. A machine served through a Cloudflare Tunnel is not upgraded as it
-   stands: this release lays nothing of the tunnel and reads nothing of it.
-   Before upgrading, serve it directly, a public address with TCP 80 and 443
-   open and the zone's records pointing at it, or install a fresh machine
-   with `sitesolide setup` and deploy the projects to it again.
-
-**Going back.** The previous binary orders machines and serves through a
-tunnel again; nothing on a machine served directly changed with this one.
-
-## A service listens on its declared port alone
-
-**What the release brings.** Every generated unit gains one line, after its
-other `SocketBindDeny=` lines: `SocketBindDeny=1-65535`. `SocketBindAllow=`
-wins over it, so a server still binds its own port, and nothing else. Until
-now every port outside 2019, the two blocks and the egress proxy's two stayed
-free, and a service could listen on 8080, or a database on its default port
-(3306, 5432, 6379), where another project's account could connect and read its
-answers. The units written by `install` and by the installer's token-driven
-runs, and a backup command that reaches its service on the loopback, carry the
-line too.
-
-**What can break.** A service, worker or scheduled service that listened on an
-undeclared port now fails with `EPERM` when it binds. Declare a service of its
-own with its own `port`, or listen on a Unix socket. A service that serves
-outside clients on another port (an SSH server) declares it in
-[`publicPorts`](manifest.md#publicports) before the refresh, with the owner's
-token, and the owner opens the firewall for it by hand. A program that only
-connects out is unaffected: DNS, TCP and UDP clients, `fetch` and the egress
-proxy bind on port 0, which stays allowed. (`SocketBindDeny=any` was tried and
-rejected: it also refuses port 0, which breaks a UDP send without an explicit
-bind.)
-
-**What you do.** `sitesolide refresh --all` writes every unit again with the
-line: a unit this release's predecessor generated is the generator's own, and
-is replaced without `--force`. A unit edited by hand is left as it is: add `SocketBindDeny=1-65535` after its other `SocketBindDeny=`
-lines, then `systemctl daemon-reload` and restart the unit.
-
-**What does not check it yet.** The monitor, `bin/deploy-loopback.sh` and the
-check of the second block read the list of ports a unit denies
-(`DENIED_BINDS`), and this line is not in it: adding it there would flag every
-unit in service as critical, and block `deploy-loopback.sh`, until each had
-been refreshed. A unit that lacks the line is therefore not reported until a
-later release asks for it.
-
-**What stays open.** A program that listens on a port the kernel picks (it binds
-port 0) can still be reached by another account on the machine: port 0 cannot
-be denied without breaking the clients that bind there. The rule remains one of
-who connects, not of who listens.
+**Going back.** The binary of the release before the removal takes
+`--dns manual` again, which lays the `on_demand` policy and the list again.
 
 ## Company sign-in removed
 
@@ -707,7 +446,7 @@ from the previous dashboard.
 **What the release brings.** Port 22 can be restricted to networks
 (`--ssh-from`) or to an interface (`--ssh-interface tailscale0`) in ufw, and
 was at Hetzner's firewall with `sitesolide machine firewall`, which a later
-release [removed](#machines-the-setup-wizard-and-cloudflare-tunnel-removed);
+release removed;
 `setup --tailscale`
 joins the machine to a tailnet; the sshd drop-in lets in the deploy account
 alone, turns forwarding off and keeps modern algorithms; `setup --host-key`
@@ -859,90 +598,6 @@ starting `22/tcp ALLOW`, which a rule `on tailscale0` is not, and adds
 machine closed this way; the provider's firewall stays closed whatever it
 does.
 
-## The collector runs root's own build
-
-**What the release brings.** The collector, the root timer that snapshots the
-machine for the dashboard every minute, no longer runs
-`/srv/sites/dashboard/app/collector.ts`, a file of the tree every deployment
-of the dashboard rewrites, its `install` phase included as `site-dashboard`.
-`bin/deploy-collector.sh` now builds it, as the steward and the monitor are
-built, installs it `root:root 0644` as `/usr/local/lib/sitesolide/collector.js`
-and checks its fingerprint. Its unit is confined like theirs:
-`ProtectSystem=strict`, the dashboard's data folder the one place it writes,
-four capabilities (`CAP_DAC_READ_SEARCH`, `CAP_DAC_OVERRIDE`, `CAP_CHOWN`,
-`CAP_SYS_PTRACE`) rather than all of root's, `SystemCallFilter=@system-service`,
-`AF_UNIX` and `AF_NETLINK` alone, the stores, the steward's state and the DNS
-provider's token hidden. Each project's size is measured within 5 seconds, all
-of them within 20, and one that takes longer reads as unknown rather than
-holding back the snapshot of every project. See
-[dashboard/README.md](../dashboard/README.md#the-web-service-does-not-read-the-machine).
-
-**What `sitesolide upgrade` brings**: the dashboard, then the collector, found
-out of date since `collector.js` is missing. Between the two, for a minute at
-most, the unit in place still runs the copy the new dashboard brought to
-`app/`, which works under it. No project is redeployed.
-
-**The steps, on the owner's workstation:**
-
-1. Install the new CLI, then `sitesolide upgrade --dry-run`, which lists the
-   collector out of date, then `sitesolide upgrade`. The collector's script
-   ends on one run by hand, and stops with its journal if that run fails.
-2. Check the confined unit sees what it saw before; every command reads only:
-
-   ```bash
-   ssh <server> 'systemctl show sitesolide-collector.service -p Result -p ExecMainStatus'
-   ssh <server> 'sudo journalctl -u sitesolide-collector -n 5 -o cat --no-pager'
-   ssh <server> 'sudo systemd-analyze security sitesolide-collector.service | tail -n 1'
-   ```
-
-   `Result=success`, and a summary line `N folders collected`, none `of
-   unknown size` on a quiet machine. Then in the dashboard: every project's
-   size shown, its units' state, and on a site whose services talk to each
-   other, the links under *Services*. A project with no size, or no link where
-   there were some, is a reading the unit's confinement refuses: the journal
-   says which, and the unit's comments say which directive opens what.
-3. Nothing else: the copy of `collector.ts` in `/srv/sites/dashboard/app/`
-   stays, run by nothing.
-
-**If the confined unit fails on this machine**, its timer was already armed:
-the dashboard announces a stale snapshot within two minutes, and every other
-site is untouched. Going back, below, restores the snapshot while the cause is
-looked into.
-
-**Going back.** The previous release's checkout or binary, then
-`bin/deploy-collector.sh` from it, which installs the unit that runs
-`app/collector.ts` again. `/usr/local/lib/sitesolide/collector.js` stays,
-run by nothing; `sudo rm /usr/local/lib/sitesolide/collector.js` removes it.
-
-## Sign-ins verified as they stand, and protected sites framed by themselves alone
-
-**What the release brings.** The dashboard's password is verified by the
-steward against the hash as its file holds it now: after *Change password*,
-the old one stops signing in at once, and the owner's other sessions close,
-with no *Restart service*. A member's sign-in with a company account is
-bounded per client, sixty a minute, rather than for the whole machine,
-which anyone could fill. The portal answers 403 when a protected site is
-loaded in a frame by a page of another origin, a sibling host of the zone
-above all, and the sign-in page and a preview's door page refuse every
-frame. See [dashboard/README.md](../dashboard/README.md) and
-[portal/README.md](../portal/README.md).
-
-**What `sitesolide upgrade` brings**: the steward, its `/signin` route; the
-dashboard; the portal; the gatekeeper, whose next locks' fragment carries
-the door page's headers. No project is redeployed. The order is the usual
-one, the steward first; a dashboard ahead of its steward finds no `/signin`
-and signs nobody in with the password until the steward follows, see
-[The dashboard's service no longer holds the password hash](#the-dashboards-service-no-longer-holds-the-password-hash).
-
-**What changes for you.** A protected site shown inside a page of another
-site of the zone, on purpose, now shows the portal's refusal instead: no
-setting brings it back, the site has to be opened in its own tab. A public
-site is untouched.
-
-**Going back.** The previous dashboard verifies with its own hash again,
-once its unit hands it one (see the same section), the previous portal lets
-frames through; the steward's route is left unused.
-
 ## Preview codes of ten characters
 
 **What the release brings.** A site whose general access is *Anyone with
@@ -1030,9 +685,8 @@ the unit the release before laid is recognised as the generator's own.
 3. Install the new CLI, then `sitesolide upgrade --dry-run`, then
    `sitesolide upgrade`. The egress proxy, the installer and the dashboard
    are among the components it lists out of date. A machine without the
-   egress proxy (`setup --minimal` leaves it out) needs it for
-   tokens without the outbound permission: `sitesolide setup <user@host>
-   --zone <zone> --email <you>`, without `--minimal`, installs it.
+   egress proxy needs it for tokens without the outbound permission:
+   `sitesolide setup <user@host> --zone <zone> --email <you>` installs it.
 4. Redeploy each outbound project, and those with an `install`, the way you
    deploy them. `systemctl cat <slug>` then shows the `IPAddressDeny=` line.
 5. A token without the outbound permission whose project's `install` fetches
@@ -1045,480 +699,6 @@ whole network again, and its proxy ignores the marker. A unit this release
 generated reads, to the previous release, as edited by hand: redeploy with
 `--force`, from the owner's token, to put that release's unit back. A
 manifest carrying `privateNetworks` is refused there as an unknown key.
-
-## The owner signs in with a passkey
-
-**What the release brings.** The owner signs in to the dashboard with a
-passkey, unlocks with a fresh one, and enters a restricted site as the
-owner with the same passkey, from its sign-in page, on a domain of its own
-too. Once a passkey exists, the dashboard's password neither signs in nor
-unlocks. The first one is registered through a one-time link root mints
-over SSH, `sitesolide passkey link`. The dashboard's sign-in failures are
-now counted per client rather than globally, and an owner's session closes
-after twelve hours without a request, within its seven days. Once a passkey
-exists, the portal's own owner password no longer signs in to the
-restricted sites either. Password access and company accounts are
-unchanged. See
-[dashboard/README.md](../dashboard/README.md#passkeys) and
-[portal/README.md](../portal/README.md#the-owners-passkey).
-
-**What `sitesolide upgrade` brings**: the steward (the registry,
-`/var/lib/sitesolide-steward/passkeys.json`, created on the first
-registration, and its projection for the portal,
-`/etc/sitesolide-portal/passkeys.json`, laid at startup), the dashboard (the
-routes, the *Passkeys* panel on the *Server* page, the passkey on the
-sign-in page and in the unlock) and the portal (its passkey page, and three
-routes on its own host, `/passkey`, `/passkey/options` and
-`/passkey/verify`, which its redeployment adds to its Caddy block). The
-dashboard's database keeps its tables: the `essais` table is no longer
-read, and a flag is kept in `reglages` under `owner_passkeys`. No project is
-redeployed: every fragment already sends `/_portal/*` to the portal.
-
-**The steps, on the owner's workstation, in this order:**
-
-1. Install the new CLI, then `sitesolide upgrade --dry-run`, then
-   `sitesolide upgrade`. The steward is upgraded before the dashboard and
-   the portal, which is the order that matters: a dashboard ahead of its
-   steward finds no passkey route, says nothing of passkeys, and keeps the
-   password signing in, so no order locks you out. Until the first passkey,
-   the dashboard signs in with its password as before.
-2. Mint the link, from the workstation, over your SSH access:
-
-   ```bash
-   sitesolide passkey link
-   ```
-
-   Open the printed `https://dashboard.<zone>/#passkey=...` in your own
-   browser within fifteen minutes. It registers a passkey and signs you in;
-   from then on the password no longer does, nor does the portal's owner
-   password on a restricted site's sign-in page.
-3. Register a second passkey, on another device or a security key, from the
-   *Server* page, *Passkeys*, which asks for the unlock, now a passkey.
-   `sitesolide passkey` lists both.
-4. Check a restricted site: sign out of it, then *Sign in with a passkey* on
-   its sign-in page lets you in as the owner.
-
-**Recovery.** Every passkey lost: `sitesolide passkey link` again, over SSH.
-A link that cannot be used, the browser offering no passkey for instance:
-`sitesolide passkey` for the ids, then `sitesolide passkey remove <id>` for
-each, which gives the dashboard's password, and the portal's, back once the
-last one is gone.
-
-**Going back.** The previous release's dashboard signs in with the password
-again, and its steward ignores the registry, which stays on disk, root's;
-the projection is ignored by a portal from before, and the cookies a passkey
-opened stop opening anything there, their form unknown to it.
-
-## Every deployment goes through a token
-
-**What the release brings.** `sitesolide deploy` no longer goes over SSH, the
-owner's included: it builds on the workstation and uploads through the
-dashboard's API with a token. The CLI keeps SSH for `setup`, `upgrade`,
-`refresh`, the owner's machine-wide commands, and the deployments of the
-platform's own components, the dashboard and the portal, which setup and
-upgrade make from the kit. The owner deploys with a new kind of token, their
-own for every project (`scope.all`), which reaches every project the machine
-carries but the platform's and those another token holds, carries every
-permission, keeps a `lock` key, is bounded by no token cap, and alone carries
-`deploy --force` and `deploy --adopt`. A dry run with a token is now the
-machine's plan (`POST /api/v1/deployments/plan`), which writes nothing, and
-the ports a deployment chose, the door set from the dashboard and the former
-names a rename left are written back into `sitesolide.json`, as over SSH.
-`setup --minimal` no longer leaves the installer out.
-
-**What `sitesolide upgrade` brings**: the steward (the plan, the take back of
-a name, the owner's socket's `POST /tokens/owner`, the widened scope), the
-installer (`--force` carried, a member's request narrowed), and the
-dashboard (the routes, the *Every project, as you* choice on the *Tokens*
-page, and a `deployment_options` table its database creates by itself, the
-deployments' table left as it is). No project is redeployed.
-
-**The steps, on the owner's workstation, in this order:**
-
-1. Install the new CLI, then `sitesolide upgrade --dry-run`, then
-   `sitesolide upgrade`. The steward, the installer and the dashboard are
-   among the components it lists out of date.
-2. A machine set up with `--minimal` has no installer, and no deployment can
-   go through without it: `sitesolide setup <user@host> --zone <zone> --email
-   <you>`, without `--minimal`, installs it (and the backups and the egress
-   proxy). `sitesolide upgrade --dry-run` lists it `missing` until then.
-3. Mint your token: `sitesolide login --owner` (removed since: see
-   [Several installations in one configuration, and no token on disk](#several-installations-in-one-configuration-and-no-token-on-disk)). It asks the steward's owner
-   socket over your SSH access, keeps the token in
-   `~/.config/sitesolide/secrets/team-token`, 0600, with the dashboard's
-   address beside it, and never shows it. Or mint it on the *Tokens* page,
-   under the unlock, *New token*, *Every project, as you*, then `sitesolide
-   login --url https://dashboard.<zone>`.
-4. `sitesolide status --json` from any folder reads the machine over SSH as
-   before; `cd <a project> && sitesolide deploy --dry-run` reads the plan
-   through the token. Deploy as usual from there.
-5. CI jobs or scripts that ran `sitesolide deploy` with only SSH set up now
-   need `SITESOLIDE_API` and `SITESOLIDE_TOKEN`: give each a token of the
-   projects it deploys, from the *Tokens* page, rather than yours.
-
-Without a token, `sitesolide deploy` stops before anything is sent and says
-how to mint one. Nothing on the machine changes for the projects it serves.
-
-**Going back.** The previous release's binary deploys over SSH again, with
-the same configuration. The owner's token stays valid on the steward until
-revoked from the *Tokens* page; a steward from before ignores `all` and
-reads it as a token that may create projects, with every permission, and
-reaches no existing one: revoke it if you go back for good. The
-`deployment_options` table is ignored by a dashboard from before.
-
-## Renaming, turning off and deleting wait for the backups
-
-**What the release brings.** A rename, a project turned off or on, and a
-deletion take the backups' own lock, the one the hourly run and a restore
-share: each waits up to two minutes for a run or a restore under way, then
-refuses with nothing changed. Before, a rename during the hourly run moved
-the folder it was copying, and that hour's snapshot of the project failed; a
-deletion during a restore removed the folder the restore was swapping.
-
-**What `sitesolide upgrade` brings**: the installer, with the two templates
-now reaching `/run/sitesolide-backup`, the steward, and the dashboard. No
-project is redeployed.
-
-**Going back.** The previous release's binary, then `sitesolide upgrade`.
-
-## Turning a project off, and deleting it from the dashboard
-
-**What the release brings.** A project can be turned off and on again, and
-deleted, from the "..." of its Overview in the dashboard, the owner's,
-unlocked; `sitesolide disable` and `sitesolide enable` do the first two from
-its folder. A new root one-shot, `sitesolide-lifecycle@<slug>`, does each
-under the Caddy lock and puts everything back on failure. Turned off, a
-project keeps everything, its services stopped, and every address answers a
-503 that says so; its manifest on the machine carries `disabled`, a new key
-the machine writes. Deleted, it goes as `sitesolide remove` takes it, its
-backup snapshots kept. See
-[docs/commands.md](commands.md#turning-a-project-off-and-deleting-it).
-
-**What `sitesolide upgrade` brings**: the installer with the new template,
-the steward, the dashboard, the gatekeeper, which refuses to change the
-general access of a project turned off, and the monitor, which counts a
-project turned off as no failure. No project is redeployed.
-
-**What changes for you.** Deploying a project turned off is refused, as are
-a change of its general access, a rename, `sitesolide domain`, and a restart,
-whoever asks, until it is turned on. `sitesolide refresh --all` leaves it as
-it is; its scheduled backup runs no backup command and saves its data as the
-stopped services left it; a restore leaves it stopped.
-
-The same release closes what an audit of renaming and removing found: a
-removal sets a restricted site's `public/` aside before it takes its block
-out, and a rename lays the new name's block before it moves the folder, so
-the zone's wildcard never serves either; a token's deployment can no longer
-write `disabled`, nor learn the new name of a project it has no access to;
-token work waits while the owner renames, turns off or deletes the project;
-and the monitor takes a site for turned off only when its manifest on the
-machine says so, never on a header an app could send.
-
-**Going back.** The previous release's binary, then `sitesolide upgrade`.
-Turn every project on before: a project still off keeps its block and its
-stopped services, and its `disabled`, which the previous release refuses as
-an unknown key.
-
-## Renaming a project
-
-**What the release brings.** A project can be renamed, its address with it:
-*Rename* on its Overview in the dashboard, the owner's, or `sitesolide
-rename <new-slug>` in its folder. A new root one-shot,
-`sitesolide-rename@<slug>`, moves everything the slug names on the machine,
-the account renamed with its uid kept, the folder and its data, the store of
-secrets, the units and the Caddy block generated again, the domain table,
-reloads Caddy, starts the services and probes every site, and puts everything
-back at the first failure; the steward then moves the people with access and
-the tokens to the new name. The manifest gains `formerSlugs`, which the
-machine writes: a checkout that still says the old name deploys to the
-renamed project and rewrites its `sitesolide.json`, and a token's deployment
-of the old name is refused with the name to write. See
-[docs/commands.md](commands.md#renaming-a-project).
-
-**What `sitesolide upgrade` brings**: the installer, with the rename's
-template beside its own, through `bin/deploy-installer.sh`; the steward, for
-the rename's route and the registries it moves; the dashboard, for its
-*Rename* button. No project is redeployed.
-
-**What changes for you.** A deployment of a project the machine does not
-carry reads every deposited manifest once more, to tell a new project from a
-renamed one. The data snapshots taken before a rename stay under the old
-name in the backup repository; the next backup run starts the new one's.
-
-**Going back.** The previous release's binary, then `sitesolide upgrade`.
-A project renamed meanwhile keeps its new name, and its `formerSlugs`, which
-the previous release refuses as an unknown key: remove the key from its
-`sitesolide.json` before deploying it with that release.
-
-## The wildcard serves slugs alone, and the zone sends HSTS
-
-**What the release brings.** Over HTTP/2 and HTTP/3, Caddy up to 2.11.7
-accepts a host that holds a slash. The wildcard block builds its root from
-the host's label, `/srv/sites/<label>/public`, so `finance/.<zone>` served
-the `public/` of an app behind its portal without asking anyone, and a longer
-label any folder named `public` deeper in `/srv/sites`, an app's sources
-among them (GHSA-r766-rf9f-588h, met on production). The wildcard block now
-answers 404 to a label that is not a slug, and to an app's slug, whose names
-are its own block's, as the customer domains' block already did. And every
-host of the zone, the dashboard, the portal and the apps that declare the
-bare domain included, now sends `Strict-Transport-Security`, from `(commun)`;
-up to this release only `www` and a bare domain of the domain table did. A
-client's domain still sends none.
-
-**What `sitesolide upgrade` brings**: the Caddyfile, through
-`bin/deploy-caddy.sh`, validated and reloaded. No project is redeployed: the
-blocks in service import `(commun)` by name.
-
-**Then by hand**, on a machine whose zone has a DNS provider:
-
-1. **Hold the package**, which setup now does, so that no apt upgrade puts
-   back a binary without the module: `sitesolide setup` again, or
-   `ssh <server> 'sudo apt-mark hold caddy'`.
-2. **Bring Caddy to 2.11.8 or later**, which refuses such a host before any
-   route sees it, the way [Upgrading Caddy](#upgrading-caddy) says. The
-   Caddyfile closes the hole without it; the new Caddy closes it for every
-   block, and carries the other fixes of its releases.
-
-**What changes for you.** A browser that has seen a host of the zone goes
-there over HTTPS alone for a year, which every host of the zone already
-serves. A host under the zone whose label is not a slug answers 404.
-
-**Going back.** The previous release's binary, then `sitesolide upgrade`,
-lays the previous Caddyfile again; browsers keep the HSTS they saw until it
-expires. `sudo apt-mark unhold caddy` lets apt upgrade the package again,
-which on a zone with a DNS provider puts back a binary without its module.
-A Caddy brought up to date goes back with `/usr/bin/caddy.previous`, as
-[Upgrading Caddy](#upgrading-caddy) says.
-
-## Conversions of the releases before 0.14 removed
-
-**What the release brings.** The code that carried a machine or a
-workstation across a release before 0.14 is gone: every installation has been
-through it, and it ran only to find nothing left to do.
-
-- **The backups no longer import the archives written before restic**, the
-  `.tar.gz` files under `/var/backups/sitesolide` and the `.enc` objects in the
-  bucket, which 0.4.0 to 0.16 imported into the repositories and removed seven
-  days after each copy was verified. From 0.17 to 0.20,
-  `bin/deploy-backup.sh install` refused a machine where an archive remained,
-  or a copy was verified less than seven days ago, before it changed anything
-  there, and named them; a later release no longer looks. `backup.js
-  decrypt` goes with them, and the run no longer writes
-  `/var/backups/sitesolide`.
-- **The access registry is no longer made from the stores before it**,
-  `members.json` and the portal's `sharing` and `invites` tables, as 0.4.0
-  made it at the steward's first start: a machine without a registry begins
-  it empty. `sitesolide people --migrate-without-portal` and the steward's
-  `POST /access/migrate` are gone. The portal no longer decides from its own
-  tables while no projection is there, nor leaves its mark
-  `data/access-from-steward`; a missing projection opens nothing but the
-  owner's password and the admin emails, as it already did once the mark
-  was there. Its routes that answered `410 moved`, `PUT
-  /admin/sharing/:host`, `/admin/guests` and `DELETE /admin/invites/:id`,
-  answer 404 like any route it does not know. The registry's record of what
-  its making set aside, and the entries it gave, are read and kept as they
-  stand.
-- **The gatekeeper's install converts nothing any more.** It removed the
-  single template of the releases before 0.4, `sitesolide-gatekeeper@.service`,
-  and closed to Caddy's group a preview locks' fragment, `verrous.caddy`, an
-  earlier gatekeeper had left `0644`, which a gatekeeper since 0.6 writes
-  `0640` itself; `sitesolide upgrade` no longer counts a gatekeeper out of date
-  for that template. Check both once, reading only, if a machine skipped
-  0.4 or 0.6: `ssh <server> 'test ! -e
-  /etc/systemd/system/sitesolide-gatekeeper@.service && sudo stat -c "%U:%G %a"
-  /etc/caddy/locks/verrous.caddy'`, which answers `root:caddy 640`, or
-  nothing on a machine that never locked a preview.
-- **`bin/deploy-caddy.sh` no longer lays Cloudflare's policy** on a machine
-  without `/etc/caddy/tls-zone.caddy` that holds a Cloudflare token, as it did
-  for a machine upgraded from 0.6, whose Caddyfile carried that policy itself:
-  such a machine now stops before any write, as any machine without the file
-  did, and `sitesolide setup` lays it. Nor does setup refuse a new policy over
-  a Caddyfile from before the file any more. The Caddyfile's comments say so,
-  and it is laid again.
-- **The workstation's configuration is read under its English keys alone.**
-  `serveur`, `courriel` and `coffre`, renamed before 0.1, were still read
-  and said to be outdated; `projets`, `projects` and `destinations` were
-  dropped with a word. A `config.json` that still carries the French keys now
-  reads as an incomplete configuration, naming what it lacks: rename them by
-  hand, or run `sitesolide init`.
-- **The tokens from before every token belonged to someone are no longer
-  converted.** 0.4.0 to 0.16 made each one someone's at the steward's start,
-  and wrote `team.json` as version 2; a `team.json` of version 1, or with no
-  version, now does not read, and every token is refused until a human looks,
-  as for any registry that does not read.
-- **The names of before 0.4.0 are gone.** The steward no longer answers the
-  token routes under `/team/` nor a person's under `/members/`, which a
-  dashboard or a CLI of 0.3 called; the dashboard no longer reads a person of
-  kind `member` nor a refusal `not-a-member` from a steward of 0.3; and the
-  CLI no longer explains `door-changed`, an installer of 0.3's word.
-
-**What `sitesolide upgrade` brings**: every component whose build changed,
-measured as always: the backups, their code and their run's unit; the steward, the dashboard and the portal; the Caddyfile,
-whose comments changed, laid again and Caddy reloaded once.
-
-**A machine still on 0.16 or earlier** goes through 0.17 to 0.20 first, whose
-install refuses while an archive remains or a copy is younger than seven
-days; or check by hand that none is left, `ssh <server> 'sudo find
-/var/backups/sitesolide -name "*.tar.gz"'`. An archive left is one the
-backups of 0.16 could not import, their journal saying why (`journalctl -u
-sitesolide-backup`): move it off the machine, or delete it once read.
-
-**What stays by hand.** What nothing reads any more, harmless where it lies:
-the empty folder `/var/backups/sitesolide`, `ssh <server> 'sudo rmdir
-/var/backups/sitesolide'`; `/var/lib/sitesolide-steward/members.json`; the
-mark `/srv/sites/portal/data/access-from-steward`; and the `sharing` and
-`invites` tables of the portal's `portal.db`, which nothing creates any
-more. An `.enc` object of the format before restic left in the bucket is read
-by nothing of this release: `bun backup.ts decrypt <file> <output>` in
-`dashboard/` of a 0.16 checkout reads it.
-
-**Going back.** `sitesolide upgrade` with the previous binary. What this
-release reads, the previous one reads too, and its backups find nothing left
-to import.
-
-## Connectors removed
-
-**What the release brings.** The egress proxy no longer lends credentials. The
-dashboard loses its *Connectors* page, the steward its routes and its writes
-into `/etc/sitesolide-egress`, and the manifest its `connectors` key, which
-`sitesolide deploy`, `sitesolide refresh` and a token's deployment now refuse,
-as any unknown key: write the credential among the project's secrets, the
-host it calls under `egress`. The allow list stays as it is, on
-127.0.0.1:3128, and 3129 now carries nothing but the dashboard's two
-read-only routes, `GET /status` and `GET /audit`; both ports stay refused to
-every project by its unit. The steward's unit no longer opens
-`/etc/sitesolide-egress`, `bin/deploy-egress.sh` no longer creates it, and the
-steward no longer has to start again after the proxy. Activity tells a proxy
-that is not installed from one that is down by its unit file,
-`/etc/systemd/system/sitesolide-egress.service`, and a bookmark to
-`/connectors/` opens Activity, where the proxy's refusals are read.
-
-**What `sitesolide upgrade` brings**: the egress proxy, the steward, whose unit
-changes, the dashboard, and the components that embed the manifest's rules,
-the backups, the gatekeeper, the installer and the monitor. Caddy is
-not reloaded. No project's unit changes, the `egress` lines included, nor the
-loopback rule: there is nothing to `refresh`.
-
-**What stays by hand.** A project whose deployed manifest still declares
-`connectors` keeps the unit it has, `SITESOLIDE_CONNECTORS` included, and
-calls to that address are refused from now on; its next deployment, and
-`sitesolide refresh`, refuse it until the key is gone. The files the steward
-wrote stay on the machine, `connectors.json`, which holds the credentials
-themselves, and `grants.json`:
-
-```bash
-ssh <server> "sudo ls -l /etc/sitesolide-egress"
-ssh <server> "sudo rm -r /etc/sitesolide-egress"
-```
-
-Revoke each credential at its provider, then remove the folder once the
-upgrade has run: neither the proxy nor the steward of this release reads it.
-The proxy's database keeps the `seen` table it compared the files with, which
-nothing reads any more, and its `connector.*` rows, pruned after 90 days.
-
-**Going back.** `sitesolide upgrade` with the previous binary brings the page
-and the routes back, and that release's `bin/deploy-egress.sh` lays the
-folder again, empty, if it was removed.
-
-## The MCP server removed
-
-**What the release brings.** `sitesolide mcp` goes, with the tools it served:
-nothing used it, and an agent that runs commands drives the CLI itself with
-`--json`, the same commands with the same refusals and a `hint` on every
-error. `sitesolide mcp` is now a command the CLI does not know. `--json`, the
-hints, `llms.txt` and the skill stay, the skill naming the commands where it
-named the tools.
-
-**What `sitesolide upgrade` brings**: nothing of its own. The server ran on
-the workstation alone.
-
-**What stays by hand.** A client that registered the server fails to start it
-from now on: take it out. In Claude Code,
-`claude mcp remove --scope user sitesolide`, or the `sitesolide` entry of a
-repository's `.mcp.json`; in Codex, the `[mcp_servers.sitesolide]` table of
-`~/.codex/config.toml`; in Cursor, the `sitesolide` entry of
-`~/.cursor/mcp.json` or of a project's `.cursor/mcp.json`. A skill linked
-from a clone of this repository follows with its next pull.
-
-**Going back.** The previous binary serves it again, registered as before.
-
-## Every DNS provider but Cloudflare removed
-
-**What the release brings.** `setup --dns` takes `cloudflare`, the default,
-or `manual`, and nothing else (`manual` went in its turn since, see
-[Manual DNS removed](#manual-dns-removed)). The ten other providers it took from 0.7 on
-were only ever tried against local fakes of their APIs, never on a real zone,
-while every installation in service uses Cloudflare: their code goes, with
-their pages in `docs/dns/`, the `SITESOLIDE_DNS_<...>` variables they read,
-and `--dns-credentials-stdin`, which read their credentials. Cloudflare's
-token comes from `CLOUDFLARE_API_TOKEN` or `--cloudflare-token-stdin`, as it
-always has. A zone at a cloud's own DNS is served with records made by hand.
-
-**What `sitesolide upgrade` brings**: nothing of its own. The change is the
-CLI's alone: no component of the machine changes with it, and Caddy is not
-reloaded for it.
-
-**What stays by hand.** A machine set up with one of those providers names it
-in its configuration, `"dns"` in `config.json`, and goes on serving: Caddy
-keeps the module it was built with, `/etc/caddy/cloudflare.env` that
-provider's variables, and `/etc/caddy/tls-zone.caddy` its DNS challenge,
-which neither `upgrade` nor `deploy` touches, so the wildcard keeps renewing.
-`sitesolide setup` and `sitesolide init`, which read the name again, refuse
-it, saying the way out. Move the machine to one of the two from the
-workstation that set it up:
-
-- to Cloudflare, once the zone's DNS is there, its name servers at the
-  registrar being Cloudflare's, with a token made as
-  [dns/cloudflare.md](dns/cloudflare.md) says:
-
-  ```bash
-  read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
-  sitesolide setup <user@host> --zone <zone> --email <address> --dns cloudflare
-  ```
-
-- or, with that release's binary alone, to records made by hand, wherever
-  the zone is, each name then getting its own certificate:
-
-  ```bash
-  sitesolide setup <user@host> --zone <zone> --email <address> --dns manual
-  ```
-
-Either run adds what the new way needs, Cloudflare's module and token or
-nothing, lays the new policy, restarts Caddy with it, and only then takes the
-old provider's variables out of `/etc/caddy/cloudflare.env`; the
-configuration records the choice. Revoke the old provider's credentials at
-its console afterwards: nothing reads them any more. Caddy keeps the old
-module in its build, unused.
-
-**Going back.** The previous binary takes the provider again, its pages in
-`docs/dns/` with it.
-
-## Audience removed
-
-**What the release brings.** The dashboard no longer has an *Audience*
-section, and the platform no longer ships `analytics`: every project already
-measures its visits with the tool it chose, and a second count that nobody
-read cost a service, a port and a write as root every minute. The collector
-no longer copies a snapshot from `analytics` nor writes it a host table, the
-Site panel of a site's Overview loses its *Audience* line, and a bookmark to
-`/site/audience/` opens the site's Overview. Port 3029 and the slug
-`analytics` are no longer kept for the platform.
-
-**What `sitesolide upgrade` brings**: the dashboard and the collector.
-Caddy is not reloaded.
-
-**What stays by hand.** A machine that deployed `analytics` keeps running
-it, now listed among the owner's sites rather than under *Platform*, with
-its database of visits. Take it off once nothing reads it any more, and
-remove the `<script>` tag pointing at `analytics.<zone>/a.js` from the
-measured sites first, or their pages keep asking for it:
-
-```bash
-sitesolide remove --confirm analytics
-```
-
-**Going back.** `sitesolide upgrade` with the previous binary brings the
-section back; `analytics` itself is deployed again from that release's kit.
 
 ## The bare domain, a project's domain
 

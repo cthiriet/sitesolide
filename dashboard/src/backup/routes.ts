@@ -47,7 +47,7 @@ export type BackupRoutes = {
   audit: (req: Request) => Promise<Response>;
 };
 
-export const NOT_INSTALLED_REASON = "backups are not set up on this server: run sitesolide setup again for this machine, without --minimal";
+export const NOT_INSTALLED_REASON = "backups are not set up on this server: run sitesolide setup again for this machine";
 export const RUNNING_REASON = "a restore of this site is in progress";
 /** The requester the owner's route records: the holder of the dashboard's password, as every component's audit names them. */
 const OWNER_ACTOR = "owner";

@@ -664,7 +664,7 @@ function Content({ slug, backups, onRestore }: { slug: string; backups: ReturnTy
         <EmptyState icon={CloudOff} title="Backups aren't set up on this server">
           <div className="grid gap-2 text-left">
             <span>
-              Install them from your workstation: run setup again for this server, without <code className="font-mono text-xs">--minimal</code>. It
+              Install them from your workstation: run setup again for this server. It
               takes a first snapshot and turns on the hourly timer.
             </span>
             <Command text="sitesolide setup <user@host> --zone <zone> --email <address>" />

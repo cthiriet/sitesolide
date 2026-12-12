@@ -187,7 +187,7 @@ account systemd will not rename by itself, a file Caddy imports by path, a
 column a running service reads. Translating one here renames nothing over
 there; it only makes the repository disagree with the machine, and the
 disagreement shows up as a site that no longer answers. Each of them is renamed
-by a step of [docs/migration.md](docs/migration.md), written first, applied,
+by a step written first in [docs/upgrading.md](docs/upgrading.md), applied,
 and only then followed by the code.
 
 The same holds for the HTTP surface a deployed fragment or a served page
