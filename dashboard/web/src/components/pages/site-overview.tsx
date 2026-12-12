@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { useData } from "@/components/data"
-import { KindIcon } from "@/components/legend"
+import { KindIcon, TailnetIcon } from "@/components/legend"
 import { ExternalLink } from "@/components/link"
 import { PanelSkeleton, StateLabel } from "@/components/page"
 import { ProjectActions } from "@/components/project-actions"
@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils"
  * description; its main address, which a project serving no page does not
  * offer as a page.
  */
-function Summary({ site, discrepancies }: { site: Site; discrepancies: readonly Discrepancy[] }) {
+function Summary({ site, discrepancies, tailnetOnly }: { site: Site; discrepancies: readonly Discrepancy[]; tailnetOnly: boolean }) {
   const kind = kindLine(site)
   const state = headerState(site, discrepancies)
   const address = siteAddress(site)
@@ -37,9 +37,12 @@ function Summary({ site, discrepancies }: { site: Site; discrepancies: readonly 
       {state !== null && <StateLabel tone={state.tone}>{state.label}</StateLabel>}
       {site.description !== null && <span>{site.description}</span>}
       {!site.headless && (
-        <ExternalLink href={address.href} className="font-mono text-[0.8125rem] text-foreground">
-          {address.text}
-        </ExternalLink>
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          {tailnetOnly && <TailnetIcon />}
+          <ExternalLink href={address.href} className="font-mono text-[0.8125rem] text-foreground">
+            {address.text}
+          </ExternalLink>
+        </span>
       )}
     </div>
   )
@@ -182,7 +185,7 @@ export function OverviewSection({ slug }: { slug: string }) {
       section="overview"
       history={{ target: slug }}
       actions={!platform && site !== null ? <ProjectActions slug={slug} zone={data?.zone ?? null} disabled={site.disabled === true} /> : undefined}
-      description={site === null ? undefined : <Summary site={site} discrepancies={discrepancies} />}
+      description={site === null ? undefined : <Summary site={site} discrepancies={discrepancies} tailnetOnly={data?.tailnetOnly === true} />}
       skeleton={<OverviewSkeleton />}
     >
       {(snapshot) => {

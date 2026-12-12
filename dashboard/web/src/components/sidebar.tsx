@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/sidebar"
 import { useData } from "@/components/data"
 import { useSettingStates } from "@/components/server-setup"
+import { TailnetIcon } from "@/components/legend"
 import { Logo } from "@/components/logo"
 import { InternalLink, useNavigation } from "@/components/navigation"
 import { SidebarSitePicker, useSite } from "@/components/site"
@@ -197,7 +198,10 @@ export function AppSidebar() {
             <span className="text-[0.9375rem] leading-5 font-semibold tracking-[-0.02em]">sitesolide</span>
             {/* The zone this server serves, once the first snapshot has said it. */}
             {snapshot !== null && snapshot.zone !== "" && (
-              <span className="truncate font-mono text-xs text-muted-foreground">{snapshot.zone}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                {snapshot.tailnetOnly === true && <TailnetIcon className="[&_svg]:size-3" />}
+                <span className="truncate font-mono text-xs text-muted-foreground">{snapshot.zone}</span>
+              </span>
             )}
           </span>
         </InternalLink>

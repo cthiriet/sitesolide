@@ -27,6 +27,7 @@ import {
   mainPort,
   PORTAL_SLUG,
   secretsOf,
+  servedTailnetOnly,
   servicesOf,
   type Manifest,
   type ServiceKind,
@@ -447,6 +448,12 @@ export function unitLabel(active: string, subState: string): string {
 export type Snapshot = {
   generated: number;
   zone: string;
+  /**
+   * The machine is reached over its tailnet alone, `setup --tailnet-only`:
+   * every address of the page answers there and nowhere else, which the
+   * page says beside them.
+   */
+  tailnetOnly: boolean;
   sites: Site[];
   discrepancies: Discrepancy[];
   machine: RawMachine | null;
@@ -826,7 +833,7 @@ function ownEntry<T>(record: Record<string, T> | undefined, slug: string): T | u
 }
 
 /** The complete snapshot, sites sorted by slug and discrepancies sorted by severity. */
-export function buildSnapshot(raw: Raw): Snapshot {
+export function buildSnapshot(raw: Raw, tailnetOnly: boolean = servedTailnetOnly()): Snapshot {
   const table = readTable(raw.domains);
   const { codes, error: codesError } = readCodes(raw.codes);
   const discrepancies: Discrepancy[] = [];
@@ -923,6 +930,7 @@ export function buildSnapshot(raw: Raw): Snapshot {
   return {
     generated: raw.generated,
     zone: raw.zone,
+    tailnetOnly,
     sites,
     discrepancies: sortDiscrepancies(discrepancies),
     machine: raw.machine,

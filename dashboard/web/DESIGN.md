@@ -590,6 +590,7 @@ with one meaning everywhere and its words in its tooltip (`lib/legend.ts`):
 | `Lock` | Restricted: the owner and the site's guests, once signed in; the tooltip names the exempt paths, "Open to anyone, guarded by the app alone" | foreground |
 | `KeyRound` | Anyone with the code; the tooltip shows the code to whoever may read it | foreground |
 | `ShieldAlert` | `sitesolide.json` and the server disagree on how it opens | destructive |
+| Tailscale's mark, the one icon that is not lucide's | Tailnet only (`setup --tailnet-only`): the server answers on its tailnet alone; beside the zone in the sidebar, 12 px, and before a site's address on its Overview | `secondary-foreground` |
 | `CircleX`, `TriangleAlert` | an error, a warning, in the gutter | their tone |
 | `History` | Activity, narrowed | muted |
 | `Lock`, 12 px, after a label | a write that asks for the unlock first | the label's |

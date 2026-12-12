@@ -1,7 +1,7 @@
-import type { ReactNode } from "react"
+import type { ComponentType, ReactNode } from "react"
 import { AppWindow, CalendarClock, Cog, FileQuestion, Files, Globe, KeyRound, Lock, ShieldAlert, type LucideIcon } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { ACCESS_WORDS, KIND_WORDS, accessKey, accessLines, type AccessKey, type Kind } from "@/lib/legend"
+import { ACCESS_WORDS, KIND_WORDS, TAILNET_LINES, accessKey, accessLines, type AccessKey, type Kind } from "@/lib/legend"
 import type { Access } from "@/lib/sites"
 import { cn } from "@/lib/utils"
 
@@ -40,8 +40,42 @@ const ACCESS_COLOUR: Readonly<Record<AccessKey, string>> = {
   mismatch: "text-destructive",
 }
 
+/** What a legend draws: one of lucide's icons, or a mark of our own drawn to the same 24 px grid. */
+type LegendMark = LucideIcon | ComponentType<{ className?: string; "aria-hidden"?: "true" }>
+
+/**
+ * Tailscale's mark, the one icon here that is not lucide's: nine dots, the
+ * middle row and the one under its centre solid, the others faint. In the
+ * text's colour, as every other icon.
+ */
+function TailscaleMark({ className }: { className?: string }) {
+  const faint = [
+    [4, 4],
+    [12, 4],
+    [20, 4],
+    [4, 20],
+    [20, 20],
+  ] as const
+  const solid = [
+    [4, 12],
+    [12, 12],
+    [20, 12],
+    [12, 20],
+  ] as const
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+      {faint.map(([x, y]) => (
+        <circle key={`${x}-${y}`} cx={x} cy={y} r="2.75" opacity="0.3" />
+      ))}
+      {solid.map(([x, y]) => (
+        <circle key={`${x}-${y}`} cx={x} cy={y} r="2.75" />
+      ))}
+    </svg>
+  )
+}
+
 /** An icon with its words: read by a screen reader, shown on hover, the first line strong. */
-function LegendIcon({ icon: Icon, lines, className }: { icon: LucideIcon; lines: readonly string[]; className?: string }) {
+function LegendIcon({ icon: Icon, lines, className }: { icon: LegendMark; lines: readonly string[]; className?: string }) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -69,6 +103,14 @@ export function KindIcon({ kind, detail, className }: { kind: Kind; detail?: str
   return (
     <LegendIcon icon={KIND_ICON[kind]} lines={[words.label, detail ?? words.description]} className={cn("text-muted-foreground", className)} />
   )
+}
+
+/**
+ * A server reached over its tailnet alone, beside its zone and beside each
+ * address it serves: the address answers there and nowhere else.
+ */
+export function TailnetIcon({ className }: { className?: string }) {
+  return <LegendIcon icon={TailscaleMark} lines={TAILNET_LINES} className={cn("text-secondary-foreground", className)} />
 }
 
 /**

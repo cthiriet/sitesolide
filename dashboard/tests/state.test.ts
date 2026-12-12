@@ -67,6 +67,15 @@ function messages(snapshot: ReturnType<typeof buildSnapshot>, slug: string | nul
   return snapshot.discrepancies.filter((discrepancy) => discrepancy.slug === slug).map((discrepancy) => discrepancy.message);
 }
 
+describe("a tailnet-only server", () => {
+  test("the snapshot says it, from the machine's own environment, and a public one does not", () => {
+    expect(buildSnapshot(raw([]), true).tailnetOnly).toBe(true);
+    expect(buildSnapshot(raw([]), false).tailnetOnly).toBe(false);
+    // The tests' environment names no mode: a public installation.
+    expect(buildSnapshot(raw([])).tailnetOnly).toBe(false);
+  });
+});
+
 describe("project type", () => {
   test("a manifest with no start is a static site", () => {
     const { sites } = buildSnapshot(raw([folder("showcase", { slug: "showcase", publicDir: "public" })]));

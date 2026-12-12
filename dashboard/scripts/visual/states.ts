@@ -183,4 +183,6 @@ export const VARIANTS: Variant[] = [
     { name: "toast", url: "/", steps: [["click", "button", "Setup guide options"], ["click", "[role=menuitem]", "Hide the setup guide"], ["wait", "button[aria-label=Dismiss]"]] },
   ]),
   variant("alerting-failed", { BENCH_ALERTING: "failed" }),
+  // A tailnet-only server: Tailscale's mark beside the zone and beside a site's address.
+  variant("tailnet-only", { SITESOLIDE_TAILNET_ONLY: "1" }),
 ];

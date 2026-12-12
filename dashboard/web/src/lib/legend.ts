@@ -76,6 +76,12 @@ export const ACCESS_WORDS: Readonly<Record<AccessKey, AccessWords>> = {
   },
 }
 
+/**
+ * A tailnet-only server, `setup --tailnet-only`, in the two lines its mark
+ * shows: beside the zone in the sidebar and beside a site's address.
+ */
+export const TAILNET_LINES: readonly string[] = ["Tailnet only", "Answers on your tailnet alone. Nothing here is reachable from the internet."]
+
 /** The icon a site's general access takes, from `siteAccess`. */
 export function accessKey(access: Access): AccessKey {
   switch (access.kind) {
