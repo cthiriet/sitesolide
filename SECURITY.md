@@ -105,15 +105,20 @@ proving them:
   off, and the day that is acceptable is the day to write
   `curves x25519mlkem768` beside `protocols`. What rests on a secret alone is
   untouched by a quantum computer at these sizes: the backups (AES-256),
-  the passwords (Argon2id), the tokens and cookies (HMAC-SHA-256). What
+  the passwords (Argon2id), the tokens and cookies (SHA-256). What
   authenticates is still classical, because nothing public issues or reads
   anything else: the certificates (ECDSA, Let's Encrypt), the passkeys (ES256,
   EdDSA), the SSH host and user keys (Ed25519), the release's attestation and
-  apt's signatures, and Tailscale's WireGuard. Forging one takes a quantum
-  computer at the time of the attack, not a recording, which is why the
-  exchange came first; each moves when its issuer does, ML-DSA or Merkle
-  Tree Certificates at the authority, a post-quantum key type in OpenSSH and
-  in WebAuthn.
+  apt's signatures. Tailscale's WireGuard is classical too, exchange included,
+  and what crosses a tailnet here is TLS or SSH, hybrid inside it. Forging a
+  signature takes the break at the time of the attack, not a recording, which
+  is why the exchange came first. That break is no longer a quantum computer
+  alone: the advisories of December 2026 speak of weaknesses found in the
+  mathematics of some cryptography in use, which the NIST post-quantum
+  standards do not share, so the signatures are the open part and not a
+  distant one. Each moves when its issuer does: ML-DSA or Merkle Tree
+  Certificates at the authority, a post-quantum key type in OpenSSH and in
+  WebAuthn.
 - **Port 22 is open to the internet by default**, keys only, behind
   fail2ban. `--ssh-from` and `--ssh-interface tailscale0` narrow it in ufw,
   and the owner narrows a provider's firewall in its console; nothing narrows
