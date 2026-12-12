@@ -1,7 +1,7 @@
 # Monitoring
 
 `sitesolide setup` installs a monitor on the server. It runs every minute.
-Without a heartbeat or a webhook, it writes to the server's journal only.
+Without a heartbeat, it writes to the server's journal only.
 
 This page is the operator's guide. [monitor/README.md](../monitor/README.md)
 describes every check and how the monitor is built.
@@ -21,19 +21,16 @@ describes every check and how the monitor is built.
 | Backups | The last run failed, a project's snapshot failed, or the last run is over 26 hours old. |
 
 The monitor reports a failure after two failed passes in a row, or three
-failed passes in five. It sends one message when a check goes down and one
-when it recovers. All changes of one pass go in one message.
+failed passes in five. It writes one line to the journal when a check goes
+down and one when it recovers. The dashboard lists what is down.
 
-The dashboard also lists what is down.
+## The heartbeat
 
-## The two channels
+| Variable | What it does |
+|---|---|
+| `HEARTBEAT_URL` | The monitor pings an outside service every minute. That service alerts you when the pings stop. Only the heartbeat notices that the server itself is down. |
 
-| Channel | Variable | What it does |
-|---|---|---|
-| Heartbeat | `HEARTBEAT_URL` | The monitor pings an outside service every minute. That service alerts you when the pings stop. Only this channel notices that the server itself is down. |
-| Alert webhook | `ALERT_WEBHOOK_URL` | The monitor posts a message when a check goes down or recovers. |
-
-Both addresses must start with `https://`. Both are optional.
+The address must start with `https://`. It is optional.
 
 Only a platform failure sends the heartbeat to `<url>/fail`: Caddy, a disk,
 the memory, the bare domain, the dashboard's site, or a reading the monitor
@@ -48,7 +45,7 @@ body lists it.
 3. Copy its ping URL, `https://hc-ping.com/<uuid>`. Keep it secret: whoever
    holds it can hide an outage.
 
-## Set the addresses
+## Set the address
 
 1. Open `https://dashboard.<zone>` and go to **Server**.
 2. Under **Alerts**, open the **Heartbeat** row and follow its guide.
@@ -60,29 +57,12 @@ body lists it.
    ```
 
 4. Paste the ping URL, unlock when asked, and save.
-5. For chat messages, do the same with the **Alert webhook** row.
 
 The monitor reads the file at its next pass. Nothing restarts.
 
-The same variables are also in the **dashboard** site's **Secrets**, in the
-file `dashboard-monitor.env`.
-
-## Webhook formats
-
-The message format follows the address:
-
-| Address | Format |
-|---|---|
-| `hooks.slack.com` | `slack` |
-| `discord.com`, `discordapp.com` | `discord` |
-| `chat.googleapis.com` | `googlechat` |
-| `ntfy.sh` | `text` |
-| Any other | `json` |
-
-`ALERT_WEBHOOK_FORMAT` overrides it. Its values are `slack`, `discord`,
-`googlechat`, `text` and `json`. Set `text` for a self-hosted ntfy.
-
-An ntfy.sh topic is public. Choose a topic name that nobody can guess.
+The same variable is also in the **dashboard** site's **Secrets**, in the
+file `dashboard-monitor.env`. The monitor reads `HEARTBEAT_URL` alone from
+that file and ignores any other variable there.
 
 ## Check it worked
 
@@ -91,11 +71,11 @@ ssh deploy@203.0.113.10 'sudo journalctl -u sitesolide-monitor -n 20 -o cat | gr
 ```
 
 ```text
-41 checks, 0 down, 0 failing; heartbeat ok, webhook idle
+41 checks, 0 down, 0 failing; heartbeat ok
 ```
 
 Look for `heartbeat ok`. The check turns green on healthchecks.io within two
-minutes. Without a webhook, the line ends with `webhook unconfigured`.
+minutes. Without a heartbeat, the line ends with `heartbeat unconfigured`.
 
 To test the heartbeat, stop the monitor's timer. Nothing else stops. After
 about six minutes, healthchecks.io reports the check down. Then start the
@@ -108,19 +88,20 @@ ssh deploy@203.0.113.10 'sudo systemctl start sitesolide-monitor.timer'
 
 ## What an alert looks like
 
-```text
-sitesolide monitor, example.com: 1 down
-DOWN https://shop.example.com/ answered 502 (since 2026-10-04 14:02 UTC)
-```
+The heartbeat's body, which healthchecks.io shows in the check's log. With one
+project down, the ping succeeds:
 
 ```text
-sitesolide monitor, example.com: 1 recovered
-RECOVERED https://shop.example.com/ answered 200 (after 8 min)
+ok for the platform: 1 of 41 checks down, none of them platform-wide
+DOWN https://shop.example.com/ answered 502
 ```
 
-If the webhook refuses a message, the monitor keeps it for the next pass, for
-one day and 500 notices at most. The journal then says
-`webhook not delivered`.
+The journal, one line per change:
+
+```text
+DOWN site:shop.example.com: https://shop.example.com/ answered 502
+RECOVERED site:shop.example.com: https://shop.example.com/ answered 200
+```
 
 ## See also
 

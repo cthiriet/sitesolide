@@ -6,9 +6,12 @@
  * would probe his sites from somebody else's machine. It comes from
  * /etc/caddy/sitesolide.env, the file Caddy reads, through the unit's
  * EnvironmentFile, so that the two can never disagree on what is served. The
- * alerting addresses and format come from /etc/sitesolide/dashboard-monitor.env,
- * set from the dashboard. An address that is not one is reported as a problem
- * of the monitor itself, never quoted, and the channel stays silent.
+ * heartbeat's address comes from /etc/sitesolide/dashboard-monitor.env, set
+ * from the dashboard. An address that is not one is reported as a problem of
+ * the monitor itself, never quoted, and the heartbeat stays silent. Any other
+ * variable that file holds is ignored, ALERT_WEBHOOK_URL and
+ * ALERT_WEBHOOK_FORMAT among them, left there by a release that had an alert
+ * webhook.
  *
  * Every path is where the machine keeps it, and a test tree moves them through
  * variables, SITES_DIR, DISK_PATHS, PROBE_ADDRESS and the rest, read ONLY when
@@ -25,7 +28,7 @@
  * Pure: receives the environment, returns the configuration or why there is
  * none.
  */
-import { alertUrl, webhookFormat, type WebhookFormat } from "./notify";
+import { alertUrl } from "./notify";
 import { tailnetOnlyFromEnvironment } from "../../api/src/tailnet-only";
 
 export type ProbeConfig = {
@@ -66,8 +69,6 @@ export type Config = {
   /** All the probes of a run together, at most: past it, the rest are unknown. */
   probeBudgetMs: number;
   heartbeatUrl: string | null;
-  webhookUrl: string | null;
-  webhookFormat: WebhookFormat;
   /** What is wrong with the configuration itself, reported as a check. */
   problems: string[];
 };
@@ -75,8 +76,8 @@ export type Config = {
 /**
  * The unit's TimeoutStartSec is 50 s, and the heartbeat must leave before it:
  * the readings take 10 s at most (all at once, the units' two systemctl calls
- * in a row of SYSTEMCTL_TIMEOUT_MS each), the probes 25, the heartbeat and the
- * webhook 10 together, which leaves 5 to spare.
+ * in a row of SYSTEMCTL_TIMEOUT_MS each), the probes 25, the heartbeat 10,
+ * which leaves 5 to spare.
  */
 const PROBE_BUDGET_MS = 25_000;
 const PROBE_TIMEOUT_MS = 5_000;
@@ -99,15 +100,11 @@ export function readConfig(
   const testTree = options.testTree === true;
 
   const problems: string[] = [];
-  // Optional all three: absent, the channel is silent and the journal alone
-  // hears. bin/tests/units-env.test.ts reads `?? null` as exactly that.
-  // Plain http reaches only a test tree's loopback receivers.
+  // Optional: absent, the heartbeat is silent and the journal alone hears.
+  // bin/tests/units-env.test.ts reads `?? null` as exactly that. Plain http
+  // reaches only a test tree's loopback receivers.
   const heartbeat = alertUrl("HEARTBEAT_URL", env.HEARTBEAT_URL ?? null, testTree);
-  const webhook = alertUrl("ALERT_WEBHOOK_URL", env.ALERT_WEBHOOK_URL ?? null, testTree);
-  const format = webhookFormat(env.ALERT_WEBHOOK_FORMAT ?? null, webhook.url);
-  for (const problem of [heartbeat.problem, webhook.problem, format.problem]) {
-    if (problem !== null) problems.push(problem);
-  }
+  if (heartbeat.problem !== null) problems.push(heartbeat.problem);
 
   // The paths a test tree moves; in production, nothing but the machine's.
   const tree: Record<string, string | undefined> = testTree ? env : {};
@@ -133,8 +130,6 @@ export function readConfig(
       concurrency: CONCURRENCY,
       probeBudgetMs: PROBE_BUDGET_MS,
       heartbeatUrl: heartbeat.url,
-      webhookUrl: webhook.url,
-      webhookFormat: format.format,
       problems,
     },
   };

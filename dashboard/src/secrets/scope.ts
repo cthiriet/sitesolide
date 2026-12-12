@@ -12,7 +12,7 @@
  * A project keeps its secrets in its store, /etc/sitesolide/projects/<slug>/
  * (src/secrets/store.ts). Flat beside it, /etc/sitesolide holds the
  * platform's own files alone, each listed under the site that uses it
- * (PLATFORM_FILES): the dashboard's hash, the monitor's alerting addresses
+ * (PLATFORM_FILES): the dashboard's hash, the monitor's heartbeat address
  * and the backups' bucket under the dashboard, the portal's hash and sign-in
  * settings under the portal. Every other site lists none, and no other name
  * is ever written.
@@ -53,7 +53,7 @@ const ACCOUNT_PREFIX = "site-";
  * - `dashboard.env`, the dashboard's hash: its service must be able neither
  *   to rewrite it nor to read it, and is handed nothing of it. This steward
  *   verifies a password against it (`/signin`, `/unlock`).
- * - `dashboard-monitor.env`, the monitor's alerting addresses
+ * - `dashboard-monitor.env`, the monitor's heartbeat address
  *   (monitor/README.md). Listed under the dashboard's site, where it is
  *   managed with the others, but neither the dashboard's service nor the
  *   monitor's account needs to read it: PID 1 hands it to the monitor. Owned by

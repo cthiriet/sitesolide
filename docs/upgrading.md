@@ -206,6 +206,31 @@ first, with that release's binary and [its
 notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
 which go back to 0.1; this release converts nothing an earlier one left.
 
+## The monitor's alert webhook removed
+
+**What changes**: the monitor no longer posts to a chat when a site goes
+down or recovers. The heartbeat, the dashboard's Issues and the journal are
+how it speaks. `ALERT_WEBHOOK_URL` and `ALERT_WEBHOOK_FORMAT` are no longer
+read, the Server page's *Alerts* panel holds the heartbeat alone, and
+`status.json` no longer carries `webhook` and `undelivered`. See
+[monitoring.md](monitoring.md).
+
+**What `sitesolide upgrade` brings**: the dashboard, then the monitor, in the
+usual order. The new dashboard ignores the two fields in a status the older
+monitor still writes. The new monitor reads the older `state.json` as it
+stands, the alert webhook's undelivered notices dropped at its first pass.
+
+**What to do by hand**: nothing is required. If `dashboard-monitor.env` still
+holds `ALERT_WEBHOOK_URL` or `ALERT_WEBHOOK_FORMAT`, the monitor ignores them;
+remove them from the **dashboard** site's **Secrets**, in that file, to tidy
+up. A monitor deployed by hand before its dashboard leaves the older
+dashboard showing the heartbeat's state as unknown until the dashboard
+follows.
+
+**Going back.** `sitesolide upgrade` with the previous release: its monitor
+reads this release's `state.json`, and its dashboard offers the alert webhook
+again.
+
 ## Several installations in one configuration, and no token on disk
 
 **What the release brings.** `~/.config/sitesolide/config.json` describes

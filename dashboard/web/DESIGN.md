@@ -596,7 +596,7 @@ with one meaning everywhere and its words in its tooltip (`lib/legend.ts`):
 | `Lock`, 12 px, after a label | a write that asks for the unlock first | the label's |
 | `Server`, `Cloud` | where a snapshot lives: on this server, in the offsite copy | muted |
 | `Layers`, `History`, `KeySquare`, `SlidersHorizontal` | the machine's pages in the sidebar, the tabs and the Sites row menu: Sites, Activity, Tokens, Server | `secondary-foreground` |
-| `HeartPulse`, `BellRing`, `Cloud`, `UserKey`, `Asterisk` | the server's own settings, on the Server page and in the setup guide: the heartbeat, the alert webhook, the offsite copy (the same `Cloud` as a snapshot's), the dashboard password, the portal password | muted |
+| `HeartPulse`, `Cloud`, `UserKey`, `Asterisk` | the server's own settings, on the Server page and in the setup guide: the heartbeat, the offsite copy (the same `Cloud` as a snapshot's), the dashboard password, the portal password | muted |
 | `Gauge`, `Workflow`, `SquareAsterisk`, `ShieldCheck`, `DatabaseBackup` | a site's sections, there and in the Sites row menu: Overview, Services, Secrets, Access, Backups | `secondary-foreground` |
 | `AppWindow`, `Cog`, `CalendarClock`, `Database` | a service on the Services canvas and in its table: a server, a worker, a scheduled service, one that keeps a database live by its backup command | muted, on a tile |
 | `MousePointer2`, `Files`, `Waypoints`, `CircleDashed` | the canvas's other cards: visitors through Caddy, a site's static files, the egress proxy or any host, another process | muted, on a tile |
@@ -704,8 +704,8 @@ or a value never passes. Under the sign-in of an expired session, the page is
 | Object | Word | Do not write |
 |---|---|---|
 | Machine pages | Sites (the home page), Activity, Tokens, Server | Dashboard, Home, Overview, Members, People, Team, Settings, Machine |
-| The server's own settings | Alerts, Passkeys, Passwords, Backups (the Server page's panels; Sign-in in the setup guide); Remove "Phone"?, Remove passkey, This device already holds one of your passkeys.; Heartbeat, Alert webhook, Dashboard password, Portal password, Offsite copy; Not set, Set, Set, changed 12 days ago, Incomplete, 3 of 5 needed settings are set, Delivered, Failed, last ping did not go through, 3 undelivered, Off, On, Misconfigured, Unmanaged, See why, Restart pending, skipped; Set up, Change, Change the URL, See progress, Change password, Reveal for 30 s, Hide value, Hides in 24s, Hide now, Restart portal, Restart dashboard, Skip, Unskip, Remove; Set up this server, Why these are here, Open the Server page, Hide the setup guide, Show it again, Passwords, Change the dashboard password, Change the portal password; Advanced: the server's files, in the Secrets of the dashboard site | a file or a variable name, Configure, Enable, Disable, Settings, Wizard, Onboarding |
-| The guides | Step 2 of 3, Before you start, One command to run first, Check again, Next, Back, Save and continue, Save, Done; Create a check, Paste its ping URL, Ping URL, Wait for the first ping, Waiting for the monitor's next pass, Last pass 26s ago, Next pass; Choose where messages go, Paste the Slack address, Webhook address, Message format, From the address, Keep the current one, read from the address, as you chose; Create a bucket, Enter its details, Change its details, Endpoint, Bucket, Access key, Secret key, Region, Folder, Optional, Leave empty to keep it, Encryption passphrase, New passphrase, Generate, Copy, I saved it | Submit, Finish, Wizard, URL for a webhook (Webhook address), Prefix, Access key ID |
+| The server's own settings | Alerts, Passkeys, Passwords, Backups (the Server page's panels; Sign-in in the setup guide); Remove "Phone"?, Remove passkey, This device already holds one of your passkeys.; Heartbeat, Dashboard password, Portal password, Offsite copy; Not set, Set, Set, changed 12 days ago, Incomplete, 3 of 5 needed settings are set, Delivered, Failed, last ping did not go through, Off, On, Misconfigured, Unmanaged, See why, Restart pending, skipped; Set up, Change, Change the URL, See progress, Change password, Reveal for 30 s, Hide value, Hides in 24s, Hide now, Restart portal, Restart dashboard, Skip, Unskip, Remove; Set up this server, Why these are here, Open the Server page, Hide the setup guide, Show it again, Passwords, Change the dashboard password, Change the portal password; Advanced: the server's files, in the Secrets of the dashboard site | a file or a variable name, Configure, Enable, Disable, Settings, Wizard, Onboarding |
+| The guides | Step 2 of 3, Before you start, One command to run first, Check again, Next, Back, Save and continue, Save, Done; Create a check, Paste its ping URL, Ping URL, Wait for the first ping, Waiting for the monitor's next pass, Last pass 26s ago, Next pass; Create a bucket, Enter its details, Change its details, Endpoint, Bucket, Access key, Secret key, Region, Folder, Optional, Leave empty to keep it, Encryption passphrase, New passphrase, Generate, Copy, I saved it | Submit, Finish, Wizard, Prefix, Access key ID |
 | Toasts | Setup guide hidden. Every setting stays on the Server page., Undo, Offsite copy skipped. You can set it up on the Server page., The setup guide is back on Sites., The server is set up. The setup guide is gone., Heartbeat removed., Dismiss | Success, Done! |
 | The Services canvas | Visitors, Through Caddy, over HTTPS, Static files, Egress proxy, These hosts, and no other, Any host, Another process; Server, Internal server, Database, Background, Scheduled, main service; All other paths, Every path; Open now, Seen before, Routed by Caddy, Declared; 2 open, 19h ago (a lit line's badge); 3 connections open, Last seen 2h ago, Declared in API_URL, Every service gets INFERENCE_URL, Declared on its command line; Loopback only, Loopback, out through the proxy, Outbound network; Zoom in, Zoom out, Fit to view, Actual size, Reset layout; See how they connect; Connections, From, To | Graph, Node, Edge, Topology, Upstream, Downstream, Dependency |
 | The machine | Server | VM, host |
@@ -788,11 +788,11 @@ LOAD âââ 22% 1.3 on 6 cores   MEMORY âââ 49% 5.7 o
   banners: a panel, its count the rows it holds, its (i) saying why these
   are here, its "..." with *Open the Server page* and *Hide the setup
   guide*. Its rows are the Server page's (7, *Server*), only what the
-  server still lacks, in the guide's order: the heartbeat, the alert
-  webhook and the offsite copy, each with why it is
+  server still lacks, in the guide's order: the heartbeat and the offsite
+  copy, each with why it is
   missing, "Nothing outside the server notices if it goes down.", *Set up*
   on the first one the panel's one primary button, *Skip* in the menu of
-  the two optional ones; the heartbeat in trouble comes back to it, *Failed*
+  the optional one; the heartbeat in trouble comes back to it, *Failed*
   with *Change the URL*. A row whose guide is open stays, *Set, changed just
   now*, until the guide closes; the heartbeat's stays while its first ping
   is awaited, "Waiting for the monitor's next pass… 34s" with *See
@@ -967,8 +967,7 @@ verdict.
 
 ```
 | Alerts                         Changes apply within a minute. Nothing restarts. |
-| [heart] Heartbeat      Pings an outside service...   Set, changed 35 minutes ago   [Change] ... |
-| [x]     Alert webhook  Posts in your chat...         Failed  3 undelivered         [Change] ... |
+| [x]     Heartbeat      Pings an outside service...   Failed  last ping did not go through  [Change the URL] ... |
 | Sign-in                        The portal applies changes when it restarts.     |
 | [key]   Dashboard password  Signs you in...          Restart pending  changed 4m [Change password] ... |
 | Backups                        The next hourly backup uses the change.          |
@@ -978,15 +977,14 @@ Advanced: the server's files, in the Secrets of the dashboard site.
 
 - **Three panels, always in this order**, every setting shown, done or
   not (`SERVER_GROUPS` in `lib/server-setup.ts`): *Alerts*, the heartbeat
-  and the alert webhook, its message format folded into its guide;
-  *Sign-in*, the two passwords; *Backups*, the offsite
+  as one row; *Sign-in*, the two passwords; *Backups*, the offsite
   copy as one row. Each panel's head says when a change applies, in plain
   words.
 - **One row component**, `SettingRow`, the same as the guide's on Sites:
   the setting's icon in the 28 px gutter, the severity icon in its place
   when it fails; its name and one sentence of what it does; its state on
-  the right, *Not set* (attention for the heartbeat and the webhook, which a
-  server is expected to have), *Off* for the offsite copy, *Set, changed 12
+  the right, *Not set* (attention for the heartbeat, which a server is
+  expected to have), *Off* for the offsite copy, *Set, changed 12
   days ago*, *Incomplete* with how many needed settings are set, *Failed*
   with what failed and why in the tooltip, *Delivered* with its check a
   minute after the first ping, *On* with where the copy goes, *Restart
@@ -996,13 +994,13 @@ Advanced: the server's files, in the Secrets of the dashboard site.
   heartbeat, *See progress*, *Change password*, *See why* for a file the
   steward does not rewrite; and the "...": *Reveal for 30 s*, *Restart
   portal* or *Restart dashboard* while one is pending, *Skip* or *Unskip*
-  on the optional ones, and under a separator *Remove*, confirmed.
+  on the optional one, and under a separator *Remove*, confirmed.
 - **The dates are the steward's log**, `/api/secrets/log`, for a setting
   that shares its file: the steward dates a file, not a variable. A
   setting alone in its file takes the file's date; one with no line about
   it in the log says *Set*, no date.
 - **No file name and no variable name** on the page or in its guides: the
-  labels are plain, *Ping URL*, *Webhook address*, *Bucket*, *Access key*,
+  labels are plain, *Ping URL*, *Bucket*, *Access key*,
   *Secret key*, *Encryption passphrase*, *Issuer*, *Client ID*. *Reveal
   for 30 s* shows each value of the setting under its row, by those labels,
   through the steward's journaled reveal, masked as a Secrets value is. The
@@ -1020,7 +1018,7 @@ ones and the current one in the accent, its title, its body, its buttons
 the first step, *Change* the one that takes the value, which on a Change
 starts empty: a value is never filled in from the server, a field left
 empty keeps what is there, "Leave empty to keep it". A secret's field (the
-ping URL, the webhook address, the keys, the passphrase, the client
+ping URL, the keys, the passphrase, the client
 secret) is `type="password"` with *Show*; no field offers anything to a
 password manager (`NO_PASSWORD_MANAGER`). The steward's refusal shows under
 the field or above the buttons, the page's checks (an https address, the
@@ -1048,12 +1046,6 @@ holding the whole line, and *Check again*.
   page can't confirm it, never the ok tone. A heartbeat the monitor refuses
   outside a guide, a pass after its change finding no address to ping, is
   *Failed* and the sidebar's dot red.
-- *Alert webhook*: Slack, Discord, Google Chat, ntfy or Other, each with
-  its outside steps; paste the address, the format read from it said under
-  the field, what is off said too ("This doesn't look like a Slack
-  address."); Other chooses JSON or plain text, a Change keeps the format
-  saved or chooses another; the format's own variable is set only where the
-  address does not say it.
 - *Offsite copy*: create a bucket; its endpoint, bucket, access key, secret
   key, region and folder; the encryption passphrase, typed or *Generate*d
   in the browser, *Copy*, a note that without it the copy can't be read,
@@ -1569,7 +1561,7 @@ and no table.
 51. **The server's own settings in the dashboard site's Secrets alone**, as
     variables of files named by their file: point 8 keeps everything about
     a site in that site, and these are about no site. The heartbeat, the
-    alert webhook, the passwords and the offsite copy are
+    passwords and the offsite copy are
     read by the monitor, the portal and the backup run, no site reads them,
     and the dashboard's Secrets showed them as `HEARTBEAT_URL` in
     `dashboard-monitor.env` under a site that does not use them, with a

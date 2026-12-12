@@ -10,17 +10,14 @@ import { unitEnvironment } from "../borrowed/envfile";
 import { SECRETS_FOLDER } from "../borrowed/store";
 import { generateUnit } from "../borrowed/unit";
 import { readConfig } from "../../monitor/src/config";
-import { alertUrl, webhookFormat } from "../../monitor/src/notify";
+import { alertUrl } from "../../monitor/src/notify";
 import { buildStatus } from "../../monitor/src/status";
 import { PEAK_WARNING_SHARE, serviceLevel } from "../web/src/lib/gauges";
 import {
-  ALERTS_UNDELIVERED_LABEL,
   HEARTBEAT_FAILED_LABEL,
   SETTINGS,
-  WEBHOOK_FORMATS,
   alertAddressProblem,
   appliesOnRestart,
-  detectedWebhookFormat,
   settingById,
   settingState,
   unrestartedSentence,
@@ -370,16 +367,10 @@ describe("the server's settings and the services that read them", () => {
     "mailto:someone@test-zone.invalid",
     "hc-ping.test-zone.invalid/0b7c",
     "not an address",
-    "https://hooks.slack.com/services/T0/B0/x",
-    "https://discord.com/api/webhooks/1/x",
-    "https://canary.discord.com/api/webhooks/1/x",
-    "https://discordapp.com/api/webhooks/1/x",
-    "https://notdiscord.com/x",
-    "https://discord.com.test-zone.invalid/x",
-    "https://chat.googleapis.com/v1/spaces/A/messages?key=k",
-    "https://ntfy.sh/a-topic",
-    "https://ntfy.sh.test-zone.invalid/a-topic",
-    "https://ntfy.test-zone.invalid/a-topic",
+    "https://hc-ping.com/0b7c",
+    "https://hc.test-zone.invalid/ping/0b7c/?create=1",
+    "https://hc-ping.test-zone.invalid:8443/0b7c",
+    "https://healthchecks.io/checks/0b7c/details/",
   ];
 
   test("an address is refused by the page exactly when the monitor refuses it", () => {
@@ -393,40 +384,11 @@ describe("the server's settings and the services that read them", () => {
     expect(refused).toBeLessThan(ADDRESSES.length - 8);
   });
 
-  test("the format read from an address is the monitor's", () => {
-    const seen = new Set<string>();
-    for (const address of ADDRESSES) {
-      const monitor = webhookFormat(null, alertUrl("ALERT_WEBHOOK_URL", address).url).format;
-      seen.add(monitor);
-      expect([address, detectedWebhookFormat(address)]).toEqual([address, monitor]);
-    }
-    expect([...seen].sort()).toEqual(["discord", "googlechat", "json", "slack", "text"]);
-  });
-
-  test("the formats a choice offers are the ones the monitor accepts, and no others", () => {
-    for (const { value } of WEBHOOK_FORMATS) {
-      expect([value, webhookFormat(value, null)]).toEqual([value, { format: value, problem: null }]);
-    }
-    // The monitor names its five in the order and the words of its refusal.
-    const values = WEBHOOK_FORMATS.map((format) => format.value);
-    expect(webhookFormat("telegram", null).problem).toBe(`ALERT_WEBHOOK_FORMAT must be ${values.slice(0, -1).join(", ")} or ${values.at(-1)}`);
-  });
-
-  test("the monitor reads the variables the page writes for the heartbeat, the webhook and the format", () => {
-    const env = {
-      SITESOLIDE_ZONE: ZONE,
-      [variable("heartbeat")]: "https://hc-ping.test-zone.invalid/0b7c",
-      [variable("webhook")]: "https://chat.test-zone.invalid/hook",
-      [variable("format")]: "discord",
-    };
+  test("the monitor reads the variable the page writes for the heartbeat", () => {
+    const env = { SITESOLIDE_ZONE: ZONE, [variable("heartbeat")]: "https://hc-ping.test-zone.invalid/0b7c" };
     const read = readConfig(env);
     if (!("config" in read)) throw new Error(read.error);
-    expect(read.config).toMatchObject({
-      heartbeatUrl: "https://hc-ping.test-zone.invalid/0b7c",
-      webhookUrl: "https://chat.test-zone.invalid/hook",
-      webhookFormat: "discord",
-      problems: [],
-    });
+    expect(read.config).toMatchObject({ heartbeatUrl: "https://hc-ping.test-zone.invalid/0b7c", problems: [] });
     // A name the page did not write is none of the monitor's.
     const typo = readConfig({ SITESOLIDE_ZONE: ZONE, HEARTBEAT_ULR: env[variable("heartbeat")] });
     if (!("config" in typo)) throw new Error(typo.error);
@@ -510,13 +472,13 @@ describe("the server's settings and the services that read them", () => {
       blocks: {},
       machine: null,
       previous: null,
-      monitor: JSON.stringify(buildStatus({ now: NOW - 30_000, zone: ZONE, checks: {}, heartbeat: "failed", webhook: "failed", undelivered: 2, unchecked: 0 })),
+      monitor: JSON.stringify(buildStatus({ now: NOW - 30_000, zone: ZONE, checks: {}, heartbeat: "failed", unchecked: 0 })),
     };
     const snapshot = buildSnapshot(raw);
-    expect(snapshot.discrepancies.filter((one) => one.slug === null).map((one) => one.label).sort()).toEqual([ALERTS_UNDELIVERED_LABEL, HEARTBEAT_FAILED_LABEL]);
+    expect(snapshot.discrepancies.filter((one) => one.slug === null).map((one) => one.label)).toEqual([HEARTBEAT_FAILED_LABEL]);
   });
 
-  test("the settings read the same alerting from the snapshot as from its Issues", () => {
+  test("the settings read the same heartbeat from the snapshot as from its Issues", () => {
     const file = (variables: string[]) => ({
       name: "dashboard-monitor.env",
       state: "managed" as const,
@@ -528,23 +490,19 @@ describe("the server's settings and the services that read them", () => {
       previous: false,
       restartPending: false,
     });
-    const projects = [{ slug: "dashboard", service: null, files: [file(["HEARTBEAT_URL", "ALERT_WEBHOOK_URL"])], portal: { requested: false, installed: false, modifiable: false, reason: null }, store: null }];
-    const monitor = (heartbeat: "ok" | "failed" | "unconfigured", webhook: "ok" | "failed" | "unconfigured" | "idle", undelivered: number) =>
-      JSON.stringify(buildStatus({ now: NOW - 30_000, zone: ZONE, checks: {}, heartbeat, webhook, undelivered, unchecked: 0 }));
+    const projects = [{ slug: "dashboard", service: null, files: [file(["HEARTBEAT_URL"])], portal: { requested: false, installed: false, modifiable: false, reason: null }, store: null }];
+    const monitor = (heartbeat: "ok" | "failed" | "unconfigured") => JSON.stringify(buildStatus({ now: NOW - 30_000, zone: ZONE, checks: {}, heartbeat, unchecked: 0 }));
     const stand = (monitorText: string) => {
       const snapshot = buildSnapshot({ generated: NOW, zone: ZONE, folders: [], codes: "{}", domains: null, ports: [], blocks: {}, machine: null, previous: null, monitor: monitorText });
       const withField = settingState(projects, snapshot.discrepancies, snapshot.alerting);
       const withoutField = settingState(projects, snapshot.discrepancies, undefined);
       return { withField, withoutField };
     };
-    const failing = stand(monitor("failed", "failed", 2));
+    const failing = stand(monitor("failed"));
     expect(failing.withField["heartbeat"].channel).toBe("failed");
-    expect(failing.withField["webhook"]).toMatchObject({ channel: "failed", undelivered: 2 });
     expect(failing.withoutField["heartbeat"].channel).toBe("failed");
-    expect(failing.withoutField["webhook"].channel).toBe("failed");
-    const working = stand(monitor("ok", "idle", 0));
+    const working = stand(monitor("ok"));
     expect(working.withField["heartbeat"].channel).toBe("ok");
-    expect(working.withField["webhook"].channel).toBe("idle");
     // Without the field, a page cannot tell that all is well, and says it does not know.
     expect(working.withoutField["heartbeat"].channel).toBe("unknown");
   });

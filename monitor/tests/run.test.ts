@@ -13,12 +13,12 @@ import { loopbackRule } from "../../bin/cli/loopback";
  * Whole runs of the monitor, one simulated minute apart, against real
  * servers on the loopback: an HTTPS server standing in for Caddy, with a
  * certificate drawn by a test authority for the zone, its wildcard and a
- * customer domain; and an HTTP server standing in for healthchecks.io and for
- * a Slack or Discord webhook. Only `systemctl` is replaced, by a script that
+ * customer domain; and an HTTP server standing in for healthchecks.io. Only
+ * `systemctl` is replaced, by a script that
  * answers from files and records every call: the test checks the monitor
  * never asks systemd for anything but readings.
  *
- * What it proves is the promise of the README: one message when a site goes
+ * What it proves is the promise of the README: one notice when a site goes
  * down, one when it recovers, and nothing else however many runs pass; the
  * heartbeat on /fail only while the platform itself is down, never for one
  * project, which would silence the dead man's switch for as long as that
@@ -44,9 +44,8 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
 
   /** What the fake Caddy answers per host; absent, 200. */
   const answers = new Map<string, number>();
-  /** What the fake healthchecks.io and webhook received, in order. */
+  /** What the fake healthchecks.io received, in order. */
   const received: Array<{ path: string; body: string }> = [];
-  let webhookStatus = 200;
   let caddy: ReturnType<typeof Bun.serve> | null = null;
   let receiver: ReturnType<typeof Bun.serve>;
   let ca = "";
@@ -93,8 +92,6 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
       concurrency: 4,
       probeBudgetMs: 10_000,
       heartbeatUrl: `http://127.0.0.1:${receiver.port}/ping/5a7f`,
-      webhookUrl: `http://127.0.0.1:${receiver.port}/hooks/sample`,
-      webhookFormat: "json",
       problems: [],
       ...overrides,
     };
@@ -103,13 +100,14 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
   /**
    * One run, one simulated minute later than the previous one. `replaced`
    * stands in for some of the machine's readings, `clock` for the time the
-   * probes' budget is measured against.
+   * probes' budget is measured against. `notices` are the run's transitions
+   * as the journal says them.
    */
   async function pass(
     overrides: Partial<Config> = {},
     replaced: Partial<Machine> = {},
     clock: () => number = Date.now,
-  ): Promise<{ status: MonitorStatus; heartbeat: string[]; heartbeatBody: string[]; webhook: string[]; journal: string[] }> {
+  ): Promise<{ status: MonitorStatus; heartbeat: string[]; heartbeatBody: string[]; notices: string[]; journal: string[] }> {
     received.length = 0;
     const journal: string[] = [];
     const machine = {
@@ -124,7 +122,7 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
       status: outcome.status,
       heartbeat: received.filter((r) => r.path.startsWith("/ping/")).map((r) => r.path),
       heartbeatBody: received.filter((r) => r.path.startsWith("/ping/")).map((r) => r.body),
-      webhook: received.filter((r) => r.path.startsWith("/hooks/")).map((r) => (JSON.parse(r.body) as { text: string }).text),
+      notices: outcome.notices.map((notice) => `${notice.event.toUpperCase()} ${notice.id}: ${notice.summary}`),
       journal,
     };
   }
@@ -156,7 +154,7 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
       async fetch(req) {
         const path = new URL(req.url).pathname;
         received.push({ path, body: await req.text() });
-        return path.startsWith("/hooks/") ? new Response(null, { status: webhookStatus }) : new Response("OK");
+        return new Response("OK");
       },
     });
     startCaddy();
@@ -174,7 +172,6 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
     rmSync(join(systemd, "broken"), { force: true });
     rmSync(backupFile, { force: true });
     answers.clear();
-    webhookStatus = 200;
     minute = 0;
     if (caddy === null) startCaddy();
     setCaddyUnit("active", "running", 0);
@@ -186,11 +183,11 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
     ]);
   });
 
-  test("a project's site goes down and recovers: one message each way, the heartbeat kept armed, the site in its body", async () => {
+  test("a project's site goes down and recovers: one notice each way, the heartbeat kept armed, the site in its body", async () => {
     const quiet = await pass();
     expect(quiet.heartbeat).toEqual(["/ping/5a7f"]);
-    expect(quiet.webhook).toEqual([]);
-    expect(quiet.status).toMatchObject({ down: [], heartbeat: "ok", webhook: "idle", undelivered: 0 });
+    expect(quiet.notices).toEqual([]);
+    expect(quiet.status).toMatchObject({ down: [], heartbeat: "ok" });
     // Caddy, its restarts, five hosts, three certificates, two units, the
     // collector, the disk, the memory, the projects' units' ports, what
     // listens on the second block and the monitor itself.
@@ -198,7 +195,7 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
 
     answers.set(`shop.${ZONE}`, 502);
     const first = await pass();
-    expect(first.webhook).toEqual([]);
+    expect(first.notices).toEqual([]);
     expect(first.heartbeat).toEqual(["/ping/5a7f"]);
 
     const second = await pass();
@@ -206,9 +203,8 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
     expect(second.heartbeatBody).toEqual([
       `ok for the platform: 1 of 18 checks down, none of them platform-wide\nDOWN https://shop.${ZONE}/ answered 502`,
     ]);
-    expect(second.webhook).toEqual([
-      `sitesolide monitor, ${ZONE}: 1 down\nDOWN https://shop.${ZONE}/ answered 502 (since 2026-10-04 12:01 UTC)`,
-    ]);
+    expect(second.notices).toEqual([`DOWN site:shop.${ZONE}: https://shop.${ZONE}/ answered 502`]);
+    expect(second.journal).toContain(`DOWN site:shop.${ZONE}: https://shop.${ZONE}/ answered 502`);
     expect(second.status.down).toEqual([
       {
         id: `site:shop.${ZONE}`,
@@ -223,17 +219,15 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
 
     for (let i = 0; i < 5; i++) {
       const still = await pass();
-      expect(still.webhook).toEqual([]);
+      expect(still.notices).toEqual([]);
       expect(still.heartbeat).toEqual(["/ping/5a7f"]);
     }
 
     answers.delete(`shop.${ZONE}`);
     const answering = await pass();
-    expect(answering.webhook).toEqual([]);
+    expect(answering.notices).toEqual([]);
     const recovered = await pass();
-    expect(recovered.webhook).toEqual([
-      `sitesolide monitor, ${ZONE}: 1 recovered\nRECOVERED https://shop.${ZONE}/ answered 200 (after 8 min)`,
-    ]);
+    expect(recovered.notices).toEqual([`RECOVERED site:shop.${ZONE}: https://shop.${ZONE}/ answered 200`]);
     expect(recovered.heartbeat).toEqual(["/ping/5a7f"]);
     expect(recovered.status.down).toEqual([]);
 
@@ -344,21 +338,19 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
     setCaddyUnit("inactive", "dead", 0);
     await pass();
     const down = await pass();
-    expect(down.webhook).toEqual([
-      `sitesolide monitor, ${ZONE}: 1 down\nDOWN Caddy is inactive (dead), result success (since 2026-10-04 12:01 UTC)`,
-    ]);
+    expect(down.notices).toEqual(["DOWN caddy: Caddy is inactive (dead), result success"]);
     expect(down.status.down.map((problem) => problem.id)).toEqual(["caddy"]);
 
     // systemd brought it back on its own: the counter says so.
     startCaddy();
     setCaddyUnit("active", "running", 1);
     const back = await pass();
-    expect(back.webhook).toEqual([]);
+    expect(back.notices).toEqual([]);
     const recovered = await pass();
-    expect(recovered.webhook).toHaveLength(1);
-    expect(recovered.webhook[0]).toContain("1 down, 1 recovered");
-    expect(recovered.webhook[0]).toContain("WARNING Caddy was restarted by systemd on its own 1 min ago (NRestarts 1)");
-    expect(recovered.webhook[0]).toContain("RECOVERED Caddy is active (running)");
+    expect(recovered.notices).toHaveLength(2);
+    expect(recovered.notices).toContain("RECOVERED caddy: Caddy is active (running)");
+    expect(recovered.notices.join("\n")).toContain("Caddy was restarted by systemd on its own 1 min ago (NRestarts 1)");
+    expect(recovered.status.down.map((problem) => [problem.kind, problem.severity])).toEqual([["restarts", "warning"]]);
     // A warning does not hold the heartbeat on /fail.
     expect(recovered.heartbeat).toEqual(["/ping/5a7f"]);
   });
@@ -381,14 +373,14 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
     const rest = await pass();
     expect(rest.status).toMatchObject({ checks: 20, down: [] });
     setUnits(units("active running", "active running"));
-    expect((await pass()).webhook).toEqual([]);
+    expect((await pass()).notices).toEqual([]);
 
     // A failed run, seen twice: one warning, the heartbeat kept armed.
     setUnits(units("failed failed", "active waiting"));
-    expect((await pass()).webhook).toEqual([]);
+    expect((await pass()).notices).toEqual([]);
     const failed = await pass();
     const summary = "cms.report.service is failed (failed): its last scheduled run failed, see sitesolide logs";
-    expect(failed.webhook).toEqual([`sitesolide monitor, ${ZONE}: 1 down\nWARNING ${summary} (since 2026-10-04 12:02 UTC)`]);
+    expect(failed.notices).toEqual([`DOWN unit:cms.report.service: ${summary}`]);
     expect(failed.heartbeat).toEqual(["/ping/5a7f"]);
     expect(failed.status.down).toEqual([
       { id: "unit:cms.report.service", kind: "unit", label: "cms.report.service", severity: "warning", slug: "cms", summary, since: T0 + 2 * MINUTE },
@@ -396,18 +388,15 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
 
     // The next run succeeds: recovered, once.
     setUnits(units("inactive dead", "active waiting"));
-    expect((await pass()).webhook).toEqual([]);
-    expect((await pass()).webhook).toEqual([
-      `sitesolide monitor, ${ZONE}: 1 recovered\nRECOVERED cms.report.service is inactive (dead), between two scheduled runs (after 3 min)`,
-    ]);
+    expect((await pass()).notices).toEqual([]);
+    expect((await pass()).notices).toEqual(["RECOVERED unit:cms.report.service: cms.report.service is inactive (dead), between two scheduled runs"]);
 
     // The timer stopped: nothing will run again, critical, yet one project's.
     setUnits(units("inactive dead", "inactive dead"));
     await pass();
     const stopped = await pass();
-    expect(stopped.webhook).toEqual([
-      `sitesolide monitor, ${ZONE}: 1 down\nDOWN cms.report.timer is inactive (dead): the schedule stopped, ` +
-        "nothing starts cms.report.service any more (since 2026-10-04 12:06 UTC)",
+    expect(stopped.notices).toEqual([
+      "DOWN unit:cms.report.timer: cms.report.timer is inactive (dead): the schedule stopped, nothing starts cms.report.service any more",
     ]);
     expect(stopped.heartbeat).toEqual(["/ping/5a7f"]);
     expect(stopped.status.down.map((problem) => [problem.id, problem.severity])).toEqual([["unit:cms.report.timer", "critical"]]);
@@ -453,7 +442,7 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
       await pass();
       const down = await pass();
       expect(down.status.down.map((problem) => [problem.id, problem.severity])).toEqual([["binds", "critical"]]);
-      expect(down.webhook[0]).toContain("old.service may listen on the services' ports");
+      expect(down.notices.join("\n")).toContain("old.service may listen on the services' ports");
       const calls = readFileSync(join(systemd, "calls"), "utf8").trim().split("\n");
       expect(calls).toContain("show -p Id -p User -p SocketBindDeny -p NeedDaemonReload -- old.service");
       // The rule in observe, or none: the second block's line is not asked for yet.
@@ -475,8 +464,8 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
       await pass();
       const down = await pass();
       expect(down.status.down.map((problem) => [problem.id, problem.severity])).toEqual([["listeners", "critical"]]);
-      expect(down.webhook[0]).toContain("Port 21000 (site-old) listened on in the second block");
-      // The one channel a machine without a webhook has pages too.
+      expect(down.notices.join("\n")).toContain("Port 21000 (site-old) listened on in the second block");
+      // The one channel that pages pages for it.
       expect(down.heartbeat).toEqual(["/ping/5a7f/fail"]);
       // Before the block opens, a warning, and the heartbeat stays armed.
       rmSync(loopbackFile, { force: true });
@@ -498,60 +487,11 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
       await pass();
       const blind = await pass();
       expect(blind.status.down.map((problem) => problem.id)).toEqual(["monitor"]);
-      expect(blind.webhook[0]).toContain("systemctl show of the units: 1 unit(s) read of 2");
+      expect(blind.notices.join("\n")).toContain("systemctl show of the units: 1 unit(s) read of 2");
     } finally {
       rmSync(unitsFolder, { recursive: true, force: true });
       rmSync(loopbackFile, { force: true });
       rmSync(join(systemd, "statuses"), { force: true });
-    }
-  });
-
-  test("a webhook that refuses keeps its notices for the next run, in one message", async () => {
-    await pass();
-    setUnits(["caddy.service loaded active running Caddy", "cms.service loaded failed failed cms"]);
-    await pass();
-    webhookStatus = 500;
-    const refused = await pass();
-    expect(refused.webhook).toHaveLength(1);
-    expect(refused.status).toMatchObject({ webhook: "failed", undelivered: 1 });
-
-    // Meanwhile the landing's unit fails too: the next message carries both.
-    setUnits(["caddy.service loaded active running Caddy", "cms.service loaded failed failed cms", "sitesolide-landing.service loaded failed failed landing"]);
-    webhookStatus = 200;
-    const kept = await pass();
-    expect(kept.webhook).toHaveLength(1);
-    expect(kept.webhook[0]).toContain("cms.service is failed (failed)");
-    expect(kept.status).toMatchObject({ webhook: "ok", undelivered: 0 });
-
-    const next = await pass();
-    expect(next.webhook).toHaveLength(1);
-    expect(next.webhook[0]).toContain("sitesolide-landing.service is failed (failed)");
-    expect(next.webhook[0]).not.toContain("cms.service");
-  });
-
-  test("a storm too long for one message: what did not fit arrives in the next, nothing lost", async () => {
-    const storm = Array.from({ length: 40 }, (_, index) => `storm-${String(index).padStart(2, "0")}`);
-    for (const folder of storm) {
-      mkdirSync(join(sites, folder), { recursive: true });
-      answers.set(`${folder}.${ZONE}`, 502);
-    }
-    try {
-      await pass();
-      const first = await pass();
-      expect(first.webhook).toHaveLength(1);
-      expect(first.webhook[0]).toMatch(/\.\.\. and \d+ more in the next message$/);
-      expect(first.status.undelivered).toBeGreaterThan(0);
-      expect(first.journal).toContain(`monitor: ${first.status.undelivered} notice(s) did not fit the message, kept for the next run`);
-
-      const second = await pass();
-      expect(second.webhook).toHaveLength(1);
-      expect(second.status.undelivered).toBe(0);
-      const delivered = [...first.webhook, ...second.webhook].join("\n");
-      for (const folder of storm) expect(delivered).toContain(`DOWN https://${folder}.${ZONE}/ answered 502`);
-
-      expect((await pass()).webhook).toEqual([]);
-    } finally {
-      for (const folder of storm) rmSync(join(sites, folder), { recursive: true, force: true });
     }
   });
 
@@ -565,28 +505,32 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
     await pass();
     const blind = await pass();
     // No "cleared" for the unit, no flood of recoveries: one warning about the monitor.
-    expect(blind.webhook).toHaveLength(1);
-    expect(blind.webhook[0]).toContain("WARNING The monitor could not run fully: systemctl show: Failed to connect to bus");
+    expect(blind.notices).toHaveLength(1);
+    expect(blind.notices[0]).toContain("DOWN monitor: The monitor could not run fully: systemctl show: Failed to connect to bus");
     expect(blind.status.down.map((problem) => problem.id)).toEqual(["unit:cms.service", "monitor"]);
   });
 
-  test("a backup status, when there is one, is judged; with no alerting set, the journal alone hears", async () => {
+  test("a backup status, when there is one, is judged; with no heartbeat set, the journal alone hears", async () => {
+    // A memory an older release wrote, with the outbox of its alert webhook: read without a word, rewritten without it.
+    const older = { version: 1, checks: {}, restarts: null, outbox: [{ event: "down", id: "caddy", kind: "caddy", label: "caddy", severity: "critical", slug: null, summary: "x", at: T0, since: T0 }] };
+    writeFileSync(join(state, "state.json"), JSON.stringify(older));
     writeFileSync(
       backupFile,
       JSON.stringify({ startedAt: new Date(T0 - 2 * MINUTE).toISOString(), finishedAt: new Date(T0 - MINUTE).toISOString(), ok: false, projects: { shop: { ok: false, snapshot: null, error: "exit 1" } } }),
     );
-    const silent = { heartbeatUrl: null, webhookUrl: null };
+    const silent = { heartbeatUrl: null };
     const first = await pass(silent);
-    expect(first.status).toMatchObject({ heartbeat: "unconfigured", webhook: "unconfigured" });
+    expect(first.status).toMatchObject({ heartbeat: "unconfigured" });
+    expect(first.journal.some((line) => line.includes("state.json"))).toBe(false);
     const second = await pass(silent);
     expect(received).toEqual([]);
     expect(second.status.down.map((problem) => [problem.id, problem.summary])).toEqual([
       ["backup", "The last backup run failed for shop, 2 min ago"],
     ]);
     expect(second.journal).toContain("DOWN backup: The last backup run failed for shop, 2 min ago");
-    expect(second.journal.at(-1)).toBe("19 checks, 1 down, 0 failing; heartbeat unconfigured, webhook unconfigured");
-    const kept = JSON.parse(readFileSync(join(state, "state.json"), "utf8")) as { outbox: unknown[] };
-    expect(kept.outbox).toEqual([]);
+    expect(second.journal.at(-1)).toBe("19 checks, 1 down, 0 failing; heartbeat unconfigured");
+    const kept = JSON.parse(readFileSync(join(state, "state.json"), "utf8")) as Record<string, unknown>;
+    expect(Object.keys(kept)).toEqual(["version", "checks", "restarts"]);
     expect(existsSync(join(state, "state.json.tmp"))).toBe(false);
   });
 });

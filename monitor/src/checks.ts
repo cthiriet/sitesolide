@@ -709,9 +709,9 @@ export function judgeListeners(reading: BindsReading): Result {
 // --- the monitor itself ------------------------------------------------------------
 
 /**
- * What this run could not do: a reading that failed, an alerting address that
+ * What this run could not do: a reading that failed, a heartbeat address that
  * is not one. A warning, so that a monitor half blind says so on the dashboard
- * and to the webhook, rather than reporting "all clear" on what it did not see.
+ * and to the heartbeat, rather than reporting "all clear" on what it did not see.
  */
 export function judgeSelf(problems: readonly string[]): Result {
   const base = { id: "monitor", kind: "monitor", label: "monitor", severity: "warning", slug: null } as const;

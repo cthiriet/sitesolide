@@ -78,18 +78,11 @@ export type Tracked = {
 
 export type Event = "down" | "recovered" | "cleared";
 
+/** A transition, as the journal says it. */
 export type Notice = {
   event: Event;
   id: string;
-  kind: Kind;
-  label: string;
-  severity: Severity;
-  slug: string | null;
   summary: string;
-  /** When this run saw it. */
-  at: number;
-  /** When the failure started: the first failed verdict, not the alert. */
-  since: number;
 };
 
 /** Down for the outside world: an alert has left and no recovery yet. */
@@ -102,24 +95,13 @@ export function isBad(tracked: Tracked | undefined): boolean {
   return tracked !== undefined && tracked.status !== "ok";
 }
 
-function notice(event: Event, id: string, tracked: Tracked, now: number): Notice {
-  return {
-    event,
-    id,
-    kind: tracked.kind,
-    label: tracked.label,
-    severity: tracked.severity,
-    slug: tracked.slug,
-    summary: tracked.summary,
-    at: now,
-    since: tracked.since,
-  };
+function notice(event: Event, id: string, tracked: Tracked): Notice {
+  return { event, id, summary: tracked.summary };
 }
 
 /**
- * One check, one verdict. `since` moves when a failure starts and when a
- * failure that never became an alert ends; on a recovery it is left to the
- * caller, which still needs the start of the failure for the notice.
+ * One check, one verdict. `since` moves when a failure starts, when a failure
+ * that never became an alert ends, and on a recovery.
  */
 function step(previous: Tracked, result: Result, now: number): { tracked: Tracked; event: Event | null } {
   const tracked: Tracked = {
@@ -157,15 +139,11 @@ function step(previous: Tracked, result: Result, now: number): { tracked: Tracke
   // down or recovering
   if (failed) return { tracked: { ...tracked, status: "down", streak: 0 }, event: null };
   const streak = previous.status === "down" ? 1 : previous.streak + 1;
-  if (streak >= RECOVER_AFTER) return { tracked: { ...tracked, status: "ok", streak: 0, recent: "" }, event: "recovered" };
+  if (streak >= RECOVER_AFTER) return { tracked: { ...tracked, status: "ok", streak: 0, recent: "", since: now }, event: "recovered" };
   return { tracked: { ...tracked, status: "recovering", streak }, event: null };
 }
 
-/**
- * The next memory and the notices of this run, in the order of the results.
- * A recovered notice carries the time the failure began, so that the message
- * can say how long it lasted; the memory then starts counting the good time.
- */
+/** The next memory and the notices of this run, in the order of the results. */
 export function advance(
   previous: Readonly<Record<string, Tracked>>,
   results: readonly Result[],
@@ -188,8 +166,8 @@ export function advance(
       summary: result.summary,
     };
     const { tracked, event } = step(before, result, now);
-    if (event !== null) notices.push(notice(event, result.id, tracked, now));
-    checks[result.id] = event === "recovered" ? { ...tracked, since: now } : tracked;
+    if (event !== null) notices.push(notice(event, result.id, tracked));
+    checks[result.id] = tracked;
   }
 
   for (const [id, tracked] of Object.entries(previous)) {
@@ -198,7 +176,7 @@ export function advance(
       checks[id] = tracked;
       continue;
     }
-    if (isDown(tracked)) notices.push(notice("cleared", id, tracked, now));
+    if (isDown(tracked)) notices.push(notice("cleared", id, tracked));
   }
 
   return { checks, notices };

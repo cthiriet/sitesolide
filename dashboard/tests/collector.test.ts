@@ -86,7 +86,7 @@ async function collect(path: string | null = null, extra: Record<string, string>
 /** A status as the monitor writes it, by its own code. */
 function monitorStatus(): string {
   return JSON.stringify(
-    buildStatus({ now: Date.now(), zone: "test-zone.invalid", checks: {}, heartbeat: "ok", webhook: "idle", undelivered: 0, unchecked: 0 }),
+    buildStatus({ now: Date.now(), zone: "test-zone.invalid", checks: {}, heartbeat: "ok", unchecked: 0 }),
   );
 }
 

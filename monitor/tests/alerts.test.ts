@@ -44,16 +44,15 @@ describe("the alert state machine", () => {
     expect(events(notices)).toEqual(["down", "recovered"]);
   });
 
-  test("the down notice dates the failure from its first failed verdict, not from the alert", () => {
-    const { notices } = replay(["ok", "fail", "fail"]);
-    expect(notices[0]).toMatchObject({ event: "down", at: T0 + 2 * MINUTE, since: T0 + MINUTE, severity: "critical", slug: "cms" });
-    expect(notices[0]!.summary).toBe("https://cms.test-zone.invalid/ answered 502");
+  test("a check goes down dated from its first failed verdict, not from the alert", () => {
+    const { notices, checks } = replay(["ok", "fail", "fail"]);
+    expect(notices).toEqual([{ event: "down", id: "site:cms.test-zone.invalid", summary: "https://cms.test-zone.invalid/ answered 502" }]);
+    expect(checks["site:cms.test-zone.invalid"]).toMatchObject({ status: "down", since: T0 + MINUTE, severity: "critical", slug: "cms" });
   });
 
-  test("the recovered notice says when the failure began, and the memory counts the good time anew", () => {
+  test("the recovered notice says what is seen now, and the memory counts the good time anew", () => {
     const { notices, checks } = replay(["fail", "fail", "fail", "ok", "ok"]);
     const recovered = notices.find((notice) => notice.event === "recovered")!;
-    expect(recovered).toMatchObject({ at: T0 + 4 * MINUTE, since: T0 });
     expect(recovered.summary).toBe("https://cms.test-zone.invalid/ answered 200");
     expect(checks["site:cms.test-zone.invalid"]).toMatchObject({ status: "ok", since: T0 + 4 * MINUTE });
   });
@@ -66,8 +65,8 @@ describe("the alert state machine", () => {
 
   test("a site failing every other pass goes down at its third failure in five, dated from the first", () => {
     const { notices, checks } = replay(["ok", "fail", "ok", "fail", "ok", "fail"]);
-    expect(notices.map((n) => [n.event, n.at, n.since])).toEqual([["down", T0 + 5 * MINUTE, T0 + MINUTE]]);
-    expect(checks["site:cms.test-zone.invalid"]!.status).toBe("down");
+    expect(events(notices)).toEqual(["down"]);
+    expect(checks["site:cms.test-zone.invalid"]).toMatchObject({ status: "down", since: T0 + MINUTE });
   });
 
   test("between two failures that do not yet make an alert, the check stays failing", () => {
@@ -103,7 +102,8 @@ describe("the alert state machine", () => {
   });
 
   test("an unknown verdict neither confirms nor clears", () => {
-    expect(replay(["fail", "unknown", "unknown", "fail"]).notices.map((n) => [n.event, n.at])).toEqual([["down", T0 + 3 * MINUTE]]);
+    expect(events(replay(["fail", "unknown", "unknown"]).notices)).toEqual([]);
+    expect(events(replay(["fail", "unknown", "unknown", "fail"]).notices)).toEqual(["down"]);
     const { notices, checks } = replay(["fail", "fail", "unknown", "ok", "unknown", "ok"]);
     expect(events(notices)).toEqual(["down", "recovered"]);
     expect(checks["site:cms.test-zone.invalid"]!.status).toBe("ok");
@@ -119,7 +119,7 @@ describe("the alert state machine", () => {
     const down = replay(["fail", "fail"]).checks;
     const gone = advance(down, [], T0 + 5 * MINUTE);
     expect(events(gone.notices)).toEqual(["cleared"]);
-    expect(gone.notices[0]).toMatchObject({ id: "site:cms.test-zone.invalid", since: T0 });
+    expect(gone.notices[0]).toMatchObject({ id: "site:cms.test-zone.invalid" });
     expect(gone.checks).toEqual({});
     expect(advance(gone.checks, [], T0 + 6 * MINUTE).notices).toEqual([]);
   });

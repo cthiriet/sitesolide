@@ -432,7 +432,7 @@ whoever holds the dashboard's unlock writes it, and is not root on the
 machine. See
 [dashboard/src/backup/README.md](../dashboard/src/backup/README.md#setting-it-up).
 
-`dashboard-monitor.env`, the monitor's alerting addresses, is root's `0600` as
+`dashboard-monitor.env`, the monitor's heartbeat address, is root's `0600` as
 well, and listed under the dashboard's site. PID 1 hands it to the monitor; the
 dashboard's service never reads it, so a compromised dashboard cannot learn the
 heartbeat's address without an unlocked session and ping it to hide that the

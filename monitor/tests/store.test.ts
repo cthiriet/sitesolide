@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { Notice, Tracked } from "../src/alerts";
+import type { Tracked } from "../src/alerts";
 import { TEST_TREE_FLAG, readConfig } from "../src/config";
-import { MAX_OUTBOX, OUTBOX_MAX_AGE_MS, STATE_VERSION, emptyState, parseState, trimOutbox, type State } from "../src/store";
+import { STATE_VERSION, emptyState, parseState, type State } from "../src/store";
 
 const T0 = Date.UTC(2026, 9, 4, 12, 0, 0);
 
@@ -16,24 +16,20 @@ const TRACKED: Tracked = {
   summary: "Caddy is inactive (dead), result success",
 };
 
-function notice(at: number, id = "caddy"): Notice {
-  return { event: "down", id, kind: "caddy", label: "caddy", severity: "critical", slug: null, summary: "x", at, since: at };
-}
-
 describe("the memory between two runs", () => {
   test("no file is a first run, said nowhere", () => {
     expect(parseState(null)).toEqual({ state: emptyState(), problem: null });
   });
 
   test("what was written is read back", () => {
-    const state: State = { version: STATE_VERSION, checks: { caddy: TRACKED }, restarts: { count: 2, increasedAt: T0 }, outbox: [notice(T0)] };
+    const state: State = { version: STATE_VERSION, checks: { caddy: TRACKED }, restarts: { count: 2, increasedAt: T0 } };
     expect(parseState(JSON.stringify(state))).toEqual({ state, problem: null });
     const later: State = { ...state, checks: { caddy: { ...TRACKED, status: "failing", recent: "ofo", checkedAt: T0 } } };
     expect(parseState(JSON.stringify(later))).toEqual({ state: later, problem: null });
   });
 
   test("a check whose recent verdicts are not that is dropped like any malformed one", () => {
-    const text = JSON.stringify({ version: STATE_VERSION, checks: { caddy: { ...TRACKED, recent: "<script>" }, other: { ...TRACKED, recent: "ffffff" } }, outbox: [] });
+    const text = JSON.stringify({ version: STATE_VERSION, checks: { caddy: { ...TRACKED, recent: "<script>" }, other: { ...TRACKED, recent: "ffffff" } } });
     expect(parseState(text).state.checks).toEqual({});
   });
 
@@ -48,21 +44,16 @@ describe("the memory between two runs", () => {
       version: STATE_VERSION,
       checks: { caddy: TRACKED, broken: { ...TRACKED, status: "sideways" }, other: "nonsense" },
       restarts: { count: "two" },
-      outbox: [notice(T0), { event: "exploded" }],
     });
     const { state } = parseState(text);
     expect(Object.keys(state.checks)).toEqual(["caddy"]);
     expect(state.restarts).toBeNull();
-    expect(state.outbox).toEqual([notice(T0)]);
   });
 
-  test("the outbox keeps a day and fifty notices at most, the newest", () => {
-    const old = notice(T0 - OUTBOX_MAX_AGE_MS - 1, "old");
-    const recent = Array.from({ length: MAX_OUTBOX + 10 }, (_, index) => notice(T0 - index * 1000, `n${index}`));
-    const kept = trimOutbox([old, ...recent.reverse()], T0);
-    expect(kept).toHaveLength(MAX_OUTBOX);
-    expect(kept.some((n) => n.id === "old")).toBe(false);
-    expect(kept.at(-1)!.id).toBe("n0");
+  test("the outbox an older release kept for its alert webhook is read without a word, and dropped", () => {
+    const notice = { event: "down", id: "caddy", kind: "caddy", label: "caddy", severity: "critical", slug: null, summary: "x", at: T0, since: T0 };
+    const text = JSON.stringify({ version: STATE_VERSION, checks: { caddy: TRACKED }, restarts: null, outbox: [notice] });
+    expect(parseState(text)).toEqual({ state: { version: STATE_VERSION, checks: { caddy: TRACKED }, restarts: null }, problem: null });
   });
 });
 
@@ -82,8 +73,6 @@ describe("the configuration", () => {
     diskPaths: ["/", "/srv", "/var"],
     probe: { address: "127.0.0.1", port: 443, ca: null },
     heartbeatUrl: null,
-    webhookUrl: null,
-    webhookFormat: "json",
     problems: [],
   };
 
@@ -131,30 +120,35 @@ describe("the configuration", () => {
     }
   });
 
-  test("an alerting address in plain http is refused, the loopback of a test tree aside", () => {
-    const env = { SITESOLIDE_ZONE: "test-zone.invalid", HEARTBEAT_URL: "http://hc.test-zone.invalid/ping/secret", ALERT_WEBHOOK_URL: "http://127.0.0.1:8080/hook" };
-    const production = readConfig(env);
+  test("a heartbeat address in plain http is refused, the loopback of a test tree aside", () => {
+    const production = readConfig({ SITESOLIDE_ZONE: "test-zone.invalid", HEARTBEAT_URL: "http://hc.test-zone.invalid/ping/secret" });
     if (!("config" in production)) throw new Error("expected a configuration");
-    expect(production.config).toMatchObject({ heartbeatUrl: null, webhookUrl: null });
-    expect(production.config.problems).toEqual(["HEARTBEAT_URL must be an https URL", "ALERT_WEBHOOK_URL must be an https URL"]);
+    expect(production.config.heartbeatUrl).toBeNull();
+    expect(production.config.problems).toEqual(["HEARTBEAT_URL must be an https URL"]);
 
-    const tree = readConfig(env, { testTree: true });
+    const loopback = { SITESOLIDE_ZONE: "test-zone.invalid", HEARTBEAT_URL: "http://127.0.0.1:8080/ping" };
+    const tree = readConfig(loopback, { testTree: true });
     if (!("config" in tree)) throw new Error("expected a configuration");
-    expect(tree.config).toMatchObject({ heartbeatUrl: null, webhookUrl: "http://127.0.0.1:8080/hook" });
-    expect(tree.config.problems).toEqual(["HEARTBEAT_URL must be an https URL"]);
+    expect(tree.config).toMatchObject({ heartbeatUrl: "http://127.0.0.1:8080/ping", problems: [] });
   });
 
-  test("a wrong alerting address is a problem of the monitor, the channel stays silent", () => {
+  test("a wrong heartbeat address is a problem of the monitor, the heartbeat stays silent", () => {
+    const read = readConfig({ SITESOLIDE_ZONE: "test-zone.invalid", HEARTBEAT_URL: "hc-ping-secret" });
+    if (!("config" in read)) throw new Error("expected a configuration");
+    expect(read.config.heartbeatUrl).toBeNull();
+    expect(read.config.problems).toEqual(["HEARTBEAT_URL is not a URL"]);
+    expect(read.config.problems.join(" ")).not.toContain("secret");
+  });
+
+  test("the alert webhook's variables an older release left in the file are ignored, never a problem", () => {
     const read = readConfig({
       SITESOLIDE_ZONE: "test-zone.invalid",
-      HEARTBEAT_URL: "hc-ping-secret",
-      ALERT_WEBHOOK_URL: "https://hooks.test-zone.invalid/T000/B000/secret",
+      HEARTBEAT_URL: "https://hc-ping.test-zone.invalid/5a7f",
+      ALERT_WEBHOOK_URL: "not a url",
       ALERT_WEBHOOK_FORMAT: "yaml",
     });
     if (!("config" in read)) throw new Error("expected a configuration");
-    expect(read.config.heartbeatUrl).toBeNull();
-    expect(read.config.webhookUrl).toBe("https://hooks.test-zone.invalid/T000/B000/secret");
-    expect(read.config.problems).toEqual(["HEARTBEAT_URL is not a URL", "ALERT_WEBHOOK_FORMAT must be slack, discord, googlechat, text or json"]);
-    expect(read.config.problems.join(" ")).not.toContain("secret");
+    expect(read.config).toMatchObject({ heartbeatUrl: "https://hc-ping.test-zone.invalid/5a7f", problems: [] });
+    expect(Object.keys(read.config).filter((key) => /webhook/i.test(key))).toEqual([]);
   });
 });

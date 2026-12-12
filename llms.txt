@@ -94,7 +94,7 @@ It needs a `sitesolide.json` (write one with `sitesolide detect --write`, or by 
 - [How it works](docs/concepts.md): the parts, and who may touch what
 - [Custom domains](docs/domains.md): serve a project on its own domain
 - [Backups and restore](docs/backups.md): hourly snapshots, restore, and the copy to a bucket
-- [Monitoring](docs/monitoring.md): the checks, the heartbeat and the alert webhook
+- [Monitoring](docs/monitoring.md): the checks and the heartbeat
 - [Upgrading](docs/upgrading.md): from one release to the next on a running machine
 - [README](README.md): what sitesolide is
 - [Examples](examples/): a static site, a Bun app, and a worker with a scheduled run, deployable as they are

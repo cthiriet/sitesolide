@@ -27,9 +27,14 @@ function tracked(status: Tracked["status"], kind: Tracked["kind"], severity: Tra
  */
 function status(checks: Record<string, Tracked>, overrides: Partial<ReturnType<typeof buildStatus>> = {}): string {
   return JSON.stringify({
-    ...buildStatus({ now: NOW - 30_000, zone: "test-zone.invalid", checks, heartbeat: "ok", webhook: "idle", undelivered: 0, unchecked: 0 }),
+    ...buildStatus({ now: NOW - 30_000, zone: "test-zone.invalid", checks, heartbeat: "ok", unchecked: 0 }),
     ...overrides,
   });
+}
+
+/** A status as a monitor with an alert webhook wrote it, before that went: the same, and two fields more. */
+function older(overrides: Record<string, unknown> = {}): string {
+  return JSON.stringify({ ...(JSON.parse(status({})) as Record<string, unknown>), webhook: "failed", undelivered: 3, ...overrides });
 }
 
 describe("the monitor among the Issues", () => {
@@ -98,12 +103,16 @@ describe("the monitor among the Issues", () => {
     ]);
   });
 
-  test("an alerting that does not go through is said, never quoting where it goes", () => {
-    const content = status({}, { heartbeat: "failed", webhook: "failed", undelivered: 3 });
+  test("a heartbeat that does not go through is said, never quoting where it goes", () => {
+    const content = status({}, { heartbeat: "failed" });
     expect(monitorDiscrepancies(content, NOW).map((d) => [d.severity, d.message])).toEqual([
       ["warning", "The monitor's heartbeat did not go through: its outside service will report the machine as down"],
-      ["warning", "3 monitor alerts not delivered to the webhook, kept for its next run"],
     ]);
+  });
+
+  test("the alert webhook an older monitor reports on is ignored", () => {
+    expect(monitorDiscrepancies(older(), NOW)).toEqual([]);
+    expect(monitorDiscrepancies(older({ heartbeat: "failed" }), NOW).map((d) => d.label)).toEqual(["Heartbeat failed"]);
   });
 
   test("checks the monitor had no time to make are said, as a warning", () => {
@@ -167,37 +176,38 @@ describe("the monitor among the Issues", () => {
   });
 });
 
-describe("how the alerting fared, among the snapshot's fields", () => {
+describe("how the heartbeat fared, among the snapshot's fields", () => {
   test("no status says nothing, from a collector older than the monitor or with no monitor installed", () => {
     expect(monitorAlerting(undefined, NOW)).toBeNull();
     expect(monitorAlerting(null, NOW)).toBeNull();
   });
 
-  test("the two channels, the notices waiting and when the pass began, as the monitor writes them", () => {
-    const content = status({}, { heartbeat: "failed", webhook: "failed", undelivered: 3 });
-    expect(monitorAlerting(content, NOW)).toEqual({ heartbeat: "failed", webhook: "failed", undelivered: 3, at: NOW - 30_000 });
-    expect(monitorAlerting(status({}, { heartbeat: "unconfigured", webhook: "unconfigured" }), NOW)).toEqual({
-      heartbeat: "unconfigured",
-      webhook: "unconfigured",
-      undelivered: 0,
-      at: NOW - 30_000,
-    });
-    expect(monitorAlerting(status({}, { heartbeat: "ok", webhook: "idle" }), NOW)?.webhook).toBe("idle");
+  test("the heartbeat and when the pass began, as the monitor writes them", () => {
+    expect(monitorAlerting(status({}, { heartbeat: "failed" }), NOW)).toEqual({ heartbeat: "failed", at: NOW - 30_000 });
+    expect(monitorAlerting(status({}, { heartbeat: "unconfigured" }), NOW)).toEqual({ heartbeat: "unconfigured", at: NOW - 30_000 });
+  });
+
+  test("a status an older monitor wrote, with its alert webhook, reads the same, the webhook left out", () => {
+    expect(monitorAlerting(older({ heartbeat: "ok" }), NOW)).toEqual({ heartbeat: "ok", at: NOW - 30_000 });
+    expect(monitorAlerting(older({ webhook: "paused", undelivered: "many" }), NOW)).toEqual({ heartbeat: "ok", at: NOW - 30_000 });
+    const copied = JSON.parse(copyMonitorStatus(older())) as Record<string, unknown>;
+    expect(Object.keys(copied)).not.toContain("webhook");
+    expect(Object.keys(copied)).not.toContain("undelivered");
   });
 
   test("a status the collector copied says the same as the one the monitor wrote", () => {
-    const written = status({}, { heartbeat: "unconfigured", webhook: "ok", undelivered: 2 });
+    const written = status({}, { heartbeat: "unconfigured" });
     expect(monitorAlerting(copyMonitorStatus(written), NOW)).toEqual(monitorAlerting(written, NOW));
   });
 
-  test("a status that is refused, unreadable, without a date or from a monitor that does not name both channels is unknown, never not set", () => {
+  test("a status that is refused, unreadable, without a date or from a monitor that does not name the heartbeat is unknown, never not set", () => {
     expect(monitorAlerting(monitorRefusal("status.json is a symbolic link"), NOW)).toBeNull();
     expect(monitorAlerting("{", NOW)).toBeNull();
     expect(monitorAlerting("[]", NOW)).toBeNull();
     expect(monitorAlerting("{}", NOW)).toBeNull();
     const original = JSON.parse(status({})) as Record<string, unknown>;
     expect(monitorAlerting(JSON.stringify({ ...original, heartbeat: undefined }), NOW)).toBeNull();
-    expect(monitorAlerting(JSON.stringify({ ...original, webhook: "paused" }), NOW)).toBeNull();
+    expect(monitorAlerting(JSON.stringify({ ...original, heartbeat: "paused" }), NOW)).toBeNull();
     expect(monitorAlerting(JSON.stringify({ ...original, generatedAt: "now" }), NOW)).toBeNull();
   });
 
@@ -207,17 +217,10 @@ describe("how the alerting fared, among the snapshot's fields", () => {
     expect(monitorAlerting(content, NOW - 30_000 + MONITOR_STALE_MS + 1)).toBeNull();
   });
 
-  test("a count that is not a number, or is negative, is zero waiting", () => {
-    const original = JSON.parse(status({})) as Record<string, unknown>;
-    expect(monitorAlerting(JSON.stringify({ ...original, undelivered: "3" }), NOW)?.undelivered).toBe(0);
-    expect(monitorAlerting(JSON.stringify({ ...original, undelivered: -4 }), NOW)?.undelivered).toBe(0);
-    expect(monitorAlerting(JSON.stringify({ ...original }), NOW)?.undelivered).toBe(0);
-  });
-
-  test("never an address: only the four fields leave", () => {
+  test("never an address: only the two fields leave", () => {
     const original = JSON.parse(status({}, { heartbeat: "ok" })) as Record<string, unknown>;
     const alerting = monitorAlerting(JSON.stringify({ ...original, heartbeatUrl: "https://hc.test-zone.invalid/secret" }), NOW);
-    expect(Object.keys(alerting ?? {}).sort()).toEqual(["at", "heartbeat", "undelivered", "webhook"]);
+    expect(Object.keys(alerting ?? {}).sort()).toEqual(["at", "heartbeat"]);
   });
 
   test("the snapshot carries it, null without a status", () => {
@@ -234,12 +237,7 @@ describe("how the alerting fared, among the snapshot's fields", () => {
     };
     expect(buildSnapshot(raw).alerting).toBeNull();
     expect(buildSnapshot({ ...raw, monitor: null }).alerting).toBeNull();
-    expect(buildSnapshot({ ...raw, monitor: status({}, { heartbeat: "unconfigured", webhook: "failed", undelivered: 1 }) }).alerting).toEqual({
-      heartbeat: "unconfigured",
-      webhook: "failed",
-      undelivered: 1,
-      at: NOW - 30_000,
-    });
+    expect(buildSnapshot({ ...raw, monitor: status({}, { heartbeat: "unconfigured" }) }).alerting).toEqual({ heartbeat: "unconfigured", at: NOW - 30_000 });
   });
 });
 

@@ -59,10 +59,11 @@ describe("the built monitor", () => {
     });
     expect(result.error).toBe("");
     expect(result.code).toBe(0);
-    expect(result.output).toContain("heartbeat unconfigured, webhook unconfigured");
+    expect(result.output).toContain("; heartbeat unconfigured");
     expect(existsSync(join(state, "state.json"))).toBe(true);
     const status = JSON.parse(readFileSync(join(state, "status.json"), "utf8")) as MonitorStatus;
-    expect(status).toMatchObject({ version: 1, zone: "test-zone.invalid", heartbeat: "unconfigured", webhook: "unconfigured" });
+    expect(status).toMatchObject({ version: 1, zone: "test-zone.invalid", heartbeat: "unconfigured" });
+    expect(Object.keys(status)).not.toContain("webhook");
     // First run: what fails is only failing yet, nothing is down.
     expect(status.down).toEqual([]);
   });

@@ -5,32 +5,26 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { CopyFallback, useAnnounce, useCopy } from "@/components/copy"
 import { useData } from "@/components/data"
-import { FormError, INPUT_DIALOG, SEGMENTED, Segment } from "@/components/page"
+import { FormError, INPUT_DIALOG } from "@/components/page"
 import { useSecretsActions } from "@/components/secrets-actions"
 import { NO_PASSWORD_MANAGER, ShowToggle, UnlockDialog, describedBy, type FocusReturn } from "@/components/secrets-dialogs"
 import { LockGlyph } from "@/components/unlock"
 import { removeVariable, setVariable } from "@/lib/api"
-import { WEBHOOK_FORMATS, settingById, type SettingId, type SettingState } from "@/lib/machine-settings"
+import { settingById, type SettingId, type SettingState } from "@/lib/machine-settings"
 import { refusalOf, succeeded, unlockStatus } from "@/lib/secrets"
 import {
   OFFSITE_FIELDS,
   PASSPHRASE_MIN,
   PASSPHRASE_VARIABLE,
-  WEBHOOK_SERVICES,
   NOTHING_TO_SAVE,
   drawPassphrase,
   offsiteWrites,
-  otherFormat,
   partialSave,
   unlockFirst,
   fileCommand,
-  formatSummary,
-  formatWrite,
   httpsProblem,
-  initialFormatChoice,
   lastPassSeconds,
   missingFile,
   nextPassSeconds,
@@ -42,19 +36,14 @@ import {
   pingCheck,
   previousStep,
   proofPhase,
-  serviceName,
   stepPosition,
-  wantedFormat,
-  webhookCheck,
   MONITOR_PASS_MS,
   type FieldSpec,
-  type FormatChoice,
   type GuideId,
   type GuideStart,
   type Hint,
   type Proof,
   type StepId,
-  type WebhookService,
   type Write,
 } from "@/lib/server-setup"
 import { TONE_BANNER } from "@/lib/tones"
@@ -165,7 +154,7 @@ function Frame({
 
 const Grow = () => <span aria-hidden="true" className="flex-1" />
 
-/** Two or three facts in a small table: the check's schedule, the format saved. */
+/** Two or three facts in a small table: the check's schedule. */
 function Facts({ rows }: { rows: readonly (readonly [string, ReactNode])[] }) {
   return (
     <dl className="rounded-lg border bg-cell">
@@ -360,9 +349,6 @@ const TITLES: Readonly<Record<StepId, string>> = {
   "create-check": "Create a check",
   "paste-ping": "Paste its ping URL",
   "wait-ping": "Wait for the first ping",
-  "choose-service": "Choose where messages go",
-  "paste-webhook": "Paste the webhook address",
-  "webhook-saved": "Alert webhook set",
   "create-bucket": "Create a bucket",
   "bucket-details": "Enter its details",
   passphrase: "Choose the encryption passphrase",
@@ -371,7 +357,6 @@ const TITLES: Readonly<Record<StepId, string>> = {
 
 /** The same steps on a Change, which keeps what is not typed again. */
 const CHANGE_TITLES: Readonly<Partial<Record<StepId, string>>> = {
-  "webhook-saved": "Alert webhook changed",
   "bucket-details": "Change its details",
   passphrase: "The encryption passphrase",
   "offsite-saved": "Offsite copy changed",
@@ -380,14 +365,12 @@ const CHANGE_TITLES: Readonly<Partial<Record<StepId, string>>> = {
 /** What the unlock is asked for, in its title: "Unlock to set the heartbeat URL". */
 const PURPOSES: Readonly<Record<GuideId, string>> = {
   heartbeat: "set the heartbeat URL",
-  webhook: "set the alert webhook",
   offsite: "set up the offsite copy",
 }
 
 /** What the file the gate asks for holds, in its help. */
 const HOLDS: Readonly<Record<GuideId, string>> = {
-  heartbeat: "the heartbeat and the alert webhook",
-  webhook: "the heartbeat and the alert webhook",
+  heartbeat: "the heartbeat URL",
   offsite: "the offsite copy's settings",
 }
 
@@ -420,9 +403,6 @@ function GuideFlow({
   const [step, setStep] = useState<StepId>(() => openingStep(id, guide.start))
   const [fields, setFields] = useState<Readonly<Record<string, string>>>({})
   const [visible, setVisible] = useState<Readonly<Record<string, boolean>>>({})
-  const [service, setService] = useState<WebhookService | null>(null)
-  const [choice, setChoice] = useState<FormatChoice>(() => initialFormatChoice(states.format.present.length > 0))
-  const [savedFormat, setSavedFormat] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -715,170 +695,6 @@ function GuideFlow({
         }
       }
 
-      // --- The alert webhook
-      case "choose-service":
-        return {
-          title: TITLES[step],
-          onSubmit: () => {
-            if (service !== null) go(nextStep(id, step))
-          },
-          foot: (
-            <>
-              {back()}
-              <Grow />
-              {submit("Next", { ready: service !== null })}
-            </>
-          ),
-          body: (
-            <>
-              <p id="where-messages-go">Where should the monitor write when a site goes down or recovers?</p>
-              <div role="radiogroup" aria-labelledby="where-messages-go" className="grid gap-1">
-                {WEBHOOK_SERVICES.map((one, index) => (
-                  <label
-                    key={one.id}
-                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-transparent px-3 py-1.5 hover:bg-muted has-checked:border-highlight-line has-checked:bg-highlight has-focus-visible:ring-2 has-focus-visible:ring-ring"
-                  >
-                    <input
-                      type="radio"
-                      name="webhook-service"
-                      value={one.id}
-                      checked={service === one.id}
-                      onChange={() => setService(one.id)}
-                      data-guide-focus={(service === null ? index === 0 : service === one.id) || undefined}
-                      className="size-4 shrink-0 accent-primary outline-none"
-                    />
-                    <span className="grid min-w-0">
-                      <span className="font-medium text-strong">{one.name}</span>
-                      <span className="text-xs text-pretty text-muted-foreground">{one.steps}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </>
-          ),
-        }
-      case "paste-webhook": {
-        const address = value("ALERT_WEBHOOK_URL")
-        const check = webhookCheck(address, service)
-        const known = service === null ? null : WEBHOOK_SERVICES.find((one) => one.id === service)!
-        const wanted = wantedFormat(service, choice, address)
-        return {
-          title: service !== null && service !== "other" ? `Paste the ${serviceName(service)} address` : TITLES[step],
-          onSubmit: () => {
-            if (!check.ready) return
-            const writes: Write[] = [{ variable: "ALERT_WEBHOOK_URL", value: address.trim() }]
-            const format = formatWrite(wanted, address.trim(), states.format.present.length > 0)
-            if (format !== null) writes.push(format)
-            save(writes, () => {
-              setSavedFormat(formatSummary(wanted, address.trim()))
-              setFields({})
-              announce("Alert webhook saved. The monitor uses it within a minute.")
-              go("webhook-saved")
-            })
-          },
-          foot: (
-            <>
-              {back()}
-              <Grow />
-              {submit("Save and continue", { ready: check.ready, write: true })}
-            </>
-          ),
-          body: (
-            <>
-              <GuideField
-                spec={{
-                  variable: "ALERT_WEBHOOK_URL",
-                  label: "Webhook address",
-                  secret: true,
-                  optional: false,
-                  placeholder: known?.placeholder ?? WEBHOOK_SERVICES[WEBHOOK_SERVICES.length - 1]!.placeholder,
-                  help: known === null || known.id === "other" ? undefined : known.steps,
-                }}
-                value={address}
-                onChange={set("ALERT_WEBHOOK_URL")}
-                keep={false}
-                hints={check.hints}
-                error={error}
-                focus
-                visible={visible.ALERT_WEBHOOK_URL === true}
-                onToggle={toggle("ALERT_WEBHOOK_URL")}
-              />
-              {service === "other" && (
-                <div className="grid gap-1.5">
-                  <span id="message-format" className="text-sm leading-none font-medium">
-                    Message format
-                  </span>
-                  <div role="group" aria-labelledby="message-format" className={cn(SEGMENTED, "flex")}>
-                    {(["json", "text"] as const).map((format) => (
-                      <Segment key={format} selected={otherFormat(choice) === format} onClick={() => setChoice(format)} className="flex-1">
-                        {format === "json" ? "JSON" : "Plain text"}
-                      </Segment>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {service === null && (
-                <div className="grid gap-1.5">
-                  <Label htmlFor="message-format-choice">Message format</Label>
-                  <Select
-                    id="message-format-choice"
-                    value={choice}
-                    items={{ keep: "Keep the current one", auto: "From the address", ...Object.fromEntries(WEBHOOK_FORMATS.map((one) => [one.value, one.label])) }}
-                    onValueChange={(next) => {
-                      if (next !== null) setChoice(next as FormatChoice)
-                    }}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {states.format.present.length > 0 && (
-                        <SelectItem value="keep" description="The format chosen before stays as it is.">
-                          Keep the current one
-                        </SelectItem>
-                      )}
-                      <SelectItem value="auto" description="Slack, Discord, Google Chat and ntfy.sh are known by their address; anything else gets JSON.">
-                        From the address
-                      </SelectItem>
-                      <SelectSeparator />
-                      {WEBHOOK_FORMATS.map((one) => (
-                        <SelectItem key={one.value} value={one.value}>
-                          {one.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-            </>
-          ),
-        }
-      }
-      case "webhook-saved": {
-        return {
-          title: (change && CHANGE_TITLES[step]) || TITLES[step],
-          onSubmit: onClose,
-          foot: (
-            <>
-              <Grow />
-              {submit("Done")}
-            </>
-          ),
-          body: (
-            <>
-              <Saved>Webhook saved. The monitor uses it within a minute.</Saved>
-              <p>The monitor sends a message the next time a site goes down or recovers. Nothing is sent now.</p>
-              <Facts
-                rows={[
-                  ["Message format", savedFormat ?? "As before"],
-                  ["Applies", "At the next pass, no restart"],
-                ]}
-              />
-            </>
-          ),
-        }
-      }
-
       // --- The offsite copy
       case "create-bucket":
         return {
@@ -1028,7 +844,7 @@ function GuideFlow({
         <div ref={body} className="grid gap-3.5">
           {frame.body}
         </div>
-        {error !== "" && step !== "paste-ping" && step !== "paste-webhook" && <FormError>{error}</FormError>}
+        {error !== "" && step !== "paste-ping" && <FormError>{error}</FormError>}
       </Frame>
       {/* Nested in the guide, so that the guide stays under it and focus comes back to Save. */}
       <UnlockDialog

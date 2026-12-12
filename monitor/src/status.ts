@@ -11,7 +11,10 @@
  * It is the contract between the two, kept small and additive: a field is
  * added, never renamed, and the dashboard reads each one defensively, since
  * either side may be deployed before the other. It holds what is down and how
- * the alerting fared, never an alerting address.
+ * the heartbeat fared, never its address. `webhook` and `undelivered`, which
+ * a release with an alert webhook wrote, are no longer written: a dashboard
+ * of that release reads their absence as a monitor that says nothing of its
+ * alerting, and today's ignores them in a status an older monitor wrote.
  *
  * Pure.
  */
@@ -32,11 +35,10 @@ export type StatusProblem = {
 };
 
 /**
- * `unconfigured`: no address set, the journal is the only output. `idle`: a
- * webhook is set and this run had nothing to say. `failed`: the last attempt
- * did not go through; for the webhook, the notices wait for the next run.
+ * `unconfigured`: no address set, the journal is the only output. `failed`:
+ * the last ping did not go through.
  */
-export type ChannelState = "ok" | "failed" | "unconfigured" | "idle";
+export type HeartbeatState = "ok" | "failed" | "unconfigured";
 
 export type MonitorStatus = {
   version: typeof STATUS_VERSION;
@@ -47,13 +49,7 @@ export type MonitorStatus = {
   checks: number;
   /** What is down, an alert having left: critical first. */
   down: StatusProblem[];
-  heartbeat: Exclude<ChannelState, "idle">;
-  webhook: ChannelState;
-  /**
-   * Notices waiting for the webhook: refused by it, or left out of a message
-   * cut to fit, for the next run's.
-   */
-  undelivered: number;
+  heartbeat: HeartbeatState;
   /**
    * Probes and certificate readings the run had no time left to make: their
    * checks kept their last state, and the next run starts with them.
@@ -65,9 +61,7 @@ export function buildStatus(options: {
   now: number;
   zone: string;
   checks: Readonly<Record<string, Tracked>>;
-  heartbeat: MonitorStatus["heartbeat"];
-  webhook: ChannelState;
-  undelivered: number;
+  heartbeat: HeartbeatState;
   unchecked: number;
 }): MonitorStatus {
   const down = Object.entries(options.checks)
@@ -89,8 +83,6 @@ export function buildStatus(options: {
     checks: Object.keys(options.checks).length,
     down,
     heartbeat: options.heartbeat,
-    webhook: options.webhook,
-    undelivered: options.undelivered,
     unchecked: options.unchecked,
   };
 }

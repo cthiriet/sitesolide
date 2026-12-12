@@ -71,12 +71,12 @@
  *                             BENCH_ALERTING=none, unless that is set)
  *   BENCH_ALERTING=none       the monitoring file (dashboard-monitor.env) is not on the server:
  *                             the steward does not list it, as the real one lists it only once
- *                             it exists, and the monitor reports both channels unconfigured
- *   BENCH_ALERTING=empty      the file is there and holds no variable: both channels are
- *                             unconfigured until HEARTBEAT_URL or ALERT_WEBHOOK_URL is set
- *   BENCH_ALERTING=failed     the file holds the three variables and neither channel gets
- *                             through, 3 alerts waiting, until the file is next written
- *   BENCH_ALERTING=set        the default: the three variables, both channels working
+ *                             it exists, and the monitor reports the heartbeat unconfigured
+ *   BENCH_ALERTING=empty      the file is there and holds no variable: the heartbeat is
+ *                             unconfigured until HEARTBEAT_URL is set
+ *   BENCH_ALERTING=failed     the file holds HEARTBEAT_URL and the heartbeat does not get
+ *                             through, until the file is next written
+ *   BENCH_ALERTING=set        the default: HEARTBEAT_URL set, the heartbeat working
  *   BENCH_SHOWCASE=1          the same fleet healed, for the README's screenshots
  *   BENCH_NO_BACKUPS=1        the backup component not installed
  *   BENCH_OLD_STEWARD=1       a steward from before the backups: `no such route`
@@ -131,12 +131,12 @@ const SHOWCASE = process.env.BENCH_SHOWCASE === "1";
  */
 const FRESH = process.env.BENCH_FRESH === "1";
 /**
- * The server's alerting file as the machine holds it: `set`, the default, three
- * variables and both channels working; `none`, `dashboard-monitor.env` not on
- * the server, which the real steward lists only once it exists (the owner
- * creates it by hand); `empty`, it exists and holds nothing; `failed`, it holds
- * the three and neither channel gets through. A fresh machine has none, unless
- * the variable says otherwise.
+ * The server's monitoring file as the machine holds it: `set`, the default,
+ * the heartbeat's address and the heartbeat working; `none`,
+ * `dashboard-monitor.env` not on the server, which the real steward lists only
+ * once it exists (the owner creates it by hand); `empty`, it exists and holds
+ * nothing; `failed`, it holds the address and the heartbeat does not get
+ * through. A fresh machine has none, unless the variable says otherwise.
  */
 const ALERTING_MODES = ["set", "none", "empty", "failed"] as const;
 type AlertingMode = (typeof ALERTING_MODES)[number];
@@ -526,11 +526,11 @@ function counters(unit: FakeUnit): { before: number; now: number } {
  */
 function monitorStatus(generatedAt: number): string {
   const ago = (minutes: number) => generatedAt - minutes * MINUTE;
-  // What the real monitor does at each pass: read the file, then ping and post
-  // where an address is set. An empty value is none (monitor/src/notify.ts).
+  // What the real monitor does at each pass: read the file, then ping when the
+  // address is set. An empty value is none (monitor/src/notify.ts).
   const monitoring = FILES.dashboard?.find((one) => one.name === MONITORING_FILE);
   const set = (name: string) => (monitoring?.state === "managed" ? (monitoring.variables.get(name) ?? "") !== "" : false);
-  // The failure lasts until the file is next written: the owner mended an address.
+  // The failure lasts until the file is next written: the owner mended the address.
   const failing = ALERTING === "failed" && monitoring !== undefined && (monitoring.modifiedAt ?? 0) <= start;
   const runEnded = Math.floor(start / HOUR) * HOUR + 3 * MINUTE;
   const runAge = Math.max(0, generatedAt - runEnded);
@@ -574,8 +574,6 @@ function monitorStatus(generatedAt: number): string {
     checks: 41,
     down,
     heartbeat: !set("HEARTBEAT_URL") ? "unconfigured" : failing ? "failed" : "ok",
-    webhook: !set("ALERT_WEBHOOK_URL") ? "unconfigured" : failing ? "failed" : SHOWCASE ? "idle" : "ok",
-    undelivered: failing && set("ALERT_WEBHOOK_URL") ? 3 : 0,
   });
 }
 
@@ -788,11 +786,7 @@ const FILES: Record<string, FakeFile[]> = {
             variables:
               ALERTING === "empty"
                 ? new Map()
-                : new Map([
-                    ["HEARTBEAT_URL", "https://hc-ping.example.com/bench-fake-check"],
-                    ["ALERT_WEBHOOK_URL", "https://ntfy.example.com/bench-fake-topic"],
-                    ["ALERT_WEBHOOK_FORMAT", "text"],
-                  ]),
+                : new Map([["HEARTBEAT_URL", "https://hc-ping.example.com/bench-fake-check"]]),
             modifiedAt: ALERTING === "empty" ? start - 3 * DAY : start - 35 * MINUTE,
             previous: ALERTING === "empty" ? null : { variables: new Map([["HEARTBEAT_URL", "https://hc-ping.example.com/bench-old-check"]]) },
           }),

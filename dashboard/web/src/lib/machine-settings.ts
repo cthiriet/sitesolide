@@ -12,14 +12,14 @@
  * Like the rest of the page it judges nothing the steward judges: a value is
  * sent as typed and the steward's refusal is shown. What it copies, for want of
  * importing the services, are the few rules the page can show before sending,
- * `alertAddressProblem` and `detectedWebhookFormat` from monitor/src/notify.ts,
- * and `appliesOnRestart` from the steward's `service.reads`. Each is confronted
+ * `alertAddressProblem` from monitor/src/notify.ts, and `appliesOnRestart`
+ * from the steward's `service.reads`. Each is confronted
  * with the original in dashboard/tests/agreement-page.test.ts, so that none of
  * them drifts in silence.
  *
  * Nothing here holds a value, and nothing here reads one: a setting's state is
  * made of the names the steward lists, the dates it gives, and what the monitor
- * says of its two channels.
+ * says of its heartbeat.
  */
 import { capitalise } from "./format"
 import { passwordTexts } from "./password"
@@ -69,8 +69,6 @@ const SIGN_IN_CADENCE: Cadence = { reader: "the steward", when: "at the next sig
 
 export type SettingId =
   | "heartbeat"
-  | "webhook"
-  | "format"
   | "dashboard-password"
   | "portal-password"
   | "offsite"
@@ -137,30 +135,6 @@ export const SETTINGS: readonly MachineSetting[] = [
     applies: noRestart(MONITOR_CADENCE, "add"),
     hint: "applies within a minute",
     expected: true,
-  },
-  {
-    id: "webhook",
-    group: "monitoring",
-    label: "Alert webhook",
-    slug: "dashboard",
-    file: "dashboard-monitor.env",
-    variables: [{ name: "ALERT_WEBHOOK_URL", label: "Webhook address", required: true }],
-    reader: MONITOR_CADENCE.reader,
-    applies: noRestart(MONITOR_CADENCE, "add"),
-    hint: "applies within a minute",
-    expected: true,
-  },
-  {
-    id: "format",
-    group: "monitoring",
-    label: "Message format",
-    slug: "dashboard",
-    file: "dashboard-monitor.env",
-    variables: [{ name: "ALERT_WEBHOOK_FORMAT", label: "Message format", required: true }],
-    reader: MONITOR_CADENCE.reader,
-    applies: noRestart(MONITOR_CADENCE, "add"),
-    hint: "applies within a minute",
-    expected: false,
   },
   {
     id: "dashboard-password",
@@ -263,23 +237,11 @@ export function readingSentence(slug: string, files: readonly string[]): string 
 
 // --- What the monitor accepts --------------------------------------------------
 
-/** The body formats the monitor's webhook speaks (`WebhookFormat` in monitor/src/notify.ts). */
-export type WebhookFormat = "slack" | "discord" | "googlechat" | "text" | "json"
-
-/** In the monitor's order, with the words a Format choice shows. */
-export const WEBHOOK_FORMATS: readonly { value: WebhookFormat; label: string }[] = [
-  { value: "slack", label: "Slack" },
-  { value: "discord", label: "Discord" },
-  { value: "googlechat", label: "Google Chat" },
-  { value: "text", label: "Plain text (ntfy)" },
-  { value: "json", label: "JSON" },
-]
-
 /**
- * Why the monitor would refuse an alerting address (`alertUrl` in
+ * Why the monitor would refuse a heartbeat address (`alertUrl` in
  * monitor/src/notify.ts), in the page's words, or null when it takes it.
- * Nothing typed is no problem: the setting is simply unset. Both addresses are
- * secrets, and the monitor takes https alone.
+ * Nothing typed is no problem: the setting is simply unset. The address is a
+ * secret, and the monitor takes https alone.
  */
 export function alertAddressProblem(raw: string): string | null {
   const value = raw.trim()
@@ -296,23 +258,6 @@ export function alertAddressProblem(raw: string): string | null {
 }
 
 /**
- * The format the monitor picks from the address alone, when
- * `ALERT_WEBHOOK_FORMAT` is unset (`detectedFormat` in monitor/src/notify.ts):
- * Slack's, Discord's, Google Chat's and ntfy.sh's own hosts, `json` for
- * anything else, a self-hosted ntfy or Mattermost, or an address it refuses.
- */
-export function detectedWebhookFormat(raw: string): WebhookFormat {
-  if (raw.trim() === "" || alertAddressProblem(raw) !== null) return "json"
-  const host = new URL(raw.trim()).hostname
-  const under = (domain: string): boolean => host === domain || host.endsWith(`.${domain}`)
-  if (host === "hooks.slack.com") return "slack"
-  if (under("discord.com") || under("discordapp.com")) return "discord"
-  if (host === "chat.googleapis.com") return "googlechat"
-  if (host === "ntfy.sh") return "text"
-  return "json"
-}
-
-/**
  * A word on a heartbeat address the monitor accepts and that is nonetheless
  * the wrong one: the address of the check's page in the outside service, not
  * its ping URL. Not a rule of the monitor, which would ping the page.
@@ -324,12 +269,6 @@ export function heartbeatPageHint(raw: string): string | null {
   return url.hostname === "healthchecks.io"
     ? "This is the check's page. Copy its ping URL instead, https://hc-ping.com/…"
     : "This looks like the check's page. Copy its ping URL instead."
-}
-
-/** A word on a webhook address the monitor accepts: ntfy.sh topics are readable by whoever knows the name. */
-export function webhookAddressHint(raw: string): string | null {
-  if (raw.trim() === "" || alertAddressProblem(raw) !== null) return null
-  return new URL(raw.trim()).hostname === "ntfy.sh" ? "ntfy.sh topics are public: pick a topic nobody would guess." : null
 }
 
 // --- The state of a setting ----------------------------------------------------
@@ -350,18 +289,17 @@ export function webhookAddressHint(raw: string): string | null {
 export type Presence = "unknown" | "no-file" | "unmanaged" | "not-set" | "incomplete" | "set"
 
 /**
- * What the monitor says of a channel whose address is set, in its own words,
- * for the heartbeat and the webhook alone:
+ * What the monitor says of the heartbeat once its address is set, in its own
+ * words:
  *
- * - `ok`: the last attempt went through;
- * - `idle`: the webhook is set and the last pass had nothing to say;
- * - `failed`: the last attempt did not go through;
+ * - `ok`: the last ping went through;
+ * - `failed`: the last ping did not go through;
  * - `waiting`: the address is in the file and the monitor has not taken it up,
  *   because it has not passed since, or because it refuses it (its Issues name
  *   a refusal);
  * - `unknown`: the monitor says nothing now, which is not that it works.
  */
-type Channel = "ok" | "idle" | "failed" | "waiting" | "unknown"
+type Channel = "ok" | "failed" | "waiting" | "unknown"
 
 export type SettingState = {
   id: SettingId
@@ -372,42 +310,28 @@ export type SettingState = {
   missing: string[]
   /**
    * When the file last changed. The steward keeps one date per file, shared by
-   * every setting it holds: the heartbeat and the format share one.
+   * every setting it holds.
    */
   changedAt: number | null
   /** A change waits for a restart of the project's service: only ever for `<slug>.env`. */
   restartPending: boolean
-  /** The monitor's word on the channel, once the address is set; null for a setting that is no channel. */
+  /** The monitor's word on the heartbeat, once its address is set; null for every other setting. */
   channel: Channel | null
-  /** Notices the webhook has not taken, for the webhook once its address is set. */
-  undelivered: number
   /** A tone and a word that say it in one place, the same on every page. Empty for `unknown`. */
   tone: Tone
   label: string
 }
 
-/** The labels the server gives the monitor's channels in the Issues (`monitorDiscrepancies` in src/monitor.ts). */
+/** The label the server gives the heartbeat in the Issues (`monitorDiscrepancies` in src/monitor.ts). */
 export const HEARTBEAT_FAILED_LABEL = "Heartbeat failed"
-export const ALERTS_UNDELIVERED_LABEL = "Alerts undelivered"
 
-function channelOf(
-  id: SettingId,
-  set: boolean,
-  discrepancies: readonly Discrepancy[],
-  alerting: Alerting | null | undefined,
-): { channel: Channel | null; undelivered: number } {
-  if (id !== "heartbeat" && id !== "webhook") return { channel: null, undelivered: 0 }
-  if (!set) return { channel: null, undelivered: 0 }
-  const heartbeat = id === "heartbeat"
+function channelOf(id: SettingId, set: boolean, discrepancies: readonly Discrepancy[], alerting: Alerting | null | undefined): Channel | null {
+  if (id !== "heartbeat" || !set) return null
   if (alerting === null || alerting === undefined) {
-    // A server from before the field, or a monitor that says nothing now: only its Issues can say a channel failed.
-    const label = heartbeat ? HEARTBEAT_FAILED_LABEL : ALERTS_UNDELIVERED_LABEL
-    return { channel: discrepancies.some((one) => one.slug === null && one.label === label) ? "failed" : "unknown", undelivered: 0 }
+    // A server from before the field, or a monitor that says nothing now: only its Issues can say the heartbeat failed.
+    return discrepancies.some((one) => one.slug === null && one.label === HEARTBEAT_FAILED_LABEL) ? "failed" : "unknown"
   }
-  const undelivered = heartbeat ? 0 : alerting.undelivered
-  const word = heartbeat ? alerting.heartbeat : alerting.webhook
-  if (word === "unconfigured") return { channel: "waiting", undelivered }
-  return { channel: word, undelivered }
+  return alerting.heartbeat === "unconfigured" ? "waiting" : alerting.heartbeat
 }
 
 function presenceOf(setting: MachineSetting, project: ProjectView | null | undefined): { presence: Presence; present: string[]; missing: string[]; changedAt: number | null; restartPending: boolean } {
@@ -447,7 +371,7 @@ function wordsOf(setting: MachineSetting, presence: Presence, restartPending: bo
 
 /**
  * Where every setting stands: its variables, its file, and for the heartbeat
- * and the webhook what the monitor says of them. `projects` is the steward's
+ * what the monitor says of it. `projects` is the steward's
  * listing (null while it loads), `discrepancies` the snapshot's, which stand in
  * for `alerting` on a server from before that field existed, and `alerting` the
  * snapshot's field (null when the monitor says nothing now).
@@ -461,8 +385,8 @@ export function settingState(
   for (const setting of SETTINGS) {
     const project = projects === null ? null : (projects.find((one) => one.slug === setting.slug) ?? null)
     const found = presenceOf(setting, project)
-    const { channel, undelivered } = channelOf(setting.id, found.presence === "set", discrepancies, alerting)
-    states[setting.id] = { id: setting.id, ...found, channel, undelivered, ...wordsOf(setting, found.presence, found.restartPending, channel) }
+    const channel = channelOf(setting.id, found.presence === "set", discrepancies, alerting)
+    states[setting.id] = { id: setting.id, ...found, channel, ...wordsOf(setting, found.presence, found.restartPending, channel) }
   }
   return states
 }

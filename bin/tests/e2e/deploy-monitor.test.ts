@@ -86,7 +86,7 @@ function healthyVm(machine: Machine = {}): FakeVm {
   // pass's summary, which the script has to pick out.
   fake.answer(
     "journalctl -u sitesolide-monitor.service",
-    "16 checks, 0 down, 0 failing; heartbeat ok, webhook idle\nsitesolide-monitor.service: Deactivated successfully.\nFinished sitesolide-monitor.service - sitesolide monitor.\n",
+    "16 checks, 0 down, 0 failing; heartbeat ok\nsitesolide-monitor.service: Deactivated successfully.\nFinished sitesolide-monitor.service - sitesolide monitor.\n",
   );
   fake.answer("is-active sitesolide-monitor.timer", "active\n");
   return fake;
@@ -132,7 +132,7 @@ describe("bin/deploy-monitor.sh", () => {
     expect(r.output).toContain("alerting set in /etc/sitesolide/dashboard-monitor.env");
     expect(r.output).toContain(`${ACCOUNT} created`);
     expect(r.output).toContain("no state yet: the first run makes /var/lib/sitesolide-monitor, the account's");
-    expect(r.output).toContain("   16 checks, 0 down, 0 failing; heartbeat ok, webhook idle\n");
+    expect(r.output).toContain("   16 checks, 0 down, 0 failing; heartbeat ok\n");
     expect(r.output).not.toContain("Finished sitesolide-monitor.service");
     expect(vm.logs().filter((line) => line.startsWith("REFUSED"))).toEqual([]);
 

@@ -151,8 +151,8 @@ answers over HTTPS, that no service failed, and that disk, memory,
 certificates and backups are fine. Out of the box it only writes to the
 journal. Give it a heartbeat, a free [healthchecks.io](https://healthchecks.io)
 check that alerts when the pings stop, which is the only thing that notices the
-machine itself dying, and optionally a Slack, Discord or ntfy webhook: five
-minutes, described in [monitor/README.md](../monitor/README.md#alerting-healthchecksio-in-five-minutes).
+machine itself dying: five minutes, described in
+[monitor/README.md](../monitor/README.md#alerting-healthchecksio-in-five-minutes).
 What the monitor finds down also shows among the dashboard's Issues.
 
 ## 6. Let others in, without SSH

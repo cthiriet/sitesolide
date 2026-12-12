@@ -12,10 +12,7 @@ import {
   changedWords,
   drawPassphrase,
   fileCommand,
-  formatSummary,
-  formatWrite,
   httpsProblem,
-  initialFormatChoice,
   missingFile,
   nextPassSeconds,
   nextStep,
@@ -23,7 +20,6 @@ import {
   offsiteDetailsReady,
   offsiteWrites,
   openingStep,
-  otherFormat,
   partialSave,
   unlockFirst,
   passphraseHint,
@@ -43,8 +39,6 @@ import {
   stepPosition,
   storeSetupPrefs,
   waitingWords,
-  wantedFormat,
-  webhookCheck,
   withSkipped,
   writesOf,
   type Proof,
@@ -70,7 +64,7 @@ const DASHES = [String.fromCodePoint(0x2014), String.fromCodePoint(0x2013)]
 /** The two platform sites as the steward lists them, every file there unless the test says otherwise. */
 function server({
   dashboard = {},
-  monitor = ["HEARTBEAT_URL", "ALERT_WEBHOOK_URL"],
+  monitor = ["HEARTBEAT_URL"],
   backup = [],
   portal = [],
   files = {},
@@ -96,7 +90,7 @@ function server({
   ]
 }
 
-const alerting = (partial: Partial<Alerting> = {}): Alerting => ({ heartbeat: "ok", webhook: "ok", undelivered: 0, at: NOW - 20 * SECOND, ...partial })
+const alerting = (partial: Partial<Alerting> = {}): Alerting => ({ heartbeat: "ok", at: NOW - 20 * SECOND, ...partial })
 
 function inputs(projects: ProjectView[], more: Partial<RowInputs> & { log?: LogEntry[] | null; issues?: ReturnType<typeof discrepancy>[] } = {}): RowInputs {
   const found = "alerting" in more ? more.alerting! : alerting()
@@ -131,7 +125,7 @@ const entry = (partial: Partial<LogEntry>): LogEntry => ({
 describe("the Server page", () => {
   test("three panels, every setting in the same order, each with when a change applies", () => {
     expect(SERVER_GROUPS.map((group) => group.title)).toEqual(["Alerts", "Sign-in", "Backups"])
-    expect(SERVER_GROUPS.map((group) => group.rows)).toEqual([["heartbeat", "webhook"], ["dashboard-password", "portal-password"], ["offsite"]])
+    expect(SERVER_GROUPS.map((group) => group.rows)).toEqual([["heartbeat"], ["dashboard-password", "portal-password"], ["offsite"]])
     expect(SERVER_GROUPS.map((group) => group.note)).toEqual([
       "Changes apply within a minute. Nothing restarts.",
       null,
@@ -139,10 +133,9 @@ describe("the Server page", () => {
     ])
   })
 
-  test("every row shows, set or not: nothing set reads Not set or Off, and only the heartbeat and the webhook ask for a look", () => {
-    const row = inputs(server({ monitor: [] }), { alerting: alerting({ heartbeat: "unconfigured", webhook: "unconfigured" }) })
+  test("every row shows, set or not: nothing set reads Not set or Off, and only the heartbeat asks for a look", () => {
+    const row = inputs(server({ monitor: [] }), { alerting: alerting({ heartbeat: "unconfigured" }) })
     expect(serverRow("heartbeat", row)).toMatchObject({ word: "Not set", tone: "attention", action: { kind: "guide", label: "Set up", start: "start" }, menu: [] })
-    expect(serverRow("webhook", row)).toMatchObject({ word: "Not set", tone: "attention" })
     expect(serverRow("offsite", row)).toMatchObject({ word: "Off", tone: "neutral", menu: ["skip"] })
   })
 
@@ -152,23 +145,25 @@ describe("the Server page", () => {
     expect(serverRow("offsite", row)).toMatchObject({ word: "Off", action: { label: "Set up" } })
   })
 
-  test("a setting set says when it changed, from the steward's log when it shares its file", () => {
-    const log = [entry({ a: NOW - 4 * MINUTE }), entry({ a: NOW - 2 * DAY, variable: "ALERT_WEBHOOK_URL" }), entry({ a: NOW - MINUTE, variable: "HEARTBEAT_URL", result: "rejects" })]
+  test("a setting set says when it changed, from the steward's log, a refused change aside", () => {
+    const log = [entry({ a: NOW - 4 * MINUTE }), entry({ a: NOW - MINUTE, variable: "HEARTBEAT_URL", result: "rejects" })]
     const row = inputs(server(), { log })
     expect(serverRow("heartbeat", row)).toMatchObject({ word: "Set, changed 4 minutes ago", tone: "neutral", action: { label: "Change", start: "value" }, menu: ["reveal", "remove"] })
-    expect(serverRow("webhook", row).word).toBe("Set, changed 2 days ago")
-    // Alone in its file, the file's date is the setting's.
     expect(serverRow("dashboard-password", row)).toMatchObject({ word: "Set, changed 12 days ago", action: { kind: "password" }, menu: [] })
   })
 
-  test("with no line of the log about it, a setting sharing its file says Set, and no date", () => {
-    expect(serverRow("heartbeat", inputs(server(), { log: [] })).word).toBe("Set")
+  test("with no line of the log about it, a setting alone in its file says the file's date", () => {
+    expect(serverRow("heartbeat", inputs(server(), { log: [] })).word).toBe("Set, changed 35 minutes ago")
   })
 
-  test("a restore of the whole file dates every setting in it", () => {
+  test("a line of the log about a variable that is no longer a setting's dates nothing", () => {
+    const row = inputs(server(), { log: [entry({ a: NOW - 2 * DAY, variable: "ALERT_WEBHOOK_URL" })] })
+    expect(serverRow("heartbeat", row).word).toBe("Set, changed 35 minutes ago")
+  })
+
+  test("a restore of the whole file dates the setting in it", () => {
     const row = inputs(server(), { log: [entry({ operation: "restore", variable: null, a: NOW - 3 * MINUTE })] })
     expect(serverRow("heartbeat", row).word).toBe("Set, changed 3 minutes ago")
-    expect(serverRow("webhook", row).word).toBe("Set, changed 3 minutes ago")
   })
 
   test("a heartbeat the monitor fails to ping: red, the severity in the gutter, and its one primary action opens the value", () => {
@@ -180,12 +175,6 @@ describe("the Server page", () => {
       extra: "last ping did not go through",
       action: { kind: "guide", label: "Change the URL", start: "value", primary: true },
     })
-  })
-
-  test("a webhook that fails says how many alerts wait", () => {
-    const row = inputs(server(), { alerting: alerting({ webhook: "failed", undelivered: 3 }) })
-    expect(serverRow("webhook", row)).toMatchObject({ word: "Failed", tone: "error", extra: "3 undelivered", action: { label: "Change", primary: true } })
-    expect(serverRow("webhook", row).tip).toContain("3 messages")
   })
 
   test("the offsite copy: incomplete opens at its details, on with where it goes, misconfigured when the last run could not use it", () => {
@@ -268,7 +257,7 @@ describe("the heartbeat's first ping", () => {
     expect(serverRow("heartbeat", { ...base, proof: proof() })).toMatchObject({ word: "Set, changed 30 seconds ago", extra: "first ping in 20s", action: { label: "See progress", start: "wait" } })
     const after = inputs(server(), { alerting: alerting({ at: NOW - 5 * SECOND }) })
     expect(serverRow("heartbeat", { ...after, proof: proof() })).toMatchObject({ word: "Delivered", tone: "ok", check: true })
-    expect(serverRow("heartbeat", { ...after, proof: proof({ deliveredAt: NOW - 2 * MINUTE }) })).toMatchObject({ word: "Set", check: false })
+    expect(serverRow("heartbeat", { ...after, proof: proof({ deliveredAt: NOW - 2 * MINUTE }) })).toMatchObject({ word: "Set, changed 35 minutes ago", check: false })
     const refused = inputs(server(), { alerting: alerting({ at: NOW - 5 * SECOND, heartbeat: "unconfigured" }) })
     expect(serverRow("heartbeat", { ...refused, proof: proof() })).toMatchObject({ word: "Failed", extra: "the monitor didn't take the address" })
   })
@@ -276,7 +265,7 @@ describe("the heartbeat's first ping", () => {
 
 describe("the setup guide on Sites", () => {
   test("only what is missing, in the guide's order, the optional ones skippable", () => {
-    const base = inputs(server({ monitor: ["ALERT_WEBHOOK_URL"] }), { alerting: alerting({ heartbeat: "unconfigured" }) })
+    const base = inputs(server({ monitor: [] }), { alerting: alerting({ heartbeat: "unconfigured" }) })
     expect(sitesRowIds(sites(base))).toEqual(["heartbeat", "offsite"])
     const rows = sitesRows(sites(base))
     expect(rows.map((row) => [row.id, row.line, row.menu])).toEqual([
@@ -286,9 +275,9 @@ describe("the setup guide on Sites", () => {
   })
 
   test("the first row left to do carries the panel's one primary button", () => {
-    const base = inputs(server({ monitor: [] }), { alerting: alerting({ heartbeat: "unconfigured", webhook: "unconfigured" }) })
+    const base = inputs(server({ monitor: [] }), { alerting: alerting({ heartbeat: "unconfigured" }) })
     const primaries = sitesRows(sites(base)).map((row) => row.action?.kind === "guide" && row.action.primary)
-    expect(primaries).toEqual([true, false, false])
+    expect(primaries).toEqual([true, false])
   })
 
   test("everything set or skipped: nothing left, and the panel goes", () => {
@@ -375,7 +364,7 @@ describe("the viewer's own choices", () => {
     expect(storeSetupPrefs(storage, { hidden: true, skipped: ["offsite", "heartbeat", "offsite"] })).toBe(true)
     expect(JSON.parse(items.get(SETUP_KEY)!)).toEqual({ hidden: true, skipped: ["offsite"] })
     expect(readSetupPrefs(storage)).toEqual({ hidden: true, skipped: ["offsite"] })
-    expect(readSetupPrefs(memory({ [SETUP_KEY]: JSON.stringify({ hidden: "yes", skipped: ["webhook", "offsite", 3] }) }).storage)).toEqual({ hidden: false, skipped: ["offsite"] })
+    expect(readSetupPrefs(memory({ [SETUP_KEY]: JSON.stringify({ hidden: "yes", skipped: ["heartbeat", "offsite", 3] }) }).storage)).toEqual({ hidden: false, skipped: ["offsite"] })
   })
 
   test("back to nothing, the key goes; a storage that refuses says so", () => {
@@ -397,12 +386,10 @@ describe("the viewer's own choices", () => {
 describe("the guides' steps", () => {
   test("each guide's steps, and where Set up, Change and See progress open it", () => {
     expect(GUIDE_STEPS.heartbeat).toEqual(["create-check", "paste-ping", "wait-ping"])
-    expect(GUIDE_STEPS.webhook).toEqual(["choose-service", "paste-webhook", "webhook-saved"])
     expect(GUIDE_STEPS.offsite).toEqual(["create-bucket", "bucket-details", "passphrase", "offsite-saved"])
     expect(openingStep("heartbeat", "start")).toBe("create-check")
     expect(openingStep("heartbeat", "value")).toBe("paste-ping")
     expect(openingStep("heartbeat", "wait")).toBe("wait-ping")
-    expect(openingStep("webhook", "value")).toBe("paste-webhook")
     expect(openingStep("offsite", "value")).toBe("bucket-details")
     for (const [id, step] of Object.entries(VALUE_STEP)) expect(GUIDE_STEPS[id as keyof typeof GUIDE_STEPS]).toContain(step)
   })
@@ -412,13 +399,12 @@ describe("the guides' steps", () => {
     expect(stepPosition("offsite", "passphrase").label).toBe("Step 3 of 4")
     expect(previousStep("heartbeat", "create-check")).toBeNull()
     expect(previousStep("offsite", "passphrase")).toBe("bucket-details")
-    expect(nextStep("webhook", "choose-service")).toBe("paste-webhook")
-    expect(nextStep("webhook", "webhook-saved")).toBeNull()
+    expect(nextStep("heartbeat", "create-check")).toBe("paste-ping")
+    expect(nextStep("heartbeat", "wait-ping")).toBeNull()
   })
 
   test("the monitor's and the backups' files, made by hand once, come first when they are missing", () => {
     expect(missingFile("heartbeat", "no-file")).toBe(MONITOR_FILE)
-    expect(missingFile("webhook", "no-file")).toBe(MONITOR_FILE)
     expect(missingFile("offsite", "no-file")).toBe(BACKUP_FILE)
     expect(missingFile("heartbeat", "not-set")).toBeNull()
   })
@@ -437,41 +423,6 @@ describe("what a guide accepts", () => {
     expect(pingCheck("http://hc-ping.com/x")).toEqual({ hints: [{ text: "Use an https:// address: the monitor refuses plain http.", tone: "attention" }], ready: false })
     expect(pingCheck("https://healthchecks.io/checks/0b7c/details/")).toMatchObject({ ready: true, hints: [{ tone: "attention" }] })
     expect(pingCheck("https://hc-ping.com/0b7c1e20-0000-4000-8000-000000000000")).toEqual({ hints: [], ready: true })
-  })
-
-  test("the webhook: the format read from the address, and what is off for the service chosen", () => {
-    expect(webhookCheck("https://hooks.slack.com/services/T0/B0/x", "slack")).toEqual({ hints: [{ text: "Format: Slack, read from the address.", tone: "plain" }], ready: true })
-    expect(webhookCheck("https://hooks.example.test/x", "slack").hints).toEqual([{ text: "This doesn't look like a Slack address. Check it before saving.", tone: "attention" }])
-    expect(webhookCheck("https://ntfy.example.test/topic", "ntfy").hints[0]!.text).toBe("This isn't ntfy.sh, so the format will be set to Plain text.")
-    expect(webhookCheck("https://ntfy.sh/topic", "ntfy").hints.map((hint) => hint.text)).toEqual([
-      "Format: Plain text (ntfy), read from the address.",
-      "ntfy.sh topics are public: pick a topic nobody would guess.",
-    ])
-    expect(webhookCheck("https://hooks.example.test/x", "other").hints).toEqual([])
-    // A Change, the service not known: the format the address says.
-    expect(webhookCheck("https://discord.com/api/webhooks/1/x", null).hints).toEqual([{ text: "Format: Discord, read from the address.", tone: "plain" }])
-    expect(webhookCheck("http://hooks.slack.com/x", "slack").ready).toBe(false)
-  })
-
-  test("the format saved: the service's own, Other's choice, or a Change's", () => {
-    expect(wantedFormat("slack", "auto", "https://hooks.example.test/x")).toBe("slack")
-    expect(wantedFormat("ntfy", "auto", "https://ntfy.sh/t")).toBe("text")
-    expect(wantedFormat("other", "auto", "https://hooks.example.test/x")).toBe("json")
-    expect(wantedFormat("other", "text", "https://hooks.example.test/x")).toBe("text")
-    expect(wantedFormat(null, "auto", "https://chat.googleapis.com/v1/spaces/A/messages")).toBe("googlechat")
-    expect(wantedFormat(null, "keep", "https://hooks.example.test/x")).toBeNull()
-    expect(initialFormatChoice(true)).toBe("keep")
-    expect(initialFormatChoice(false)).toBe("auto")
-  })
-
-  test("the format's own variable: set when the address does not say it, removed when kept for nothing, untouched otherwise", () => {
-    expect(formatWrite("slack", "https://hooks.example.test/x", false)).toEqual({ variable: "ALERT_WEBHOOK_FORMAT", value: "slack" })
-    expect(formatWrite("slack", "https://hooks.slack.com/services/x", true)).toEqual({ variable: "ALERT_WEBHOOK_FORMAT", remove: true })
-    expect(formatWrite("slack", "https://hooks.slack.com/services/x", false)).toBeNull()
-    expect(formatWrite(null, "https://hooks.example.test/x", true)).toBeNull()
-    expect(formatSummary("slack", "https://hooks.slack.com/services/x")).toBe("Slack, read from the address")
-    expect(formatSummary("text", "https://hooks.example.test/x")).toBe("Plain text (ntfy), as you chose")
-    expect(formatSummary(null, "")).toBe("As before")
   })
 
   test("an endpoint and an issuer: https only", () => {
@@ -521,17 +472,11 @@ describe("what a guide accepts", () => {
 })
 
 describe("reveal, remove and the sidebar", () => {
-  test("Reveal shows the setting's values by their plain labels; the webhook's carries its format", () => {
+  test("Reveal shows the setting's values by their plain labels, and Remove takes them, nothing else of the file", () => {
+    // The alert webhook's variables an older release left in the file are neither shown nor removed with the heartbeat.
     const states = settingState(server({ monitor: ["HEARTBEAT_URL", "ALERT_WEBHOOK_URL", "ALERT_WEBHOOK_FORMAT"], backup: OFFSITE_FIVE }), [], alerting())
-    expect(revealedOf("webhook", states)).toEqual([
-      { variable: "ALERT_WEBHOOK_URL", label: "Webhook address" },
-      { variable: "ALERT_WEBHOOK_FORMAT", label: "Message format" },
-    ])
+    expect(revealedOf("heartbeat", states)).toEqual([{ variable: "HEARTBEAT_URL", label: "Ping URL" }])
     expect(revealedOf("offsite", states).map((one) => one.label)).toEqual(["Endpoint", "Bucket", "Access key", "Secret key", "Encryption passphrase"])
-    expect(removalOf("webhook", states)).toEqual([
-      { variable: "ALERT_WEBHOOK_URL", remove: true },
-      { variable: "ALERT_WEBHOOK_FORMAT", remove: true },
-    ])
     expect(removalOf("heartbeat", states)).toEqual([{ variable: "HEARTBEAT_URL", remove: true }])
   })
 
@@ -551,7 +496,6 @@ describe("what the review found", () => {
     expect(partialSave(["BACKUP_S3_ENDPOINT", "BACKUP_S3_BUCKET"], ["BACKUP_S3_ACCESS_KEY_ID", "BACKUP_ENCRYPTION_PASSPHRASE"])).toBe(
       "The endpoint and the bucket were saved, the access key and the encryption passphrase weren't. Save again to finish.",
     )
-    expect(partialSave(["ALERT_WEBHOOK_URL"], ["ALERT_WEBHOOK_FORMAT"])).toBe("The webhook address was saved, the message format wasn't. Save again to finish.")
     // Nothing went through, or everything did: nothing partial to say.
     expect(partialSave([], ["HEARTBEAT_URL"])).toBeNull()
     expect(partialSave(["HEARTBEAT_URL"], [])).toBeNull()
@@ -572,15 +516,6 @@ describe("what the review found", () => {
     ])
   })
 
-  test("Other shows the format it writes, whatever was chosen before", () => {
-    for (const choice of ["keep", "auto", "json", "slack"] as const) {
-      expect(otherFormat(choice)).toBe("json")
-      expect(wantedFormat("other", choice, "https://hooks.example.test/x")).toBe("json")
-    }
-    expect(otherFormat("text")).toBe("text")
-    expect(wantedFormat("other", "text", "https://hooks.example.test/x")).toBe("text")
-  })
-
   test("a heartbeat the monitor refuses, with no save awaited here, is Failed, and the sidebar's dot red", () => {
     // A pass after the file's last change found no address it would ping.
     const refused = inputs(server(), { alerting: alerting({ heartbeat: "unconfigured", at: NOW - 20 * SECOND }) })
@@ -589,7 +524,7 @@ describe("what the review found", () => {
     expect(sitesRows(sites(refused))[0]).toMatchObject({ id: "heartbeat", word: "Failed", line: "The monitor didn't take this address. Check the URL." })
     // Its last pass came before the change: it is waiting, not refusing.
     const waiting = inputs(server(), { alerting: alerting({ heartbeat: "unconfigured", at: NOW - 40 * MINUTE }) })
-    expect(serverRow("heartbeat", waiting)).toMatchObject({ word: "Set", extra: "not pinged yet", error: false })
+    expect(serverRow("heartbeat", waiting)).toMatchObject({ word: "Set, changed 35 minutes ago", extra: "not pinged yet", error: false })
     expect(serverSignal(waiting.states, waiting.alerting)).toBeNull()
   })
 

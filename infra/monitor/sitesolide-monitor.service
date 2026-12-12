@@ -4,8 +4,8 @@
 # It is the only component of the platform that watches the others, and it
 # holds no privilege at all: everything it reads is open to any account. The
 # unit makes that a guarantee rather than a habit. A compromised monitor holds
-# what any account on the machine already holds, plus its two alerting
-# addresses.
+# what any account on the machine already holds, plus its heartbeat's
+# address.
 #
 # Placed by bin/deploy-monitor.sh, never by `sitesolide deploy`, like the
 # steward: the code is built into one file and installed root:root under
@@ -59,11 +59,11 @@ StateDirectory=sitesolide-monitor
 StateDirectoryMode=0700
 UMask=0077
 
-# The alerting addresses, HEARTBEAT_URL, ALERT_WEBHOOK_URL and
-# ALERT_WEBHOOK_FORMAT, set from the dashboard's Secrets, file
-# dashboard-monitor.env of the dashboard site, root:root 0600. PID 1 reads it
-# as root before it drops to the account, so the account never can. The dash:
-# with no file, the monitor runs all the same and writes to the journal only.
+# The heartbeat's address, HEARTBEAT_URL, set from the dashboard's Secrets,
+# file dashboard-monitor.env of the dashboard site, root:root 0600. PID 1 reads
+# it as root before it drops to the account, so the account never can. The
+# dash: with no file, the monitor runs all the same and writes to the journal
+# only.
 #
 # InaccessiblePaths=/etc/sitesolide is NOT laid, although the monitor never
 # opens that directory: whether systemd still hands over an EnvironmentFile
@@ -122,7 +122,7 @@ SystemCallFilter=@system-service
 
 # The network, and only the families it needs: AF_UNIX for systemctl over
 # D-Bus, AF_INET and AF_INET6 for the probes on the loopback's 443 and for the
-# heartbeat and the webhook, outside. No address filter: the outside services
-# have no fixed address. The loopback rule (bin/cli/loopback.ts) closes the
+# heartbeat, outside. No address filter: the outside service has no fixed
+# address. The loopback rule (bin/cli/loopback.ts) closes the
 # services' ports and Caddy's admin API to this account all the same.
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

@@ -8,7 +8,7 @@
  * Built on the catalogue in lib/machine-settings.ts, which names each
  * setting's file, variables and reader; nothing here names a file or a
  * variable on screen. A row is made of names, dates and the monitor's word
- * on its channels, never of a value: a value is typed into a guide and sent,
+ * on its heartbeat, never of a value: a value is typed into a guide and sent,
  * or revealed by the owner for thirty seconds through the steward.
  *
  * Like the rest of the page it judges nothing the steward judges. The checks
@@ -19,19 +19,15 @@
 import {
   GROUP_LABELS,
   SETTINGS,
-  WEBHOOK_FORMATS,
   alertAddressProblem,
-  detectedWebhookFormat,
   heartbeatPageHint,
   settingById,
   settingsOf,
-  webhookAddressHint,
   type MachineSetting,
   type Presence,
   type SettingGroup,
   type SettingId,
   type SettingState,
-  type WebhookFormat,
 } from "./machine-settings"
 import { plural } from "./format"
 import type { Tone } from "./tones"
@@ -39,16 +35,13 @@ import type { Alerting, LogEntry } from "./types"
 
 // --- The rows ------------------------------------------------------------------
 
-/** A row: every setting of the catalogue but the message format, which the webhook's row and guide carry. */
-export type RowId = Exclude<SettingId, "format">
-
 /** The rows a guide sets up, in the order the Sites panel lists them. */
-export type GuideId = "heartbeat" | "webhook" | "offsite"
+export type GuideId = "heartbeat" | "offsite"
 
-const GUIDE_ROWS: readonly GuideId[] = ["heartbeat", "webhook", "offsite"]
+const GUIDE_ROWS: readonly GuideId[] = ["heartbeat", "offsite"]
 
 export type RowSpec = {
-  id: RowId
+  id: SettingId
   /** The row's name, the catalogue's label: "Heartbeat". */
   name: string
   /** The same in a sentence: "Remove the heartbeat?", "Unlock to reveal the heartbeat". */
@@ -61,17 +54,11 @@ export type RowSpec = {
   skippable: boolean
 }
 
-const SPECS: Readonly<Record<RowId, Omit<RowSpec, "id" | "name">>> = {
+const SPECS: Readonly<Record<SettingId, Omit<RowSpec, "id" | "name">>> = {
   heartbeat: {
     noun: "heartbeat",
     serverLine: "Pings an outside service so you hear if the server dies.",
     sitesLine: "Nothing outside the server notices if it goes down.",
-    skippable: false,
-  },
-  webhook: {
-    noun: "alert webhook",
-    serverLine: "Posts in your chat when a site goes down or recovers.",
-    sitesLine: "Get a message when a site goes down.",
     skippable: false,
   },
   "dashboard-password": {
@@ -95,7 +82,7 @@ const SPECS: Readonly<Record<RowId, Omit<RowSpec, "id" | "name">>> = {
   },
 }
 
-export function rowSpec(id: RowId): RowSpec {
+export function rowSpec(id: SettingId): RowSpec {
   return { id, name: settingById(id).label, ...SPECS[id] }
 }
 
@@ -103,7 +90,7 @@ export function rowSpec(id: RowId): RowSpec {
  * The Server page's panels, always in this order, each with when a change
  * applies in plain words; null for Sign-in, whose rows each say it.
  */
-export type ServerGroup = { id: SettingGroup; title: string; note: string | null; rows: readonly RowId[] }
+export type ServerGroup = { id: SettingGroup; title: string; note: string | null; rows: readonly SettingId[] }
 
 const GROUP_NOTES: Readonly<Record<SettingGroup, string | null>> = {
   monitoring: "Changes apply within a minute. Nothing restarts.",
@@ -115,9 +102,7 @@ export const SERVER_GROUPS: readonly ServerGroup[] = (["monitoring", "sign-in", 
   id,
   title: GROUP_LABELS[id],
   note: GROUP_NOTES[id],
-  rows: settingsOf(id)
-    .map((setting) => setting.id)
-    .filter((one): one is RowId => one !== "format"),
+  rows: settingsOf(id).map((setting) => setting.id),
 }))
 
 // --- When a setting changed ----------------------------------------------------
@@ -134,12 +119,6 @@ export function changedWords(ms: number): string {
   return `${plural(Math.floor(hours / 24), "day")} ago`
 }
 
-/** The variables a row stands for: the webhook's carry its message format. */
-function rowVariables(id: RowId): string[] {
-  const own = settingById(id).variables.map((variable) => variable.name)
-  return id === "webhook" ? [...own, ...settingById("format").variables.map((variable) => variable.name)] : own
-}
-
 const CHANGES = new Set(["set", "remove", "password", "restore"])
 
 /**
@@ -149,12 +128,12 @@ const CHANGES = new Set(["set", "remove", "password", "restore"])
  * Without such a line among the ones read, the file's date stands only for
  * a setting alone in its file; null otherwise, and the row says "Set".
  */
-export function changeDates(states: Readonly<Record<SettingId, SettingState>>, log: readonly LogEntry[] | null): Record<RowId, number | null> {
-  const dates = {} as Record<RowId, number | null>
+export function changeDates(states: Readonly<Record<SettingId, SettingState>>, log: readonly LogEntry[] | null): Record<SettingId, number | null> {
+  const dates = {} as Record<SettingId, number | null>
   for (const group of SERVER_GROUPS) {
     for (const id of group.rows) {
       const setting = settingById(id)
-      const names = rowVariables(id)
+      const names = setting.variables.map((variable) => variable.name)
       let latest: number | null = null
       for (const entry of log ?? []) {
         if (entry.result !== "ok" || !CHANGES.has(entry.operation)) continue
@@ -244,7 +223,7 @@ type RowAction =
 export type MenuEntry = "reveal" | "restart" | "skip" | "unskip" | "remove"
 
 export type RowView = {
-  id: RowId
+  id: SettingId
   /** The sentence beside the name. */
   line: string
   /** The state's word on the right; empty while nothing is known. */
@@ -252,7 +231,7 @@ export type RowView = {
   tone: Tone
   /** Delivered carries a check before its word. */
   check: boolean
-  /** A second, muted line under the word: "changed 4 minutes ago", "3 undelivered". */
+  /** A second, muted line under the word: "changed 4 minutes ago", "not pinged yet". */
   extra: string | null
   /** The word's tooltip. */
   tip: string | null
@@ -270,12 +249,12 @@ export type RowInputs = {
   alerting: Alerting | null | undefined
   /** The server's clock. */
   serverNow: number
-  changed: Readonly<Record<RowId, number | null>>
+  changed: Readonly<Record<SettingId, number | null>>
   /** The heartbeat's first ping, while the page waits for it or has just seen it. */
   proof: Proof | null
   /** null until the backups have been read, or when they could not be. */
   offsite: OffsiteReading | null
-  skipped: ReadonlySet<RowId>
+  skipped: ReadonlySet<SettingId>
   /**
    * The owner holds a passkey (lib/webauthn.ts, `ownerPasskeys`): the two
    * passwords are then for recovery alone, and the Sign-in panel shows them
@@ -289,7 +268,7 @@ function setWord(changedAt: number | null, serverNow: number): string {
   return changedAt === null ? "Set" : `Set, changed ${changedWords(serverNow - changedAt)}`
 }
 
-function neededWords(state: SettingState, id: RowId): string {
+function neededWords(state: SettingState, id: SettingId): string {
   const required = settingById(id).variables.filter((variable) => variable.required).length
   return `${required - state.missing.length} of ${required} needed settings are set`
 }
@@ -320,12 +299,12 @@ function deliveredShown(proof: Proof | null, phase: ProofPhase | null, serverNow
   return proof.deliveredAt === null || serverNow - proof.deliveredAt < within
 }
 
-const RESTART_TIPS: Readonly<Partial<Record<RowId, string>>> = {
+const RESTART_TIPS: Readonly<Partial<Record<SettingId, string>>> = {
   "portal-password": "The portal uses the new password when it restarts.",
 }
 
 /** A row of the Server page: every setting, done or not, its state, its one action and its menu. */
-export function serverRow(id: RowId, inputs: RowInputs): RowView {
+export function serverRow(id: SettingId, inputs: RowInputs): RowView {
   const { states, alerting, serverNow, changed, proof, offsite, skipped } = inputs
   const state = states[id]
   const spec = rowSpec(id)
@@ -402,25 +381,6 @@ export function serverRow(id: RowId, inputs: RowInputs): RowView {
       if (state.channel === "waiting") return { ...row, word: setWord(when, serverNow), extra: "not pinged yet", action: change, menu }
       return { ...row, word: setWord(when, serverNow), action: change, menu }
     }
-    case "webhook": {
-      if (state.channel === "failed") {
-        const waiting = state.undelivered
-        return {
-          ...row,
-          word: "Failed",
-          tone: "error",
-          error: true,
-          extra: waiting > 0 ? `${waiting} undelivered` : "last message did not go through",
-          tip:
-            waiting > 0
-              ? `${plural(waiting, "message")} didn't get through and wait for the next pass. Check the address.`
-              : "The last message didn't get through. Check the address.",
-          action: guide("Change", "value", true),
-          menu,
-        }
-      }
-      return { ...row, word: setWord(when, serverNow), action: change, menu }
-    }
     case "offsite": {
       if (offsite !== null && offsite.error !== null) {
         return { ...row, word: "Misconfigured", tone: "attention", extra: "the last backup run couldn't use it", tip: "Check these settings. The site's Backups section says what went wrong.", action: change, menu }
@@ -492,7 +452,6 @@ export function sitesRowIds(inputs: SitesInputs): GuideId[] {
 /** What each guide's row says on Sites once it is set and its guide is still open. */
 const SAVED_LINES: Readonly<Record<GuideId, string>> = {
   heartbeat: "The monitor pings it at its next pass, within a minute.",
-  webhook: "The monitor sends a message the next time a site goes down or recovers.",
   offsite: "The next hourly backup copies the snapshots offsite.",
 }
 
@@ -592,9 +551,6 @@ export type StepId =
   | "create-check"
   | "paste-ping"
   | "wait-ping"
-  | "choose-service"
-  | "paste-webhook"
-  | "webhook-saved"
   | "create-bucket"
   | "bucket-details"
   | "passphrase"
@@ -602,14 +558,12 @@ export type StepId =
 
 export const GUIDE_STEPS: Readonly<Record<GuideId, readonly StepId[]>> = {
   heartbeat: ["create-check", "paste-ping", "wait-ping"],
-  webhook: ["choose-service", "paste-webhook", "webhook-saved"],
   offsite: ["create-bucket", "bucket-details", "passphrase", "offsite-saved"],
 }
 
 /** The step that takes the value, where Change opens. */
 export const VALUE_STEP: Readonly<Record<GuideId, StepId>> = {
   heartbeat: "paste-ping",
-  webhook: "paste-webhook",
   offsite: "bucket-details",
 }
 
@@ -678,131 +632,6 @@ export function pingCheck(raw: string): FieldCheck {
   return { hints: page === null ? [] : [{ text: page, tone: "attention" }], ready: true }
 }
 
-/** Where the monitor's messages go, each with its outside steps. */
-export type WebhookService = "slack" | "discord" | "googlechat" | "ntfy" | "other"
-
-export const WEBHOOK_SERVICES: readonly { id: WebhookService; name: string; steps: string; placeholder: string }[] = [
-  {
-    id: "slack",
-    name: "Slack",
-    steps: "In Slack: Apps, Incoming Webhooks, Add to a channel, copy the Webhook URL.",
-    placeholder: "https://hooks.slack.com/services/T000/B000/xxxxxxxx",
-  },
-  {
-    id: "discord",
-    name: "Discord",
-    steps: "In Discord: channel settings, Integrations, Webhooks, New Webhook, Copy Webhook URL.",
-    placeholder: "https://discord.com/api/webhooks/000000000000000000/xxxxxxxx",
-  },
-  {
-    id: "googlechat",
-    name: "Google Chat",
-    steps: "In Google Chat: open the space menu, Apps and integrations, Webhooks, add one, copy its URL.",
-    placeholder: "https://chat.googleapis.com/v1/spaces/xxxxxxxx/messages?key=xxxx&token=xxxx",
-  },
-  {
-    id: "ntfy",
-    name: "ntfy",
-    steps: "At ntfy.sh, pick a topic name nobody would guess, subscribe to it in the ntfy app, and use https://ntfy.sh/ followed by that topic.",
-    placeholder: "https://ntfy.sh/your-topic",
-  },
-  {
-    id: "other",
-    name: "Other",
-    steps: "Any service that takes an https POST. The message goes as JSON or as plain text.",
-    placeholder: "https://hooks.example.com/alerts/xxxxxxxx",
-  },
-]
-
-export function serviceName(id: WebhookService): string {
-  return WEBHOOK_SERVICES.find((service) => service.id === id)?.name ?? "Other"
-}
-
-function formatLabel(format: WebhookFormat): string {
-  return WEBHOOK_FORMATS.find((one) => one.value === format)?.label ?? "JSON"
-}
-
-/** A known service's own format; ntfy's is plain text. */
-function serviceFormat(service: WebhookService): WebhookFormat | null {
-  if (service === "slack" || service === "discord" || service === "googlechat") return service
-  if (service === "ntfy") return "text"
-  return null
-}
-
-/**
- * The webhook address: the monitor's rule, then the format read from it and
- * what is off about it for the service chosen. `service` is null on a Change,
- * the guide not knowing which service the address saved was for.
- */
-export function webhookCheck(raw: string, service: WebhookService | null): FieldCheck {
-  if (raw.trim() === "") return { hints: [], ready: false }
-  const problem = alertAddressProblem(raw)
-  if (problem !== null) return { hints: [{ text: problem, tone: "attention" }], ready: false }
-  const detected = detectedWebhookFormat(raw)
-  const hints: Hint[] = []
-  const own = service === null ? null : serviceFormat(service)
-  if (own === null) {
-    if (service === null) hints.push({ text: `Format: ${formatLabel(detected)}, read from the address.`, tone: "plain" })
-  } else if (own === detected) {
-    hints.push({ text: `Format: ${formatLabel(detected)}, read from the address.`, tone: "plain" })
-  } else if (service === "ntfy") {
-    hints.push({ text: "This isn't ntfy.sh, so the format will be set to Plain text.", tone: "attention" })
-  } else {
-    hints.push({ text: `This doesn't look like a ${serviceName(service!)} address. Check it before saving.`, tone: "attention" })
-  }
-  const topic = webhookAddressHint(raw)
-  if (topic !== null) hints.push({ text: topic, tone: "attention" })
-  return { hints, ready: true }
-}
-
-/**
- * The format chosen in the guide: read from the address (`auto`), one of the
- * monitor's, or on a Change the one saved before (`keep`), which the page
- * does not know without reading it.
- */
-export type FormatChoice = WebhookFormat | "auto" | "keep"
-
-/**
- * The format the monitor should speak: a known service's own, Other's
- * choice (JSON by default), or on a Change the choice over what the address
- * says; null to keep the one saved.
- */
-export function wantedFormat(service: WebhookService | null, choice: FormatChoice, raw: string): WebhookFormat | null {
-  const own = service === null ? null : serviceFormat(service)
-  if (own !== null) return own
-  if (service === "other") return otherFormat(choice)
-  if (choice === "keep") return null
-  return choice === "auto" ? detectedWebhookFormat(raw) : choice
-}
-
-/** What Other offers, JSON or plain text, from any choice made before: JSON unless plain text was chosen. The control shows what is written. */
-export function otherFormat(choice: FormatChoice): "json" | "text" {
-  return choice === "text" ? "text" : "json"
-}
-
-/** Where a Change's format choice starts: the one saved, when one is. */
-export function initialFormatChoice(present: boolean): FormatChoice {
-  return present ? "keep" : "auto"
-}
-
-/**
- * What the format's own variable needs: nothing when it is kept, or when the
- * address says the format wanted and no override is saved; removed when one
- * is saved for nothing; set when the address does not say it.
- */
-export function formatWrite(wanted: WebhookFormat | null, raw: string, present: boolean): Write | null {
-  if (wanted === null) return null
-  const name = settingById("format").variables[0]!.name
-  if (wanted === detectedWebhookFormat(raw)) return present ? { variable: name, remove: true } : null
-  return { variable: name, value: wanted }
-}
-
-/** What the last step says of the format saved: "Slack, read from the address", "JSON, as you chose", "as before". */
-export function formatSummary(wanted: WebhookFormat | null, raw: string): string {
-  if (wanted === null) return "As before"
-  return `${formatLabel(wanted)}, ${wanted === detectedWebhookFormat(raw) ? "read from the address" : "as you chose"}`
-}
-
 /** One change the steward makes to a variable: set to a value, or removed. */
 export type Write = { variable: string; value: string } | { variable: string; remove: true }
 
@@ -841,7 +670,7 @@ function labelOf(id: SettingId, variable: string): string {
   return settingById(id).variables.find((one) => one.name === variable)?.label ?? variable
 }
 
-const field = (id: RowId, variable: string, rest: Omit<FieldSpec, "variable" | "label">): FieldSpec => ({ variable, label: labelOf(id, variable), ...rest })
+const field = (id: SettingId, variable: string, rest: Omit<FieldSpec, "variable" | "label">): FieldSpec => ({ variable, label: labelOf(id, variable), ...rest })
 
 export const OFFSITE_FIELDS: readonly FieldSpec[] = [
   field("offsite", "BACKUP_S3_ENDPOINT", { secret: false, optional: false, placeholder: "https://s3.eu-west-1.example.com", help: "The storage service's address, from your provider." }),
@@ -951,14 +780,12 @@ export function drawPassphrase(random: (bytes: Uint32Array) => Uint32Array = (by
 // --- Reveal and remove ---------------------------------------------------------------
 
 /** What Reveal shows under a row, in the order the guides ask for them: the setting's variables the file holds. */
-export function revealedOf(id: RowId, states: Readonly<Record<SettingId, SettingState>>): { variable: string; label: string }[] {
-  const own = states[id].present.map((variable) => ({ variable, label: labelOf(id, variable) }))
-  if (id !== "webhook") return own
-  return [...own, ...states.format.present.map((variable) => ({ variable, label: labelOf("format", variable) }))]
+export function revealedOf(id: SettingId, states: Readonly<Record<SettingId, SettingState>>): { variable: string; label: string }[] {
+  return states[id].present.map((variable) => ({ variable, label: labelOf(id, variable) }))
 }
 
-/** What Remove takes away: every variable of the setting the file holds, the webhook's format with it. */
-export function removalOf(id: RowId, states: Readonly<Record<SettingId, SettingState>>): Write[] {
+/** What Remove takes away: every variable of the setting the file holds. */
+export function removalOf(id: SettingId, states: Readonly<Record<SettingId, SettingState>>): Write[] {
   return revealedOf(id, states).map(({ variable }) => ({ variable, remove: true }))
 }
 

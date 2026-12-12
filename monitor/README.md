@@ -4,8 +4,8 @@ Every minute, a pass over the machine that serves every site: is Caddy
 running, does every site answer over HTTPS, did a project's service fail, is
 there room on the disk and in memory, is a certificate about to expire, is the
 last backup recent. It says so **once** when something goes down and **once**
-when it recovers, and it pings an outside heartbeat that notices the machine
-itself dying.
+when it recovers, in the journal and on the dashboard, and it pings an outside
+heartbeat that notices the machine itself dying.
 
 It exists because of 11 August 2026: a `caddy stop` sent to the admin API took
 every site down for 23 minutes, the journal showed an orderly shutdown, and
@@ -15,7 +15,7 @@ within seconds; this monitor is what tells you it had to, and what notices
 everything a restart does not cure.
 
 **Opt-in.** Nothing runs until `bin/deploy-monitor.sh` has run once. With no
-alerting configured it writes to the journal only, which is what the machine
+heartbeat configured it writes to the journal only, which is what the machine
 did before, and no worse.
 
 ## What it checks
@@ -35,7 +35,7 @@ did before, and no worse.
 | backups | `/var/lib/sitesolide-backup/last-run.json`, when it exists | warning | the last run failed, a project failed, or it finished more than 26 hours ago; a repository's daily check failed, or none came for 72 hours, counted from the last check or, before the first, from when checks were first due |
 | where the projects may listen | `systemctl show -p Id -p User -p SocketBindDeny -p NeedDaemonReload` of every service unit file in `/etc/systemd/system`, masked units and templates aside, and `/etc/sitesolide-loopback.nft` | critical once the laid rule refuses other accounts on the second block of the services' ports, and then it fails the heartbeat as the platform's checks do; a warning before | a unit that runs as a `site-` account lacks a `SocketBindDeny=` line of `DENIED_BINDS` (bin/cli/unit.ts), the second block's counted only once that block is open, or its file changed and was never reloaded: its project could listen on another project's port first, a project deployed by an older CLI for one. A `systemctl` that fails or answers for fewer units than there are files is no reading: the monitor says it is half blind |
 | what listens on the second block | `/proc/net/tcp` and `tcp6`, the listening sockets on a port of 21000 to 29999 and the uid that opened each, named by `/etc/passwd`, against each project's `sitesolide.json` | as above | a socket on a port no project declares, or one a project declares held by another account: a run started under an earlier unit keeps its socket through any reload, and takes the visitors of the project given the port |
-| the monitor itself | what it could not read, an alerting address that is not one | warning | any of those |
+| the monitor itself | what it could not read, a heartbeat address that is not one | warning | any of those |
 
 **The served sites come from what the machine declares**, never from inside a
 project: the names of the directories under `/srv/sites`, each served at
@@ -94,7 +94,7 @@ then with what has waited longest, so that every host gets its turn.
 
 **Twice in a row, or three times in five passes, before an alert; twice in a
 row before a recovery.** A deployment restarts its service and may miss one
-probe; a site that blinks once, or twice minutes apart, costs no message.
+probe; a site that blinks once, or twice minutes apart, costs no alert.
 Something down is reported within two to three minutes. Counted in a row only,
 a site failing every other pass, half its visitors refused, would never have
 been reported: three failures among the last five passes catch it within five
@@ -108,46 +108,19 @@ once ("no longer checked") and is forgotten. A reading that could not be taken,
 a `systemctl` that did not answer, changes nothing: it is neither a failure nor
 a recovery, and the monitor reports its own blindness as one warning.
 
-**One message per pass**, however many checks changed: a hundred sites going
-down at once is one message, cut to fit with a count of what was left out, and
-what was left out follows in the next pass's message, so that no site that went down
-in a storm goes unnamed.
-
-Two channels, both optional, both set in **`/etc/sitesolide/dashboard-monitor.env`**,
-from the dashboard. The unit reads that file before `/etc/caddy/sitesolide.env`,
-and the later file wins: the zone the monitor probes is Caddy's, whatever the
-Secrets page writes there, and so is the tailnet-only mode, which the zone
-file always states, empty on a public installation.
+One channel leaves the machine, optional, set in
+**`/etc/sitesolide/dashboard-monitor.env`** from the dashboard. The unit reads
+that file before `/etc/caddy/sitesolide.env`, and the later file wins: the zone
+the monitor probes is Caddy's, whatever the Secrets page writes there, and so
+is the tailnet-only mode, which the zone file always states, empty on a public
+installation.
 
 | Variable | What it does |
 |---|---|
 | `HEARTBEAT_URL` | a dead man's switch, [healthchecks.io](https://healthchecks.io) style. Every pass pings it: the URL itself while the platform stands, `<url>/fail` while the platform itself is down, with the list of what is down in either case. The outside service alerts when the pings stop: **the only thing that notices the machine itself dying**, which no check run on it ever could. |
-| `ALERT_WEBHOOK_URL` | one message per pass that has something to say, in the body the service at that address takes (below). |
-| `ALERT_WEBHOOK_FORMAT` | which body, when the address does not say it: `slack`, `discord`, `googlechat`, `text` or `json`. |
-
-Each service refuses or mangles the others' body, so the format follows the
-address: `hooks.slack.com` is `slack`, `discord.com` and `discordapp.com` are
-`discord`, `chat.googleapis.com` is `googlechat`, `ntfy.sh` is `text`, and any
-other address `json`, unless `ALERT_WEBHOOK_FORMAT` says otherwise, for a
-self-hosted ntfy for instance.
-
-| Format | Body |
-|---|---|
-| `slack` | `{"text": ...}`, with `<`, `>` and `&` escaped: nothing in a summary can become a link or a `<!channel>` |
-| `discord` | `{"content": ..., "allowed_mentions": {"parse": []}}`: no `@everyone`, no mention of anybody |
-| `googlechat` | `{"text": ...}` and nothing else, Google Chat refusing a field it does not know |
-| `text` | the message as the raw body, what [ntfy](https://ntfy.sh) takes, with a title and a high priority when something critical went down |
-| `json` | `{"text": ..., "content": ...}`, for a service that reads one of the two (Mattermost reads `text`) |
-
-**What was tested, and what was not.** The tests check each body against a
-local receiver standing in for the service; none was sent to Slack, Discord,
-Google Chat or ntfy.sh from here. The bodies follow each service's documented
-incoming webhook; the first message on a new channel is the real test, and
-`sudo journalctl -u sitesolide-monitor` says `webhook not delivered (HTTP 400)`
-when a service refuses one.
 
 **Only the platform fails the heartbeat**: Caddy, a disk, the memory, the
-monitor's own blindness (a reading it could not take, an alerting address that
+monitor's own blindness (a reading it could not take, a heartbeat address that
 is not one), the bare domain and the dashboard's site. Everything else, one
 project's site or unit however critical, a certificate, a backup, Caddy's
 restarts, pings success, its summary in the ping's body. The reason is the
@@ -157,47 +130,25 @@ that no longer hears anything, and the machine can die unnoticed for as long as
 it stays there. What breaks the platform breaks every site and is fixed within
 the hour; one project left broken for a week, or a certificate fourteen days
 from expiry, must not disarm the switch all that time. Those go to the
-webhook, the dashboard and the journal, one message when they go down and one
-when they recover, and travel in the body of every successful ping.
+dashboard and the journal, one line when they go down and one when they
+recover, and travel in the body of every successful ping.
 
-**A webhook that refuses keeps its notices** for the next pass, a day and five
-hundred notices at most, and the dashboard says how many wait. Neither address is ever
-written anywhere: not in the journal, not in the status, not in an error.
-**Both must be `https`**: an address in plain http is refused as a problem of
-the monitor, since it would hand the secret, and every message, to each
-network on the way.
+The address is never written anywhere: not in the journal, not in the status,
+not in an error. **It must be `https`**: an address in plain http is refused as
+a problem of the monitor, since it would hand the secret to each network on
+the way.
 
-**That file sets the alerting and nothing else.** It is edited from a web
+**That file sets the heartbeat and nothing else.** It is edited from a web
 page, and systemd hands the monitor every variable in it, so the monitor reads
-only `HEARTBEAT_URL`, `ALERT_WEBHOOK_URL` and `ALERT_WEBHOOK_FORMAT` from its
-environment, beside the zone. The paths a test tree moves, `SITES_DIR`,
+only `HEARTBEAT_URL` from its environment, beside the zone. Any other variable
+is ignored, `ALERT_WEBHOOK_URL` and `ALERT_WEBHOOK_FORMAT` among them, which a
+release with an alert webhook read. The paths a test tree moves, `SITES_DIR`,
 `DOMAINS_FILE`, `PROBE_ADDRESS`, `PROBE_PORT`, `DISK_PATHS`,
 `BACKUP_STATUS_FILE` and `STATE_DIRECTORY`, are read only when the run is given
 `--test-tree` on its command line, which the unit never does: a `DISK_PATHS=`
 slipped into that file would otherwise leave no disk checked, without a word.
 
 ## What an alert looks like
-
-The webhook, when a site's service stops answering:
-
-```
-sitesolide monitor, example.com: 1 down
-DOWN https://shop.example.com/ answered 502 (since 2026-10-04 14:02 UTC)
-```
-
-When Caddy was stopped and systemd brought it back:
-
-```
-sitesolide monitor, example.com: 1 down
-WARNING Caddy was restarted by systemd on its own 1 min ago (NRestarts 1): something stopped it, see journalctl -u caddy (since 2026-10-04 14:05 UTC)
-```
-
-And the recovery:
-
-```
-sitesolide monitor, example.com: 1 recovered
-RECOVERED https://shop.example.com/ answered 200 (after 8 min)
-```
 
 The heartbeat's body, which healthchecks.io shows in the check's log and in its
 email. With a project down, the ping succeeds:
@@ -220,7 +171,7 @@ one line per pass:
 
 ```
 DOWN site:shop.example.com: https://shop.example.com/ answered 502
-41 checks, 1 down, 0 failing; heartbeat ok, webhook ok
+41 checks, 1 down, 0 failing; heartbeat ok
 ```
 
 The dashboard shows what is down among the home page's **Issues**, linked to
@@ -242,7 +193,7 @@ The free tier is enough: one check, pinged every minute.
 3. Copy its ping URL, `https://hc-ping.com/<uuid>`. It is a secret: whoever
    holds it can ping it and hide that the machine is down.
 4. Once the steward is deployed (see [Deployment](#deployment)), create the
-   alerting file, empty, once:
+   monitor's file, empty, once:
 
    ```bash
    ssh you@your-machine 'sudo install -m 600 -o root -g root /dev/null /etc/sitesolide/dashboard-monitor.env'
@@ -259,11 +210,6 @@ The free tier is enough: one check, pinged every minute.
    pass's summary ends with `heartbeat ok`; systemd's own lines about the run
    come after it in the journal, so read it with
    `sudo journalctl -u sitesolide-monitor -n 20 -o cat | grep -E '^[0-9]+ checks, ' | tail -n 1`.
-
-For messages as well, add `ALERT_WEBHOOK_URL` in the same file: a Slack
-incoming webhook, a Discord channel's webhook, a Google Chat space's webhook,
-or `https://ntfy.sh/<topic>` with a topic nobody would guess, since ntfy.sh
-topics are public.
 
 To see the dead man's switch work, stop the monitor's timer, which stops
 nothing else, and wait for the grace period:
@@ -299,7 +245,7 @@ unit, Caddy included, on any pass. Everything it reads is open to any account:
 It holds its state in `/var/lib/sitesolide-monitor/`, a directory of the
 account's, `0700`, which only that account and root may open: `state.json`,
 its memory between passes, and `status.json`, what the dashboard is handed. The
-alerting file is root's, `0600`: PID 1 reads it before it drops to the account,
+monitor's file in `/etc/sitesolide` is root's, `0600`: PID 1 reads it before it drops to the account,
 the dashboard's service cannot read it, and the dashboard manages it only from
 an unlocked session, like every secret.
 
@@ -319,14 +265,16 @@ an unlocked session, like every secret.
       "slug": "shop", "summary": "https://shop.example.com/ answered 502", "since": 1791130200000 }
   ],
   "heartbeat": "ok",
-  "webhook": "ok",
-  "undelivered": 0,
   "unchecked": 0
 }
 ```
 
 Fields are added, never renamed: the dashboard and the monitor are deployed
-separately, and each reads the other defensively.
+separately, and each reads the other defensively. `webhook` and `undelivered`,
+which a monitor with an alert webhook wrote, are no longer written; the
+dashboard ignores them in an older status, and an older dashboard reads their
+absence as a monitor that says nothing of its heartbeat until it is deployed
+again.
 
 **The collector does not copy the file as it stands.** It reads it as root,
 in a directory the monitor's account owns, so a link put at `status.json`
@@ -346,7 +294,7 @@ field reaches the page once that module names it
 | `src/checks.ts` | every decision: thresholds, verdicts, summaries. Pure |
 | `src/alerts.ts` | the state machine: when to speak. Pure |
 | `src/hosts.ts` | what the machine serves, from what it declares. Pure |
-| `src/notify.ts` | the heartbeat's and the webhook's requests and words |
+| `src/notify.ts` | the heartbeat's requests and words |
 | `src/status.ts`, `src/store.ts` | the status for the dashboard, the memory between passes |
 | `src/machine.ts` | the readings, as an unprivileged account |
 | `src/run.ts` | one pass, in order |
@@ -357,7 +305,7 @@ bun run check   # tests, then type checking
 ```
 
 The tests need no machine: the decisions alone, then whole passes against an
-HTTPS server and a heartbeat and webhook receiver on the loopback, with a
+HTTPS server and a heartbeat receiver on the loopback, with a
 `systemctl` that answers from files and records that it was only asked for
 readings, then the probes in front of a real Caddy started with `admin off` on
 free ports and stopped by its PID, and the bundle the deploy script builds.
@@ -410,7 +358,7 @@ cd dashboard && sitesolide deploy
 Check: the page opens; nothing about the monitor yet, since there is no status.
 Roll back: deploy the previous commit.
 
-**4. The alerting**, optional, and possible at any time after step 2: see
+**4. The heartbeat**, optional, and possible at any time after step 2: see
 [Alerting](#alerting-healthchecksio-in-five-minutes).
 
 **5. The monitor:**
@@ -419,7 +367,7 @@ Roll back: deploy the previous commit.
 bin/deploy-monitor.sh
 ```
 
-It builds, checks the machine and the alerting file's owner and mode, makes
+It builds, checks the machine and the monitor's file's owner and mode, makes
 the `sitesolide-monitor` account if it is missing and hands it any state an
 earlier unit left, installs the bundle and both units, verifies the
 fingerprint and `systemd-analyze verify`, runs one pass by hand, checks that
@@ -456,8 +404,8 @@ machine down.
 `infra/monitor/`. A `sitesolide deploy` never touches the monitor.
 
 **Upgrading from the first version** (heartbeat for the platform only, probes
-that wait their turn, three failures in five, a body per webhook service,
-alerting addresses in https only). Either side first, the monitor and the
+that wait their turn, three failures in five, the heartbeat's address in https
+only). Either side first, the monitor and the
 dashboard read each other's files whatever their age, and `state.json` is kept:
 
 ```bash
@@ -470,15 +418,30 @@ Check: the summary reads `N checks, ...; heartbeat ok, ...`, and with only a
 project down, healthchecks.io stays green, the project listed in the ping's
 body, where it used to turn red. An address in plain `http://` is now refused
 and shows as `WARNING The monitor could not run fully: ... must be an https
-URL`: an `ALERT_WEBHOOK_URL` that way holds the heartbeat on `/fail`, a
-`HEARTBEAT_URL` that way is no longer pinged at all and healthchecks.io
-reports the machine down after its grace period; give either its `https://`
-address in the dashboard. A Google Chat webhook that never received anything
-starts receiving. On the dashboard, the Issues show `Monitor status refused by
+URL`: a `HEARTBEAT_URL` that way is no longer pinged at all and healthchecks.io
+reports the machine down after its grace period; give it its `https://`
+address in the dashboard. On the dashboard, the Issues show `Monitor status refused by
 the collector: ...` if the status file is ever anything but the monitor's own.
 Roll back: `bin/deploy-monitor.sh` and `sitesolide deploy` from the previous
 commit; the older monitor reads the newer `state.json`, the fields it does not
 know ignored.
+
+**Upgrading from the alert webhook.** A monitor older than this one could
+also post to a chat when a site went down or recovered. Either side first, and
+`state.json` is kept, the webhook's undelivered notices dropped at the first
+pass. `ALERT_WEBHOOK_URL` and `ALERT_WEBHOOK_FORMAT`, if
+`dashboard-monitor.env` still holds them, are ignored, never a problem;
+remove them from the dashboard site's *Secrets*, *Files*, to tidy up:
+
+```bash
+bin/deploy-monitor.sh                 # the monitor
+cd dashboard && sitesolide deploy     # the page, which no longer offers a webhook
+```
+
+Check: the summary reads `N checks, ...; heartbeat ok`, with no word of a
+webhook. Until the dashboard is deployed too, an older one shows the
+heartbeat's state as unknown, its Server page reading a status that no longer
+names the webhook. Roll back: both from the previous commit.
 
 **Upgrading from the dynamic account.** Until this change the unit ran with
 `DynamicUser=yes`, and on a machine where dbus-daemon cannot resolve a dynamic
@@ -622,7 +585,7 @@ sudo grep -c '"id":"monitor"' /var/lib/sitesolide-monitor/status.json        # 0
 sudo grep -o '"unit:[^"]*"' /var/lib/sitesolide-monitor/state.json | head    # the units it now checks
 systemd-analyze security sitesolide-monitor.service             # the exposure score
 
-# The alerting file reaches it although its account cannot read it.
+# The monitor's file reaches it although its account cannot read it.
 sudo install -m 600 -o root -g root /dev/null /etc/sitesolide/dashboard-monitor.env
 echo 'HEARTBEAT_URL=https://hc-ping.com/<a test check>' | sudo tee /etc/sitesolide/dashboard-monitor.env > /dev/null
 sudo systemctl start sitesolide-monitor.service

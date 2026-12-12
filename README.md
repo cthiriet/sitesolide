@@ -68,7 +68,7 @@ explains each step.
 - [Secrets](docs/secrets.md): where each value lives
 - [Custom domains](docs/domains.md): serve a project on its own domain
 - [Backups and restore](docs/backups.md): snapshots, restore, and the copy to a bucket
-- [Monitoring](docs/monitoring.md): the checks, the heartbeat and the alert webhook
+- [Monitoring](docs/monitoring.md): the checks and the heartbeat
 - [Agents](docs/agents.md): `--json` and the skill
 - [SSH](docs/ssh.md): who reaches port 22, and a tailnet
 - [Upgrading](docs/upgrading.md): from one release to the next

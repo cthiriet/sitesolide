@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { flushSync } from "react-dom"
-import { Asterisk, BellRing, Check, Cloud, Eye, EyeOff, HeartPulse, LifeBuoy, RotateCw, UserKey, X, type LucideIcon } from "lucide-react"
+import { Asterisk, Check, Cloud, Eye, EyeOff, HeartPulse, LifeBuoy, RotateCw, UserKey, X, type LucideIcon } from "lucide-react"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import { useAnnounce } from "@/components/copy"
@@ -34,7 +34,6 @@ import {
   type MenuEntry,
   type OffsiteReading,
   type Proof,
-  type RowId,
   type RowInputs,
   type RowView,
   type SetupPrefs,
@@ -136,7 +135,7 @@ function Toast({ toast, onClose }: { toast: ToastSpec & { key: number }; onClose
 
 // --- The provider ------------------------------------------------------------------
 
-type Revealed = { id: RowId; values: { label: string; value: string }[]; at: number }
+type Revealed = { id: SettingId; values: { label: string; value: string }[]; at: number }
 
 export type ServerSetup = {
   /** The steward's listing read: the rows can be drawn. */
@@ -146,15 +145,15 @@ export type ServerSetup = {
   hidden: boolean
   guideOpen: GuideId | null
   openGuide: (id: GuideId, start: GuideStart) => void
-  menu: (id: RowId, entry: MenuEntry) => void
+  menu: (id: SettingId, entry: MenuEntry) => void
   changePassword: (id: "dashboard-password" | "portal-password") => void
   hideGuide: () => void
   showGuide: () => void
   skip: (id: GuideId, skip: boolean) => void
   toast: (toast: ToastSpec) => void
   revealed: Revealed | null
-  revealing: RowId | null
-  revealError: { id: RowId; message: string } | null
+  revealing: SettingId | null
+  revealError: { id: SettingId; message: string } | null
   hideReveal: () => void
   clock: number
 }
@@ -186,9 +185,8 @@ function useTick(fast: boolean): number {
 const PROOF_REFRESH_MS = 10_000
 
 /** The removal's words, one per setting a guide sets up. */
-const REMOVAL: Readonly<Partial<Record<RowId, { title: string; description: string }>>> = {
+const REMOVAL: Readonly<Partial<Record<SettingId, { title: string; description: string }>>> = {
   heartbeat: { title: "Remove the heartbeat?", description: "The monitor stops pinging. Nothing outside the server will notice if it goes down." },
-  webhook: { title: "Remove the alert webhook?", description: "The monitor stops posting messages when a site goes down or recovers." },
   offsite: {
     title: "Remove the offsite copy?",
     description:
@@ -211,9 +209,9 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
   const [offsite, setOffsite] = useState<OffsiteReading | null>(null)
   const [toast, setToast] = useState<(ToastSpec & { key: number }) | null>(null)
   const [revealed, setRevealed] = useState<Revealed | null>(null)
-  const [revealing, setRevealing] = useState<RowId | null>(null)
-  const [revealError, setRevealError] = useState<{ id: RowId; message: string } | null>(null)
-  const [removal, setRemoval] = useState<{ id: RowId; open: boolean } | null>(null)
+  const [revealing, setRevealing] = useState<SettingId | null>(null)
+  const [revealError, setRevealError] = useState<{ id: SettingId; message: string } | null>(null)
+  const [removal, setRemoval] = useState<{ id: SettingId; open: boolean } | null>(null)
   const [removing, setRemoving] = useState(false)
   const [removalError, setRemovalError] = useState("")
   const origin = useRef<HTMLElement | null>(null)
@@ -327,7 +325,7 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
     setGuide((before) => before && { ...before, open: false })
   }
 
-  async function reveal(id: RowId) {
+  async function reveal(id: SettingId) {
     if (revealed?.id === id) {
       setRevealed(null)
       return announce(`${rowSpec(id).name} hidden`)
@@ -384,7 +382,7 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
     }
   }
 
-  function menu(id: RowId, entry: MenuEntry) {
+  function menu(id: SettingId, entry: MenuEntry) {
     const setting = settingById(id)
     if (entry === "reveal") return void reveal(id)
     if (entry === "restart") return actions.restart(setting.slug, { plain: true, purpose: `restart the ${setting.slug}` })
@@ -435,7 +433,7 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
   }
 
   const changed = useMemo(() => changeDates(states, log), [states, log])
-  const skippedSet = useMemo(() => new Set<RowId>(prefs.skipped), [prefs.skipped])
+  const skippedSet = useMemo(() => new Set<SettingId>(prefs.skipped), [prefs.skipped])
   const inputs: RowInputs = { states, alerting, serverNow, changed, proof, offsite, skipped: skippedSet, passkeys: actions.passkeys.registered }
   const ready = projects !== null && states.heartbeat.presence !== "unknown"
 
@@ -509,9 +507,8 @@ export function useSettingStates(): Readonly<Record<SettingId, SettingState>> | 
  * meaning (web/DESIGN.md section 5, *Icons*): `Cloud` is the offsite copy
  * there as here.
  */
-const ROW_ICONS: Readonly<Record<RowId, LucideIcon>> = {
+const ROW_ICONS: Readonly<Record<SettingId, LucideIcon>> = {
   heartbeat: HeartPulse,
-  webhook: BellRing,
   offsite: Cloud,
   "dashboard-password": UserKey,
   "portal-password": Asterisk,
@@ -602,7 +599,7 @@ function RowButton({ view, name }: { view: RowView; name: string }) {
     )
   }
   const id = view.id
-  if (id !== "heartbeat" && id !== "webhook" && id !== "offsite") return null
+  if (id !== "heartbeat" && id !== "offsite") return null
   return (
     <Button
       variant={action.primary ? "default" : "outline"}
@@ -639,7 +636,7 @@ function RowState({ view }: { view: RowView }) {
 }
 
 /** What Reveal shows under its row: each value by its plain label, for thirty seconds, then masked again. */
-function RevealedValues({ id }: { id: RowId }) {
+function RevealedValues({ id }: { id: SettingId }) {
   const setup = useServerSetup()
   const shown = setup.revealed
   const error = setup.revealError

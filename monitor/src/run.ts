@@ -12,18 +12,15 @@
  *      probed first, then what was checked least recently, and what no longer
  *      fits in the budget is not checked this time rather than judged on a
  *      timeout cut short;
- *   4. judge, then let the state machine say what changed;
- *   5. write the memory, notices included, BEFORE sending anything: a run
- *      killed while a webhook hangs loses no transition, the next run sends it;
- *   6. ping the heartbeat, send the webhook's one message if there is
- *      anything to say;
- *   7. write the memory again without what was delivered, what a message
- *      cut to fit left out kept for the next run, and the status the
- *      dashboard is handed.
+ *   4. judge, then let the state machine say what changed, and write every
+ *      notice to the journal;
+ *   5. write the memory BEFORE pinging anything: a run killed while the
+ *      heartbeat hangs loses no transition;
+ *   6. ping the heartbeat;
+ *   7. write the status the dashboard is handed.
  *
- * Every notice is written to the journal as well, configured alerting or not:
- * with no address set, the journal is the only output, which is exactly what
- * the machine did before this monitor, and no worse.
+ * With no heartbeat address set, the journal is the only output, which is
+ * exactly what the machine did before this monitor, and no worse.
  */
 import { advance, isBad, isDown, type Notice, type Tracked } from "./alerts";
 import {
@@ -45,9 +42,9 @@ import {
 import type { Config } from "./config";
 import { certificateTargets, projectUnits, readDomainTable, servedTargets, siteFolders } from "./hosts";
 import type { Machine } from "./machine";
-import { heartbeatRequest, webhookRequest } from "./notify";
-import { buildStatus, type ChannelState, type MonitorStatus } from "./status";
-import { parseState, trimOutbox, type State } from "./store";
+import { heartbeatRequest } from "./notify";
+import { buildStatus, type HeartbeatState, type MonitorStatus } from "./status";
+import { parseState, type State } from "./store";
 
 /** One request to the outside, at most. */
 export const SEND_TIMEOUT_MS = 10_000;
@@ -207,47 +204,24 @@ export async function run(config: Config, machine: Machine, now: number, clock: 
   const { checks, notices } = advance(state.checks, results, now, unknownKinds);
   for (const notice of notices) machine.log(`${notice.event.toUpperCase()} ${notice.id}: ${notice.summary}`);
 
-  // With no webhook, the journal above was the delivery: nothing waits.
-  let outbox = config.webhookUrl === null ? [] : trimOutbox([...state.outbox, ...notices], now);
-  const written: State = { version: state.version, checks, restarts: restarts.memory, outbox };
+  const written: State = { version: state.version, checks, restarts: restarts.memory };
   machine.writeState(`${JSON.stringify(written)}\n`);
 
-  let sent: Notice[] = [];
-  const [heartbeat, webhook] = await Promise.all([
-    (async (): Promise<MonitorStatus["heartbeat"]> => {
-      if (config.heartbeatUrl === null) return "unconfigured";
-      const delivery = await machine.send(heartbeatRequest(config.heartbeatUrl, checks, config.zone), SEND_TIMEOUT_MS);
-      if (delivery.ok) return "ok";
-      machine.log(`monitor: heartbeat not delivered (${delivery.reason})`);
-      return "failed";
-    })(),
-    (async (): Promise<ChannelState> => {
-      if (config.webhookUrl === null) return "unconfigured";
-      if (outbox.length === 0) return "idle";
-      const request = webhookRequest(config.webhookUrl, config.webhookFormat, outbox, config.zone);
-      const delivery = await machine.send(request, SEND_TIMEOUT_MS);
-      if (delivery.ok) {
-        sent = request.sent;
-        return "ok";
-      }
-      machine.log(`monitor: webhook not delivered (${delivery.reason}), ${outbox.length} notice(s) kept for the next run`);
-      return "failed";
-    })(),
-  ]);
-  if (webhook === "ok") {
-    outbox = outbox.filter((notice) => !sent.includes(notice));
-    if (outbox.length > 0) machine.log(`monitor: ${outbox.length} notice(s) did not fit the message, kept for the next run`);
-  }
+  const heartbeat = await (async (): Promise<HeartbeatState> => {
+    if (config.heartbeatUrl === null) return "unconfigured";
+    const delivery = await machine.send(heartbeatRequest(config.heartbeatUrl, checks, config.zone), SEND_TIMEOUT_MS);
+    if (delivery.ok) return "ok";
+    machine.log(`monitor: heartbeat not delivered (${delivery.reason})`);
+    return "failed";
+  })();
 
-  const final: State = { ...written, outbox };
-  machine.writeState(`${JSON.stringify(final)}\n`);
-  const status = buildStatus({ now, zone: config.zone, checks, heartbeat, webhook, undelivered: outbox.length, unchecked });
+  const status = buildStatus({ now, zone: config.zone, checks, heartbeat, unchecked });
   machine.writeStatus(`${JSON.stringify(status)}\n`);
 
   const tracked = Object.values(checks);
   const down = tracked.filter(isDown).length;
   const failing = tracked.filter((check) => check.status === "failing").length;
   const skipped = unchecked > 0 ? `, ${unchecked} not checked` : "";
-  machine.log(`${tracked.length} checks, ${down} down, ${failing} failing${skipped}; heartbeat ${heartbeat}, webhook ${webhook}`);
-  return { status, notices, state: final };
+  machine.log(`${tracked.length} checks, ${down} down, ${failing} failing${skipped}; heartbeat ${heartbeat}`);
+  return { status, notices, state: written };
 }

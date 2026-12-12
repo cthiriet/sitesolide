@@ -469,9 +469,9 @@ export type Snapshot = {
    */
   connections: boolean;
   /**
-   * How the monitor's heartbeat and webhook fared at its last pass, built from
+   * How the monitor's heartbeat fared at its last pass, built from
    * the status the collector copies (src/monitor.ts). Null when the monitor
-   * says nothing about them: a collector older than the monitor, no monitor
+   * says nothing about it: a collector older than the monitor, no monitor
    * installed, a status refused, unreadable or silent for too long. Null is
    * unknown, never "not set".
    */

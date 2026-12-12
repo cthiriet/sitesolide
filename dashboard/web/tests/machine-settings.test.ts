@@ -1,20 +1,16 @@
 import { describe, expect, test } from "bun:test"
 import {
-  ALERTS_UNDELIVERED_LABEL,
   GROUP_LABELS,
   HEARTBEAT_FAILED_LABEL,
   SETTINGS,
-  WEBHOOK_FORMATS,
   alertAddressProblem,
   appliesOnRestart,
-  detectedWebhookFormat,
   heartbeatPageHint,
   readingSentence,
   settingById,
   settingState,
   settingsOf,
   unrestartedSentence,
-  webhookAddressHint,
   type SettingId,
 } from "../src/lib/machine-settings"
 import { PENDING_LABEL } from "../src/lib/secrets"
@@ -40,7 +36,7 @@ const hash = { variables: ["PASSWORD_HASH"], passwords: ["PASSWORD_HASH"] }
 // By code point, as tests/redaction.test.ts does: this file must not hold what it forbids.
 const DASHES = [String.fromCodePoint(0x2014), String.fromCodePoint(0x2013)]
 
-const alerting = (partial: Partial<Alerting> = {}): Alerting => ({ heartbeat: "ok", webhook: "ok", undelivered: 0, at: NOW, ...partial })
+const alerting = (partial: Partial<Alerting> = {}): Alerting => ({ heartbeat: "ok", at: NOW, ...partial })
 
 describe("when a change applies", () => {
   test("a restart applies the portal's own file and nothing else: the dashboard's unit reads none", () => {
@@ -137,7 +133,7 @@ describe("the catalogue", () => {
   })
 
   test("the groups hold the settings the page puts under them", () => {
-    expect(settingsOf("monitoring").map((setting) => setting.id)).toEqual(["heartbeat", "webhook", "format"])
+    expect(settingsOf("monitoring").map((setting) => setting.id)).toEqual(["heartbeat"])
     expect(settingsOf("sign-in").map((setting) => setting.id)).toEqual(["dashboard-password", "portal-password"])
     expect(settingsOf("offsite").map((setting) => setting.id)).toEqual(["offsite"])
     expect(Object.values(GROUP_LABELS)).toEqual(["Alerts", "Sign-in", "Backups"])
@@ -157,7 +153,7 @@ describe("the catalogue", () => {
       setting.hint,
       ...setting.variables.map((variable) => variable.label),
     ])
-    for (const word of [...words, ...Object.values(GROUP_LABELS), ...WEBHOOK_FORMATS.map((format) => format.label)]) {
+    for (const word of [...words, ...Object.values(GROUP_LABELS)]) {
       for (const dash of DASHES) expect(word).not.toContain(dash)
       expect(word).toMatch(/^[\x20-\x7e]+$/)
     }
@@ -179,28 +175,6 @@ describe("the addresses the monitor accepts", () => {
     expect(alertAddressProblem("not an address")).toBe("That isn't an address. Start it with https://.")
   })
 
-  test("the format is read from the address, as the monitor does", () => {
-    expect(detectedWebhookFormat("https://hooks.slack.com/services/T0/B0/x")).toBe("slack")
-    expect(detectedWebhookFormat("https://discord.com/api/webhooks/1/x")).toBe("discord")
-    expect(detectedWebhookFormat("https://canary.discord.com/api/webhooks/1/x")).toBe("discord")
-    expect(detectedWebhookFormat("https://discordapp.com/api/webhooks/1/x")).toBe("discord")
-    expect(detectedWebhookFormat("https://chat.googleapis.com/v1/spaces/A/messages?key=k")).toBe("googlechat")
-    expect(detectedWebhookFormat("https://ntfy.sh/a-topic")).toBe("text")
-  })
-
-  test("any other address, an address the monitor refuses and nothing at all read as json", () => {
-    expect(detectedWebhookFormat("https://ntfy.example.test/a-topic")).toBe("json")
-    expect(detectedWebhookFormat("https://notdiscord.com/x")).toBe("json")
-    expect(detectedWebhookFormat("http://hooks.slack.com/services/x")).toBe("json")
-    expect(detectedWebhookFormat("hooks.slack.com")).toBe("json")
-    expect(detectedWebhookFormat("")).toBe("json")
-  })
-
-  test("the formats a choice offers are the five the monitor speaks, Slack first", () => {
-    expect(WEBHOOK_FORMATS.map((format) => format.value)).toEqual(["slack", "discord", "googlechat", "text", "json"])
-    expect(WEBHOOK_FORMATS.find((format) => format.value === "text")?.label).toBe("Plain text (ntfy)")
-  })
-
   test("a check's page is not its ping URL", () => {
     expect(heartbeatPageHint("https://healthchecks.io/checks/0b7c1e20-0000-4000-8000-000000000000/details/")).toBe(
       "This is the check's page. Copy its ping URL instead, https://hc-ping.com/…",
@@ -209,13 +183,6 @@ describe("the addresses the monitor accepts", () => {
     expect(heartbeatPageHint("https://hc-ping.com/0b7c1e20-0000-4000-8000-000000000000")).toBeNull()
     expect(heartbeatPageHint("http://healthchecks.io/checks/x/")).toBeNull()
     expect(heartbeatPageHint("")).toBeNull()
-  })
-
-  test("an ntfy.sh topic is public", () => {
-    expect(webhookAddressHint("https://ntfy.sh/a-topic")).toBe("ntfy.sh topics are public: pick a topic nobody would guess.")
-    expect(webhookAddressHint("https://ntfy.example.test/a-topic")).toBeNull()
-    expect(webhookAddressHint("https://hooks.slack.com/services/x")).toBeNull()
-    expect(webhookAddressHint("http://ntfy.sh/a-topic")).toBeNull()
   })
 })
 
@@ -235,60 +202,53 @@ describe("where a setting stands", () => {
   })
 
   test("the monitor's file is listed only once the owner made it: until then the settings say the file is missing", () => {
-    const states = all([dashboard({ name: "dashboard.env", ...hash })], alerting({ heartbeat: "unconfigured", webhook: "unconfigured" }))
-    for (const id of ["heartbeat", "webhook", "format"] as const) {
-      expect(states[id]).toMatchObject({ presence: "no-file", tone: "attention", label: "File missing", channel: null })
-    }
+    const states = all([dashboard({ name: "dashboard.env", ...hash })], alerting({ heartbeat: "unconfigured" }))
+    expect(states["heartbeat"]).toMatchObject({ presence: "no-file", tone: "attention", label: "File missing", channel: null })
     expect(states["offsite"]).toMatchObject({ presence: "no-file", tone: "attention", label: "File missing" })
   })
 
-  test("a file that holds none of a setting's variables: the heartbeat and the webhook are worth a look, the format is not", () => {
-    const states = all([dashboard(monitoring([]))], alerting({ heartbeat: "unconfigured", webhook: "unconfigured" }))
+  test("a file that holds none of a setting's variables: the heartbeat is worth a look", () => {
+    const states = all([dashboard(monitoring([]))], alerting({ heartbeat: "unconfigured" }))
     expect(states["heartbeat"]).toMatchObject({ presence: "not-set", tone: "attention", label: "Not set", present: [], changedAt: NOW - 35 * MINUTE })
-    expect(states["webhook"]).toMatchObject({ presence: "not-set", tone: "attention", label: "Not set" })
-    expect(states["format"]).toMatchObject({ presence: "not-set", tone: "neutral", label: "Not set" })
   })
 
   test("set, and the monitor says it works", () => {
-    const states = all([dashboard(monitoring(["HEARTBEAT_URL", "ALERT_WEBHOOK_URL", "ALERT_WEBHOOK_FORMAT"]))], alerting({ webhook: "idle" }))
+    const states = all([dashboard(monitoring(["HEARTBEAT_URL"]))], alerting())
     expect(states["heartbeat"]).toMatchObject({ presence: "set", present: ["HEARTBEAT_URL"], channel: "ok", tone: "neutral", label: "Set" })
-    expect(states["webhook"]).toMatchObject({ presence: "set", channel: "idle", tone: "neutral", label: "Set", undelivered: 0 })
-    expect(states["format"]).toMatchObject({ presence: "set", present: ["ALERT_WEBHOOK_FORMAT"], channel: null })
   })
 
-  test("set, and the monitor says it fails: red, with the notices waiting", () => {
-    const states = all(
-      [dashboard(monitoring(["HEARTBEAT_URL", "ALERT_WEBHOOK_URL"]))],
-      alerting({ heartbeat: "failed", webhook: "failed", undelivered: 3 }),
-    )
+  test("the alert webhook's variables an older release left in the file are no setting of the page's", () => {
+    const states = all([dashboard(monitoring(["HEARTBEAT_URL", "ALERT_WEBHOOK_URL", "ALERT_WEBHOOK_FORMAT"]))], alerting())
+    expect(states["heartbeat"]).toMatchObject({ presence: "set", present: ["HEARTBEAT_URL"], channel: "ok" })
+    expect(Object.keys(states).sort()).toEqual(["dashboard-password", "heartbeat", "offsite", "portal-password"])
+  })
+
+  test("set, and the monitor says it fails: red", () => {
+    const states = all([dashboard(monitoring(["HEARTBEAT_URL"]))], alerting({ heartbeat: "failed" }))
     expect(states["heartbeat"]).toMatchObject({ channel: "failed", tone: "error", label: "Failed" })
-    expect(states["webhook"]).toMatchObject({ channel: "failed", tone: "error", label: "Failed", undelivered: 3 })
   })
 
   test("an address in the file the monitor has not taken up yet is waiting, not failed", () => {
-    const states = all([dashboard(monitoring(["HEARTBEAT_URL"]))], alerting({ heartbeat: "unconfigured", webhook: "unconfigured" }))
+    const states = all([dashboard(monitoring(["HEARTBEAT_URL"]))], alerting({ heartbeat: "unconfigured" }))
     expect(states["heartbeat"]).toMatchObject({ presence: "set", channel: "waiting", tone: "neutral", label: "Waiting" })
-    expect(states["webhook"]).toMatchObject({ presence: "not-set", channel: null })
   })
 
   test("a monitor that says nothing now is not taken for one that says all is well", () => {
-    const projects = [dashboard(monitoring(["HEARTBEAT_URL", "ALERT_WEBHOOK_URL"]))]
+    const projects = [dashboard(monitoring(["HEARTBEAT_URL"]))]
     expect(settingState(projects, [], null)["heartbeat"]).toMatchObject({ channel: "unknown", label: "Set" })
-    expect(settingState(projects, [], undefined)["webhook"]).toMatchObject({ channel: "unknown", label: "Set" })
+    expect(settingState(projects, [], undefined)["heartbeat"]).toMatchObject({ channel: "unknown", label: "Set" })
   })
 
-  test("a server from before the field still says a channel failed, through its Issues", () => {
-    const projects = [dashboard(monitoring(["HEARTBEAT_URL", "ALERT_WEBHOOK_URL"]))]
-    const issues = [discrepancy("warning", null, "m", HEARTBEAT_FAILED_LABEL), discrepancy("warning", null, "m", ALERTS_UNDELIVERED_LABEL)]
-    const states = settingState(projects, issues, undefined)
+  test("a server from before the field still says the heartbeat failed, through its Issues", () => {
+    const projects = [dashboard(monitoring(["HEARTBEAT_URL"]))]
+    const states = settingState(projects, [discrepancy("warning", null, "m", HEARTBEAT_FAILED_LABEL)], undefined)
     expect(states["heartbeat"]).toMatchObject({ channel: "failed", tone: "error", label: "Failed" })
-    expect(states["webhook"]).toMatchObject({ channel: "failed", tone: "error", label: "Failed" })
-    // The field, when the server sends it, decides: an Issue of another site's is no word on the channels.
+    // The field, when the server sends it, decides: an Issue of another site's is no word on the heartbeat.
     expect(settingState(projects, [discrepancy("warning", "cms", "m", HEARTBEAT_FAILED_LABEL)], undefined)["heartbeat"].channel).toBe("unknown")
   })
 
   test("an address is not a channel until it is set", () => {
-    const states = all([dashboard(monitoring([]))], alerting({ heartbeat: "failed", webhook: "failed", undelivered: 3 }), [
+    const states = all([dashboard(monitoring([]))], alerting({ heartbeat: "failed" }), [
       discrepancy("warning", null, "m", HEARTBEAT_FAILED_LABEL),
     ])
     expect(states["heartbeat"]).toMatchObject({ presence: "not-set", channel: null, label: "Not set" })
