@@ -7,7 +7,6 @@ import { InternalLink } from "@/components/navigation"
 import { InfoButton, Panel } from "@/components/page"
 import { SettingRow, useServerSetup } from "@/components/server-setup"
 import { pageUrl } from "@/lib/pages"
-import { BREAK_GLASS } from "@/lib/password"
 import { sitesRows } from "@/lib/server-setup"
 
 /**
@@ -82,25 +81,21 @@ export function SetupPanel() {
           <SettingRow key={view.id} view={view} place="sites" />
         ))}
       </div>
-      <div className="flex min-h-11 flex-wrap items-center gap-x-5 gap-y-1 border-t border-divider bg-cell px-4 py-2 text-[0.8125rem]">
-        <span className="mono-label">{setup.inputs.passkeys === true ? "Passwords" : "Sign-in"}</span>
-        {/* Once the owner holds a passkey, both passwords are refused: nothing to change, only what they are now. */}
-        {setup.inputs.passkeys === true ? (
-          <span className="text-pretty text-muted-foreground">{BREAK_GLASS}</span>
-        ) : (
-          <>
-            <InternalLink href={pageUrl({ name: "server" })} className="rounded-sm font-medium text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-8 max-md:content-center">
-              Add a passkey
-            </InternalLink>
-            <Button variant="link" onClick={() => setup.changePassword("dashboard-password")} className="h-auto p-0 text-[0.8125rem] max-md:min-h-8">
-              Dashboard password
-            </Button>
-            <Button variant="link" onClick={() => setup.changePassword("portal-password")} className="h-auto p-0 text-[0.8125rem] max-md:min-h-8">
-              Portal password
-            </Button>
-          </>
-        )}
-      </div>
+      {/* Once the owner holds a passkey, both passwords are refused: nothing to do here, so no foot. The Server page says it. */}
+      {setup.inputs.passkeys !== true && (
+        <div className="flex min-h-11 flex-wrap items-center gap-x-5 gap-y-1 border-t border-divider bg-cell px-4 py-2 text-[0.8125rem]">
+          <span className="mono-label">Sign-in</span>
+          <InternalLink href={pageUrl({ name: "server" })} className="rounded-sm font-medium text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-8 max-md:content-center">
+            Add a passkey
+          </InternalLink>
+          <Button variant="link" onClick={() => setup.changePassword("dashboard-password")} className="h-auto p-0 text-[0.8125rem] max-md:min-h-8">
+            Dashboard password
+          </Button>
+          <Button variant="link" onClick={() => setup.changePassword("portal-password")} className="h-auto p-0 text-[0.8125rem] max-md:min-h-8">
+            Portal password
+          </Button>
+        </div>
+      )}
     </Panel>
   )
 }

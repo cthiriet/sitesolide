@@ -796,8 +796,9 @@ LOAD âââ 22% 1.3 on 6 cores   MEMORY âââ 49% 5.7 o
   with *Change the URL*. A row whose guide is open stays, *Set, changed just
   now*, until the guide closes; the heartbeat's stays while its first ping
   is awaited, "Waiting for the monitor's next pass… 34s" with *See
-  progress*, then says *Delivered* a moment. At its foot, *Passwords* and
-  two links, *Change the dashboard password*, *Change the portal password*.
+  progress*, then says *Delivered* a moment. At its foot, *Sign-in* and
+  three links, *Add a passkey*, *Dashboard password*, *Portal password*; no
+  foot once the owner holds a passkey, there being nothing to do.
   A file the steward does not rewrite, or the portal's own file missing, is
   the Server page's to show, not the guide's. The panel goes once everything is set or skipped, the toast
   saying "The server is set up. The setup guide is gone."; hiding it says
