@@ -7,7 +7,7 @@ import { createSessionReader, createRoutes, type Store } from "../src/routes";
 import { DEFAULT_TIMEOUTS, RELAY_MARGIN_MS, localSteward, type Steward } from "../src/secrets/client";
 import { createTokens, type Tokens } from "../src/secrets/tokens";
 import { UNLOCK_DURATION_MS, MAX_PORTAL_MS, MAX_RESTART_MS, type FileView, type ProjectView } from "../src/secrets/protocol";
-import { MAX_BODY_BYTES, MAX_LOG_SLUG, createSecretsRoutes, type SecretsRoutes } from "../src/secrets/routes";
+import { MAX_BODY_BYTES, createSecretsRoutes, type SecretsRoutes } from "../src/secrets/routes";
 import { tokenHash, generateToken, type Session } from "../src/sessions";
 
 // No database is opened here, but the redirection is checked rather than
@@ -125,7 +125,7 @@ function fakeSteward() {
   const steward: Steward = {
     readProjects: () => call("readProjects", null),
     readMissing: () => call("readMissing", null),
-    readLog: (slug) => call("readLog", slug),
+    readLog: (page) => call("readLog", page ?? null),
     unlock: (requested) => call("unlock", requested),
     lock: (requested) => call("lock", requested),
     readValue: (requested) => call("readValue", requested),
@@ -360,7 +360,6 @@ describe("the session next", () => {
 
     const readings = [
       (send: Send) => secrets.dashboard(requested("", { method: "GET", ...send })),
-      (send: Send) => secrets.log(requested("/log", { method: "GET", ...send })),
     ];
     for (const cookie of [null, "__Host-session=made-up", "session=other", open.cookie]) {
       for (const call of [...readings, ...writes().map((e) => e.call)]) {
@@ -375,7 +374,6 @@ describe("the session next", () => {
   test("a read does not require an origin", async () => {
     const open = await openSession();
     expect((await read(secrets.dashboard(requested("", { method: "GET", origin: null, cookie: open.cookie })))).status).toBe(200);
-    expect((await read(secrets.log(requested("/log", { method: "GET", origin: null, cookie: open.cookie })))).status).toBe(200);
   });
 });
 
@@ -699,7 +697,6 @@ describe("steward unreachable or unreadable: 502", () => {
 
       const fieldsRead = [
         await read(secrets.dashboard(requested("", { method: "GET", cookie: open.cookie }))),
-        await read(secrets.log(requested("/log", { method: "GET", cookie: open.cookie }))),
         await read(secrets.unlock(requested("/unlock", { body: { password: PASSWORD }, cookie: open.cookie }))),
       ];
       for (const { route, http, path, body } of TOKEN_ROUTES) {
@@ -798,14 +795,6 @@ describe("GET /api/secrets and the journal", () => {
     expect(parsed.status).toBe(500);
     expect(parsed.body).toEqual({ error: "failure", message: "Could not read /srv/sites." });
   });
-
-  test("the journal is relayed as it is", async () => {
-    const open = await openSession();
-    const parsed = await read(secrets.log(requested("/log", { method: "GET", cookie: open.cookie })));
-    expect(parsed.status).toBe(200);
-    expect(parsed.body.entries).toHaveLength(1);
-    expect(fake.calls).toEqual([{ method: "readLog", requested: null }]);
-  });
 });
 
 describe("locking and signing out", () => {
@@ -881,39 +870,6 @@ describe("locking and signing out", () => {
   });
 });
 
-describe("a site's journal", () => {
-  test("the name goes to the steward as it is, and the steward judges it", async () => {
-    const open = await openSession();
-    for (const slug of ["cms", "test-zone.invalid", "../cms"]) {
-      fake.calls.length = 0;
-      const url = `/log?${new URLSearchParams({ slug })}`;
-      const parsed = await read(secrets.log(requested(url, { method: "GET", cookie: open.cookie })));
-      expect(parsed.status).toBe(200);
-      expect(fake.calls).toEqual([{ method: "readLog", requested: slug }]);
-    }
-  });
-
-  test("empty, too long or named twice: 400, and nothing goes off", async () => {
-    const open = await openSession();
-    for (const query of ["?slug=", `?slug=${"a".repeat(MAX_LOG_SLUG + 1)}`, "?slug=cms&slug=builder"]) {
-      const parsed = await read(secrets.log(requested(`/log${query}`, { method: "GET", cookie: open.cookie })));
-      expect(parsed.status).toBe(400);
-      expect(parsed.body.error).toBe("invalid");
-    }
-    expect(fake.calls).toEqual([]);
-    // At the limit, it goes off.
-    const limit = await read(secrets.log(requested(`/log?slug=${"a".repeat(MAX_LOG_SLUG)}`, { method: "GET", cookie: open.cookie })));
-    expect(limit.status).toBe(200);
-  });
-
-  test("a refusal from the steward goes back out with its status", async () => {
-    const open = await openSession();
-    fake.responses.readLog = () => Response.json({ error: "invalid", message: "not a site name" }, { status: 400 });
-    const parsed = await read(secrets.log(requested("/journal?slug=CMS", { method: "GET", cookie: open.cookie })));
-    expect(parsed).toMatchObject({ status: 400, body: { error: "invalid", message: "not a site name" } });
-  });
-});
-
 /**
  * The routes the relay waits on with the long timeout: everything that goes
  * through the steward's exclusion lock or through its queue of argon2id
@@ -986,7 +942,7 @@ describe("localSteward, on a real Unix socket", () => {
 
     const responses = [
       await steward.readProjects(),
-      await steward.readLog(null),
+      await steward.readLog(),
       await steward.unlock({ password: PASSWORD }),
       await steward.lock({ token }),
       await steward.readValue(variable),
@@ -995,11 +951,10 @@ describe("localSteward, on a real Unix socket", () => {
       await steward.createFile({ token, slug: "dashboard", file: "dashboard-monitor.env" }),
       await steward.restoreFile({ token, slug: "dashboard", file: "dashboard-monitor.env" }),
       await steward.restart({ token, slug: "cms" }),
-      await steward.readLog("test-zone.invalid"),
-      await steward.readLog("cms&slug=x/../y"),
+      await steward.readLog({ limit: 10, before: 1_700_000_000_000 }),
       await steward.changePassword({ ...password, token }),
     ];
-    expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 204, 200, 201, 200, 200, 200, 200, 200, 200, 200]);
+    expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 204, 200, 201, 200, 200, 200, 200, 200, 200]);
     expect(await responses[4]!.json()).toEqual({ value: "fake_live_value" });
 
     const json = "application/json";
@@ -1014,9 +969,7 @@ describe("localSteward, on a real Unix socket", () => {
       { method: "POST", path: "/file", type: json, body: JSON.stringify({ token, slug: "dashboard", file: "dashboard-monitor.env" }) },
       { method: "POST", path: "/restore", type: json, body: JSON.stringify({ token, slug: "dashboard", file: "dashboard-monitor.env" }) },
       { method: "POST", path: "/restart", type: json, body: JSON.stringify({ token, slug: "cms" }) },
-      { method: "GET", path: "/log", type: null, body: "", query: "?slug=test-zone.invalid" },
-      // Encoded: the name changes neither the path nor the parameters.
-      { method: "GET", path: "/log", type: null, body: "", query: "?slug=cms%26slug%3Dx%2F..%2Fy" },
+      { method: "GET", path: "/log", type: null, body: "", query: "?limit=10&before=1700000000000" },
       { method: "POST", path: "/password", type: json, body: JSON.stringify({ ...password, token }) },
     ]);
   });

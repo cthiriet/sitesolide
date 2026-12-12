@@ -278,7 +278,7 @@ describe("a steward updated since the Activity page: both its audits read whole"
     }
     const asked: (string | null)[] = [];
     const steward = {
-      readLog: (_slug: string | null, wanted?: { limit: number; before: number | null }) => {
+      readLog: (wanted?: { limit: number; before: number | null }) => {
         asked.push(wanted === undefined ? null : `${wanted.limit}/${wanted.before}`);
         return wanted === undefined ? json({ entries: latest(log) }) : json({ entries: page(log, wanted), paged: true });
       },

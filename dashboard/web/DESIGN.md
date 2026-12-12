@@ -995,10 +995,9 @@ Advanced: the server's files, in the Secrets of the dashboard site.
   steward does not rewrite; and the "...": *Reveal for 30 s*, *Restart
   portal* or *Restart dashboard* while one is pending, *Skip* or *Unskip*
   on the optional one, and under a separator *Remove*, confirmed.
-- **The dates are the steward's log**, `/api/secrets/log`, for a setting
-  that shares its file: the steward dates a file, not a variable. A
-  setting alone in its file takes the file's date; one with no line about
-  it in the log says *Set*, no date.
+- **The dates are the files'**: the steward dates a file, not a variable,
+  and no two settings share a file, so a row says when its file changed; a
+  file with no date says *Set*, no date.
 - **No file name and no variable name** on the page or in its guides: the
   labels are plain, *Ping URL*, *Bucket*, *Access key*,
   *Secret key*, *Encryption passphrase*, *Issuer*, *Client ID*. *Reveal

@@ -309,8 +309,8 @@ export type SettingState = {
   /** The required ones it lacks, for `incomplete`. */
   missing: string[]
   /**
-   * When the file last changed. The steward keeps one date per file, shared by
-   * every setting it holds.
+   * When the file last changed. The steward keeps one date per file, and no
+   * two settings share a file: it is the setting's date.
    */
   changedAt: number | null
   /** A change waits for a restart of the project's service: only ever for `<slug>.env`. */

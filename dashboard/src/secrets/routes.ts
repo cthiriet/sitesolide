@@ -71,7 +71,6 @@ type Handler = (req: Request) => Promise<Response>;
 
 export type SecretsRoutes = {
   dashboard: Handler;
-  log: Handler;
   unlock: Handler;
   lock: Handler;
   readValue: Handler;
@@ -118,7 +117,7 @@ export const MAX_BODY_BYTES = 64 * 1024;
 export const MAX_CONTENT_BODY_BYTES = 512 * 1024;
 
 /** Beyond that, it is not a site name, and it has no business in a URL. */
-export const MAX_LOG_SLUG = 128;
+export const MAX_QUERY_SLUG = 128;
 
 /**
  * Below that, a string can be found by coincidence in an honest response: the
@@ -468,22 +467,6 @@ export function createSecretsRoutes(dependencies: SecretsDependencies, clock: ()
     },
 
     /**
-     * The log, of every site or of one alone. The site's name is judged only by
-     * the steward; the relay refuses only what would not fit in a request, and
-     * encodes it so that it does not change the path.
-     */
-    async log(req) {
-      const open = await check(req, false);
-      if (open instanceof Response) return open;
-
-      const wanted = new URL(req.url).searchParams.getAll("slug");
-      if (wanted.length > 1) return error(400, "invalid", "Name one site at most.");
-      const slug = wanted[0] ?? null;
-      if (slug !== null && (slug === "" || slug.length > MAX_LOG_SLUG)) return error(400, "invalid", "Unreadable site name.");
-      return relay(await reach(() => steward.readLog(slug), null));
-    },
-
-    /**
      * The password is checked by the steward, not here: the dashboard only
      * checks that it has a submittable shape, as at sign-in, and the rate
      * limiting is the steward's.
@@ -556,7 +539,7 @@ export function createSecretsRoutes(dependencies: SecretsDependencies, clock: ()
       const open = await check(req, false);
       if (open instanceof Response) return open;
       const wanted = new URL(req.url).searchParams.getAll("slug");
-      if (wanted.length !== 1 || wanted[0] === "" || wanted[0]!.length > MAX_LOG_SLUG) return error(400, "invalid", "Name one site.");
+      if (wanted.length !== 1 || wanted[0] === "" || wanted[0]!.length > MAX_QUERY_SLUG) return error(400, "invalid", "Name one site.");
       if (dependencies.backups === undefined) return unreachable();
       const backups = dependencies.backups;
       return relay(await reach(() => backups.readBackups(wanted[0]!), null));

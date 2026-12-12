@@ -32,11 +32,8 @@ export type Steward = {
   readProjects: () => Promise<Response>;
   /** The names the stores lack, alone: what the snapshot needs of the listing, at none of its cost. */
   readMissing: () => Promise<Response>;
-  /**
-   * `slug` null: the log of every site. `page`: `limit` entries dated before
-   * `before`, which a steward that predates pages ignores.
-   */
-  readLog: (slug: string | null, page?: { limit: number; before: number | null }) => Promise<Response>;
+  /** The log of every site. `page`: `limit` entries dated before `before`, which a steward that predates pages ignores. */
+  readLog: (page?: { limit: number; before: number | null }) => Promise<Response>;
   unlock: (requested: UnlockRequest) => Promise<Response>;
   lock: (requested: WithToken) => Promise<Response>;
   readValue: (requested: VariableRequest) => Promise<Response>;
@@ -108,10 +105,8 @@ export function localSteward(socket: string, timeouts: Timeouts = DEFAULT_TIMEOU
   return {
     readProjects: () => call("GET", "/projects"),
     readMissing: () => call("GET", "/projects/missing"),
-    // The slug goes out encoded in the request: the steward judges it, the
-    // relay only keeps it from changing the path.
-    readLog: (slug, page) => {
-      const query = new URLSearchParams(slug === null ? {} : { slug });
+    readLog: (page) => {
+      const query = new URLSearchParams();
       if (page !== undefined) query.set("limit", String(page.limit));
       if (page?.before !== undefined && page.before !== null) query.set("before", String(page.before));
       return call("GET", query.size === 0 ? "/log" : `/log?${query}`);

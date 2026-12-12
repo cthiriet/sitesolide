@@ -23,7 +23,6 @@ import {
   heartbeatPageHint,
   settingById,
   settingsOf,
-  type MachineSetting,
   type Presence,
   type SettingGroup,
   type SettingId,
@@ -31,7 +30,7 @@ import {
 } from "./machine-settings"
 import { plural } from "./format"
 import type { Tone } from "./tones"
-import type { Alerting, LogEntry } from "./types"
+import type { Alerting } from "./types"
 
 // --- The rows ------------------------------------------------------------------
 
@@ -117,38 +116,6 @@ export function changedWords(ms: number): string {
   const hours = Math.floor(minutes / 60)
   if (hours < 24) return `${plural(hours, "hour")} ago`
   return `${plural(Math.floor(hours / 24), "day")} ago`
-}
-
-const CHANGES = new Set(["set", "remove", "password", "restore"])
-
-/**
- * When each row last changed. The steward dates a file, not a variable, so
- * its log says when a setting sharing its file with another changed: the
- * latest change of one of its variables, or a restore of the whole file.
- * Without such a line among the ones read, the file's date stands only for
- * a setting alone in its file; null otherwise, and the row says "Set".
- */
-export function changeDates(states: Readonly<Record<SettingId, SettingState>>, log: readonly LogEntry[] | null): Record<SettingId, number | null> {
-  const dates = {} as Record<SettingId, number | null>
-  for (const group of SERVER_GROUPS) {
-    for (const id of group.rows) {
-      const setting = settingById(id)
-      const names = setting.variables.map((variable) => variable.name)
-      let latest: number | null = null
-      for (const entry of log ?? []) {
-        if (entry.result !== "ok" || !CHANGES.has(entry.operation)) continue
-        if (entry.slug !== setting.slug || entry.file !== setting.file) continue
-        if (entry.variable !== null && !names.includes(entry.variable)) continue
-        if (latest === null || entry.a > latest) latest = entry.a
-      }
-      dates[id] = latest ?? (aloneInFile(setting) ? states[id].changedAt : null)
-    }
-  }
-  return dates
-}
-
-function aloneInFile(setting: MachineSetting): boolean {
-  return SERVER_GROUPS.flatMap((group) => group.rows).every((id) => id === setting.id || settingById(id).file !== setting.file || settingById(id).slug !== setting.slug)
 }
 
 // --- The heartbeat's first ping ----------------------------------------------------
@@ -249,7 +216,6 @@ export type RowInputs = {
   alerting: Alerting | null | undefined
   /** The server's clock. */
   serverNow: number
-  changed: Readonly<Record<SettingId, number | null>>
   /** The heartbeat's first ping, while the page waits for it or has just seen it. */
   proof: Proof | null
   /** null until the backups have been read, or when they could not be. */
@@ -263,7 +229,7 @@ export type RowInputs = {
   passkeys?: boolean
 }
 
-/** "Set, changed 12 days ago", or "Set" when the date is not known. */
+/** "Set, changed 12 days ago", dated by the setting's file, or "Set" when the date is not known. */
 function setWord(changedAt: number | null, serverNow: number): string {
   return changedAt === null ? "Set" : `Set, changed ${changedWords(serverNow - changedAt)}`
 }
@@ -305,7 +271,7 @@ const RESTART_TIPS: Readonly<Partial<Record<SettingId, string>>> = {
 
 /** A row of the Server page: every setting, done or not, its state, its one action and its menu. */
 export function serverRow(id: SettingId, inputs: RowInputs): RowView {
-  const { states, alerting, serverNow, changed, proof, offsite, skipped } = inputs
+  const { states, alerting, serverNow, proof, offsite, skipped } = inputs
   const state = states[id]
   const spec = rowSpec(id)
   const setting = settingById(id)
@@ -348,7 +314,7 @@ export function serverRow(id: SettingId, inputs: RowInputs): RowView {
       break
   }
 
-  const when = changed[id]
+  const when = state.changedAt
   if (password) {
     if (state.restartPending) {
       return { ...row, word: "Restart pending", tone: "attention", extra: when === null ? null : `changed ${changedWords(serverNow - when)}`, tip: RESTART_TIPS[id] ?? null, action: { kind: "password" }, menu: restart }
@@ -477,7 +443,7 @@ function sitesRow(id: GuideId, inputs: SitesInputs, primary = false): RowView & 
     }
     if (phase === "delivered") return { ...row, todo: false, word: "Delivered", tone: "ok", check: true, line: "The monitor's ping went through." }
   }
-  if (state.presence === "set") return { ...row, todo: false, word: setWord(inputs.changed[id] ?? serverNow, serverNow), line: SAVED_LINES[id] }
+  if (state.presence === "set") return { ...row, todo: false, word: setWord(state.changedAt ?? serverNow, serverNow), line: SAVED_LINES[id] }
   return {
     ...row,
     todo: true,

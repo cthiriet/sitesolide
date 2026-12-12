@@ -55,7 +55,7 @@ export function PasswordDialog({
   target: PasswordTarget | null
   open: boolean
   onClose: () => void
-  /** The password has changed: the file and the log are read again. */
+  /** The password has changed: the file is read again. */
   onChange: () => void
   onRefusal: OnRefusal
   focusReturn: FocusReturn

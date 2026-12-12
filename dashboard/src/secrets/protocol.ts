@@ -359,7 +359,6 @@ export type RestartResponse = { verdict: Verdict };
 // to the session, and never sends it to the browser.
 //
 //   GET    /api/secrets                -> DashboardResponse
-//   GET    /api/secrets/log[?slug=<s>] -> LogResponse
 //   POST   /api/secrets/unlock  { password } | { challengeId, credential } -> { until }
 //   POST   /api/secrets/lock    -> 204
 //   POST   /api/secrets/value         { slug, file, variable } -> ValueResponse

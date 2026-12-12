@@ -256,7 +256,7 @@ export function createReaders(dependencies: AuditDependencies): Readers {
   const stewardReader: AuditReader = {
     async read(after, size) {
       const asked = Math.min(size, PAGE_MAX);
-      const answer = await receive(() => steward.readLog(null, { limit: asked, before: after === null ? null : after[0] + 1 }));
+      const answer = await receive(() => steward.readLog({ limit: asked, before: after === null ? null : after[0] + 1 }));
       if (answer.kind === "unreachable") return failed("unavailable", "Can't reach the access service on the server.");
       if (answer.status !== 200) return stewardRefusal(answer, "The steward on this server predates its log. Run sitesolide upgrade.");
       const entries = answer.body?.entries;

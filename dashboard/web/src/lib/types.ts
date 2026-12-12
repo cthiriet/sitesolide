@@ -45,7 +45,6 @@ export type {
   ProjectView,
   DashboardUnlockResponse,
   FileResponse,
-  LogResponse,
   PasswordResponse,
   RestartResponse,
   DashboardResponse,

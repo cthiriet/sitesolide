@@ -12,7 +12,7 @@ import { useSecretsActions } from "@/components/secrets-actions"
 import { ConfirmDialog, returnTo, type FocusReturn } from "@/components/secrets-dialogs"
 import { SetupGuide, type GuideOpening } from "@/components/setup-guide"
 import { LockGlyph, WriteMenuItem } from "@/components/unlock"
-import { readBackups, readSecretsLog, removeVariable } from "@/lib/api"
+import { readBackups, removeVariable } from "@/lib/api"
 import { settingById, settingState, type SettingId, type SettingState } from "@/lib/machine-settings"
 import { PAGE_TITLE_ID, siteUrl } from "@/lib/pages"
 import { REVEAL_MS, hideCountdown, refusalOf, succeeded } from "@/lib/secrets"
@@ -21,7 +21,6 @@ import {
   MONITOR_PASS_MS,
   NO_PREFS,
   RECOVERY_ROW,
-  changeDates,
   proofPhase,
   readSetupPrefs,
   removalOf,
@@ -39,15 +38,14 @@ import {
   type SetupPrefs,
 } from "@/lib/server-setup"
 import { TONE_TEXT } from "@/lib/tones"
-import type { LogEntry } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 /*
  * The server's own settings, the same rows in two places: the Server page,
  * every one of them, and the setup guide on Sites, what is still missing.
  * One provider per page holds what both read (the steward's listing turned
- * into each setting's state, the dates from its log, the backups' word on
- * the offsite copy, the heartbeat's first ping) and the dialogs both open:
+ * into each setting's state, dated by its file, the backups' word on the
+ * offsite copy, the heartbeat's first ping) and the dialogs both open:
  * the guides, the removal, the toasts. The passwords and the restarts keep
  * the dialogs of the Secrets section, through `useSecretsActions`.
  */
@@ -205,7 +203,6 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
   const prefs = usePrefs()
   const proof = useProof()
   const [guide, setGuide] = useState<GuideOpening | null>(null)
-  const [log, setLog] = useState<LogEntry[] | null>(null)
   const [offsite, setOffsite] = useState<OffsiteReading | null>(null)
   const [toast, setToast] = useState<(ToastSpec & { key: number }) | null>(null)
   const [revealed, setRevealed] = useState<Revealed | null>(null)
@@ -226,20 +223,6 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
   const phase = proof === null ? null : proofPhase(proof, alerting)
   const clock = useTick(phase === "waiting" || phase === "delivered" || revealed !== null)
   const serverNow = clock + offset
-
-  // The dates: the steward's log of the two platform sites, read again after every change.
-  useEffect(() => {
-    if (projects === null) return
-    let current = true
-    void Promise.all([readSecretsLog("dashboard"), readSecretsLog("portal")]).then((answers) => {
-      if (!current) return
-      const entries = answers.flatMap(({ status, body }) => (succeeded(status) && body !== null && Array.isArray(body.entries) ? body.entries : []))
-      setLog(entries)
-    })
-    return () => {
-      current = false
-    }
-  }, [projects === null, actions.revision])
 
   // The backups' word on the offsite copy, once it is set: where it goes, or why the last run could not use it.
   const offsiteSet = states.offsite.presence === "set"
@@ -432,9 +415,8 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
     actions.changePassword({ slug: setting.slug, file: setting.file, variable: setting.variables[0]!.name }, { purpose: `change the ${rowSpec(id).noun}` })
   }
 
-  const changed = useMemo(() => changeDates(states, log), [states, log])
   const skippedSet = useMemo(() => new Set<SettingId>(prefs.skipped), [prefs.skipped])
-  const inputs: RowInputs = { states, alerting, serverNow, changed, proof, offsite, skipped: skippedSet, passkeys: actions.passkeys.registered }
+  const inputs: RowInputs = { states, alerting, serverNow, proof, offsite, skipped: skippedSet, passkeys: actions.passkeys.registered }
   const ready = projects !== null && states.heartbeat.presence !== "unknown"
 
   const value: ServerSetup = {

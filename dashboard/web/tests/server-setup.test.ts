@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { settingState } from "../src/lib/machine-settings"
+import { settingById, settingState } from "../src/lib/machine-settings"
 import {
   DELIVERED_SITES_MS,
   GUIDE_STEPS,
@@ -8,7 +8,6 @@ import {
   SERVER_GROUPS,
   SETUP_KEY,
   VALUE_STEP,
-  changeDates,
   changedWords,
   drawPassphrase,
   fileCommand,
@@ -46,7 +45,7 @@ import {
   type SitesInputs,
 } from "../src/lib/server-setup"
 import { machineIndicators } from "../src/lib/sidebar"
-import type { Alerting, FileView, LogEntry, ProjectView } from "../src/lib/types"
+import type { Alerting, FileView, ProjectView } from "../src/lib/types"
 import { discrepancy, secretFile, secretProject } from "./factory"
 
 const NOW = 1_800_000_000_000
@@ -92,14 +91,13 @@ function server({
 
 const alerting = (partial: Partial<Alerting> = {}): Alerting => ({ heartbeat: "ok", at: NOW - 20 * SECOND, ...partial })
 
-function inputs(projects: ProjectView[], more: Partial<RowInputs> & { log?: LogEntry[] | null; issues?: ReturnType<typeof discrepancy>[] } = {}): RowInputs {
+function inputs(projects: ProjectView[], more: Partial<RowInputs> & { issues?: ReturnType<typeof discrepancy>[] } = {}): RowInputs {
   const found = "alerting" in more ? more.alerting! : alerting()
   const states = settingState(projects, more.issues ?? [], found)
   return {
     states,
     alerting: found,
     serverNow: NOW,
-    changed: changeDates(states, more.log ?? null),
     proof: null,
     offsite: null,
     skipped: new Set(),
@@ -108,19 +106,6 @@ function inputs(projects: ProjectView[], more: Partial<RowInputs> & { log?: LogE
 }
 
 const sites = (base: RowInputs, more: Partial<SitesInputs> = {}): SitesInputs => ({ ...base, hidden: false, guideOpen: null, ...more })
-
-const entry = (partial: Partial<LogEntry>): LogEntry => ({
-  a: NOW - MINUTE,
-  operation: "set",
-  result: "ok",
-  actor: "owner",
-  member: null,
-  slug: "dashboard",
-  file: MONITOR_FILE,
-  variable: "HEARTBEAT_URL",
-  detail: null,
-  ...partial,
-})
 
 describe("the Server page", () => {
   test("three panels, every setting in the same order, each with when a change applies", () => {
@@ -145,25 +130,12 @@ describe("the Server page", () => {
     expect(serverRow("offsite", row)).toMatchObject({ word: "Off", action: { label: "Set up" } })
   })
 
-  test("a setting set says when it changed, from the steward's log, a refused change aside", () => {
-    const log = [entry({ a: NOW - 4 * MINUTE }), entry({ a: NOW - MINUTE, variable: "HEARTBEAT_URL", result: "rejects" })]
-    const row = inputs(server(), { log })
-    expect(serverRow("heartbeat", row)).toMatchObject({ word: "Set, changed 4 minutes ago", tone: "neutral", action: { label: "Change", start: "value" }, menu: ["reveal", "remove"] })
+  test("a setting set says when its file changed: no two settings share a file", () => {
+    const row = inputs(server())
+    expect(serverRow("heartbeat", row)).toMatchObject({ word: "Set, changed 35 minutes ago", tone: "neutral", action: { label: "Change", start: "value" }, menu: ["reveal", "remove"] })
     expect(serverRow("dashboard-password", row)).toMatchObject({ word: "Set, changed 12 days ago", action: { kind: "password" }, menu: [] })
-  })
-
-  test("with no line of the log about it, a setting alone in its file says the file's date", () => {
-    expect(serverRow("heartbeat", inputs(server(), { log: [] })).word).toBe("Set, changed 35 minutes ago")
-  })
-
-  test("a line of the log about a variable that is no longer a setting's dates nothing", () => {
-    const row = inputs(server(), { log: [entry({ a: NOW - 2 * DAY, variable: "ALERT_WEBHOOK_URL" })] })
-    expect(serverRow("heartbeat", row).word).toBe("Set, changed 35 minutes ago")
-  })
-
-  test("a restore of the whole file dates the setting in it", () => {
-    const row = inputs(server(), { log: [entry({ operation: "restore", variable: null, a: NOW - 3 * MINUTE })] })
-    expect(serverRow("heartbeat", row).word).toBe("Set, changed 3 minutes ago")
+    const files = SERVER_GROUPS.flatMap((group) => group.rows).map((id) => `${settingById(id).slug}/${settingById(id).file}`)
+    expect(new Set(files).size).toBe(files.length)
   })
 
   test("a heartbeat the monitor fails to ping: red, the severity in the gutter, and its one primary action opens the value", () => {
@@ -218,7 +190,7 @@ describe("the Server page", () => {
   })
 
   test("the portal's password waiting for its restart carries the restart", () => {
-    const row = inputs(server({ files: { "portal.env": { restartPending: true } } }), { log: [entry({ slug: "portal", file: "portal.env", variable: "PASSWORD_HASH", operation: "password", a: NOW - 4 * MINUTE })] })
+    const row = inputs(server({ files: { "portal.env": { restartPending: true } } }))
     expect(serverRow("portal-password", row)).toMatchObject({ word: "Restart pending", menu: ["restart"] })
   })
 
@@ -304,7 +276,7 @@ describe("the setup guide on Sites", () => {
   })
 
   test("the row of the guide open stays, saved, until the guide closes", () => {
-    const base = inputs(server({ backup: OFFSITE_FIVE }), { log: [entry({ slug: "dashboard", file: BACKUP_FILE, variable: "BACKUP_S3_BUCKET", a: NOW - 5 * SECOND })] })
+    const base = inputs(server({ backup: OFFSITE_FIVE, files: { [BACKUP_FILE]: { modifiedAt: NOW - 5 * SECOND } } }))
     expect(sitesRowIds(sites(base))).toEqual([])
     expect(sitesRows(sites(base, { guideOpen: "offsite" }))).toMatchObject([
       { id: "offsite", word: "Set, changed just now", line: "The next hourly backup copies the snapshots offsite.", action: null },

@@ -249,7 +249,6 @@ const server = Bun.serve({
     "/api/access/general": { PUT: (req, server) => long(req, server, accessRoutes.general) },
     "/api/audit": { GET: audit.list },
     "/api/secrets": { GET: secrets.dashboard },
-    "/api/secrets/log": { GET: secrets.log },
     "/api/secrets/lock": { POST: secrets.lock },
     // Everything that goes through the steward's lock or through its queue of
     // verifications. It observes a unit for eight seconds after restarting it,

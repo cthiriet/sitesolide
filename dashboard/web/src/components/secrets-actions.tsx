@@ -80,7 +80,7 @@ export type SecretsActions = {
    * are the break-glass alone (lib/password.ts, `offersPasswordChange`).
    */
   passkeys: OwnerPasskeys
-  /** Changes after every operation: the log is read again. */
+  /** Changes after every operation: what the page derived from the files is read again. */
   revision: number
   /** The key of the file whose creation is in flight. */
   creation: string | null
