@@ -562,7 +562,8 @@ export function nextStep(id: GuideId, step: StepId): StepId | null {
 
 /**
  * The flat file a guide needs that is not on the server yet, or null. The
- * monitor's and the backups' are made by hand, once (monitor/README.md): the
+ * monitor's and the backups' deployments lay theirs; on a machine deployed by
+ * an earlier release it is made by hand, once (monitor/README.md): the
  * dashboard never creates a file that belongs to root, and the guide's first
  * step says how.
  */

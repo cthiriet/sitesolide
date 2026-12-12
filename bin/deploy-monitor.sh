@@ -75,14 +75,17 @@ if ! ssh -n "$SITESOLIDE_SERVER" "test -x /usr/local/bin/bun && test -x /usr/bin
     "/etc/caddy/sitesolide.env is placed by bin/deploy-caddy.sh"
 fi
 
-# The alerting file, when there is one, is root's alone: PID 1 reads it before
-# it drops to the monitor's account, and the steward manages it under that rule.
-# Anything else is corrected by hand, knowing why it differed.
+# The alerting file is root's alone: PID 1 reads it before it drops to the
+# monitor's account, and the steward manages it under that rule. A missing one
+# is laid empty; anything else is corrected by hand, knowing why it differed.
 alerting="$(ssh -n "$SITESOLIDE_SERVER" "sudo stat -c '%u %a %F' $ALERTING 2>/dev/null || echo missing")"
 case "$alerting" in
   missing)
-    echo "   no $ALERTING: the monitor will write to the journal only"
-    echo "   to alert, see monitor/README.md, \"Alerting\""
+    # Laid empty, root's alone: the dashboard holds the heartbeat's address
+    # there and cannot create a file that belongs to root.
+    ssh -n "$SITESOLIDE_SERVER" "sudo install -m 600 -o root -g root /dev/null $ALERTING"
+    echo "   $ALERTING laid empty: the monitor writes to the journal only"
+    echo "   until the dashboard's Server page holds a heartbeat there"
     ;;
   "0 600 regular file")
     echo "   alerting set in $ALERTING"

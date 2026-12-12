@@ -623,7 +623,8 @@ is stronger still, where the provider has it.
    deadline may leave parts behind.
 
 2. **The file, once, as root** (the dashboard never creates a file no manifest
-   declares):
+   declares). `bin/deploy-backup.sh install` lays it; on a machine whose
+   backups an earlier release installed, create it by hand:
 
    ```bash
    ssh you@your-machine 'sudo install -m 600 -o root -g root /dev/null /etc/sitesolide/dashboard-backup.env'

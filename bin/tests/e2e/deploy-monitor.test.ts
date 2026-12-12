@@ -235,11 +235,12 @@ describe("bin/deploy-monitor.sh", () => {
     expect(position("sudo install")).toBe(-1);
   });
 
-  test("with no alerting file it goes on, and says the journal is all there will be", async () => {
+  test("with no alerting file it lays one empty, root's alone, and goes on", async () => {
     vm = healthyVm({ alerting: "missing" });
     const r = await deployMonitor();
     expect(r.code).toBe(0);
-    expect(r.output).toContain("the monitor will write to the journal only");
+    expect(position("sudo install -m 600 -o root -g root /dev/null /etc/sitesolide/dashboard-monitor.env")).toBeGreaterThan(-1);
+    expect(r.output).toContain("/etc/sitesolide/dashboard-monitor.env laid empty");
   });
 
   test("an alerting file that is not root's 0600 stops everything before anything is made or sent", async () => {

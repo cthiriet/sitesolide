@@ -38,6 +38,8 @@ UNITS_FOLDER="/etc/systemd/system"
 STATUS="/var/lib/sitesolide-backup/last-run.json"
 REPOSITORY="/var/backups/sitesolide-restic"
 KEY="/var/backups/sitesolide-restic.key"
+# The offsite copy's settings, which the dashboard's Server page writes.
+OFFSITE_SETTINGS="/etc/sitesolide/dashboard-backup.env"
 # The oldest restic this component was measured with: Debian 13's.
 RESTIC_MINIMUM="0.18.0"
 # restic as root, the repository's key in a file, no cache: nothing it says names the key.
@@ -222,6 +224,9 @@ ssh -n "$SITESOLIDE_SERVER" "
     sudo install -m 0644 -o root -g root \"$REMOTE/\$unit\" \"$UNITS_FOLDER/\$unit\"
   done
   sudo install -d -m 0755 -o root -g root /var/lib/sitesolide-backup
+  # The offsite copy's settings, laid empty once and never again: the dashboard
+  # holds them there and cannot create a file that belongs to root.
+  sudo test -e $OFFSITE_SETTINGS || sudo install -m 600 -o root -g root /dev/null $OFFSITE_SETTINGS
   rm -rf $REMOTE
   sudo systemctl daemon-reload
 "

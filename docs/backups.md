@@ -110,7 +110,8 @@ The endpoint must start with `https://`.
 1. Open `https://dashboard.<zone>` and go to **Server**.
 2. Under **Backups**, open the **Offsite copy** row and follow its guide.
 3. If the guide shows a command, run it on the server once, then check again.
-   It creates the empty settings file, which belongs to root:
+   It creates the empty settings file, which belongs to root. Installing the
+   backups lays that file, so only a machine whose backups are older shows it:
 
    ```bash
    ssh deploy@203.0.113.10 'sudo install -m 600 -o root -g root /dev/null /etc/sitesolide/dashboard-backup.env'

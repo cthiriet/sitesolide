@@ -192,8 +192,8 @@ The free tier is enough: one check, pinged every minute.
    you hear of it within six minutes.
 3. Copy its ping URL, `https://hc-ping.com/<uuid>`. It is a secret: whoever
    holds it can ping it and hide that the machine is down.
-4. Once the steward is deployed (see [Deployment](#deployment)), create the
-   monitor's file, empty, once:
+4. `bin/deploy-monitor.sh` lays the monitor's file, empty. On a machine whose
+   monitor an earlier release deployed, create it by hand, once:
 
    ```bash
    ssh you@your-machine 'sudo install -m 600 -o root -g root /dev/null /etc/sitesolide/dashboard-monitor.env'
