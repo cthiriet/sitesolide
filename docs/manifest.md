@@ -884,7 +884,7 @@ The long form, when a file or a build secret is needed, each list optional:
   letters, digits, `.`, `_` and `-`, 64 characters at most, no `..`; 32 at
   most.
 - **`build`**: variables the build alone receives, taken from whoever deploys:
-  their environment, else `~/.config/sitesolide/secrets/<slug>.env`. Never a
+  their environment, else `~/.config/sitesolide/secrets/<zone>/<slug>.env`. Never a
   `SITESOLIDE_*` name, a name every build inherits already (`PATH`, `HOME`...),
   or one `env` sets. Refused without `build`: nothing would read them.
 

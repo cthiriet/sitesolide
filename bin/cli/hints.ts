@@ -56,7 +56,7 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(dns|setup: --dns|setup: dns in the configuration) is not valid: manual$|^the configuration records manual DNS, which was removed$/, "manual DNS was removed, and a machine certified name by name must not take this release: nothing was changed; ask the owner, who either moves the zone's DNS to Cloudflare and runs setup --dns cloudflare, or keeps the previous release's binary, see docs/upgrading.md; never edit dns in the configuration to get past this"],
   [/^dns is not valid: |^setup: --dns is not valid: |^setup: dns in the configuration is not valid: /, "pass --dns cloudflare, or leave it out, which means the same; a configuration naming another provider is a machine set up before that provider was removed, which keeps serving: ask the owner whether it moves to Cloudflare, see docs/upgrading.md; never guess who serves the zone's DNS"],
   [/^usage: sitesolide setup|^setup: .* is not valid: /, "pass the machine as user@host and the options it needs: sitesolide setup root@<address> --zone <dns.zone> --email <address>; docs/setup.md lists them all"],
-  [/^the configuration names another (server|zone|account)/, "do not edit, move or delete that configuration: it may point at a machine in service; a second installation gets its own folder, --config-dir <dir> on setup and SITESOLIDE_CONFIG_DIR=<dir> for every command after it; ask the owner when unsure"],
+  [/^the configuration names another (server|zone|account)/, "do not edit, move or delete that configuration: its entry may point at a machine in service; a second installation is an entry of its own, under its own zone, which setup adds, then named with --on <zone> on every command; ask the owner when unsure"],
   [/is the configured server, installed without setup/, "this machine is in service: do not run setup on it, and never remove the configuration to get past this; the steps in `details` are the owner's to run by hand, following docs/upgrading.md"],
   [/^cannot reach .* over SSH/, "check the address and that the machine is up, then that `ssh <user@host> true` connects without a prompt (load the key with ssh-add); a refused connection may be a fail2ban ban, which lapses after 10 minutes: never retry in a loop; then run the same command again"],
   [/^setup stopped at [a-z0-9-]+: the connection to the machine was refused or dropped/, "the machine stopped answering ssh, most likely fail2ban banning this workstation: never retry in a loop; wait 10 minutes for the ban to lapse, or have the owner run `sudo fail2ban-client status sshd` from the provider's console, then run the same command again"],
@@ -86,7 +86,7 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^setup stopped at /, "read `details`: they name what failed and the command that shows more; fix that cause, then run the same setup command again, which resumes at that step; never change the machine by hand to get past a check"],
 
   // --- upgrade: the same machinery as setup, on a machine in service
-  [/^usage: sitesolide upgrade/, "run `sitesolide upgrade --dry-run` to see what would change, then `sitesolide upgrade` on the owner's decision; another installation is chosen with SITESOLIDE_CONFIG_DIR=<dir> before the command, never with an option"],
+  [/^usage: sitesolide upgrade/, "run `sitesolide upgrade --dry-run` to see what would change, then `sitesolide upgrade` on the owner's decision; with several installations in the configuration, name the one to upgrade with --on <zone>"],
   [/has no sudo without a password, which upgrade needs$/, "check that the configuration names the account setup made, deploy by default, which has sudo without a password; never type a password for it, and never change sudo's configuration on the machine to get past this"],
   [/^the configured server is not user@host/, "the owner sets the server as user@host with `sitesolide init --server <user@host> --zone <dns.zone> --email <address>`; never guess the account"],
   [/^cannot read what .* has installed/, READ_FAILED],
@@ -135,7 +135,7 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
 
   // --- the machine, read before anything is pushed
   [/no longer matches the manifest/, "do not re-run with --force on your own: show the differing lines in `details` to the owner, who decides whether the manifest or the file on the server is right"],
-  [/is not shaped as a platform component/, "over SSH, deploy lays the dashboard and the portal alone, from their own folders: deploy this project with a token, `sitesolide login --url https://dashboard.<zone>` then `sitesolide deploy`; never give a project the dashboard's or the portal's slug"],
+  [/is not shaped as a platform component/, "over SSH, deploy lays the dashboard and the portal alone, from their own folders: deploy this project with a token, the installation's 1Password reference under token in config.json or SITESOLIDE_TOKEN, then `sitesolide deploy`; never give a project the dashboard's or the portal's slug"],
   [/differ on the server$/, "a platform component is never renamed: tell the owner, who reads the manifest on the server; nothing was pushed, and never edit it by hand"],
   [/a door, which a platform component never has/, "the manifest on the server was edited by hand, and nothing was pushed: tell the owner; never edit it, nor the component's block, yourself"],
   [/is already the name of a service of the server/, "pick another slug in sitesolide.json; never deploy under the name of a system service, and never remove, rename or mask anything on the server to make room"],
@@ -206,6 +206,14 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
 
   // --- the workstation's configuration
   [/^missing settings: /, "the owner has to run `sitesolide init` once on this workstation; never guess the server or the zone"],
+  [/describes several installations, and none was named/, "name the installation on the command, --on <zone> with one of the zones the message lists, the one the user means; never pick one yourself, and ask the user when unsure"],
+  [/^no installation named /, "name one of the installations the details list with --on <zone>, the one the user means; never add or edit an entry of the configuration to get past this"],
+  [/^the installation .* names another zone: /, "the owner fixes the entry the message names, its key being its zone; never guess which of the two is meant"],
+  [/is not a 1Password reference: a token is never written in the configuration$/, "never print or copy the value; tell the owner, who replaces it with the token's op:// reference and revokes the token if it was a real one"],
+  [/^op could not read |^op, the 1Password CLI, is not on the PATH/, "the user signs in to 1Password (op signin) or fixes the reference, then runs the same command again; never ask for the token itself, and never write it into a file"],
+  [/^--on needs the zone|^--on given twice/, "give --on once, followed by the zone of one installation of config.json"],
+  [/^--zone names .*, and --on or SITESOLIDE_ON |^--on or SITESOLIDE_ON names .*, and setup was asked for the zone /, "name one installation: the same zone in both, or only one of them"],
+  [/^token is not a 1Password reference/, "give init the token's op:// reference, never the token; if a real token was typed, it is in the shell's history: revoke it on the dashboard's Tokens page"],
   [/ is required$/, "pass every setting: sitesolide init --server <user@host> --zone <dns.zone> --email <address>"],
 ];
 
@@ -235,7 +243,7 @@ export const REMOTE_HINTS: Readonly<Record<string, string>> = {
   cancelled: "nothing was sent: run the same command again once the value is at hand",
   usage: "run one of the commands `details` lists",
   // --- the control API
-  unauthenticated: "the token is missing, unknown, expired or revoked: ask the owner of the machine for one, then run `sitesolide login` (the owner mints their own with `sitesolide login --owner`); never guess a token or borrow another one",
+  unauthenticated: "the token is missing, unknown, expired or revoked: ask the owner of the machine for one, kept in 1Password and named by its op:// reference under token in config.json, or SITESOLIDE_TOKEN, then run `sitesolide login` to check it (the owner mints their own on the dashboard's Tokens page); never guess a token or borrow another one",
   "too-many-attempts": "wait the seconds `details` names, then run the same command once; never retry in a loop",
   "out-of-scope": "this may not be done by whoever asks: change what the message names (in sitesolide.json for a deployment, in the command for access), or ask the owner of the machine, who may widen the token or do it themselves; never pick another slug, role or token to get around it, nor another file for a secret",
   reserved:
@@ -253,10 +261,10 @@ export const REMOTE_HINTS: Readonly<Record<string, string>> = {
   "not-available": "the machine does not carry what this needs yet, the control API, the access registry or the store of secrets by token: tell the owner of the machine, with the message, which names what to update; nothing more can be done from here until then",
   failure: "something broke on the machine: tell the owner of the machine, with the message; do not retry in a loop",
   unreachable:
-    "the dashboard did not answer: check the network and the address (`sitesolide login --url`), then run the same command again; a dashboard closed to its tailnet (docs/ssh.md) answers the tailnet's devices alone, so ask the owner whether this workstation is in it rather than look for another address",
+    "the dashboard did not answer: check the network and the address (the installation's api in config.json, or SITESOLIDE_API), then run the same command again; a dashboard closed to its tailnet (docs/ssh.md) answers the tailnet's devices alone, so ask the owner whether this workstation is in it rather than look for another address",
   unconfirmed:
-    "the change was sent and its answer never came, so it may be written: run `sitesolide secrets --json` to read the store's names, then run the same set or remove once more, which is harmless; never retry in a loop; if the dashboard stays unreachable, check the network and the address (`sitesolide login --url`)",
-  unreadable: "the address answered with something that is not the control API: check it with `sitesolide login --url https://dashboard.<zone>`",
+    "the change was sent and its answer never came, so it may be written: run `sitesolide secrets --json` to read the store's names, then run the same set or remove once more, which is harmless; never retry in a loop; if the dashboard stays unreachable, check the network and the address (the installation's api in config.json, or SITESOLIDE_API)",
+  unreadable: "the address answered with something that is not the control API: check the installation's api in config.json, or SITESOLIDE_API, which `sitesolide login` checks too",
   // --- access, over the owner's SSH
   "ssh-failed": "a command over SSH failed, nothing was changed: run the same command again; if it fails twice, check that `ssh <server> true` connects without a prompt (load the key with ssh-add)",
   "steward-outdated": "the steward on the machine predates what this command needs, guests or the store of secrets: run `sitesolide upgrade` from this workstation, then the same command again",

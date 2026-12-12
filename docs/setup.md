@@ -135,20 +135,26 @@ machine every time.
 
 ## What setup refuses
 
-Before anything leaves your workstation it reads the configuration in place.
-One that names **another server, another zone or another account** stops it:
-that file may point at a machine in service, and setup touches neither. A
-second installation gets its own folder:
+Before anything leaves your workstation it reads the configuration in place,
+the entry of the zone it was given. One that names **another server or
+another account** stops it: that entry may point at a machine in service, and
+setup touches neither. A second installation is an entry of its own, under
+its own zone, which setup adds beside the others and leaves them as they
+are; with several, every command names the one it aims at:
 
 ```bash
-sitesolide setup root@203.0.113.20 --zone test.example.com --email you@example.com --config-dir ~/.config/sitesolide-test
-SITESOLIDE_CONFIG_DIR=~/.config/sitesolide-test sitesolide deploy
+sitesolide setup root@203.0.113.20 --zone test.example.com --email you@example.com
+sitesolide deploy --on test.example.com
 ```
 
-Every command reads `SITESOLIDE_CONFIG_DIR`, the scripts of `bin/` included.
+`--on <zone>`, or `SITESOLIDE_ON`, reaches every script setup and the CLI
+start, the scripts of `bin/` included; with several installations and none
+named, a command stops rather than choose. See
+[commands.md](commands.md#the-configuration-and-several-installations).
 
 A configuration that names **this very machine** without setup's own record of
-installing it, `setup.json`, means it was installed another way: setup only
+installing it, `setup.json`, one record per zone, means it was installed
+another way: setup only
 reads it, reports when every step is done, and refuses otherwise. On the
 machine itself, a zone file naming another zone stops it too, and so does
 one that says `SITESOLIDE_TAILNET_ONLY=1` when neither the configuration
@@ -251,7 +257,7 @@ serve a tailnet alone: its sites, its portal and its dashboard answer the
 devices of the tailnet, and nothing else.
 
 ```bash
-SITESOLIDE_CONFIG_DIR=~/.config/sitesolide-private sitesolide setup root@<tailnet name or address> \
+sitesolide setup root@<tailnet name or address> \
   --zone <your zone> --email <you> --ssh-interface tailscale0 --tailnet-only
 ```
 
@@ -398,21 +404,21 @@ very connection arrives over tailscale0.
 ## After setup
 
 ```bash
-sitesolide login --owner
+sitesolide init --zone <your zone> --token "op://<vault>/<item>/<field>"
+sitesolide login
 cd your-project && sitesolide deploy
 ```
 
 Every deployment goes through the dashboard's API with a token, the owner's
 included: none goes over SSH but the platform's own components, which setup
-deploys. Setup ends by naming `sitesolide login --owner`, which mints the
-owner's token for every project through the steward's owner socket, over
-the SSH access setup just used, and keeps it in the workstation's vault,
-`~/.config/sitesolide/secrets/team-token`, never shown. It is a command of
-its own rather than a step of setup: a token is a credential the workstation
-that deploys keeps, which may not be the one that ran setup, and the same
-command mints a new one after a revocation or a lost laptop, without running
-setup again. The dashboard's *Tokens* page mints the same, *Every project, as
-you*, under the unlock. See [access.md](access.md#the-owners-own-token).
+deploys. Setup ends by saying how to get it: mint it on the dashboard's
+*Tokens* page, under the unlock, *New token*, *Every project, as you*; keep
+it in a password manager; name its 1Password reference under `token` in this
+installation's entry of the configuration, or export `SITESOLIDE_TOKEN`. The
+token itself is never written on the workstation: the CLI reads it with `op
+read` when a command needs it. `sitesolide login` checks that the dashboard
+accepts it. A new one, after a revocation or a lost laptop, is minted the
+same way. See [access.md](access.md#the-owners-own-token).
 
 Then give the monitor a heartbeat, five minutes:
 [monitor/README.md](../monitor/README.md#alerting-healthchecksio-in-five-minutes).

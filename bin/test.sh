@@ -12,7 +12,15 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-. "$REPO_ROOT/bin/config.sh"
+# The tests aim at no machine, and only read which repository of projects the
+# workstation declares. A configuration that describes several installations
+# with none named has no single answer to that, and is no reason not to test
+# the platform: bin/config.sh would stop the script there.
+if bun "$REPO_ROOT/bin/cli/settings.ts" >/dev/null 2>&1; then
+  . "$REPO_ROOT/bin/config.sh"
+else
+  echo "the configuration names no single installation: SITESOLIDE_ON=<zone> tests its repository of projects too"
+fi
 FAILURES=0
 
 # A repository of projects, if there is one: this script tests each of its

@@ -17,8 +17,13 @@
  *   sitesolide secrets [set|generate|remove|set-file|remove-file]
  *                                   the project's store of secrets, see bin/cli/store-cli.ts
  *   sitesolide run -- <command>     the workstation's own credentials for it, then run
- *   sitesolide login --url <url>    a token instead of SSH, for an agent or a CI
+ *   sitesolide login                whether the dashboard accepts the installation's token
  *   sitesolide help, --version      without any configuration
+ *
+ * `--on <zone>`, anywhere on the line of any command, names the installation
+ * of config.json it aims at, as `SITESOLIDE_ON` does, the option winning: see
+ * bin/cli/config.ts, chooseInstallation. Set in this process's environment,
+ * it reaches every script and command this one starts.
  *
  * The scripts this file runs live in the kit, the repository or what a
  * compiled binary unpacks: see bin/cli/kit.ts and bin/build.ts.
@@ -101,23 +106,32 @@
  */
 import { resolve4, resolve6 } from "node:dns/promises";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { compareDirectives, countItemized, summariseDivergence } from "./cli/comparison";
 import {
   ACME_STAGING,
   acmeStaging,
+  chooseInstallation,
   composeConfig,
+  ConfigurationProblem,
   configPath,
   dashboardAddress,
   deploymentAccount,
+  INSTALLATION_OPTION,
+  INSTALLATION_VARIABLE,
+  installationEntry,
   OPTIONAL_SETTINGS,
-  writeConfigFile,
   IncompleteConfig,
   projectsRepo,
   readConfig,
+  readConfigDocument,
   readConfigFile,
+  takeInstallationOption,
+  TOKEN_REFERENCE,
+  writeInstallation,
   type Config,
+  type ConfigDocument,
 } from "./cli/config";
 import { backupsReport } from "./cli/backups";
 import { linksOut, publicRefusal, sourceRefusal } from "./cli/source";
@@ -242,7 +256,6 @@ import { askAddress, WARM_UP_MS } from "./cli/verify";
 import { realClock } from "./cli/credentials";
 import { dnsEntry, dnsRefusalDetails, shownDns } from "./cli/dns/registry";
 import { deploysOverSsh, eventOutput, humanOutput, login, promptWithoutEcho, remoteMode, REMOTE_USAGE, runRemote, type BuildContext } from "./cli/remote";
-import { ownerLogin } from "./cli/owner-token";
 import { buildEnv, KitUnavailable, kitEnv, kitRoot, projectEnv, VERSION, workingFolder } from "./cli/kit";
 import { ownerGeneralCommand, ownerWriteCommand, readShareArguments, SHARE_USAGE, share, sshAccess, sshGeneral, sshLifecycle, sshRename } from "./cli/access";
 import { commandRefusal, sshOptionRefusal } from "./cli/commands";
@@ -1151,7 +1164,7 @@ async function deploy(rawProject: Project, config: Config, executor: Executor, r
   if (!isApp(rawProject.manifest) || services.length !== 1 || isProtected(rawProject.manifest) || rawProject.manifest.lock === true || rawProject.manifest.fingerprint === true) {
     die(`${slug} is not shaped as a platform component: over SSH, deploy lays the dashboard and the portal alone`, [
       "one service with a port, no door and no fingerprint, as dashboard/sitesolide.json and portal/sitesolide.json",
-      "every other project deploys through the dashboard's API: sitesolide login --url https://dashboard.<zone>",
+      "every other project deploys through the dashboard's API, with a token: its op:// reference under token in config.json, or SITESOLIDE_TOKEN",
       "nothing was read on the server nor sent",
     ]);
   }
@@ -3259,23 +3272,49 @@ function optionValue(arguments_: string[], name: string): string | undefined {
 // --- entry point -------------------------------------------------------------
 
 /**
- * Writes `~/.config/sitesolide/config.json`, the only thing the CLI cannot
- * guess: which machine to serve, and under which zone.
+ * Writes the entry of one installation in `~/.config/sitesolide/config.json`,
+ * the only thing the CLI cannot guess: which machine to serve, and under
+ * which zone. The other installations of the file are left as they are, and
+ * a file of the earlier, flat shape is rewritten in the current one.
  *
  * No value is offered by default for those two. A default would aim at the
  * machine of whoever wrote the file, and a `deploy` launched without
  * configuration would leave for theirs: better to refuse than to get the
  * recipient wrong.
  *
- * Re-run over a file already there, it offers its values and writes them
- * back, leaving out a key that is not among the settings.
+ * The installation is the one `--zone` names, else the one `--on` or
+ * SITESOLIDE_ON names, else the file's only one; with several and none
+ * named, it stops, as every other command does. Re-run over an entry
+ * already there, it offers its values and writes them back, leaving out a
+ * key that is not among the settings.
  */
 async function initialise(arguments_: string[]): Promise<void> {
   const value = (name: string): string | undefined => optionValue(arguments_, `--${name}`);
 
-  const existing = Bun.file(configPath());
-  const onDisk = (await existing.exists()) ? ((await existing.json()) as Record<string, string>) : {};
-  const previous = onDisk;
+  let document: ConfigDocument;
+  try {
+    document = readConfigDocument();
+  } catch (error) {
+    if (error instanceof ConfigurationProblem) die(error.message, error.details);
+    throw error;
+  }
+  const givenZone = value("zone");
+  const named = process.env[INSTALLATION_VARIABLE] ?? "";
+  if (givenZone !== undefined && named !== "" && givenZone !== named) {
+    die(`--zone names ${givenZone}, and --on or SITESOLIDE_ON ${named}`, ["init writes the entry of one installation: name the same one, or only one of them"]);
+  }
+  // The entry whose values are offered: the zone given, or the installation
+  // the command aims at when there is one to tell, and none otherwise.
+  let current: string | undefined = givenZone ?? (named === "" ? undefined : named);
+  if (current === undefined) {
+    try {
+      current = chooseInstallation(document, process.env)?.name ?? undefined;
+    } catch (error) {
+      if (error instanceof ConfigurationProblem) die(error.message, [...error.details, "or give init the zone of the installation it writes: --zone <dns.zone>"]);
+      throw error;
+    }
+  }
+  const offered = installationEntry(document, current ?? "");
 
   const ask = (name: string, question: string, current?: string): string => {
     const given = value(name);
@@ -3286,17 +3325,16 @@ async function initialise(arguments_: string[]): Promise<void> {
     return chosen;
   };
 
+  const server = ask("server", "SSH target, user@host:", typeof offered.server === "string" ? offered.server : undefined);
+  const zone = ask("zone", "DNS zone served, e.g. example.com:", current);
+  const email = ask("email", "Contact address for the certificate authority:", typeof offered.email === "string" ? offered.email : undefined);
+  // A zone typed other than the one offered is another installation: its
+  // own entry is the one carried over, the offered one left as it is.
+  const previous = zone === current ? offered : installationEntry(document, zone);
+
   // The paths are written only if they are given or already set: see
   // composeConfig, which `sitesolide setup` writes the file through too.
-  const config = composeConfig(
-    {
-      server: ask("server", "SSH target, user@host:", previous.server),
-      zone: ask("zone", "DNS zone served, e.g. example.com:", previous.zone),
-      email: ask("email", "Contact address for the certificate authority:", previous.email),
-    },
-    Object.fromEntries(OPTIONAL_SETTINGS.map((key) => [key, value(key)])),
-    previous,
-  );
+  const config = composeConfig({ server, zone, email }, Object.fromEntries(OPTIONAL_SETTINGS.map((key) => [key, value(key)])), previous);
   if (config.acme !== undefined && config.acme !== ACME_STAGING && config.acme !== "production") {
     die(`acme is not valid: ${/^[a-z]{1,20}$/.test(config.acme) ? config.acme : "(not shown)"}`, ["production, the default, or staging; see docs/setup.md"]);
   }
@@ -3304,10 +3342,17 @@ async function initialise(arguments_: string[]): Promise<void> {
   if (config.dns !== undefined && dnsEntry(config.dns) === undefined) {
     die(`dns is not valid: ${shownDns(config.dns)}`, dnsRefusalDetails(config.dns));
   }
+  // A reference, never the token: what is typed after --token is not shown
+  // back, it may be the very secret that must never reach the file.
+  if (config.token !== undefined && !config.token.startsWith(TOKEN_REFERENCE)) {
+    die(`token is not a 1Password reference: a token is never written in the configuration`, [
+      'give its reference instead, --token "op://<vault>/<item>/<field>", or export SITESOLIDE_TOKEN',
+      "the value was not shown and nothing was written",
+    ]);
+  }
 
-  const path = configPath();
-  writeConfigFile(path, config);
-  console.log(`written: ${path}`);
+  writeInstallation(document, zone, config);
+  console.log(`written: ${document.path}, installation ${zone}`);
   for (const [key, given] of Object.entries(config)) console.log(`  ${key}: ${given}`);
 }
 
@@ -3339,7 +3384,7 @@ function usage(zone: string | null): string {
     "     --tailnet-only               reached over the tailnet alone: records at its tailnet addresses, 80 and 443 closed but on tailscale0",
     "     --host-key <SHA256:...>      the host key the provider's console showed, pinned before the first login",
     "     --any-os                     go on with a system other than Debian 13, at your own risk",
-    "     --config-dir <dir>           another installation's own configuration folder",
+    "     --config-dir <dir>           keep this workstation's configuration folder elsewhere than ~/.config/sitesolide",
     "     --dry-run                    check every step, change nothing",
     "  sitesolide upgrade              bring every installed component to this release's code, resumable",
     "     --dry-run                    list each component, up to date, out of date or missing, change nothing",
@@ -3354,12 +3399,13 @@ function usage(zone: string | null): string {
     "  sitesolide refresh <slug>       its units generated again from the manifest on the server, no code sent",
     "     --all                        every project, one at a time, stopping at the first that fails",
     "     --dry-run                    show the units it would write, change nothing",
-    "  sitesolide init                 write ~/.config/sitesolide/config.json",
+    "  sitesolide init                 write one installation's entry in ~/.config/sitesolide/config.json, the others kept",
     "     --server <user@host> --zone <dns.zone> --email <you@example.com>",
     "     --contact <you@example.com>   shown on the page that asks for a preview code",
-    "     --vault <dir>                the workstation's own credentials, ~/.config/sitesolide/secrets by default",
+    "     --vault <dir>                the workstation's own credentials, ~/.config/sitesolide/secrets/<zone> by default",
     "     --sites <dir>                a repository holding several projects, for the checks that read them all",
-    "     --api <url>                  the dashboard's address, as login --url writes it",
+    "     --api <url>                  the dashboard's address, https://dashboard.<zone> by default",
+    "     --token <op://...>           the 1Password reference of the token, never the token itself",
     "  sitesolide detect               the sitesolide.json this folder implies, written nowhere",
     "     --write                      write it, never over an existing one",
     "     --slug <name>                name the project, rather than after its folder",
@@ -3405,13 +3451,9 @@ function usage(zone: string | null): string {
     "     remove-file <NAME>           take a file out of the store",
     "     --restart                    with a change: then restart the service, and say whether it holds",
     "  sitesolide run -- <command>     the workstation's own credentials for this project, from the vault, then run",
-    "  sitesolide login --url <https://dashboard.zone>",
-    "                                  keep a token, the one every deployment goes through",
-    "     --token-stdin                read the token from standard input",
-    "  sitesolide login --owner        the owner's token for every project, minted over SSH into the vault, never shown",
-    "     --replace                    a new one even if the vault holds one the dashboard accepts",
+    "  sitesolide login                check that the installation's token resolves and the dashboard accepts it, write nothing",
     "  any command --api               go through the dashboard's API even with a server",
-    "  SITESOLIDE_CONFIG_DIR=<dir>     before any command: read that installation's configuration",
+    "  any command --on <zone>         the installation of config.json it aims at, or SITESOLIDE_ON; needed with several",
     "",
     "--json, on every command but init and run: one JSON event per line, see docs/agents.md",
     `secrets live on the server, never in the repository: sitesolide secrets, or the Secrets section of ${zone === null ? "https://dashboard.<zone>" : dashboardAddress(zone)}`,
@@ -3446,7 +3488,12 @@ function helpText(arguments_: string[]): string {
 }
 
 if (import.meta.main) {
-  const arguments_ = process.argv.slice(2);
+  // `--on <zone>` first, out of the line, into the environment every reader
+  // of the configuration and every script started below sees: the option
+  // wins over a SITESOLIDE_ON already there.
+  const taken = takeInstallationOption(process.argv.slice(2));
+  const arguments_ = "problem" in taken ? process.argv.slice(2) : taken.arguments;
+  if (!("problem" in taken) && taken.name !== null) process.env[INSTALLATION_VARIABLE] = taken.name;
   const command = arguments_[0] ?? "";
   const dryRun = arguments_.includes("--dry-run");
   const replace = arguments_.includes("--force");
@@ -3454,6 +3501,7 @@ if (import.meta.main) {
   chooseOutput(arguments_);
   buildInDryRun = arguments_.includes("--build");
   compareInDryRun = arguments_.includes("--compare");
+  if ("problem" in taken) die(taken.problem, [`${INSTALLATION_OPTION} <zone>, anywhere on the line, names the installation the command aims at`]);
 
   // `init` prompts and `run` hands the terminal to the command it launches:
   // neither has events to print.
@@ -3545,6 +3593,19 @@ if (import.meta.main) {
     process.exit(await (await import("./cli/upgrade")).upgradeCommand(arguments_.slice(1)));
   }
 
+  // Every command below aims at one installation of the configuration: the
+  // one named, or the only one. Several and none named stops here, before
+  // anything is read from a machine or a token: never the first, never a
+  // guess. The name goes into the environment, where the scripts of bin/ and
+  // `sitesolide` started again read it, so that they read the same entry.
+  try {
+    const installation = chooseInstallation(readConfigDocument(), process.env);
+    if (installation !== null && installation.name !== null) process.env[INSTALLATION_VARIABLE] = installation.name;
+  } catch (error) {
+    if (error instanceof ConfigurationProblem) die(error.message, error.details);
+    throw error;
+  }
+
   // A token's workstation has no server and no root: `login`, and the
   // commands the dashboard's control API carries, go through it instead of
   // SSH. The owner's path below is untouched. See bin/cli/remote.ts.
@@ -3553,9 +3614,7 @@ if (import.meta.main) {
   // `error` with its hint, whichever way the command runs.
   const remoteOutput = jsonOutput ? eventOutput() : humanOutput;
 
-  // `login --owner` mints the owner's token over SSH: it reads the configuration, below.
-  const ownerLoginAsked = command === "login" && arguments_.includes("--owner");
-  if (command === "login" && !ownerLoginAsked) process.exit(await login(arguments_, { environment: process.env, output: remoteOutput }));
+  if (command === "login") process.exit(await login(arguments_, { environment: process.env, output: remoteOutput }));
   const throughApi = () =>
     runRemote(command, arguments_, {
       folder,
@@ -3564,7 +3623,7 @@ if (import.meta.main) {
       build: (project, context) => runBuild(project, executor, context),
       checkPublic: (project) => checkPublicFolder(project),
     });
-  if (!ownerLoginAsked && remoteMode(arguments_, process.env)) process.exit(await throughApi());
+  if (remoteMode(arguments_, process.env)) process.exit(await throughApi());
   // Every deployment goes through the API with a token, the owner's too:
   // none goes over SSH but the platform's own components, which setup and
   // upgrade deploy from the kit (see deploysOverSsh in bin/cli/remote.ts).
@@ -3579,7 +3638,7 @@ if (import.meta.main) {
         die(`missing settings: ${error.missing.join(", ")}`, [
           "run: sitesolide init",
           `it writes ${configPath()}, which says which machine to serve and under which zone`,
-          "someone with a token runs instead: sitesolide login --url https://dashboard.<zone>",
+          "someone with a token sets SITESOLIDE_API and SITESOLIDE_TOKEN instead",
         ]);
       }
       throw error;
@@ -3593,18 +3652,6 @@ if (import.meta.main) {
   // with it, as when setup and upgrade run deploy with it in the environment.
   process.env.SITESOLIDE_ZONE = config.zone;
   process.env.SITESOLIDE_CONTACT = config.contact ?? "";
-
-  if (ownerLoginAsked) {
-    process.exit(
-      await ownerLogin(arguments_, {
-        environment: process.env,
-        home: homedir(),
-        output: remoteOutput,
-        run: executor.on(config),
-        zone: config.zone,
-      }),
-    );
-  }
 
   // A mistyped option, before the machine is reached: see sshOptionRefusal.
   const refusedOption = sshOptionRefusal(command, arguments_);

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,12 +19,12 @@ import {
   runRemote,
   serviceWord,
   SSH_COMMANDS,
-  TOKEN_FILE,
   type Failure,
   type HiddenTerminal,
   type Output,
 } from "../cli/remote";
 import { createFakeVm, type FakeVm } from "./e2e/fake-vm";
+import { fakeOp } from "./fake-op";
 import { CLI } from "./e2e/run";
 
 /**
@@ -509,7 +509,7 @@ describe("what a token's run refuses, and --json", () => {
     expect(result.code).toBe(1);
     const error = events(result.output).at(-1)!;
     expect(error).toMatchObject({ type: "error", message: expect.stringContaining("sitesolide deploy needs a token") });
-    expect(error.details).toEqual(expect.arrayContaining([expect.stringContaining("sitesolide login --owner"), expect.stringContaining("https://dashboard.test-zone.invalid")]));
+    expect(error.details).toEqual(expect.arrayContaining([expect.stringContaining("mint one on https://dashboard.test-zone.invalid, Tokens"), expect.stringContaining('"token": "op://<vault>/<item>/<field>"')]));
     expect(vm.logs().slice(before)).toEqual([]);
   });
 
@@ -566,35 +566,46 @@ describe("what a token's run refuses, and --json", () => {
     expect(wrong.hint).toContain("ask the owner of the machine");
   });
 
-  test("login --json never prompts: without the token on its standard input, an error, and nothing written", async () => {
+  test("login --json prompts for nothing and writes nothing: without a token, an error, and the options that wrote one are gone", async () => {
     const home = folder("remote-home-");
-    const refused = await cli(home, ["login", "--url", api, "--json"], { HOME: home });
+    const refused = await cli(home, ["login", "--json"], { HOME: home, SITESOLIDE_API: api });
     expect(refused.code).toBe(1);
-    expect(events(refused.output).at(-1)).toMatchObject({ type: "error", message: expect.stringContaining("not a sitesolide token") });
-    const signed = await cli(home, ["login", "--url", api, "--token-stdin", "--json"], { HOME: home }, `${TOKEN}\n`);
+    expect(events(refused.output).at(-1)).toMatchObject({ type: "error", message: "no token for the installation" });
+    for (const option of ["--url", "--token-stdin", "--owner"]) {
+      const old = await cli(home, ["login", option, "--json"], { HOME: home, SITESOLIDE_API: api, SITESOLIDE_TOKEN: TOKEN });
+      expect({ option, code: old.code }).toEqual({ option, code: 1 });
+      expect(events(old.output).at(-1)).toMatchObject({ type: "error", message: `${option}: not an option of sitesolide login with a token: nothing was sent` });
+    }
+    const signed = await cli(home, ["login", "--json"], { HOME: home, SITESOLIDE_API: api, SITESOLIDE_TOKEN: TOKEN });
     expect(signed.code).toBe(0);
     const result = events(signed.output).at(-1)!;
     expect(result).toMatchObject({ type: "result", command: "login", api, identity: { email: "ada@test-zone.invalid" } });
     expect(JSON.stringify(result)).not.toContain(TOKEN);
+    expect(readdirSync(home).filter((name) => name !== ".bun")).toEqual([]);
   });
 });
 
 describe("login, status, logs", () => {
-  test("login checks the token, keeps it 0600 in the vault, and the address beside the owner's keys", async () => {
+  test("login reads the installation's reference through op, checks it, writes nothing; the commands then go through the API", async () => {
     const home = folder("remote-home-");
+    const op = fakeOp({ value: TOKEN });
+    toClean.push(op.folder);
+    const config = join(home, ".config", "sitesolide", "config.json");
     mkdirSync(join(home, ".config", "sitesolide"), { recursive: true });
-    writeFileSync(join(home, ".config", "sitesolide", "config.json"), JSON.stringify({ contact: "ops@test-zone.invalid" }));
-    const result = await cli(home, ["login", "--url", `${api}/anything`, "--token-stdin"], { HOME: home }, `${TOKEN}\n`);
+    const written = JSON.stringify({ installations: { "test-zone.invalid": { api, token: "op://Development/sitesolide/token", contact: "ops@test-zone.invalid" } } });
+    writeFileSync(config, written);
+    const result = await cli(home, ["login"], { HOME: home, PATH: op.path(vm.env.PATH!) });
+    expect(result.error).toBe("");
     expect(result.code).toBe(0);
-    expect(result.output).toContain(`-> signed in to ${api}`);
+    expect(result.output).toContain(`-> ${api} accepts the token from the installation's 1Password reference`);
     expect(result.output).toContain("ada@test-zone.invalid (Ada), token aaaaaaaaaaaa");
-    const tokenFile = join(home, ".config", "sitesolide", "secrets", TOKEN_FILE);
-    expect(readFileSync(tokenFile, "utf8").trim()).toBe(TOKEN);
-    expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
-    expect(JSON.parse(readFileSync(join(home, ".config", "sitesolide", "config.json"), "utf8"))).toEqual({ contact: "ops@test-zone.invalid", api });
+    expect(result.all).not.toContain(TOKEN);
+    expect(op.calls()).toEqual(["read --no-newline op://Development/sitesolide/token"]);
+    expect(readFileSync(config, "utf8")).toBe(written);
+    expect(readdirSync(join(home, ".config", "sitesolide"))).toEqual(["config.json"]);
 
     // From then on, with nothing in the environment, the commands go through the API.
-    const status = await cli(home, ["status"], { HOME: home });
+    const status = await cli(home, ["status"], { HOME: home, PATH: op.path(vm.env.PATH!) });
     expect(status.code).toBe(0);
     expect(status.output).toContain("shop");
     expect(status.output).toContain("GENERAL ACCESS");
@@ -602,10 +613,16 @@ describe("login, status, logs", () => {
     expect(status.output).not.toContain("DOOR");
   });
 
-  test("login refuses a token of the wrong shape and an address that is not https", async () => {
+  test("login refuses what 1Password holds when it is no token, and an address that is not https", async () => {
     const home = folder("remote-home-");
-    expect((await cli(home, ["login", "--url", api, "--token-stdin"], { HOME: home }, "hunter2\n")).error).toContain("not a sitesolide token");
-    expect((await cli(home, ["login", "--url", "http://dashboard.test-zone.invalid", "--token-stdin"], { HOME: home }, `${TOKEN}\n`)).error).toContain("not an https address");
+    const op = fakeOp({ value: "hunter2" });
+    toClean.push(op.folder);
+    mkdirSync(join(home, ".config", "sitesolide"), { recursive: true });
+    writeFileSync(join(home, ".config", "sitesolide", "config.json"), JSON.stringify({ installations: { "test-zone.invalid": { api, token: "op://Development/sitesolide/token" } } }));
+    const wrong = await cli(home, ["login"], { HOME: home, PATH: op.path(vm.env.PATH!) });
+    expect(wrong.error).toContain("does not have the shape sst_");
+    expect(wrong.all).not.toContain("hunter2");
+    expect((await cli(home, ["login"], { HOME: home, SITESOLIDE_API: "http://dashboard.test-zone.invalid", SITESOLIDE_TOKEN: TOKEN })).error).toContain("not an https address");
   });
 
   test("logs of this folder's project", async () => {
@@ -1131,13 +1148,17 @@ describe("the pure parts", () => {
     expect(remoteMode([], {}, home)).toBe(false);
     expect(remoteMode([], { SITESOLIDE_API: api }, home)).toBe(true);
     expect(remoteMode([], { SITESOLIDE_API: api, SITESOLIDE_SERVER: "deploy@vm.test-zone.invalid" }, home)).toBe(false);
+    // An installation with a token's reference and no server is a token's too.
+    mkdirSync(join(home, ".config", "sitesolide"), { recursive: true });
+    writeFileSync(join(home, ".config", "sitesolide", "config.json"), JSON.stringify({ installations: { "test-zone.invalid": { token: "op://Development/sitesolide/token" } } }));
+    expect(remoteMode([], {}, home)).toBe(true);
     expect(remoteMode(["--api"], { SITESOLIDE_SERVER: "deploy@vm.test-zone.invalid" }, home)).toBe(true);
   });
 
   test("what is missing is said with the command that fixes it", () => {
     const home = folder("remote-home-");
-    expect(readRemote({}, home)).toEqual({ missing: "no dashboard address: run sitesolide login --url https://dashboard.<zone>" });
-    expect(readRemote({ SITESOLIDE_API: api }, home)).toMatchObject({ missing: expect.stringContaining("run sitesolide login") });
+    expect(readRemote({}, home)).toMatchObject({ missing: "no dashboard address", details: expect.arrayContaining(["an agent or a CI sets SITESOLIDE_API and SITESOLIDE_TOKEN instead"]) });
+    expect(readRemote({ SITESOLIDE_API: api }, home)).toMatchObject({ missing: "no token for the installation", details: expect.arrayContaining([expect.stringContaining('"token": "op://<vault>/<item>/<field>"')]) });
     expect(readRemote({ SITESOLIDE_API: api, SITESOLIDE_TOKEN: TOKEN }, home)).toEqual({ api, token: TOKEN });
   });
 

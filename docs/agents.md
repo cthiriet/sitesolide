@@ -55,7 +55,7 @@ generate the random keys with `sitesolide secrets generate`, asks you to set
 the others, then restarts. **A missing build secret stops it**, before anything is read on
 the server or sent: a name under `secrets.build` is read from the
 environment of whoever deploys, else from
-`~/.config/sitesolide/secrets/<slug>.env` on the workstation, which the agent
+`~/.config/sitesolide/secrets/<zone>/<slug>.env` on the workstation, which the agent
 never reads; it tells you which name to export. Nothing an agent writes into
 the repository or the manifest ever carries a secret value: the manifest
 validation refuses an `env` key that looks like one, and an `env` value that
@@ -153,8 +153,8 @@ The refusals of their own, each carrying its `hint`:
 | `stdin-is-terminal` | `--stdin`, or `set-file`, while standard input is a terminal, where the value would show as it is typed: nothing read, nothing sent | pipe a value you generated; or the user drops `--stdin` and types the value at the prompt |
 | `looks-like-value` | a name over 64 characters, or starting like a service's key (`sk_`, `rk_`, `pk_live`, `whsec_`, `ghp_`, `gho_`, `github_pat_`, `xox`, `AKIA`, `sst_`, `glpat-` and their kind): refused before anything is sent, never quoted | tell the user it may be in the shell's history and to change it at its source; then the variable's real name |
 | `already-present` | `generate` over a name already set in the store | leave it: rotating a live key is the user's decision, `sitesolide secrets generate NAME --replace` in their terminal |
-| `build-secret-missing` | a name under `secrets.build` is neither in the environment nor in the workstation's file: nothing was read on the server or sent | tell the user to export it, or to add it to `~/.config/sitesolide/secrets/<slug>.env`; never read that file, never ask for the value |
-| `build-secrets-unreadable` | the workstation's `~/.config/sitesolide/secrets/<slug>.env` has a line it cannot read, named by its number and reason, never its content: nothing was sent | tell the user to fix that line; never open the file |
+| `build-secret-missing` | a name under `secrets.build` is neither in the environment nor in the workstation's file: nothing was read on the server or sent | tell the user to export it, or to add it to `~/.config/sitesolide/secrets/<zone>/<slug>.env`; never read that file, never ask for the value |
+| `build-secrets-unreadable` | the workstation's `~/.config/sitesolide/secrets/<zone>/<slug>.env` has a line it cannot read, named by its number and reason, never its content: nothing was sent | tell the user to fix that line; never open the file |
 | `out-of-scope` | a token without *Manage secrets*, listing included, `PASSWORD_HASH`, a static site; an owner's token without public sites on a project not Restricted or one it could not deploy as it stands | ask the user; never another token or project |
 | `invalid` | a name the machine keeps for itself or the unit sets, an empty value; a value on several lines, with a null byte, not valid Unicode, with a Unicode noncharacter or over 8 KiB, refused before it is sent; a file over its bounds; at the prompt, a control key or a pasted block of several lines | fix what the message names |
 | `unmanaged` | the store or a file of it is not in a form the steward rewrites: nothing changed | tell the owner of the machine |

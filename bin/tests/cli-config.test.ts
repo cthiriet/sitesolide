@@ -25,9 +25,9 @@ describe("paths", () => {
   });
 
   test("SITESOLIDE_CONFIG_DIR moves the whole folder: configuration and vault", () => {
-    // A second installation driven from the same workstation, whose folder in
-    // its usual place may point at a machine in service: every path of the
-    // CLI and of the scripts comes from here, so none of them can miss it.
+    // What the tests use to keep away from the real folder, which may point
+    // at a machine in service: every path of the CLI and of the scripts
+    // comes from here, so none of them can miss it.
     const environment = { SITESOLIDE_CONFIG_DIR: "~/second" };
     expect(privateFolder(HOME, environment)).toBe("/Users/test/second");
     expect(configPath(HOME, environment)).toBe("/Users/test/second/config.json");
@@ -184,9 +184,9 @@ describe("the scripts under bin/ read the same configuration", () => {
   });
 
   test("with no configuration, the server and the zone come out empty rather than invented", () => {
-    // settings.ts refuses nothing: a script dying in the middle of an eval
-    // would leave a half-configured shell. bin/config.sh is what stops, and
-    // what names the missing setting.
+    // settings() refuses nothing missing: bin/config.sh is what stops, and
+    // what names the missing setting. Only the choice of an installation is
+    // refused, before it: see cli-installations.test.ts.
     const values = settings({}, {}, HOME);
     expect(values.SITESOLIDE_SERVER).toBe("");
     expect(values.SITESOLIDE_ZONE).toBe("");

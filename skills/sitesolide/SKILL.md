@@ -50,18 +50,21 @@ Every deployment goes through a token, `sst_` then 43 characters, the
 owner's included: none goes over SSH. All you need is
 `SITESOLIDE_API=https://dashboard.<zone>` and `SITESOLIDE_TOKEN` in your
 environment, both together, from wherever the user keeps them (a password
-manager's `op run`, a CI's secrets, a `read -rs` they type); with the CLI, a
-token the user kept with `sitesolide login --url https://dashboard.<zone>
---token-stdin` does too. Never ask the user to paste a token into the
-conversation, never print it, never put it on a command line, never read
-`~/.config/sitesolide/secrets/`, never point `SITESOLIDE_API` at another
-address than the one the user gave.
+manager's `op run`, a CI's secrets, a `read -rs` they type); with the CLI,
+the 1Password reference the user named under `token` in the installation's
+entry of `~/.config/sitesolide/config.json` does too, the CLI reading it with
+`op read` when it needs it, and `sitesolide login --json` checks it. With
+several installations in that file, name the one the user means on every
+command, `--on <zone>`, `--dry-run` included. Never ask the user to paste a
+token into the conversation, never print it, never put it on a command line
+or in a file, never read `~/.config/sitesolide/secrets/`, never point
+`SITESOLIDE_API` at another address than the one the user gave.
 
 - The owner's own token covers every project and alone carries `--force`
   and `--adopt`. The owner mints it on the dashboard's Tokens page ("Every
-  project, as you"), or with `sitesolide login --owner` over their SSH
-  access. Suggest it when a deploy on the owner's workstation says it needs a
-  token; minting is the user's to do.
+  project, as you"), and keeps it in a password manager. Suggest it when a
+  deploy on the owner's workstation says it needs a token; minting is the
+  user's to do.
 - Any other token covers the projects it was given, and what it may not do
   is refused `out-of-scope`: never work around it with another slug or token.
 
@@ -153,8 +156,9 @@ ones:
 
 - **`unauthenticated`, "SITESOLIDE_TOKEN is not set", "sitesolide deploy
   needs a token".** No token here, or one revoked: the user sets
-  `SITESOLIDE_API` and `SITESOLIDE_TOKEN`, or, with the CLI, runs
-  `sitesolide login`; the owner mints theirs with `sitesolide login --owner`.
+  `SITESOLIDE_API` and `SITESOLIDE_TOKEN`, or, with the CLI, names its
+  1Password reference under `token` in the configuration and runs
+  `sitesolide login`; the owner mints theirs on the dashboard's Tokens page.
   Never look for a token elsewhere.
 - **`unreachable`, with a network that works.** The owner may have closed
   the dashboard to their tailnet: it then answers that tailnet's devices
@@ -165,8 +169,12 @@ ones:
   server is a Debian 13 machine the user ordered and reaches over SSH, then
   `sitesolide setup <user@host> --zone <dns.zone> --email <address>`, run
   only when the user asks, with their own credentials from the environment;
-  a server already installed is `sitesolide init`; someone with a token runs
-  `sitesolide login`. Never guess a server or a zone.
+  a server already installed is `sitesolide init`; someone with a token sets
+  `SITESOLIDE_API` and `SITESOLIDE_TOKEN`, or names the token's reference in
+  the configuration. Never guess a server or a zone.
+- **Several installations, and none named.** The configuration describes
+  more than one: run the command again with `--on <zone>`, the zone the user
+  means among those the message lists. Never pick one yourself.
 - **A secret is missing on the server.** The deploy did not stop: its
   result's `missingSecrets` names it, and the service may fail its restart
   without it. Generate a random key the project checks itself with
@@ -178,7 +186,7 @@ ones:
   secrets, and a secret in git is a secret to change.
 - **A build secret is missing** (`build-secret-missing`). Nothing was sent:
   a name under `secrets.build` is neither in the environment nor in the
-  workstation's `~/.config/sitesolide/secrets/<slug>.env`. Tell the user to
+  workstation's `~/.config/sitesolide/secrets/<zone>/<slug>.env`. Tell the user to
   export it or add it there; never read that file, never ask for the value.
 - **The service fails at the restart, or the site answers 500 or 502.** Read
   `sitesolide logs --json --lines 100`: each entry has its unit, priority and

@@ -18,6 +18,10 @@
 # A variable already set in the environment wins, as in the CLI: a test against
 # another machine is set up the same way everywhere.
 #
+# The installation is the one SITESOLIDE_ON names, which the CLI sets for every
+# script it starts; with several in the configuration and none named, this
+# file stops the script rather than choose one.
+#
 # NO DEFAULT DESIGNATES A MACHINE. A ready-made SITESOLIDE_SERVER here would aim
 # at the one of the file's author, and a script launched without configuration
 # would deposit at his place. The three settings that name a machine,
@@ -54,7 +58,13 @@ if [ -x "$REPO_ROOT/.bin/bun" ]; then
   fi
 fi
 
-eval "$(bun "$REPO_ROOT/bin/cli/settings.ts")"
+# Captured before it is evaluated: settings.ts refuses a file that describes
+# several installations when SITESOLIDE_ON names none, and `eval "$(...)"`
+# would have evaluated its empty output and gone on, unconfigured, whatever
+# `set -e` says. Its message is on standard error already.
+sitesolide_settings="$(bun "$REPO_ROOT/bin/cli/settings.ts")" || exit 1
+eval "$sitesolide_settings"
+unset sitesolide_settings
 
 # One connection for the whole run: every `ssh` of a script that sources this
 # file, and the ssh rsync starts, carry SITESOLIDE_SSH_OPTIONS, which name a

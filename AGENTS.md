@@ -93,9 +93,10 @@ token, an agent, the build or a command over SSH. The detail is in
 
 **No key in a committed file**, nor anywhere inside a repository, ignored or
 not. What is private to the workstation lives in `~/.config/sitesolide/`: the
-configuration, `secrets/` for the credentials the workstation itself presents to
-production and the values a project's build takes from whoever deploys,
-`<slug>.env`, and possibly `terraform/`, Terraform's values and state from before
+configuration, one entry per installation under its zone, `secrets/<zone>/`
+for the credentials the workstation itself presents to that installation and
+the values a project's build takes from whoever deploys, `<slug>.env`, and
+possibly `terraform/`, Terraform's values and state from before
 0.3, which nothing reads any more and which still holds tokens and the
 machine's address.
 
@@ -226,9 +227,10 @@ as the work you came to do.
 
 ## Running commands against an installation
 
-- With more than one installation, set `SITESOLIDE_CONFIG_DIR` on every command,
-  `--dry-run` included: it reads the machine over SSH. Read the zone in the
-  command's first output line before going further.
+- With more than one installation in the configuration, name the one meant
+  with `--on <zone>` on every command, `--dry-run` included: it reads the
+  machine over SSH. Read the zone in the command's first output line before
+  going further.
 - Never read what `setup` writes to stderr, nor the output of a `share` to an
   email: they print passwords. Send stderr to a file nobody opens.
 - A deploy run from a checkout ships the working tree as it is, committed or

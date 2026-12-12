@@ -14,8 +14,9 @@ deployments of the platform's own components, the dashboard and the portal,
 which setup and upgrade make from the kit: in their folders alone, a manifest
 shaped as one of them, one service and no door, under its own slug and port.
 A workstation with a server and no
-token is told how to get one: `sitesolide login --owner` mints the owner's,
-for every project, over SSH, straight into the vault. See
+token is told how to get one: the owner mints theirs, for every project, on
+the dashboard's Tokens page, keeps it in a password manager, and names its
+1Password reference in the configuration. See
 [Deploying with a token](#deploying-with-a-token).
 
 ```text
@@ -40,7 +41,7 @@ sitesolide setup <user@host>    install a fresh Debian 13 machine, resumable, a 
    --tailnet-only               reached over the tailnet alone: records at its tailnet addresses, 80 and 443 closed but on tailscale0
    --host-key <SHA256:...>      the host key the provider's console showed, pinned before the first login
    --any-os                     go on with a system other than Debian 13, at your own risk
-   --config-dir <dir>           another installation's own configuration folder
+   --config-dir <dir>           keep this workstation's configuration folder elsewhere than ~/.config/sitesolide
    --dry-run                    check every step, change nothing
 sitesolide upgrade              bring every installed component to this release's code, resumable
    --dry-run                    list each component, up to date, out of date or missing, change nothing
@@ -55,12 +56,13 @@ sitesolide upgrade              bring every installed component to this release'
 sitesolide refresh <slug>       its units generated again from the manifest on the server, no code sent
    --all                        every project, one at a time, stopping at the first that fails
    --dry-run                    show the units it would write, change nothing
-sitesolide init                 write ~/.config/sitesolide/config.json
+sitesolide init                 write one installation's entry in ~/.config/sitesolide/config.json, the others kept
    --server <user@host> --zone <dns.zone> --email <you@example.com>
    --contact <you@example.com>   shown on the page that asks for a preview code
-   --vault <dir>                the workstation's own credentials, ~/.config/sitesolide/secrets by default
+   --vault <dir>                the workstation's own credentials, ~/.config/sitesolide/secrets/<zone> by default
    --sites <dir>                a repository holding several projects, for the checks that read them all
-   --api <url>                  the dashboard's address, as login --url writes it
+   --api <url>                  the dashboard's address, https://dashboard.<zone> by default
+   --token <op://...>           the 1Password reference of the token, never the token itself
 sitesolide detect               the sitesolide.json this folder implies, written nowhere
    --write                      write it, never over an existing one
    --slug <name>                name the project, rather than after its folder
@@ -106,13 +108,9 @@ sitesolide secrets              this project's secrets: names, sources, states, 
    remove-file <NAME>           take a file out of the store
    --restart                    with a change: then restart the service, and say whether it holds
 sitesolide run -- <command>     the workstation's own credentials for this project, from the vault, then run
-sitesolide login --url <https://dashboard.zone>
-                                keep a token, the one every deployment goes through
-   --token-stdin                read the token from standard input
-sitesolide login --owner        the owner's token for every project, minted over SSH into the vault, never shown
-   --replace                    a new one even if the vault holds one the dashboard accepts
+sitesolide login                check that the installation's token resolves and the dashboard accepts it, write nothing
 any command --api               go through the dashboard's API even with a server
-SITESOLIDE_CONFIG_DIR=<dir>     before any command: read that installation's configuration
+any command --on <zone>         the installation of config.json it aims at, or SITESOLIDE_ON; needed with several
 
 --json, on every command but init and run: one JSON event per line, see docs/agents.md
 secrets live on the server, never in the repository: sitesolide secrets, or the Secrets section of https://dashboard.<zone>
@@ -128,12 +126,8 @@ that differ, see [Upgrading the machine](#upgrading-the-machine).
 `sitesolide refresh` gives the apps already deployed the units this release
 generates, without sending their code, see
 [Refreshing the apps' units](#refreshing-the-apps-units).
-`SITESOLIDE_CONFIG_DIR` points every command at another configuration folder
-than `~/.config/sitesolide`, for a second installation driven from the same
-workstation.
-
-`sitesolide run` reads `~/.config/sitesolide/secrets/<slug>.env` on your
-workstation, strictly, and runs the command with every variable it holds in
+`sitesolide run` reads `~/.config/sitesolide/secrets/<zone>/<slug>.env` on your
+workstation, the vault of the installation it aims at, strictly, and runs the command with every variable it holds in
 its environment, never through a shell; a line it cannot read stops it, with
 its number and reason, never its content. See
 [secrets.md](secrets.md#what-your-workstation-keeps).
@@ -207,6 +201,74 @@ block that differs. A unit edited on the machine is reported and never
 counted, deploy leaving it as it is without `--force`; a block edited there is
 refused, as deploy refuses it. `upgrade` asks exactly this of the dashboard and
 the portal.
+
+## The configuration, and several installations
+
+`~/.config/sitesolide/config.json`, written by `sitesolide init` and
+`sitesolide setup`, describes every installation this workstation drives,
+each under its zone:
+
+```json
+{
+  "installations": {
+    "example.com": {
+      "server": "me@203.0.113.10",
+      "email": "me@example.com",
+      "api": "https://dashboard.example.com",
+      "token": "op://Vault/item/field",
+      "sshInterface": "tailscale0",
+      "tailscale": "tag:server"
+    },
+    "example.org": { "server": "deploy@203.0.113.20", "email": "me@example.com", "tailnetOnly": "true" }
+  }
+}
+```
+
+The key of an entry is its zone, and an entry names no `zone` of its own: one
+that names another is refused. Every setting is per installation: `server`,
+`email`, `contact`, `vault`, `sites`, `api` (`https://dashboard.<zone>` when
+absent), `dns`, `acme`, `sshFrom`, `sshInterface`, `tailscale`,
+`tailnetOnly` and `token`.
+
+**Naming the installation.** `--on <zone>`, anywhere on the line of any
+command, `--dry-run` included, or `SITESOLIDE_ON=<zone>` in the environment;
+the option wins over the variable. With one installation in the file, a
+command that names none aims at it. With several and none named, the command
+stops, lists them and says how to name one: there is no default, and never a
+first entry taken in its place. An unknown name stops with the names the file
+knows. The CLI hands the name to every script and command it starts, and the
+scripts of `bin/` stop the same way when run by hand with several
+installations and none named. `help`, `--version`, `detect` and `init` given
+its `--zone` need none. `SITESOLIDE_SERVER`, `SITESOLIDE_ZONE`,
+`SITESOLIDE_EMAIL` and their siblings still win over the entry's settings,
+but choose no entry.
+
+**Writing it.** `sitesolide setup <user@host> --zone <zone>` and `sitesolide
+init --zone <zone>` add or update that zone's entry and leave the others as
+they are; setup refuses an entry of that zone that names another server or
+account. A file of the earlier, flat shape (`server`, `zone`, `email` at the
+top) is read as one installation named by its `zone`, and rewritten in this
+shape by the next `init` or `setup`.
+
+**The token is never in the file.** `token` is the 1Password secret
+reference of the installation's token, `op://<vault>/<item>/<field>`, and
+nothing else: a value that does not start with `op://` is refused. The CLI
+resolves it with `op read`, the `op` CLI of the PATH, only when a command
+needs the token, and keeps it in memory; it is never printed, written or put
+in another process's arguments. `SITESOLIDE_TOKEN` in the environment wins
+over it. The token a reference gives goes to its own installation's `api`
+alone: a `SITESOLIDE_API` naming another address is refused, unless
+`SITESOLIDE_TOKEN` comes with it.
+
+**The vault.** Each installation's is `~/.config/sitesolide/secrets/<zone>/`,
+so that the same slug on two machines never reads the other's `<slug>.env`;
+a flat configuration keeps `~/.config/sitesolide/secrets/`, and `vault` or
+`SITESOLIDE_VAULT` names another folder.
+
+`SITESOLIDE_CONFIG_DIR` moves the whole folder, configuration and vault,
+elsewhere than `~/.config/sitesolide`, as the tests do; `setup --config-dir`
+does the same for a setup. Neither is how a second installation is driven:
+that is an entry of the file.
 
 ## Renaming a project
 
@@ -644,33 +706,24 @@ user asked. See [agents.md](agents.md).
 ## Deploying with a token
 
 Every deployment goes through a token the owner minted: the owner's own,
-or one scoped to some projects, for an agent or a CI. A workstation with no `server`, but the dashboard's address and a
-token, never touches SSH; one with a server uses the token for `deploy`, and
-SSH for the owner's other commands. See [access.md](access.md).
+or one scoped to some projects, for an agent or a CI. An installation with
+no `server`, but a dashboard's address or a token, never touches SSH; one
+with a server uses the token for `deploy`, and SSH for the owner's other
+commands. See [access.md](access.md).
 
 The owner's own token covers every project the server carries but the
 platform's (`scope.all`): it creates any project, opens a site to the
 public, declares a domain and `"network": "outbound"`, sets secrets, keeps a
 `lock` key, is bounded by no token cap, deploys under a name a removed
-project left, and alone carries `--force` and `--adopt`. It is minted in one
-of two ways:
-
-```bash
-sitesolide login --owner          # over your SSH access, into the vault, never shown
-```
-
-or on the dashboard's Tokens page, under the unlock: *New token*, *Every
-project, as you*, then `sitesolide login --url https://dashboard.<zone>` with
-it. `login --owner` asks the steward's owner socket, which root alone opens,
-to mint it; the secret travels on the SSH session into the vault,
-`secrets/team-token`, 0600, never on a screen, in an event or an argument. A
-vault already holding a token the dashboard accepts for every project keeps
-it, unless `--replace`; revoke the old one on the Tokens page then.
-`setup` ends by naming this command.
+project left, and alone carries `--force` and `--adopt`. It is minted on the
+dashboard's Tokens page, under the unlock: *New token*, *Every project, as
+you*. Keep it in a password manager, and name its 1Password reference under
+`token` in the installation's entry of `config.json`, or export
+`SITESOLIDE_TOKEN`; then `sitesolide login` checks it. `setup` ends by saying
+so.
 
 ```text
-sitesolide login --url <https://dashboard.zone>   keep the token, check it
-   --token-stdin                                  read it from standard input
+sitesolide login                                  check the token against the dashboard, write nothing
 sitesolide deploy                                 build here, upload, follow the machine's log
    --dry-run                                      the machine judges and plans it: units, block, ports; nothing changed
    --build                                        in a dry run, build all the same
@@ -694,20 +747,23 @@ sitesolide restart                                restart this folder's project'
 
 --json, on every one of them: one JSON event per line, see docs/agents.md
 a secret's value never goes on the command line: with --json, secrets set needs --stdin
-SITESOLIDE_API and SITESOLIDE_TOKEN, both in the environment, win over the files.
+--on <zone>, on every one of them: the installation of config.json it aims at, or SITESOLIDE_ON
+the token is the installation's 1Password reference, token: op://..., resolved by the op CLI when needed
+SITESOLIDE_API and SITESOLIDE_TOKEN, both in the environment, win over the configuration.
 ```
 
-`login` asks for the token at a prompt that does not echo it, unless
-`--token-stdin` or `SITESOLIDE_TOKEN` gives it, and keeps it in
-`~/.config/sitesolide/secrets/team-token`, 0600, the address it checked it
-against beside it, `team-token-api`, and the address in `config.json` under
-`api`. `SITESOLIDE_API` and `SITESOLIDE_TOKEN` in the environment win over
-both, for an agent's sandbox, the two together: the vault's token goes to the
-address `login` wrote beside it and to no other, and a `SITESOLIDE_API` or a
-`config.json` naming another is refused, `unauthenticated`, until `sitesolide
-login --url` checks the token there. A vault filled before `login` wrote the
-address sends its token to the `api` of the `config.json` beside it.
-A token is the owner's, minted on the Tokens page or with `login --owner`,
+`login` writes nothing: it resolves the installation's token, from its
+1Password reference or `SITESOLIDE_TOKEN`, asks the dashboard whose it is,
+and says so, the projects it reaches and what it may do. Every command
+through the API reads the token the same way, at the moment it needs it.
+`SITESOLIDE_API` and `SITESOLIDE_TOKEN` in the environment win over the
+configuration, for an agent's sandbox, the two together: the token a
+reference gives goes to its own installation's address and to no other, and a
+`SITESOLIDE_API` naming another is refused, `unauthenticated`. A
+`secrets/team-token` or `team-token-api` an earlier release left in the vault
+is read by nothing: a command that needs the token says once that it should
+be deleted.
+A token is the owner's, minted on the Tokens page,
 and never gives anyone access: `share` with a token is refused, see
 [access.md](access.md#giving-access-to-what-you-deployed).
 

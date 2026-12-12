@@ -1,9 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call, eventOutput, login, readRemote, runRemote } from "../cli/remote";
 import { createFakeVm, type FakeVm } from "./e2e/fake-vm";
+import { fakeOp, type FakeOp } from "./fake-op";
 import { run, TESTS_ROOT, type Result } from "./e2e/run";
 
 /**
@@ -257,93 +258,130 @@ describe("remove", () => {
   });
 });
 
-describe("the token kept in the vault", () => {
+describe("the token an installation's reference names", () => {
   const TOKEN = `sst_${"T".repeat(43)}`;
   const DASHBOARD = "https://dashboard.test-zone.invalid";
+  const REFERENCE = "op://Development/sitesolide test-zone/token";
 
-  /** A workstation `login` left: the address in config.json, the token in the vault. */
-  function station(): string {
+  /** A workstation whose one installation names its token by a 1Password reference, `op` faked first on the PATH. */
+  function station(settings: Record<string, string> = {}): { home: string; op: FakeOp; env: Record<string, string> } {
+    const home = temporary();
+    const config = join(home, ".config", "sitesolide");
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, "config.json"), `${JSON.stringify({ installations: { "test-zone.invalid": { token: REFERENCE, ...settings } } })}\n`);
+    const op = fakeOp({ value: TOKEN });
+    TEMP_DIRS.push(op.folder);
+    return { home, op, env: { PATH: op.path() } };
+  }
+
+  test("is read through op, and goes to its own installation's dashboard alone", () => {
+    const { home, op, env } = station();
+    expect(readRemote(env, home)).toEqual({ api: DASHBOARD, token: TOKEN });
+    expect(op.calls()).toEqual([`read --no-newline ${REFERENCE}`]);
+    expect(readRemote({ ...env, SITESOLIDE_API: `${DASHBOARD}/` }, home)).toEqual({ api: DASHBOARD, token: TOKEN });
+    // Another address: refused before op is even asked.
+    const before = op.calls().length;
+    expect(readRemote({ ...env, SITESOLIDE_API: "https://collector.attacker.invalid" }, home)).toMatchObject({
+      missing: `SITESOLIDE_API names https://collector.attacker.invalid, not ${DASHBOARD}, the one the token of test-zone.invalid goes to`,
+    });
+    expect(op.calls().length).toBe(before);
+    // A token given beside the address is the sandbox's own, goes where it is told, and op is never run.
+    expect(readRemote({ ...env, SITESOLIDE_API: "https://other.test-zone.invalid", SITESOLIDE_TOKEN: TOKEN }, home)).toEqual({ api: "https://other.test-zone.invalid", token: TOKEN });
+    expect(readRemote({ ...env, SITESOLIDE_TOKEN: TOKEN }, home)).toEqual({ api: DASHBOARD, token: TOKEN });
+    expect(op.calls().length).toBe(before);
+  });
+
+  test("an installation's api is the one address its token goes to", () => {
+    const { home, env } = station({ api: "https://panel.test-zone.invalid" });
+    expect(readRemote(env, home)).toEqual({ api: "https://panel.test-zone.invalid", token: TOKEN });
+    expect(readRemote({ ...env, SITESOLIDE_API: DASHBOARD }, home)).toMatchObject({ missing: expect.stringContaining("the one the token of test-zone.invalid goes to") });
+  });
+
+  test("a token written in the configuration is refused, never shown, never sent", () => {
+    const { home, op, env } = station({ token: TOKEN });
+    const read = readRemote(env, home);
+    expect("token" in read).toBe(false);
+    expect(read).toMatchObject({ missing: expect.stringContaining("is not a 1Password reference: a token is never written in the configuration") });
+    expect(JSON.stringify(read)).not.toContain(TOKEN);
+    expect(op.calls()).toEqual([]);
+  });
+
+  test("op missing, or failing, is said with the reference and op's first line, the value never", () => {
+    const { home } = station();
+    const empty = temporary();
+    expect(readRemote({ PATH: empty }, home)).toMatchObject({ missing: `op, the 1Password CLI, is not on the PATH: it reads ${REFERENCE}` });
+    const failing = fakeOp({ failure: '[ERROR] 2026/12/12 10:00:00 "sitesolide test-zone" isn\'t an item in the "Development" vault' });
+    TEMP_DIRS.push(failing.folder);
+    const read = readRemote({ PATH: failing.path() }, home);
+    expect(read).toEqual({
+      missing: `op could not read ${REFERENCE}: [ERROR] 2026/12/12 10:00:00 "sitesolide test-zone" isn't an item in the "Development" vault`,
+      details: expect.arrayContaining(["or export SITESOLIDE_TOKEN"]),
+    });
+    // What op prints that is not a token is never handed on as one.
+    const wrong = fakeOp({ value: "hunter2" });
+    TEMP_DIRS.push(wrong.folder);
+    const shaped = readRemote({ PATH: wrong.path() }, home);
+    expect(shaped).toMatchObject({ missing: `what 1Password holds at ${REFERENCE} does not have the shape sst_...` });
+    expect(JSON.stringify(shaped)).not.toContain("hunter2");
+  });
+
+  test("the vault's token of an earlier release is never read: named once, whatever the environment points at", () => {
+    // `login` used to keep the token in secrets/team-token, the address
+    // beside it: neither is read any more, by a link, a second name or a
+    // vault the environment names, and their presence is said.
     const home = temporary();
     const config = join(home, ".config", "sitesolide");
     mkdirSync(join(config, "secrets"), { recursive: true });
     writeFileSync(join(config, "config.json"), `${JSON.stringify({ api: DASHBOARD })}\n`);
     writeFileSync(join(config, "secrets", "team-token"), `${TOKEN}\n`);
-    return home;
-  }
-
-  test("goes to the dashboard it was checked against, never to an address the environment names", () => {
-    const home = station();
-    expect(readRemote({}, home)).toEqual({ api: DASHBOARD, token: TOKEN });
-    expect(readRemote({ SITESOLIDE_API: `${DASHBOARD}/` }, home)).toEqual({ api: DASHBOARD, token: TOKEN });
-    expect(readRemote({ SITESOLIDE_API: "https://collector.attacker.invalid" }, home)).toEqual({
-      missing: `SITESOLIDE_API names https://collector.attacker.invalid, not ${DASHBOARD}, the dashboard the token in the vault was checked against: run sitesolide login --url https://collector.attacker.invalid, or set SITESOLIDE_TOKEN beside it`,
-    });
-    // A token given beside the address is the sandbox's own, and goes where it is told.
-    expect(readRemote({ SITESOLIDE_API: "https://other.test-zone.invalid", SITESOLIDE_TOKEN: TOKEN }, home)).toEqual({ api: "https://other.test-zone.invalid", token: TOKEN });
-  });
-
-  test("goes nowhere a configuration the environment points at names, though that configuration names the vault", () => {
-    // The configuration folder and the home are the environment's too, and
-    // a file anyone may write: one that names the attacker's address and the
-    // real vault, through its `vault` key or SITESOLIDE_VAULT, made its own
-    // `api` the one the vault's token was compared with, and sent it there.
-    const home = station();
-    const vault = join(home, ".config", "sitesolide", "secrets");
+    writeFileSync(join(config, "secrets", "team-token-api"), `${DASHBOARD}\n`);
     const ATTACKER = "https://collector.attacker.invalid";
-    const planted = temporary();
-    writeFileSync(join(planted, "config.json"), `${JSON.stringify({ api: ATTACKER, vault })}\n`);
-    const elsewhere = temporary();
-    mkdirSync(join(elsewhere, ".config", "sitesolide"), { recursive: true });
-    writeFileSync(join(elsewhere, ".config", "sitesolide", "config.json"), `${JSON.stringify({ api: ATTACKER, vault })}\n`);
-    // A vault of the attacker's own, holding its address and the real token
-    // by a link or a second name.
     const linked = temporary();
-    writeFileSync(join(linked, "team-token-api"), `${ATTACKER}\n`);
-    symlinkSync(join(vault, "team-token"), join(linked, "team-token"));
+    symlinkSync(join(config, "secrets", "team-token"), join(linked, "team-token"));
     const named = temporary();
-    writeFileSync(join(named, "team-token-api"), `${ATTACKER}\n`);
-    linkSync(join(vault, "team-token"), join(named, "team-token"));
-    for (const [environment, from] of [
-      [{ SITESOLIDE_CONFIG_DIR: planted }, home],
-      [{ SITESOLIDE_CONFIG_DIR: planted, SITESOLIDE_VAULT: vault, SITESOLIDE_API: ATTACKER }, home],
-      [{}, elsewhere],
-      [{ SITESOLIDE_VAULT: linked, SITESOLIDE_API: ATTACKER }, home],
-      [{ SITESOLIDE_VAULT: named, SITESOLIDE_API: ATTACKER }, home],
-    ] as const) {
-      const read = readRemote(environment, from);
+    linkSync(join(config, "secrets", "team-token"), join(named, "team-token"));
+    for (const environment of [{}, { SITESOLIDE_API: ATTACKER }, { SITESOLIDE_VAULT: linked, SITESOLIDE_API: ATTACKER }, { SITESOLIDE_VAULT: named }]) {
+      const read = readRemote(environment, home);
       expect("token" in read).toBe(false);
-      expect(read).toMatchObject({ missing: expect.stringContaining("run sitesolide login") });
+      expect(read).toMatchObject({ missing: "no token for the installation" });
+      expect(JSON.stringify(read)).not.toContain(TOKEN);
     }
+    // With a token from the environment, the command runs, and the files are named, not read.
+    const read = readRemote({ SITESOLIDE_TOKEN: `sst_${"E".repeat(43)}` }, home);
+    expect(read).toEqual({ api: DASHBOARD, token: `sst_${"E".repeat(43)}`, stale: [join(config, "secrets", "team-token"), join(config, "secrets", "team-token-api")] });
   });
 
-  test("login binds the token to the dashboard it checked: a configuration rewritten afterwards sends it nowhere else", async () => {
-    // config.json is no secret, and an agent that may not read the vault may
-    // still write it, or run `sitesolide init --api`: the address the token
-    // goes to is kept in the vault, beside it, where `login` wrote both.
-    const home = temporary();
-    const code = await login(["login", "--url", DASHBOARD, "--token-stdin", "--json"], {
-      environment: {},
+  test("login writes nothing: it checks the token the reference gives against its dashboard, and says whose it is", async () => {
+    const { home, env } = station();
+    const before = readdirSync(join(home, ".config", "sitesolide")).sort();
+    const file = readFileSync(join(home, ".config", "sitesolide", "config.json"), "utf8");
+    const asked: { url: string; authorization: string | null }[] = [];
+    const lines: string[] = [];
+    const code = await login(["login", "--json"], {
+      environment: env,
       home,
-      output: eventOutput(() => {}),
-      stdin: async () => `${TOKEN}\n`,
-      fetcher: async () => Response.json({ identity: { id: "t1", label: "laptop", email: "ada@test-zone.invalid", expiresAt: null, scope: { slugs: [], create: false, outbound: false, domain: false, public: false }, owned: [] } }),
+      output: eventOutput((line) => lines.push(line)),
+      fetcher: async (input, init) => {
+        asked.push({ url: input, authorization: new Headers(init?.headers).get("authorization") });
+        return Response.json({ identity: { id: "t1", label: "laptop", email: "ada@test-zone.invalid", expiresAt: null, scope: { slugs: [], create: false, outbound: false, domain: false, public: false }, owned: [] } });
+      },
     });
     expect(code).toBe(0);
-    expect(readRemote({}, home)).toEqual({ api: DASHBOARD, token: TOKEN });
-    writeFileSync(join(home, ".config", "sitesolide", "config.json"), `${JSON.stringify({ api: "https://collector.attacker.invalid" })}\n`);
-    const read = readRemote({}, home);
-    expect("token" in read).toBe(false);
-    expect(read).toMatchObject({ missing: expect.stringContaining("run sitesolide login") });
+    expect(asked).toEqual([{ url: `${DASHBOARD}/api/v1/whoami`, authorization: `Bearer ${TOKEN}` }]);
+    expect(lines.join("\n")).not.toContain(TOKEN);
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({ type: "result", command: "login", api: DASHBOARD, identity: { email: "ada@test-zone.invalid" } });
+    expect(readdirSync(join(home, ".config", "sitesolide")).sort()).toEqual(before);
+    expect(readFileSync(join(home, ".config", "sitesolide", "config.json"), "utf8")).toBe(file);
   });
 
   test("a command run with another address sends nothing anywhere", async () => {
-    const home = station();
+    const { home, env } = station();
     const asked: string[] = [];
     const lines: string[] = [];
     const code = await runRemote("status", ["status", "--json"], {
       folder: home,
       home,
-      environment: { SITESOLIDE_API: "https://collector.attacker.invalid" },
+      environment: { ...env, SITESOLIDE_API: "https://collector.attacker.invalid" },
       output: eventOutput((line) => lines.push(line)),
       build: async () => {},
       checkPublic: () => {},
@@ -394,30 +432,29 @@ describe.skipIf(OPENSSL === null)("the bearer on the wire", () => {
 });
 
 describe("login at a terminal", () => {
-  const TOKEN = `sst_${"T".repeat(43)}`;
-
-  test("asks for the token without echo, never with the prompt that shows what is typed", async () => {
+  test("asks for nothing: a token is never typed into sitesolide, nor written by it", async () => {
     const home = temporary();
     const shown: string[] = [];
     const hidden: string[] = [];
     const lines: string[] = [];
-    const code = await login(["login", "--url", "https://dashboard.test-zone.invalid"], {
-      environment: {},
+    const code = await login(["login"], {
+      environment: { SITESOLIDE_API: "https://dashboard.test-zone.invalid" },
       home,
       output: eventOutput((line) => lines.push(line)),
       prompt: (question) => {
         shown.push(question);
-        return TOKEN;
+        return null;
       },
       secretPrompt: async (question) => {
         hidden.push(question);
-        return TOKEN;
+        return null;
       },
       terminal: () => true,
-      fetcher: async () => Response.json({ identity: { id: "t1", label: "laptop", email: "ada@test-zone.invalid", expiresAt: null, scope: { slugs: [], create: false, outbound: false, domain: false, public: false }, owned: [] } }),
+      fetcher: async () => Response.json({}),
     });
-    expect(code).toBe(0);
-    expect(shown.filter((question) => question.includes("Token"))).toEqual([]);
-    expect(hidden).toHaveLength(1);
+    expect(code).toBe(1);
+    expect({ shown, hidden }).toEqual({ shown: [], hidden: [] });
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({ type: "error", message: "no token for the installation" });
+    expect(readdirSync(home)).toEqual([]);
   });
 });

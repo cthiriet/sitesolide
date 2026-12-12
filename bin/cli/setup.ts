@@ -29,14 +29,15 @@
  * which reuses these checks, these scripts and this runner.
  *
  * NEVER A MACHINE IN SERVICE BY MISTAKE. Before anything leaves the
- * workstation, the configuration is read: one that names another server,
- * another zone or another account stops setup, since that file may point at
- * production, and a second installation gets its own folder through
- * SITESOLIDE_CONFIG_DIR. One that names this very machine is only setup's to
- * resume when setup started it, which `setup.json` beside it records; a
- * machine installed otherwise is only ever read, and setup ends on a report
- * when every step is done, or refuses. On the machine, a zone file naming
- * another zone stops it too.
+ * workstation, the configuration is read: the entry of the zone setup was
+ * given, which setup adds or updates, every other entry left as it is. An
+ * entry that names another server or another account stops setup, since it
+ * may point at production; a second installation is an entry of its own,
+ * under its own zone. One that names this very machine is only setup's to
+ * resume when setup started it, which `setup.json` beside it records for
+ * each zone; a machine installed otherwise is only ever read, and setup ends
+ * on a report when every step is done, or refuses. On the machine, a zone
+ * file naming another zone stops it too.
  *
  * CADDY IS ONLY EVER TOUCHED THROUGH bin/deploy-caddy.sh AND systemctl. Never
  * `caddy stop` nor `caddy start`, which address the admin API of whatever
@@ -71,7 +72,20 @@ import { DnsError, ensureZoneRecords, type DnsEntry, type ZoneApi } from "./dns/
 import { dnsEntry, dnsRefusalDetails, dnsVariables, shownDns } from "./dns/registry";
 import { fieldsToAsk, fromEnvironment, isFailure, missingFields, parseStdinCredentials, ProviderError, scrubSecrets, secretValues, type Credentials, type Fetch } from "./credentials";
 import { CADDY_RESTART, caddyRestartScript, policyPending, tlsZoneCheck, tlsZoneContent, tlsZoneRun, TLS_ZONE_FILE, TLS_ZONE_RESTARTED } from "./tls";
-import { ACME_STAGING, composeConfig, CONFIG_DIR_VARIABLE, privateFolder, writeConfigFile, type Config } from "./config";
+import {
+  ACME_STAGING,
+  composeConfig,
+  CONFIG_DIR_VARIABLE,
+  ConfigurationProblem,
+  INSTALLATION_OPTION,
+  INSTALLATION_VARIABLE,
+  installationEntry,
+  privateFolder,
+  readConfigDocument,
+  writeInstallation,
+  type Config,
+  type ConfigDocument,
+} from "./config";
 import {
   ACCESS_KEYS,
   accessFromConfig,
@@ -205,8 +219,8 @@ export const REFUSALS = {
     message: `the configuration names another server: ${configured}`,
     details: [
       `${path} says ${configured}; setup was asked for ${wanted}`,
-      "that file may point at a machine in service: setup does not touch it, nor that machine",
-      `a second installation keeps its own folder: --config-dir <dir> on setup, then ${CONFIG_DIR_VARIABLE}=<dir> for every command`,
+      "that entry may point at a machine in service: setup does not touch it, nor that machine",
+      "a second installation is an entry of its own, under its own zone: setup <user@host> --zone <its zone> adds it, and --on <zone> names it on every command",
     ],
   }),
   otherZone: (path: string, configured: string, wanted: string): Refusal => ({
@@ -214,9 +228,14 @@ export const REFUSALS = {
     details: [
       `${path} says ${configured}; setup was asked for ${wanted}`,
       "that file may point at a machine in service: setup does not touch it",
-      `a second installation keeps its own folder: --config-dir <dir> on setup, then ${CONFIG_DIR_VARIABLE}=<dir> for every command`,
+      "a second installation is an entry of its own, under its own zone: setup <user@host> --zone <its zone> adds it, and --on <zone> names it on every command",
     ],
   }),
+  otherInstallation: (named: string, wanted: string): Refusal => ({
+    message: `${INSTALLATION_OPTION} or ${INSTALLATION_VARIABLE} names ${named}, and setup was asked for the zone ${wanted}`,
+    details: ["setup writes the entry of the zone it is given: name the same installation, or leave the name out"],
+  }),
+  configuration: (problem: ConfigurationProblem): Refusal => ({ message: problem.message, details: problem.details }),
   otherAccount: (path: string, configured: string, wanted: string): Refusal => ({
     message: `the configuration names another account on this server: ${configured}`,
     details: [`${path} says ${configured}; setup would deploy as ${wanted}`, `pass --user ${configured.split("@")[0]} to keep it`],
@@ -417,9 +436,11 @@ export function chooseAccess(given: Pick<SetupOptions, "sshFrom" | "sshInterface
 
 /**
  * What setup records beside the configuration when it starts installing a
- * machine. `rootClosed`: the ssh step is done there, so that a later run given
- * `root@` connects as the deploy account at once, rather than knocking with a
- * refused root login that fail2ban would count.
+ * machine, one record per zone, so that the install of a second installation
+ * never makes the first look installed by someone else. `rootClosed`: the ssh
+ * step is done there, so that a later run given `root@` connects as the
+ * deploy account at once, rather than knocking with a refused root login that
+ * fail2ban would count.
  */
 export type Marker = { server: string; zone: string; startedAt: string; rootClosed?: boolean };
 
@@ -482,22 +503,49 @@ export function readJson(path: string): Record<string, unknown> | null {
   }
 }
 
-function readMarker(folder: string): Marker | null {
+/**
+ * The records of `setup.json`, by zone: `{ "installations": { <zone>: ... } }`,
+ * or the single record an earlier release wrote, read as its zone's.
+ */
+function readMarkers(folder: string): Record<string, Marker> {
   const raw = readJson(join(folder, MARKER_NAME));
-  if (raw === null || typeof raw.server !== "string" || typeof raw.zone !== "string") return null;
-  return {
-    server: raw.server,
-    zone: raw.zone,
-    startedAt: typeof raw.startedAt === "string" ? raw.startedAt : "",
-    rootClosed: raw.rootClosed === true,
+  if (raw === null) return {};
+  const record = (zone: string, value: unknown): Marker | null => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+    const fields = value as Record<string, unknown>;
+    if (typeof fields.server !== "string") return null;
+    return { server: fields.server, zone, startedAt: typeof fields.startedAt === "string" ? fields.startedAt : "", rootClosed: fields.rootClosed === true };
   };
+  const markers: Record<string, Marker> = {};
+  if (raw.installations !== null && typeof raw.installations === "object" && !Array.isArray(raw.installations)) {
+    for (const [zone, value] of Object.entries(raw.installations)) {
+      const marker = record(zone, value);
+      if (marker !== null) markers[zone] = marker;
+    }
+  } else if (typeof raw.zone === "string") {
+    const marker = record(raw.zone, raw);
+    if (marker !== null) markers[raw.zone] = marker;
+  }
+  return markers;
+}
+
+function readMarker(folder: string, zone: string): Marker | null {
+  return readMarkers(folder)[zone] ?? null;
+}
+
+/** Writes one zone's record, the others kept. */
+function writeMarker(folder: string, marker: Marker): void {
+  const installations: Record<string, Omit<Marker, "zone">> = {};
+  for (const [zone, { zone: _zone, ...kept }] of Object.entries({ ...readMarkers(folder), [marker.zone]: marker })) installations[zone] = kept;
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, MARKER_NAME), `${JSON.stringify({ installations }, null, 2)}\n`);
 }
 
 /** The marker says root login is closed now: written once, when the ssh step is done. */
-function noteRootClosed(folder: string): void {
-  const marker = readMarker(folder);
+function noteRootClosed(folder: string, zone: string): void {
+  const marker = readMarker(folder, zone);
   if (marker === null || marker.rootClosed === true) return;
-  writeFileSync(join(folder, MARKER_NAME), `${JSON.stringify({ ...marker, rootClosed: true }, null, 2)}\n`);
+  writeMarker(folder, { ...marker, rootClosed: true });
 }
 
 /**
@@ -1488,17 +1536,29 @@ function installSteps(): Step<SetupContext>[] {
   ];
 }
 
-/** The configuration, written as `init` writes it, and setup's marker beside it. */
+/**
+ * The installation's entry in the configuration, written as `init` writes
+ * it, every other entry left as it is, and setup's marker beside it.
+ */
 function configurationStep(): Step<SetupContext> {
   const path = (context: SetupContext) => join(context.folder, "config.json");
+  // Read again at each turn: the check runs before the step and after it.
+  const read = (context: SetupContext): { document: ConfigDocument; entry: Record<string, unknown> } => {
+    const document = readConfigDocument(context.deps.home, { ...context.deps.environment, [CONFIG_DIR_VARIABLE]: context.folder });
+    return { document, entry: installationEntry(document, context.options.zone) };
+  };
   return {
     id: "configuration",
     title: "workstation configuration",
     check: async (context) => {
-      const file = (readJson(path(context)) ?? {}) as Partial<Config>;
+      const { document, entry } = read(context);
+      const file = entry as Partial<Config>;
+      // A flat file that already says all of it is left as it is: setup
+      // rewrites it in the current shape when it has something to write,
+      // and a machine installed otherwise is only ever read.
       const same =
+        document.installations[context.options.zone] !== undefined &&
         file.server === context.server &&
-        file.zone === context.options.zone &&
         file.email === context.options.email &&
         (file.contact ?? null) === context.contact &&
         (file.dns ?? "cloudflare") === (context.options.dns ?? "cloudflare") &&
@@ -1509,7 +1569,7 @@ function configurationStep(): Step<SetupContext> {
       return same ? { state: "done" } : { state: "missing", missing: [path(context)] };
     },
     run: async (context) => {
-      const previous = readJson(path(context)) ?? {};
+      const { document, entry: previous } = read(context);
       const config = composeConfig({ server: context.server, zone: context.options.zone, email: context.options.email }, context.contact === null ? {} : { contact: context.contact }, previous);
       // Cloudflare is what an absent key means: written only otherwise.
       if (context.options.dns === null || context.options.dns === "cloudflare") delete config.dns;
@@ -1530,14 +1590,12 @@ function configurationStep(): Step<SetupContext> {
       // this install's to resume. One left by an install on another machine
       // or zone, whose configuration is gone, is replaced: this step only
       // runs for a configuration absent or setup's own.
-      const marker = readMarker(context.folder);
-      if (marker === null || marker.server !== context.server || marker.zone !== context.options.zone) {
-        const written: Marker = { server: context.server, zone: context.options.zone, startedAt: new Date(context.deps.now()).toISOString() };
-        mkdirSync(context.folder, { recursive: true });
-        await Bun.write(join(context.folder, MARKER_NAME), `${JSON.stringify(written, null, 2)}\n`);
+      const marker = readMarker(context.folder, context.options.zone);
+      if (marker === null || marker.server !== context.server) {
+        writeMarker(context.folder, { server: context.server, zone: context.options.zone, startedAt: new Date(context.deps.now()).toISOString() });
       }
-      writeConfigFile(path(context), config);
-      return `written: ${path(context)}`;
+      writeInstallation(document, context.options.zone, config);
+      return `written: ${path(context)}, installation ${context.options.zone}`;
     },
     inspect: (context) => `cat ${path(context)}`,
   };
@@ -1657,7 +1715,7 @@ export function withoutToken(environment: Record<string, string | undefined>, js
 /** The settings every script and `sitesolide deploy` receive, over whatever the configuration says. */
 export function childEnvironment(
   environment: Record<string, string | undefined>,
-  settings: { server: string; zone: string; email: string; contact: string | null; folder: string; acme?: string | null },
+  settings: { server: string; zone: string; email: string; contact: string | null; folder: string; acme?: string | null; installation?: string | null },
   json: boolean,
 ): Record<string, string> {
   const child = withoutToken(environment, json);
@@ -1669,6 +1727,10 @@ export function childEnvironment(
     SITESOLIDE_ACME: settings.acme === ACME_STAGING ? ACME_STAGING : "",
     [CONFIG_DIR_VARIABLE]: settings.folder,
   });
+  // The installation, so that a script's bin/config.sh, and `sitesolide
+  // deploy` run in a component's folder, read the entry this run aims at
+  // rather than stop on a file that describes several.
+  if (settings.installation !== undefined && settings.installation !== null) child[INSTALLATION_VARIABLE] = settings.installation;
   return child;
 }
 
@@ -1704,10 +1766,25 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     return 1;
   };
 
-  // 1. The configuration in place, before anything leaves the workstation.
+  // 1. The configuration in place, before anything leaves the workstation:
+  // the entry of the zone given, which this run adds or updates. A name the
+  // environment gives must be that one: setup never writes an installation
+  // the command line did not name.
+  const named = deps.environment[INSTALLATION_VARIABLE] ?? "";
+  if (named !== "" && named !== given.zone) return refuse(REFUSALS.otherInstallation(named, given.zone));
   const folder = privateFolder(deps.home, deps.environment);
   const configPath = join(folder, "config.json");
-  const file = (readJson(configPath) ?? {}) as Partial<Config>;
+  let document: ConfigDocument;
+  try {
+    document = readConfigDocument(deps.home, deps.environment);
+  } catch (error) {
+    if (error instanceof ConfigurationProblem) return refuse(REFUSALS.configuration(error));
+    throw error;
+  }
+  const entry = installationEntry(document, given.zone);
+  // The flat file of an earlier release names its zone at the top: the
+  // entry it gives is that zone's, or, naming none, the one it will be.
+  const file = { ...entry, ...(Object.keys(entry).length === 0 ? {} : { zone: given.zone }) } as Partial<Config>;
   // The DNS: what --dns says, else what the configuration recorded, else
   // Cloudflare. A configuration naming a provider since removed, or manual
   // DNS, removed too, is refused, the way out said, rather than switched to
@@ -1731,7 +1808,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     server: deps.environment.SITESOLIDE_SERVER ?? file.server,
     zone: deps.environment.SITESOLIDE_ZONE ?? file.zone,
   };
-  const guard = await configGuard(configPath, configured, readMarker(folder), { host: options.host, user: options.user, zone: options.zone }, deps.sameMachine);
+  const guard = await configGuard(configPath, configured, readMarker(folder, options.zone), { host: options.host, user: options.user, zone: options.zone }, deps.sameMachine);
   if (guard.kind === "refuse") return refuse(guard);
   const server = guard.kind === "fresh" ? `${options.user}@${options.host}` : guard.server;
   const contact = options.contact ?? (typeof file.contact === "string" && file.contact !== "" ? file.contact : null);
@@ -1751,7 +1828,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   // 2. The preflight, read only, as the account given; as the deploy account
   // when setup's own install has closed root. Never as an account that may not
   // exist: a refused login is a line fail2ban counts. See preflightAccounts.
-  const marker = readMarker(folder);
+  const marker = readMarker(folder, options.zone);
   const accounts = preflightAccounts(options.login, options.user, guard, marker);
   const read = async (account: string): Promise<{ facts: Facts } | { refusal: Refusal; refused: boolean }> => {
     const execution = await deps.machine.exec(account, "sh -s setup:preflight:read", { input: preflightScript() });
@@ -1810,7 +1887,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     dns,
     dnsCredentials: undefined,
     dashboardDrawn: false,
-    childEnvironment: childEnvironment(deps.environment, { server, zone: options.zone, email: options.email, contact, folder, acme: acmeName }, options.json),
+    childEnvironment: childEnvironment(deps.environment, { server, zone: options.zone, email: options.email, contact, folder, acme: acmeName, installation: options.zone }, options.json),
   };
   const steps = setupSteps(tailscaleTag !== null);
 
@@ -1835,7 +1912,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     checkOnly: false,
     report: (report) => {
       out.check(report);
-      if (report.step === "ssh" && (report.status === "done" || report.status === "ok")) noteRootClosed(folder);
+      if (report.step === "ssh" && (report.status === "done" || report.status === "ok")) noteRootClosed(folder, options.zone);
     },
     starting: (step) => out.say(`-> ${step.title}`),
   });
@@ -1866,14 +1943,17 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   const dashboard = `https://dashboard.${options.zone}`;
   const portal = `https://portal.${options.zone}`;
   const environmentPrefix = privateFolder(deps.home, {}) === folder ? "" : `${CONFIG_DIR_VARIABLE}=${folder} `;
+  // With several installations in the file, every command names this one.
+  const several = Object.keys(readConfigDocument(deps.home, deps.environment).installations).length > 1;
+  const on = several ? ` ${INSTALLATION_OPTION} ${options.zone}` : "";
   // The owner's token last: every deployment goes through the API with one,
-  // the owner's included. Minted by its own command rather than here: a
-  // token is a credential the workstation that deploys keeps, which may not
-  // be the one that ran setup, and the same command mints a new one after a
-  // revocation, without setup. See bin/cli/owner-token.ts.
+  // the owner's included. Minted on the dashboard, under its unlock, and
+  // kept in a password manager: the configuration names its 1Password
+  // reference and never holds it, see readRemote in bin/cli/remote.ts.
   const next = [
-    `${environmentPrefix}sitesolide login --owner   your token for every project, minted over SSH into this workstation's vault, never shown`,
-    `cd <your project> && ${environmentPrefix}sitesolide deploy`,
+    `your token for every project: mint it on ${dashboard}, Tokens, New token, Every project, as you; keep it in a password manager, and name its op:// reference under token in this installation's entry of ${configPath} (or export SITESOLIDE_TOKEN)`,
+    `${environmentPrefix}sitesolide login${on}   checks that the dashboard accepts it`,
+    `cd <your project> && ${environmentPrefix}sitesolide deploy${on}`,
     "the monitor's heartbeat, five minutes: monitor/README.md, \"Alerting: healthchecks.io in five minutes\"",
     ...(options.minimal ? ["backups and the egress proxy were left out: run setup again without --minimal"] : []),
   ];
@@ -1884,7 +1964,8 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   out.say(`   run now: ${ran.length === 0 ? "nothing" : ran.join(", ")}`);
   out.say(`   already there: ${already.length === 0 ? "nothing" : already.join(", ")}`);
   if (skipped.length > 0) out.say(`   left out: ${skipped.join(", ")}`);
-  if (environmentPrefix !== "") out.say(`   this installation's configuration is ${folder}: every command needs ${CONFIG_DIR_VARIABLE}=${folder}`);
+  if (environmentPrefix !== "") out.say(`   the configuration is in ${folder}, not the usual folder: every command needs ${CONFIG_DIR_VARIABLE}=${folder}`);
+  if (several) out.say(`   ${configPath} describes several installations: every command needs ${INSTALLATION_OPTION} ${options.zone}`);
   out.say("next:");
   for (const line of next) out.say(`   ${line}`);
   showSecrets(deps);

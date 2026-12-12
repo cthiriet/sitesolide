@@ -82,7 +82,8 @@ describe("help and version, with no configuration", () => {
     const home = emptyHome();
     mkdirSync(join(home, ".config", "sitesolide"), { recursive: true });
     writeFileSync(join(home, ".config", "sitesolide", "config.json"), JSON.stringify({ api: `https://dashboard.${TEST_ZONE}` }));
-    const r = await run(WORK, ["--help"], { env: { HOME: home } });
+    // Named outright: the tests' own private folder is an empty one (tests/no-workstation.ts).
+    const r = await run(WORK, ["--help"], { env: { HOME: home, SITESOLIDE_CONFIG_DIR: join(home, ".config", "sitesolide") } });
     expect(r.code).toBe(0);
     expect(r.output).toBe(`${REMOTE_USAGE.join("\n")}\n`);
   });

@@ -17,7 +17,7 @@ holds one.
 | everyone: it is in git | the manifest's `env` | the value itself | the build and every service |
 | nobody once it is set, but the owner, in the unlocked dashboard | the project's store, `/etc/sitesolide/projects/<slug>/env` on the server | a name under `secrets`, or `secrets.runtime` | every service and backup command of the project, when it starts |
 | the same, as a file read whole | `/etc/sitesolide/projects/<slug>/files/<name>` | a name under `secrets.files` | every service and backup command, at `$CREDENTIALS_DIRECTORY/files_<name>` |
-| whoever deploys | their environment, else `~/.config/sitesolide/secrets/<slug>.env` on their workstation | a name under `secrets.build` | the build alone |
+| whoever deploys | their environment, else `~/.config/sitesolide/secrets/<zone>/<slug>.env` on their workstation | a name under `secrets.build` | the build alone |
 
 A project that only needs variables lists their names:
 
@@ -297,7 +297,7 @@ server:
 
 1. their environment, `CMS_TOKEN=... sitesolide deploy` or an exported
    variable;
-2. else `~/.config/sitesolide/secrets/<slug>.env` on their workstation, read
+2. else `~/.config/sitesolide/secrets/<zone>/<slug>.env` on their workstation, read
    strictly, and only for the names declared.
 
 An empty value counts as set. `deploy` says where each came from, `build
@@ -340,15 +340,20 @@ service reads anything at runtime there, so `secrets.runtime` and
 
 ## What your workstation keeps
 
-`~/.config/sitesolide/secrets/` holds what **your workstation itself** needs,
-and only that: the token `sitesolide login` keeps, `team-token`, `0600` in a
-folder `0700`; the API
-token a command-line tool sends to one of your services; and
-`<slug>.env`, the project's build secrets and the variables of
-`sitesolide run`.
+`~/.config/sitesolide/secrets/<zone>/`, one folder per installation of the
+configuration, holds what **your workstation itself** needs for that
+installation, and only that, in a folder `0700`: the API token a
+command-line tool sends to one of your services, and `<slug>.env`, the
+project's build secrets and the variables of `sitesolide run`. One folder per
+zone, so that the same slug on two machines never reads the other's values;
+a configuration of the earlier, flat shape keeps
+`~/.config/sitesolide/secrets/` itself, and `vault` in the installation's
+entry names another folder. The sitesolide token is not there: the
+configuration names it by its 1Password reference, see
+[access.md](access.md#sign-in).
 
 `sitesolide run -- <command>`, from a project's folder, reads
-`~/.config/sitesolide/secrets/<slug>.env` and runs the command with every
+`~/.config/sitesolide/secrets/<zone>/<slug>.env` and runs the command with every
 variable it holds in its environment, never through a shell:
 
 ```bash

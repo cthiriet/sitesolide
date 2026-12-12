@@ -47,6 +47,16 @@ import { EMAIL, FakeMachine, fakeKit, HOST, printed, ZONE, type Printed } from "
  * run resumes there; a second run changes nothing; no secret is ever read.
  */
 
+/**
+ * The installation's settings in the configuration file, its zone included,
+ * whichever shape the file has: flat as the tests write it, or the
+ * `installations` an upgrade that records something rewrites it as.
+ */
+function installationOf(path: string): Record<string, unknown> {
+  const raw = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown> & { installations?: Record<string, Record<string, unknown>> };
+  return raw.installations === undefined ? raw : { zone: ZONE, ...raw.installations[ZONE] };
+}
+
 const REPO = join(import.meta.dir, "..", "..");
 const SERVER = `deploy@${HOST}`;
 const FOLDERS: string[] = [];
@@ -693,7 +703,7 @@ describe("--json", () => {
 });
 
 describe("the tailnet, through upgrade", () => {
-  const configOf = (w: World) => JSON.parse(readFileSync(join(w.home, ".config", "sitesolide", "config.json"), "utf8")) as Record<string, unknown>;
+  const configOf = (w: World) => installationOf(join(w.home, ".config", "sitesolide", "config.json"));
   const joinOf = (w: World) => w.machine.calls.find((call) => call.tag === "setup:tailscale:run");
   const KEY = `tskey-auth-${"k".repeat(24)}`;
   const withKey = (w: World, key: string | null, given: Partial<UpgradeOptions>, print = printed()) =>
@@ -911,7 +921,7 @@ describe("the file that closes the dashboard", () => {
 });
 
 describe("ssh access, through upgrade", () => {
-  const configOf = (w: World) => JSON.parse(readFileSync(join(w.home, ".config", "sitesolide", "config.json"), "utf8")) as Record<string, unknown>;
+  const configOf = (w: World) => installationOf(join(w.home, ".config", "sitesolide", "config.json"));
   const firewallRun = (w: World) => w.machine.calls.find((call) => call.tag === "upgrade:ssh-firewall:run");
 
   test("the options read, and refused together or malformed", () => {
@@ -950,6 +960,8 @@ describe("ssh access, through upgrade", () => {
     expect(run).toContain("ufw allow in on tailscale0 to any port 22 proto tcp");
     expect(run).toContain("ufw delete allow 22/tcp");
     expect(configOf(w)).toMatchObject({ server: SERVER, zone: ZONE, email: EMAIL, sshInterface: "tailscale0" });
+    // Recorded into the installation's entry: the flat file it read, rewritten in the current shape.
+    expect(JSON.parse(readFileSync(join(w.home, ".config", "sitesolide", "config.json"), "utf8"))).toEqual({ installations: { [ZONE]: { server: SERVER, email: EMAIL, sshInterface: "tailscale0" } } });
 
     const again = await upgrade(w);
     expect(again.code).toBe(0);

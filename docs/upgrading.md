@@ -33,8 +33,9 @@ below, under its own heading.
    ```
 
    Run it again afterwards: every component reads `up to date`, and nothing
-   changes on the machine. Another installation is upgraded with
-   `SITESOLIDE_CONFIG_DIR=<dir>` before the command, as for every command.
+   changes on the machine. With several installations in the
+   configuration, name the one to upgrade with `--on <zone>`, as for every
+   command.
 
 Upgrade the CLI when traffic is lowest: a dashboard, a portal or a Caddyfile
 redeployed reloads Caddy, which resets the connections being opened at that
@@ -204,6 +205,61 @@ They begin at 0.14.0: a machine on an earlier release is brought to 0.16
 first, with that release's binary and [its
 notes](https://github.com/cthiriet/sitesolide/blob/v0.16.0/docs/upgrading.md),
 which go back to 0.1; this release converts nothing an earlier one left.
+
+## Several installations in one configuration, and no token on disk
+
+**What the release brings.** `~/.config/sitesolide/config.json` describes
+every installation the workstation drives, each under its zone, in
+`installations`; every setting that was at the top of the file belongs to an
+entry now. A command names the installation it aims at with `--on <zone>`,
+anywhere on its line, or `SITESOLIDE_ON`; with one installation in the file
+it needs none, and with several and none named it stops and lists them. The
+token is no longer kept on the workstation: an installation's `token` is the
+1Password reference of the owner's token, `op://<vault>/<item>/<field>`,
+which the CLI reads with the `op` CLI when a command needs it, and
+`SITESOLIDE_TOKEN` still wins over it. `sitesolide login` writes nothing any
+more: it checks that the token resolves and that the dashboard accepts it.
+`sitesolide login --owner`, `login --url` and `login --token-stdin` are
+removed. Each installation's vault is `secrets/<zone>/`. See
+[commands.md](commands.md#the-configuration-and-several-installations).
+
+**What `sitesolide upgrade` brings**: nothing. The machine is untouched; this
+is the workstation's alone, and the steward's owner socket keeps
+`POST /tokens/owner`, which the CLI no longer calls.
+
+**What to do, on the workstation:**
+
+1. Install the new binary. A flat configuration, `server`, `zone` and
+   `email` at the top, keeps working as it is: it is read as one
+   installation named by its `zone`. The next `sitesolide init` or
+   `sitesolide setup` rewrites it as `installations`, carrying every setting
+   into that zone's entry.
+2. A second installation driven with `SITESOLIDE_CONFIG_DIR` becomes an
+   entry of the same file: run `sitesolide setup <user@host> --zone <its
+   zone> --email <you>` without the variable, or `sitesolide init --zone
+   <its zone> ...`, then name it with `--on <zone>`. `SITESOLIDE_CONFIG_DIR`
+   still moves the whole folder, but is not how a second installation is
+   driven any more.
+3. The token: copy the owner's token from
+   `~/.config/sitesolide/secrets/team-token` into 1Password by hand, or mint
+   a new one on the dashboard's *Tokens* page, then name its reference:
+   `sitesolide init --zone <zone> --token "op://<vault>/<item>/<field>"`, and
+   check it with `sitesolide login`. Then delete `secrets/team-token` and
+   `secrets/team-token-api`: nothing reads them, and a command that needs the
+   token says so once while they remain. A token that sat in that file is
+   worth revoking on the *Tokens* page once its replacement works. An agent
+   or a CI with `SITESOLIDE_API` and `SITESOLIDE_TOKEN` changes nothing.
+4. The vault: once the configuration is in the new shape, an installation's
+   default vault is `~/.config/sitesolide/secrets/<zone>/`. Move its
+   `<slug>.env` files there by hand; a build secret or a `sitesolide run`
+   that misses one says which path it looked at. A flat configuration keeps
+   `secrets/` itself until it is rewritten, and a `vault` set in the entry
+   wins as before.
+
+**Going back.** The previous release reads a flat file alone: write the
+installation's settings back at the top of `config.json`, its `zone` among
+them, move the `<slug>.env` files back to `secrets/`, and run `sitesolide
+login --url https://dashboard.<zone>` to keep a token in the vault again.
 
 ## A storage folder kept between deployments
 
@@ -1061,7 +1117,8 @@ deployments' table left as it is). No project is redeployed.
    go through without it: `sitesolide setup <user@host> --zone <zone> --email
    <you>`, without `--minimal`, installs it (and the backups and the egress
    proxy). `sitesolide upgrade --dry-run` lists it `missing` until then.
-3. Mint your token: `sitesolide login --owner`. It asks the steward's owner
+3. Mint your token: `sitesolide login --owner` (removed since: see
+   [Several installations in one configuration, and no token on disk](#several-installations-in-one-configuration-and-no-token-on-disk)). It asks the steward's owner
    socket over your SSH access, keeps the token in
    `~/.config/sitesolide/secrets/team-token`, 0600, with the dashboard's
    address beside it, and never shows it. Or mint it on the *Tokens* page,

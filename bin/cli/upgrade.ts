@@ -75,7 +75,21 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { AUTH_KEY_VARIABLE, DEFAULT_TAG, joinTailnet, TAILSCALE_TAG, tailscaleCheck } from "./tailscale";
 import { DASHBOARD_SLUG, REACH_FILE, reachConditions, reachRun, type DashboardReach } from "./dashboard-reach";
-import { CONFIG_DIR_VARIABLE, IncompleteConfig, mergeConfig, privateFolder, writeConfigFile, type Config } from "./config";
+import {
+  chooseInstallation,
+  CONFIG_DIR_VARIABLE,
+  ConfigurationProblem,
+  IncompleteConfig,
+  INSTALLATION_OPTION,
+  installationSettings,
+  mergeConfig,
+  privateFolder,
+  readConfigDocument,
+  writeInstallation,
+  type Config,
+  type ConfigDocument,
+  type Installation,
+} from "./config";
 import { MACHINE_NOT_TAILNET_ONLY, machineTailnetOnlyRefusal, TAILNET_FILTER, tailnetOnlyFromConfig, TAILNET_INTERFACE, tailnetWebRulesRun, webRuleConditions, zoneFileMode } from "./tailnet-only";
 import { BAN_ADVICE, closeSsh, CONNECTION_LOST, HOST_KEY_CHANGED, hostKeyAdvice, machineCheck, proveAccessPath, RESOLVED_DROP_IN, resolverCheck, resolverRun, rootCheck, rootRun, runScript, SSHD_DROP_IN, sshCheck, webPorts, type Machine } from "./harden";
 import { ACCESS_KEYS, accessFromConfig, accessToConfig, connectionScript, describeAccess, parseInterfaces, parseNetworks, PUBLIC_SSH, readConnection, sameAccess, sshRuleConditions, sshRulesRun, type SshAccess, type SshConnection } from "./ssh-access";
@@ -91,7 +105,6 @@ import {
   kitRunner,
   LIB,
   present,
-  readJson,
   setupOutput,
   sshMachine,
   UNITS,
@@ -157,7 +170,7 @@ export function parseUpgradeArguments(arguments_: readonly string[]): UpgradeOpt
       message: UPGRADE_USAGE,
       details: [
         `not an option of upgrade: ${unknown.join(" ")}`,
-        "it upgrades the machine the configuration names: SITESOLIDE_CONFIG_DIR=<dir> before it for another installation",
+        "it upgrades the machine of the installation the configuration describes: --on <zone> names one when it describes several",
         "see docs/upgrading.md",
       ],
     };
@@ -714,16 +727,29 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
     return 1;
   };
 
-  // 1. The configuration: the machine it names is the one upgraded, and no other.
+  // 1. The configuration: the machine of the installation it describes, or
+  // of the one named when it describes several, is the one upgraded, and no
+  // other. Several and none named stops here, before any machine is reached.
   const folder = privateFolder(deps.home, deps.environment);
+  let document: ConfigDocument;
+  let installation: Installation | null;
+  try {
+    document = readConfigDocument(deps.home, deps.environment);
+    installation = chooseInstallation(document, deps.environment);
+  } catch (error) {
+    if (!(error instanceof ConfigurationProblem)) throw error;
+    return refuse(error.message, error.details);
+  }
+  // The entry as written, which the keys below are read from and written back to.
+  const entry: Record<string, unknown> = installation === null ? {} : { ...installation.settings };
   let config: Config;
   try {
-    config = mergeConfig(readJson(join(folder, "config.json")) as Partial<Config> | null, deps.environment, deps.home);
+    config = mergeConfig(installationSettings(installation, deps.home, deps.environment), deps.environment, deps.home);
   } catch (error) {
     if (!(error instanceof IncompleteConfig)) throw error;
     return refuse(`missing settings: ${error.missing.join(", ")}`, [
       `upgrade brings the machine ${join(folder, "config.json")} names to this release: it names none`,
-      "a machine installed with setup has it written already: SITESOLIDE_CONFIG_DIR=<dir> before upgrade for another installation",
+      `a machine installed with setup has it written already: ${INSTALLATION_OPTION} <zone> names the installation when the file describes several`,
       "a machine installed by hand: sitesolide init --server <user@host> --zone <dns.zone> --email <address>",
       "a token cannot upgrade a machine: its owner runs upgrade, over SSH",
     ]);
@@ -741,11 +767,21 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
   // even reached. A provider since removed is not: its wildcard keeps
   // renewing with what the machine holds, which upgrade never touches.
   // Read from the file itself: the merged configuration carries no DNS.
-  if ((readJson(join(folder, "config.json")) ?? {}).dns === REMOVED_MANUAL) return refuse("the configuration records manual DNS, which was removed", [...MANUAL_REMOVED]);
+  if (entry.dns === REMOVED_MANUAL) return refuse("the configuration records manual DNS, which was removed", [...MANUAL_REMOVED]);
   const operator = config.server.slice(0, at);
   const host = config.server.slice(at + 1);
   const environmentPrefix = folder === privateFolder(deps.home, {}) ? "" : `${CONFIG_DIR_VARIABLE}=${folder} `;
   const setupCommand = `${environmentPrefix}sitesolide setup ${config.server} --zone ${config.zone} --email ${config.email}`;
+  // Where what this run records is written: the installation's entry, every
+  // other one kept; a file of the flat shape is rewritten in the current one.
+  const record = (changes: Record<string, string>, removed: readonly string[] = []): void => {
+    const updated: Record<string, unknown> = { ...entry };
+    for (const key of removed) delete updated[key];
+    Object.assign(updated, changes);
+    writeInstallation(document, installation?.name ?? config.zone, updated);
+    Object.assign(entry, changes);
+    for (const key of removed) if (!(key in changes)) delete entry[key];
+  };
 
   out.say(`-> upgrade of ${config.server}, zone ${config.zone}, to the code of ${release()}${options.dryRun ? ", dry run: nothing is changed on the machine" : ""}`);
 
@@ -784,7 +820,7 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
   // a configuration copied or written again without the key. Going on would
   // write the zone file public again; refused before anything runs.
   const configFile = join(folder, "config.json");
-  const tailnetOnly = tailnetOnlyFromConfig(readJson(configFile) ?? {});
+  const tailnetOnly = tailnetOnlyFromConfig(entry);
   if (!tailnetOnly) {
     const mode = await rootCheck(machine, operator, "upgrade:mode:check", machineCheck("upgrade:mode:check", [MACHINE_NOT_TAILNET_ONLY]));
     if (mode.state === "unreadable") return refuse(`cannot read the mode of ${config.server}: ${mode.reason}`, ["nothing was changed"]);
@@ -796,7 +832,7 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
 
   // Who may reach ssh: what the options say, else what was recorded, never
   // wider by itself.
-  const recorded = accessFromConfig(readJson(configFile) ?? {});
+  const recorded = accessFromConfig(entry);
   const given = options.sshPublic === true || options.sshFrom != null || options.sshInterfaces != null;
   if (!given && "problem" in recorded) return refuse(`the configuration's ssh access is not valid: ${recorded.problem}`, ["nothing was changed", "see docs/ssh.md"]);
   const sshAccess: SshAccess = options.sshPublic === true ? PUBLIC_SSH : given ? { from: options.sshFrom ?? [], interfaces: options.sshInterfaces ?? [] } : (recorded as SshAccess);
@@ -818,7 +854,7 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
     config,
     options,
     deps,
-    childEnvironment: childEnvironment(deps.environment, { server: config.server, zone: config.zone, email: config.email, contact: config.contact, folder, acme: config.acme }, options.json),
+    childEnvironment: childEnvironment(deps.environment, { server: config.server, zone: config.zone, email: config.email, contact: config.contact, folder, acme: config.acme, installation: installation?.name ?? null }, options.json),
     installed,
   };
   const plans = new Map(components.map((component) => [component.id, component.plan]));
@@ -860,17 +896,13 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
   // The access given, recorded once ufw holds it, so that the next run of
   // setup or upgrade keeps it.
   if (given && !options.dryRun && ("problem" in recorded || !sameAccess(recorded, sshAccess))) {
-    const file = readJson(configFile) ?? {};
-    delete file[ACCESS_KEYS.from];
-    delete file[ACCESS_KEYS.interfaces];
-    writeConfigFile(configFile, { ...(file as Record<string, string>), ...accessToConfig(sshAccess) });
+    record(accessToConfig(sshAccess) as Record<string, string>, [ACCESS_KEYS.from, ACCESS_KEYS.interfaces]);
     out.say(`   ssh access recorded in ${configFile}: ${describeAccess(sshAccess)}`);
   }
 
   // The tag, recorded once the machine is in the tailnet with it.
   if (options.tailscale != null && !options.dryRun && options.tailscale !== recordedTag) {
-    const file = readJson(configFile) ?? {};
-    writeConfigFile(configFile, { ...(file as Record<string, string>), tailscale: options.tailscale });
+    record({ tailscale: options.tailscale });
     out.say(`   tailnet recorded in ${configFile}: ${options.tailscale}`);
   }
 

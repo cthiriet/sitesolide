@@ -349,7 +349,7 @@ names every secret and never holds one:
 | anyone, it is in git | the manifest | `env`, the value itself | the build and every service |
 | nobody once set, but the owner in the unlocked dashboard | the project's store on the server | a name under `secrets` | every service and backup command of the project, at start |
 | the same | a file of the store | a name under `secrets.files` | every service and backup command, at `$CREDENTIALS_DIRECTORY/files_<name>` |
-| whoever deploys | their environment, else `~/.config/sitesolide/secrets/<slug>.env` on their workstation | a name under `secrets.build` | the build alone |
+| whoever deploys | their environment, else `~/.config/sitesolide/secrets/<zone>/<slug>.env` on their workstation | a name under `secrets.build` | the build alone |
 
 The machine is the source of truth for everything but the build's.
 `/etc/sitesolide/projects/<slug>/` is the project's store, root's alone,

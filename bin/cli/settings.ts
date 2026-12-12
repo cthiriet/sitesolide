@@ -7,13 +7,18 @@
  * tilde expansion nor the precedence of the environment over the file. They
  * call this one instead.
  *
- * Nothing is refused here. An incomplete configuration prints what it has, and
- * it is `bin/config.sh` that stops on what is missing: a script dying in the
- * middle of an `eval` would leave a half-configured shell, without saying
- * which half.
+ * An incomplete configuration is not refused here: it prints what it has, and
+ * it is `bin/config.sh` that stops on what is missing, with the message that
+ * names the setting. What is refused is a file that describes several
+ * installations when none is named, `SITESOLIDE_ON` unset, or one that names
+ * an installation the file lacks: the script would otherwise run against a
+ * machine nobody chose. That refusal prints nothing on standard output and
+ * exits non-zero, and bin/config.sh captures the output before evaluating
+ * it, so that a script stops whole rather than half-configured. The CLI sets
+ * `SITESOLIDE_ON` for every script it starts.
  */
 import { homedir } from "node:os";
-import { defaultPaths, deploymentAccount, expandHome, readConfigFile, type Config } from "./config";
+import { ConfigurationProblem, defaultPaths, deploymentAccount, expandHome, readConfigFile, type Config } from "./config";
 import { sshOptions } from "./ssh";
 import { tailnetOnlyFromConfig } from "./tailnet-only";
 import { TAILNET_ONLY_SET } from "../../api/src/tailnet-only";
@@ -85,5 +90,14 @@ if (import.meta.main) {
   // The options that share one connection between the scripts' ssh and rsync,
   // see ./ssh.ts; empty when it cannot be shared. Read here and not in
   // `settings`, which touches no disk: the socket's folder is made on the way.
-  console.log(printSettings({ ...settings(readConfigFile(), process.env), SITESOLIDE_SSH_OPTIONS: sshOptions().join(" ") }));
+  let file: Partial<Config>;
+  try {
+    file = readConfigFile();
+  } catch (error) {
+    if (!(error instanceof ConfigurationProblem)) throw error;
+    console.error(`!! ${error.message}`);
+    for (const detail of error.details) console.error(`   ${detail}`);
+    process.exit(1);
+  }
+  console.log(printSettings({ ...settings(file, process.env), SITESOLIDE_SSH_OPTIONS: sshOptions().join(" ") }));
 }

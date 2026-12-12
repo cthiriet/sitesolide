@@ -64,8 +64,8 @@ dash, no machine, domain or address of an installation, no secret.
    the tag. What `sitesolide upgrade` brings, what changes for the operator,
    and how to go back.
 3. **On a test machine first**, when the release changes what runs on a
-   machine: `bun bin/sitesolide.ts upgrade` from the checkout, with
-   `SITESOLIDE_CONFIG_DIR` naming that machine's configuration, then what
+   machine: `bun bin/sitesolide.ts upgrade --on <its zone>` from the checkout,
+   the test machine named among the configuration's installations, then what
    only a machine proves (systemd, the network, a real bucket).
 4. **A rehearsal**, which publishes nothing:
 

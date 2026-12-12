@@ -325,7 +325,9 @@ async function setup(b: Bench, given: SetupOptions, overrides: Parameters<Bench[
 
 function configOf(b: Bench): Record<string, unknown> {
   const home = b.deps(printed()).home;
-  return JSON.parse(readFileSync(join(home, ".config", "sitesolide", "config.json"), "utf8")) as Record<string, unknown>;
+  // The installation's entry: setup writes the file as `installations`.
+  const raw = JSON.parse(readFileSync(join(home, ".config", "sitesolide", "config.json"), "utf8")) as { installations: Record<string, Record<string, unknown>> };
+  return raw.installations[ZONE]!;
 }
 
 describe("setup --ssh-from and --ssh-interface", () => {

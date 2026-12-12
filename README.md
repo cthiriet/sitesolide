@@ -21,7 +21,7 @@ that you reach over SSH.
 ```bash
 curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh
 sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
-sitesolide login --owner
+sitesolide init --zone example.com --token "op://<vault>/<item>/<field>"   # the token you mint on the dashboard
 cd your-project && sitesolide deploy
 ```
 

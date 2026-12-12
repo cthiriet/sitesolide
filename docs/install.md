@@ -11,8 +11,11 @@ curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/insta
 sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
 ```
 
+Then mint your token on the dashboard's *Tokens* page, keep it in 1Password,
+and name it by its reference:
+
 ```bash
-sitesolide login --owner
+sitesolide init --zone example.com --token "op://<vault>/<item>/<field>"
 cd your-project && sitesolide deploy
 ```
 
@@ -103,14 +106,21 @@ The dashboard is then at `https://dashboard.example.com`.
 
 ## 4. Deploy something of your own
 
+Every deployment goes through the dashboard's API with a token, yours
+included. Mint it once on the dashboard's *Tokens* page, under the unlock:
+*New token*, *Every project, as you*. It is shown once: keep it in a password
+manager, 1Password, and name its secret reference in the configuration, never
+the token itself:
+
 ```bash
-sitesolide login --owner          # once: your token for every project, into the vault
+sitesolide init --zone example.com --token "op://<vault>/<item>/<field>"   # Enter keeps what setup wrote
+sitesolide login                  # checks that the dashboard accepts it
 cd your-project && sitesolide deploy
 ```
 
-Every deployment goes through the dashboard's API with a token, yours
-included: `login --owner` mints it over the SSH access setup used, never
-shown. See [access.md](access.md#the-owners-own-token).
+The CLI reads the token with the `op` CLI each time a command needs it, or
+from `SITESOLIDE_TOKEN` when that is set. See
+[access.md](access.md#the-owners-own-token).
 
 A folder without `sitesolide.json` gets one inferred from what it holds:
 `sitesolide detect` shows it, `sitesolide deploy --yes` writes it and deploys.
@@ -147,8 +157,8 @@ What the monitor finds down also shows among the dashboard's Issues.
 
 ## 6. Let others in, without SSH
 
-Every deployment goes through a token, yours included: `sitesolide login
---owner` mints your own, for every project, once setup is done. An agent or
+Every deployment goes through a token, yours included: you mint your own,
+for every project, on the dashboard's *Tokens* page once setup is done. An agent or
 a CI deploys with a token you mint on the dashboard's *Tokens* page, scoped to
 some projects or to all of them, instead of root SSH: send its holder to
 [access.md](access.md). A token never gives anyone access to a site. To let a

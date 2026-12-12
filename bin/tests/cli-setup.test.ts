@@ -46,7 +46,7 @@ import {
   type Facts,
   type SetupOptions,
 } from "../cli/setup";
-import { composeConfig } from "../cli/config";
+import { composeConfig, ConfigurationProblem } from "../cli/config";
 import { scriptLabels } from "../cli/steps";
 import { tailnetAddresses } from "../cli/tailnet-only";
 import { startCloudflareMock, type CloudflareMock } from "./cloudflare-mock";
@@ -182,16 +182,19 @@ describe("a blank machine", () => {
       `${ZONE} A ${HOST}`,
       `${ZONE} AAAA ${IPV6}`,
     ]);
+    // Its installation's entry, under its zone, which the key says.
     const config = JSON.parse(readFileSync(join(folder, ".config", "sitesolide", "config.json"), "utf8"));
-    expect(config).toEqual({ server: `deploy@${HOST}`, zone: ZONE, email: EMAIL });
+    expect(config).toEqual({ installations: { [ZONE]: { server: `deploy@${HOST}`, email: EMAIL } } });
     const marker = JSON.parse(readFileSync(join(folder, ".config", "sitesolide", MARKER_NAME), "utf8"));
-    expect(marker.server).toBe(`deploy@${HOST}`);
+    expect(marker.installations[ZONE].server).toBe(`deploy@${HOST}`);
 
-    // Every script ran with the settings of the machine being installed.
+    // Every script ran with the settings of the machine being installed, and
+    // the installation named, so that bin/config.sh reads its entry.
     for (const task of b.kit.tasks) {
       expect(task.environment.SITESOLIDE_SERVER).toBe(`deploy@${HOST}`);
       expect(task.environment.SITESOLIDE_ZONE).toBe(ZONE);
       expect(task.environment.SITESOLIDE_EMAIL).toBe(EMAIL);
+      expect(task.environment.SITESOLIDE_ON).toBe(ZONE);
     }
 
     const result = r.print.results[0]!;
@@ -396,18 +399,62 @@ describe("the configuration already on the workstation", () => {
     const r = await setup(b);
     expect(r.code).toBe(1);
     expect(r.print.errors[0]!.message).toBe("the configuration names another server: deploy@198.51.100.7");
-    expect(r.print.errors[0]!.details.join("\n")).toContain("--config-dir <dir>");
+    expect(r.print.errors[0]!.details.join("\n")).toContain("--on <zone> names it on every command");
     expect(hintFor(r.print.errors[0]!.message)).toContain("do not edit, move or delete that configuration");
     expect(b.machine.calls).toEqual([]);
     expect(JSON.parse(readFileSync(join(folder, ".config", "sitesolide", "config.json"), "utf8"))).toEqual(config);
     expect(existsSync(join(folder, ".config", "sitesolide", MARKER_NAME))).toBe(false);
   });
 
-  test("another zone, or another account: refused the same way", async () => {
+  test("another zone is another installation: its entry kept as it was, this zone's added beside it", async () => {
+    const { b, home: folder } = world();
+    configure(folder, { server: "deploy@198.51.100.7", zone: "other-zone.invalid", email: EMAIL, vault: "~/other" });
+    const r = await setup(b);
+    expect(r.print.errors).toEqual([]);
+    expect(r.code).toBe(0);
+    // The flat file, rewritten in the current shape: its installation under
+    // its zone, untouched, and this one beside it.
+    expect(JSON.parse(readFileSync(join(folder, ".config", "sitesolide", "config.json"), "utf8"))).toEqual({
+      installations: {
+        "other-zone.invalid": { server: "deploy@198.51.100.7", email: EMAIL, vault: "~/other" },
+        [ZONE]: { server: `deploy@${HOST}`, email: EMAIL },
+      },
+    });
+    // With two installations, the next commands name this one.
+    expect(r.print.lines.join("\n")).toContain(`sitesolide deploy --on ${ZONE}`);
+  });
+
+  test("an entry of this zone naming another server is refused, the other installations untouched; a name for another zone too", async () => {
+    const { b, home: folder } = world();
+    const config = { installations: { "other-zone.invalid": { server: `deploy@${HOST}`, email: EMAIL }, [ZONE]: { server: "deploy@198.51.100.7", email: EMAIL } } };
+    configure(folder, config as never);
+    const r = await setup(b);
+    expect(r.code).toBe(1);
+    expect(r.print.errors[0]!.message).toBe("the configuration names another server: deploy@198.51.100.7");
+    expect(JSON.parse(readFileSync(join(folder, ".config", "sitesolide", "config.json"), "utf8"))).toEqual(config);
+    expect(b.machine.calls).toEqual([]);
+    const print = printed();
+    expect(await runSetup(options(), b.deps(print, { environment: { SITESOLIDE_ON: "other-zone.invalid" } }))).toBe(1);
+    expect(print.errors[0]!.message).toBe(`--on or SITESOLIDE_ON names other-zone.invalid, and setup was asked for the zone ${ZONE}`);
+    expect(b.machine.calls).toEqual([]);
+  });
+
+  test("setup's marker is kept per zone: installing a second installation leaves the first one's", async () => {
+    const { b, home: folder } = world();
+    const dir = join(folder, ".config", "sitesolide");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, MARKER_NAME), JSON.stringify({ server: "deploy@198.51.100.7", zone: "first.invalid", startedAt: "2026-01-01T00:00:00.000Z", rootClosed: true }));
+    expect((await setup(b)).code).toBe(0);
+    const markers = JSON.parse(readFileSync(join(dir, MARKER_NAME), "utf8")).installations;
+    expect(markers["first.invalid"]).toEqual({ server: "deploy@198.51.100.7", startedAt: "2026-01-01T00:00:00.000Z", rootClosed: true });
+    expect(markers[ZONE]).toMatchObject({ server: `deploy@${HOST}` });
+  });
+
+  test("SITESOLIDE_ZONE naming another zone, or another account: refused the same way", async () => {
     const zone = world();
-    configure(zone.home, { server: `deploy@${HOST}`, zone: "other-zone.invalid", email: EMAIL });
-    const r = await setup(zone.b);
-    expect(r.print.errors[0]!.message).toBe("the configuration names another zone: other-zone.invalid");
+    const print = printed();
+    expect(await runSetup(options(), zone.b.deps(print, { environment: { SITESOLIDE_ZONE: "other-zone.invalid" } }))).toBe(1);
+    expect(print.errors[0]!.message).toBe("the configuration names another zone: other-zone.invalid");
     expect(zone.b.machine.calls).toEqual([]);
     await mock?.stop();
 
@@ -469,7 +516,7 @@ describe("the configuration already on the workstation", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, MARKER_NAME), JSON.stringify({ server: "deploy@198.51.100.7", zone: "old.invalid", startedAt: "" }));
     expect((await setup(b)).code).toBe(0);
-    expect(JSON.parse(readFileSync(join(dir, MARKER_NAME), "utf8"))).toMatchObject({ server: `deploy@${HOST}`, zone: ZONE });
+    expect(JSON.parse(readFileSync(join(dir, MARKER_NAME), "utf8")).installations[ZONE]).toMatchObject({ server: `deploy@${HOST}` });
   });
 
   test("a team member's configuration, with an address and no server, is completed and kept", async () => {
@@ -477,7 +524,7 @@ describe("the configuration already on the workstation", () => {
     configure(folder, { api: `https://dashboard.${ZONE}`, vault: "~/vault" });
     expect((await setup(b)).code).toBe(0);
     const config = JSON.parse(readFileSync(join(folder, ".config", "sitesolide", "config.json"), "utf8"));
-    expect(config).toEqual({ server: `deploy@${HOST}`, zone: ZONE, email: EMAIL, vault: "~/vault", api: `https://dashboard.${ZONE}` });
+    expect(config).toEqual({ installations: { [ZONE]: { server: `deploy@${HOST}`, email: EMAIL, vault: "~/vault", api: `https://dashboard.${ZONE}` } } });
   });
 
   test("the guard compares machines, not spellings", async () => {
@@ -492,7 +539,7 @@ describe("the configuration already on the workstation", () => {
     expect((await configGuard("c", { server: `deploy@${HOST}`, zone: ZONE }, { server: `deploy@${HOST}`, zone: "x.invalid", startedAt: "" }, wanted, same)).kind).toBe("installed");
   });
 
-  test("SITESOLIDE_CONFIG_DIR: a second installation's folder, which every script receives", async () => {
+  test("SITESOLIDE_CONFIG_DIR: a configuration folder elsewhere, which every script receives", async () => {
     const { b, home: folder } = world();
     configure(folder, { server: "deploy@198.51.100.7", zone: "production.invalid", email: EMAIL });
     const second = join(folder, "second");
@@ -500,7 +547,7 @@ describe("the configuration already on the workstation", () => {
     const code = await runSetup(options(), b.deps(print, { environment: { SITESOLIDE_CONFIG_DIR: second } }));
     expect(print.errors).toEqual([]);
     expect(code).toBe(0);
-    expect(JSON.parse(readFileSync(join(second, "config.json"), "utf8")).server).toBe(`deploy@${HOST}`);
+    expect(JSON.parse(readFileSync(join(second, "config.json"), "utf8")).installations[ZONE].server).toBe(`deploy@${HOST}`);
     expect(JSON.parse(readFileSync(join(folder, ".config", "sitesolide", "config.json"), "utf8")).server).toBe("deploy@198.51.100.7");
     for (const task of b.kit.tasks) expect(task.environment.SITESOLIDE_CONFIG_DIR).toBe(second);
     expect(print.lines.join("\n")).toContain(`SITESOLIDE_CONFIG_DIR=${second} sitesolide deploy`);
@@ -704,7 +751,8 @@ describe("switching the zone's DNS on an installed machine", () => {
     const { b, home: folder, mock: m } = world();
     expect((await setup(b)).code).toBe(0);
     const configFile = join(folder, ".config", "sitesolide", "config.json");
-    writeFileSync(configFile, JSON.stringify({ ...JSON.parse(readFileSync(configFile, "utf8")), ...configured }));
+    const written = JSON.parse(readFileSync(configFile, "utf8")) as { installations: Record<string, Record<string, string>> };
+    writeFileSync(configFile, JSON.stringify({ installations: { [ZONE]: { ...written.installations[ZONE], ...configured } } }));
     for (const label of stale) b.machine.labels.delete(label);
     if (failTlsZone) b.machine.failing.add("setup:tls-zone:run");
     const calls = b.machine.calls.length;
@@ -741,7 +789,7 @@ describe("switching the zone's DNS on an installed machine", () => {
     expect(hintFor(error.message)).toContain("docs/upgrading.md");
     expect(r.calls()).toEqual([]);
     expect(r.requests()).toEqual([]);
-    expect(JSON.parse(readFileSync(r.configFile, "utf8")).dns).toBe("route53");
+    expect(JSON.parse(readFileSync(r.configFile, "utf8")).installations[ZONE].dns).toBe("route53");
   });
 
   test("that machine moved with --dns cloudflare: the token joins the old lines, Caddy restarts once with Cloudflare's policy, and only then do the old lines go", async () => {
@@ -758,7 +806,7 @@ describe("switching the zone's DNS on an installed machine", () => {
     expect(order).toEqual([...order].sort((x, y) => x - y));
     // No restart of its own before the policy changes: the tls-zone step's is the one.
     expect(runs.filter((tag) => tag === "setup:caddy-restart:run")).toEqual([]);
-    expect(JSON.parse(readFileSync(r.configFile, "utf8")).dns).toBeUndefined();
+    expect(JSON.parse(readFileSync(r.configFile, "utf8")).installations[ZONE].dns).toBeUndefined();
   });
 
   /** What a machine set up with manual DNS reports to a run for Cloudflare: the stock Caddy, no token, the on-demand policy. */
@@ -780,7 +828,7 @@ describe("switching the zone's DNS on an installed machine", () => {
     expect(hintFor(error.message)).toContain("never edit dns in the configuration");
     expect(r.calls()).toEqual([]);
     expect(r.requests()).toEqual([]);
-    expect(JSON.parse(readFileSync(r.configFile, "utf8")).dns).toBe("manual");
+    expect(JSON.parse(readFileSync(r.configFile, "utf8")).installations[ZONE].dns).toBe("manual");
   });
 
   test("that machine moved with --dns cloudflare: the module built, the token laid, Cloudflare's policy in place of the on-demand one, and the configuration no longer manual", async () => {
@@ -795,7 +843,7 @@ describe("switching the zone's DNS on an installed machine", () => {
     const order = ["setup:caddy:run", "setup:dns-credentials:run", "setup:tls-zone:run"].map((tag) => runs.lastIndexOf(tag));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((x, y) => x - y));
-    expect(JSON.parse(readFileSync(r.configFile, "utf8")).dns).toBeUndefined();
+    expect(JSON.parse(readFileSync(r.configFile, "utf8")).installations[ZONE].dns).toBeUndefined();
   });
 
   test("init refuses a removed provider's name too, and manual, the way out said, and writes nothing", () => {
@@ -853,13 +901,13 @@ describe("--dns", () => {
     expect(r.code).toBe(0);
     expect(b.machine.calls.find((call) => call.tag === "setup:tls-zone:run")!.input).toContain("ca https://acme-staging-v02.api.letsencrypt.org/directory");
     const configFile = join(folder, ".config", "sitesolide", "config.json");
-    expect(JSON.parse(readFileSync(configFile, "utf8")).acme).toBe("staging");
+    expect(JSON.parse(readFileSync(configFile, "utf8")).installations[ZONE].acme).toBe("staging");
     expect(b.kit.tasks.length).toBeGreaterThan(0);
     expect(b.kit.tasks.every((task) => task.environment.SITESOLIDE_ACME === "staging")).toBe(true);
     const again = await setup(b);
     expect(again.code).toBe(0);
     expect(again.statuses).toContain("configuration:done");
-    expect(JSON.parse(readFileSync(configFile, "utf8")).acme).toBe("staging");
+    expect(JSON.parse(readFileSync(configFile, "utf8")).installations[ZONE].acme).toBe("staging");
     expect(parseSetupArguments([`root@${HOST}`, "--zone", ZONE, "--email", EMAIL, "--acme", "letsencrypt"])).toMatchObject({ message: expect.stringContaining("--acme is not valid") });
   });
 
@@ -1136,6 +1184,8 @@ describe("the command line", () => {
       REFUSALS.otherServer("p", "a@b", "c@d"),
       REFUSALS.otherZone("p", "a.invalid", "b.invalid"),
       REFUSALS.otherAccount("p", "a@b", "c@b"),
+      REFUSALS.otherInstallation("a.invalid", "b.invalid"),
+      REFUSALS.configuration(new ConfigurationProblem("the installation a.invalid in p names another zone: b.invalid", [])),
       REFUSALS.installed(HOST, []),
       REFUSALS.unreachable(`root@${HOST}`, "x"),
       REFUSALS.unreadable(`root@${HOST}`, "x"),
@@ -1283,7 +1333,7 @@ describe("the logins fail2ban counts", () => {
     const { b, home: folder } = world();
     b.kit.failing.add("deploy-api.sh");
     await setup(b);
-    expect(JSON.parse(readFileSync(join(folder, ".config", "sitesolide", MARKER_NAME), "utf8")).rootClosed).toBe(true);
+    expect(JSON.parse(readFileSync(join(folder, ".config", "sitesolide", MARKER_NAME), "utf8")).installations[ZONE].rootClosed).toBe(true);
   });
 });
 
@@ -1305,7 +1355,7 @@ describe("--tailnet-only", () => {
       tailnet6: TAILNET6,
     },
   };
-  const configOf = (folder: string) => JSON.parse(readFileSync(join(folder, ".config", "sitesolide", "config.json"), "utf8")) as Record<string, unknown>;
+  const configOf = (folder: string) => (JSON.parse(readFileSync(join(folder, ".config", "sitesolide", "config.json"), "utf8")) as { installations: Record<string, Record<string, unknown>> }).installations[ZONE];
   const firewallRunOf = (b: Bench) => b.machine.calls.find((call) => call.tag === "setup:firewall:run");
 
   test("the option read", () => {

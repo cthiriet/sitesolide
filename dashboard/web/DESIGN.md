@@ -1272,7 +1272,7 @@ pending, and only then, the attention pill *Restart pending*, its tooltip
 naming what changed, and *Restart service* as the primary button beside it.
 Under the rows, a closed disclosure with its count, *Build and public names
 (3)*: the build's names, kept by whoever deploys, read from the environment
-or `~/.config/sitesolide/secrets/<slug>.env` and never on the server, and
+or `~/.config/sitesolide/secrets/<zone>/<slug>.env` and never on the server, and
 the public values from `env` in `sitesolide.json`, for reference, with no
 action.
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFakeVm, type FakeVm } from "./fake-vm";
@@ -95,17 +95,22 @@ function events(run: Run): Record<string, unknown>[] {
 }
 
 describe("sitesolide setup, in front of the fake machine", () => {
-  test("a configuration naming another zone: refused before any connection, with a hint", async () => {
+  test("an entry of this zone naming another server, or a name for another zone: refused before any connection, with a hint", async () => {
     vm = createFakeVm();
     const home = folder();
     mkdirSync(join(home, "config"), { recursive: true });
-    writeFileSync(join(home, "config", "config.json"), JSON.stringify({ server: TEST_HOST, zone: "production.invalid", email: TEST_EMAIL }));
+    const config = { installations: { "production.invalid": { server: `deploy@${TEST_HOST}`, email: TEST_EMAIL }, [TEST_ZONE]: { server: "deploy@production.invalid", email: TEST_EMAIL } } };
+    writeFileSync(join(home, "config", "config.json"), JSON.stringify(config));
     const run = await setup(vm, home, ["--json"]);
     expect(run.code).toBe(1);
     const last = events(run).at(-1)!;
     expect(last.type).toBe("error");
-    expect(last.message).toBe("the configuration names another zone: production.invalid");
+    expect(last.message).toBe("the configuration names another server: deploy@production.invalid");
     expect(last.hint).toContain("do not edit, move or delete that configuration");
+    const named = await setup(vm, home, ["--json", "--on", "production.invalid"]);
+    expect(named.code).toBe(1);
+    expect(events(named).at(-1)!.message).toBe(`--on or SITESOLIDE_ON names production.invalid, and setup was asked for the zone ${TEST_ZONE}`);
+    expect(JSON.parse(readFileSync(join(home, "config", "config.json"), "utf8"))).toEqual(config);
     expect(vm.logs()).toEqual([]);
   });
 

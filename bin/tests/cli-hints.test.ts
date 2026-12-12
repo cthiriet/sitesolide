@@ -114,7 +114,7 @@ describe("the hints", () => {
   });
 
   test("a refusal through the API is answered by its code, and never with --force", () => {
-    expect(hintForFailure("unauthenticated", "sitesolide deploy needs a token")).toContain("sitesolide login --owner");
+    expect(hintForFailure("unauthenticated", "sitesolide deploy needs a token")).toContain("named by its op:// reference under token in config.json");
     // A code the table lacks falls back to what the message says.
     expect(hintForFailure("brand-new", "build failed: bun run build")).toBe(hintFor("build failed: bun run build"));
     for (const hint of Object.values(REMOTE_HINTS)) {
