@@ -42,7 +42,7 @@ const CADDYFILE = readFileSync(join(REPO_ROOT, "infra", "caddy", "Caddyfile"), "
 function local(text: string, folder: string): string {
   return text
     .replaceAll("\timport tls-zone\n", "")
-    .replaceAll("\ttls {\n\t\ton_demand\n\t\tprotocols tls1.3\n\t}\n", "")
+    .replaceAll("\ttls {\n\t\ton_demand\n\t\tprotocols tls1.3\n\t\tcurves x25519mlkem768\n\t}\n", "")
     .replaceAll("/etc/caddy/locks/*.caddy", `${folder}/locks/*.caddy`)
     .replaceAll("/etc/caddy/domaines.map", `${folder}/domains.map`)
     .replaceAll("/srv/sites/", `${folder}/sites/`);

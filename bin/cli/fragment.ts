@@ -287,10 +287,10 @@ const OWN_DOMAIN_COMMENT = [
 
 /**
  * How every block of the site's own names obtains its certificate, and the one
- * protocol it speaks: TLS 1.3, the only one with the post-quantum key
- * exchange, as the Caddyfile's `(tls-zone)` snippet says for the zone's names.
+ * handshake it accepts: TLS 1.3 with the post-quantum hybrid key exchange, as
+ * the Caddyfile's `(tls-zone)` snippet says for the zone's names.
  */
-const ON_DEMAND_TLS = ["\ttls {", "\t\ton_demand", "\t\tprotocols tls1.3", "\t}"];
+const ON_DEMAND_TLS = ["\ttls {", "\t\ton_demand", "\t\tprotocols tls1.3", "\t\tcurves x25519mlkem768", "\t}"];
 
 /** The domain table, under the name the machine carries (CLAUDE.md), as the Caddyfile imports it too. */
 export const DOMAIN_TABLE = "/etc/caddy/domaines.map";

@@ -134,7 +134,7 @@ describe.skipIf(CADDY === null)(`the zone's TLS policy in a file, in Caddy${WITH
     expect(tls.automation.on_demand.permission.endpoint).toBe("http://127.0.0.1:3001/interne/domaine-autorise");
   });
 
-  test("every name is served over TLS 1.3 alone, the only one with the post-quantum key exchange", () => {
+  test("every name is served over TLS 1.3 and its post-quantum hybrid key exchange alone", () => {
     writeFileSync(policy, directive(tlsZoneContent(CLOUDFLARE_POLICY)));
     writeFileSync(caddyfile, current);
     const whole = adapt(caddyfile);
@@ -144,14 +144,13 @@ describe.skipIf(CADDY === null)(`the zone's TLS policy in a file, in Caddy${WITH
     const secure = servers.filter((server) => server.listen?.includes(":443"));
     expect(secure.length).toBe(1);
     // One policy per kind of block, the zone's and the on-demand ones: a
-    // block that forgot the protocol would add one without it, and Caddy
-    // would serve its names over TLS 1.2, classical key exchange and all.
+    // block that forgot the two lines would add one without them, and
+    // Caddy would serve its names over a classical key exchange.
     const connections = secure[0]!.tls_connection_policies ?? [];
     expect(connections.length).toBeGreaterThan(0);
     for (const connection of connections) {
       expect(connection.protocol_min).toBe("tls1.3");
-      // The curves are Caddy's: X25519MLKEM768 first, then the classical ones.
-      expect(connection.curves).toBeUndefined();
+      expect(connection.curves).toEqual(["x25519mlkem768"]);
     }
   });
 

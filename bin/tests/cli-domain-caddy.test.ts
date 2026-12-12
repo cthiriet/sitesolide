@@ -131,7 +131,7 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
    */
   function local(manifest: Manifest, secure = false): string {
     let fragment = generateFragment(manifest)!
-      .replaceAll("\ttls {\n\t\ton_demand\n\t\tprotocols tls1.3\n\t}\n", secure ? "\ttls internal\n" : "")
+      .replaceAll("\ttls {\n\t\ton_demand\n\t\tprotocols tls1.3\n\t\tcurves x25519mlkem768\n\t}\n", secure ? "\ttls internal\n" : "")
       .replace(`${manifest.slug}.${ZONE_HOST} {`, `http://${manifest.slug}.localhost:${caddyPort} {`)
       .replaceAll(IMPORT_LOCKS, `import ${locks}/*.caddy`)
       .replaceAll(`import ${DOMAIN_TABLE}`, `import ${table}`)
@@ -244,7 +244,7 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
     const caddyfile = readFileSync(join(REPO_ROOT, "infra", "caddy", "Caddyfile"), "utf8");
     const nameless = block(caddyfile, "https:// {")
       .replace("https:// {", `http://:${caddyPort} {`)
-      .replace("\ttls {\n\t\ton_demand\n\t\tprotocols tls1.3\n\t}\n", "")
+      .replace("\ttls {\n\t\ton_demand\n\t\tprotocols tls1.3\n\t\tcurves x25519mlkem768\n\t}\n", "")
       .replace(`import ${DOMAIN_TABLE}`, `import ${table}`)
       .replace(IMPORT_LOCKS, `import ${locks}/*.caddy`)
       .replace("/srv/sites/{folder}/public", join(folder, "{folder}"))
