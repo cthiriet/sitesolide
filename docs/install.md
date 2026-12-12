@@ -195,7 +195,7 @@ ssh you@203.0.113.10 'sudo sh -s github.com/caddy-dns/cloudflare dns.providers.c
 # the SHA-256 bin/cli/pins.ts pins (bun-linux-aarch64.zip on an ARM machine,
 # bun-linux-x64-baseline.zip on an x86-64 processor without AVX2), checked
 # before it is opened. unzip, which a bare Debian image lacks
-ssh you@203.0.113.10 'sudo apt-get install -y unzip && cd "$(mktemp -d)" && curl -fsSLO https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-linux-x64.zip && echo "951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f  bun-linux-x64.zip" | sha256sum -c - && unzip -q bun-linux-x64.zip && sudo install -m 0755 bun-linux-x64/bun /usr/local/bin/bun && sudo ln -sfn bun /usr/local/bin/bunx'
+ssh you@203.0.113.10 'sudo apt-get install -y unzip && cd "$(mktemp -d)" && curl -fsSLO https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip && echo "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  bun-linux-x64.zip" | sha256sum -c - && unzip -q bun-linux-x64.zip && sudo install -m 0755 bun-linux-x64/bun /usr/local/bin/bun && sudo ln -sfn bun /usr/local/bin/bunx'
 
 # The Cloudflare token Caddy reads for its certificates
 ssh you@203.0.113.10 'sudo install -m 0640 -o root -g caddy /dev/stdin /etc/caddy/cloudflare.env' <<< 'CLOUDFLARE_API_TOKEN=your-token'

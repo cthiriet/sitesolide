@@ -20,15 +20,15 @@ import { dirname } from "node:path";
 import { APT, shellQuote } from "./harden";
 
 export const BUN = {
-  version: "1.3.14",
+  version: "1.4.5",
   /**
    * bun-linux-<build>.zip of the release. x64-baseline is for an x86-64
    * processor without AVX2, as Bun's own installer picks it.
    */
   sha256: {
-    x64: "951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f",
-    "x64-baseline": "a063908ae08b7852ca10939bbdc6ceed3ddabce8fb9402dce83d65d73b36e6c7",
-    aarch64: "a27ffb63a8310375836e0d6f668ae17fa8d8d18b88c37c821c65331973a19a3b",
+    x64: "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb",
+    "x64-baseline": "dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463",
+    aarch64: "18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84",
   },
 } as const;
 
