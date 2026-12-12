@@ -953,9 +953,12 @@ install beside production sees which server the password goes to before
 typing it; "Server dashboard" from a service that does not say it. An
 expired session's overlay keeps the zone and says why below it. The card
 is the portal's (`portal/src/page.ts`), which a visitor meets in front of a
-restricted site, so that both read as one product: the landing page's 24 px panel, `rounded-3xl`, and its 44 px
-controls with 12 px corners, the field the same well as every other, the
-same pressable teal. It is the one place the dashboard takes the landing
+restricted site, so that both read as one product, part for part: the
+brand inside the card, a 24 px logo beside the name, the title at 26 px, 32 px
+of padding in a card of 420 px, the landing page's 24 px panel, `rounded-3xl`,
+its 44 px controls with 12 px corners, the field the same well as every other,
+the same pressable teal, the portal's key, `Key`, on the passkey button, and
+behind the card its faint dot grid fading out. It is the one place the dashboard takes the landing
 page's sizes, being a page read once (section 8, point 15).
 
 **Server.** The owner's alone, at `/server/`, `SlidersHorizontal` in the

@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react"
-import { Eye, EyeOff, KeyRound } from "lucide-react"
+import { Eye, EyeOff, Key } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Logo } from "@/components/logo"
@@ -26,7 +25,7 @@ const NO_HASH = "Sign-in is disabled: no password hash is configured on the serv
  * a phone zooms in on focus.
  */
 const CONTROL = "h-11 rounded-[0.75rem]"
-const BUTTON = cn(CONTROL, "text-[0.9375rem]")
+const BUTTON = cn(CONTROL, "gap-2.5 text-[0.9375rem] [&_svg]:size-5")
 
 /**
  * The dashboard's sign-in. Full page on opening; as an overlay when the session
@@ -167,33 +166,28 @@ export function SignIn({
   const buttonLabel = inProgress ? "Signing in…" : remainingS > 0 ? waitMessage(remainingS) : "Sign in"
 
   // The portal's sign-in card, which a visitor meets in front of a restricted
-  // site (portal/src/page.ts): a page read once, so the landing page's panel
-  // radius, 24 px, and its 44 px controls with their 12 px corners, where the
-  // rest of the dashboard keeps its denser 14 px panels and small buttons.
+  // site (portal/src/page.ts), part for part: the brand inside the card, 24 px
+  // of logo beside the name, the title at 26 px, 32 px of padding in a card of
+  // 420 px with the landing page's 24 px radius, and 44 px controls with their
+  // 12 px corners, where the rest of the dashboard keeps its denser 14 px
+  // panels and small buttons.
+  const Title = overlay ? "h2" : "h1"
   const card = (
-    <div className="grid w-full max-w-xs justify-items-center gap-6">
-      <div className="flex items-center gap-3">
-        <Logo className="size-9" />
-        {overlay ? (
-          <p className="text-title font-semibold">sitesolide</p>
-        ) : (
-          <h1 className="text-title font-semibold">sitesolide</h1>
-        )}
-      </div>
-
-      <Card className="w-full rounded-3xl py-6 [--card-spacing:--spacing(6)]">
-        <CardHeader>
-          <CardTitle id={titleId} className="text-[1.0625rem] leading-6 font-semibold tracking-[-0.01em]">
-            Sign in
-          </CardTitle>
-          {zone !== null ? (
-            <CardDescription className="font-mono text-[0.8125rem] wrap-anywhere">{zone}</CardDescription>
-          ) : (
-            <CardDescription>Server dashboard</CardDescription>
-          )}
-          {message !== "" && <p className="pt-1 text-sm text-pretty">{message}</p>}
-        </CardHeader>
-        <CardContent className="grid gap-4">
+    <div className="relative w-full max-w-[26.25rem] rounded-3xl bg-card p-8 text-[0.9375rem] leading-6 text-card-foreground shadow-panel ring-1 ring-border max-md:rounded-[1.25rem] max-md:p-6">
+      <p className="flex items-center gap-2.5 text-[1.0625rem] leading-6 font-semibold tracking-[-0.025em]">
+        <Logo className="size-6 flex-none" />
+        sitesolide
+      </p>
+      <Title id={titleId} className="mt-8 text-[1.625rem] leading-8 font-medium tracking-[-0.02em] text-balance">
+        Sign in
+      </Title>
+      {zone !== null ? (
+        <p className="mt-2 font-mono text-[0.8125rem] text-muted-foreground wrap-anywhere">{zone}</p>
+      ) : (
+        <p className="mt-2 text-muted-foreground">Server dashboard</p>
+      )}
+      {message !== "" && <p className="mt-2 text-sm text-pretty">{message}</p>}
+        <div className="mt-6 grid gap-4">
           {link !== null && (
             <form noValidate onSubmit={registerWithLink} className="grid gap-3">
               <p className="text-sm text-pretty">Register a passkey on this device with the one-time link from your server. It signs you in as the owner.</p>
@@ -202,7 +196,7 @@ export function SignIn({
                 <Input id={nameId} value={deviceName} maxLength={60} placeholder="Laptop" onChange={(event) => setDeviceName(event.target.value)} className={CONTROL} />
               </div>
               <Button type="submit" disabled={passkeyBusy || !passkeysSupported()} className={cn(BUTTON, "w-full")}>
-                <KeyRound />
+                <Key />
                 {passkeyBusy ? "Waiting for the passkey…" : "Register a passkey"}
               </Button>
               {!passkeysSupported() && <p className="text-sm text-muted-foreground">This browser doesn't offer passkeys.</p>}
@@ -212,7 +206,7 @@ export function SignIn({
           {link === null && passkeys.registered && (
             <div className="grid gap-2">
               <Button type="button" onClick={() => void passkeySignIn()} disabled={passkeyBusy || !passkeysSupported()} className={cn(BUTTON, "w-full")}>
-                <KeyRound />
+                <Key />
                 {passkeyBusy ? "Waiting for the passkey…" : "Sign in with a passkey"}
               </Button>
               <FormError>{passkeyError}</FormError>
@@ -264,8 +258,7 @@ export function SignIn({
               {buttonLabel}
             </Button>
           </form>}
-        </CardContent>
-      </Card>
+        </div>
     </div>
   )
 
@@ -290,7 +283,12 @@ export function SignIn({
   }
 
   return (
-    <main className="relative grid min-h-svh place-items-center bg-background p-6">
+    <main className="relative isolate grid min-h-svh place-items-center bg-background px-6 py-12">
+      {/* The portal's stage: a faint dot grid, fading out around the card. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_1px_1px,var(--dots)_1px,transparent_1.5px)] bg-size-[16px_16px] mask-[radial-gradient(closest-side,#000_0%,rgb(0_0_0/0.45)_55%,transparent_100%)] [--dots:rgb(20_24_22/0.085)] dark:[--dots:rgb(232_237_234/0.06)]"
+      />
       {card}
       {themeToggle}
     </main>
