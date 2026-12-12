@@ -122,6 +122,24 @@ describe("the pages of the portal's own host", () => {
     expect(portalPage("Expired.", "Sign in again.")).not.toInclude("<a ");
   });
 
+  test("the faces are the committed page-fonts.ts, from the files the dashboard serves", async () => {
+    const { FACES, render } = await import("../scripts/page-fonts");
+    const installed = join(import.meta.dir, "..", "..", "dashboard", "web", "node_modules", FACES.HANKEN_GROTESK);
+    // The dashboard's page installs them: without it there is nothing to compare with.
+    if (!(await Bun.file(installed).exists())) return;
+    const committed = await Bun.file(join(import.meta.dir, "..", "src", "page-fonts.ts")).text();
+    expect({ upToDate: committed === (await render()), fix: "bun portal/scripts/page-fonts.ts" }).toEqual({ upToDate: true, fix: "bun portal/scripts/page-fonts.ts" });
+  });
+
+  test("a page carries its faces in data:, the mono only where it sets something in it", () => {
+    const signIn = signInPage("/");
+    expect(signIn).toContain('font-family: "Hanken Grotesk"');
+    expect(signIn).toContain("url(data:font/woff2;base64,");
+    expect(signIn.match(/@font-face/g)?.length).toBe(1);
+    const door = doorPage("owner@example.com");
+    expect(door.match(/@font-face/g)?.length).toBe(3);
+  });
+
   test("the root's page is the committed public/index.html, from the same template", async () => {
     // Caddy serves the file as it stands: a change of the template that did
     // not reach it would leave the portal's own host in the old design.
@@ -156,11 +174,11 @@ describe("a single template for both", () => {
     }
   });
 
-  test("light and dark from the browser's preference, and no face fetched", () => {
+  test("light and dark from the browser's preference, and no face fetched from a server", () => {
     const page = signInPage("/");
     expect(page).toInclude("@media (prefers-color-scheme: dark)");
     expect(page).toInclude('<meta name="color-scheme" content="light dark">');
-    expect(page).not.toInclude("@font-face");
+    expect(page.match(/src: url\(/g)?.length).toBe(page.match(/src: url\(data:font\/woff2;base64,/g)?.length);
     expect(page).toInclude('"Hanken Grotesk", ui-sans-serif, system-ui');
   });
 

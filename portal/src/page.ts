@@ -17,10 +17,10 @@
  * template and inherits from it, its CSP authorizing nothing else anyway.
  *
  * Pure: renders text. Everything coming from the visitor is escaped. It
- * imports nothing, so that the dashboard borrows it as it stands: the
- * contact address of the door page comes in as a parameter.
+ * imports its faces alone, so that the dashboard borrows the two modules as
+ * they stand: the contact address of the door page comes in as a parameter.
  */
-
+import { HANKEN_GROTESK, PLEX_MONO_400, PLEX_MONO_500 } from "./page-fonts";
 
 /**
  * The portal's icon, in `data:` so as to ask nothing of the server: the
@@ -57,12 +57,13 @@ const LOGO = `<svg viewBox="0 0 32 32" aria-hidden="true">
  * notice; the muted text is its `muted-foreground`, the landing page's moved
  * a step so that a placeholder holds 4.5:1 in the well.
  *
- * The faces are named, Hanken Grotesk and IBM Plex Mono, but never fetched:
- * this page cannot fetch anything (see above), and carrying them in `data:`
- * would weigh some 65 KB of base64 on every 401 of every protected site and
- * take a `font-src` the CSP does not grant. A browser that has them installed
- * uses them; every other falls back on its system face, at Ledger's sizes,
- * weights and tracking.
+ * The faces are the dashboard's, Hanken Grotesk and IBM Plex Mono, so that
+ * the two sign-ins are set alike. This page cannot fetch anything (see
+ * above), so it carries them in `data:` (page-fonts.ts), which the portal's
+ * CSP grants with `font-src data:`: 46 KB of base64 for Hanken Grotesk on
+ * every page, and 20 KB for each weight of the mono on the pages that set
+ * something in it, the code's field and the contact address. `font-display:
+ * swap` shows the words in the system face until the face is decoded.
  */
 const STYLE = `
     :root {
@@ -432,6 +433,27 @@ type Template = {
   comment?: string;
 };
 
+/** One face carried in the page itself. */
+function face(family: string, weight: string, base64: string): string {
+  return `
+    @font-face {
+      font-family: "${family}";
+      font-style: normal;
+      font-weight: ${weight};
+      font-display: swap;
+      src: url(data:font/woff2;base64,${base64}) format("woff2");
+    }`;
+}
+
+/** The faces a page needs: the sans always, a weight of the mono only where the page sets something in it. */
+function faces(body: string): string {
+  return [
+    face("Hanken Grotesk", "100 900", HANKEN_GROTESK),
+    body.includes('class="help"') ? face("IBM Plex Mono", "400", PLEX_MONO_400) : "",
+    body.includes('class="code"') ? face("IBM Plex Mono", "500", PLEX_MONO_500) : "",
+  ].join("");
+}
+
 function template({ title, text, form, footer = "", comment = "" }: Template): string {
   const tabTitle = title.replace(/\.$/, "");
   return `<!doctype html>
@@ -447,6 +469,8 @@ function template({ title, text, form, footer = "", comment = "" }: Template): s
   <meta name="theme-color" content="#0D1211" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="${ICON}">
   <style>${STYLE}</style>
+  <style>${faces(form + footer)}
+  </style>
 </head>
 
 <body>

@@ -259,7 +259,7 @@ const SCRIPT_HASH = new Bun.CryptoHasher("sha256").update(CEREMONY_SCRIPT).diges
 export function ceremonyHeaders(): Record<string, string> {
   return {
     ...pageHeaders(),
-    "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-${SCRIPT_HASH}'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
+    "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'sha256-${SCRIPT_HASH}'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
   };
 }
 

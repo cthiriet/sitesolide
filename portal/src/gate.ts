@@ -405,7 +405,7 @@ export function doorHeaders(): Record<string, string> {
     // password field the visitor can be tricked into.
     "X-Frame-Options": "DENY",
     "Content-Security-Policy":
-      "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   };
 }
 
