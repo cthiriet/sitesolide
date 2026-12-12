@@ -59,7 +59,7 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^cannot reach .* over SSH/, "check the address and that the machine is up, then that `ssh <user@host> true` connects without a prompt (load the key with ssh-add); a refused connection may be a fail2ban ban, which lapses after 10 minutes: never retry in a loop; then run the same command again"],
   [/^setup stopped at [a-z0-9-]+: the connection to the machine was refused or dropped/, "the machine stopped answering ssh, most likely fail2ban banning this workstation: never retry in a loop; wait 10 minutes for the ban to lapse, or have the owner run `sudo fail2ban-client status sshd` from the provider's console, then run the same command again"],
   [/^cannot read .*: the preflight/, "the machine answered something setup does not recognise: check that `ssh <user@host> true` gives a plain shell, then run the same command again"],
-  [/, not Debian 13$/, "create a Debian 13 machine and run setup on it; going on with --any-os is the owner's decision alone"],
+  [/, not Debian 13$/, "create a Debian 13 machine and run setup on it: setup installs nothing else"],
   [/has no sudo without a password$/, "connect as root, or give that account passwordless sudo first; setup never types a password"],
   [/^unsupported architecture/, "create an amd64 or arm64 machine: Caddy and Bun are installed for those"],
   [/free on \/ of .*, setup needs/, "free some disk on the machine, or create one with a larger disk, then run the same command again"],

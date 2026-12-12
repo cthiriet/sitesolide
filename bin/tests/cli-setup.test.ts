@@ -554,21 +554,20 @@ describe("the configuration already on the workstation", () => {
 });
 
 describe("the preflight", () => {
-  test("a system other than Debian 13 is refused after one read, unless --any-os", async () => {
+  test("a system other than Debian 13 is refused after one read, with no way around it", async () => {
     const { b } = world({ facts: { os: "ubuntu", version: "24.04", system: "Ubuntu 24.04.1 LTS" } });
     const r = await setup(b);
     expect(r.code).toBe(1);
     expect(r.print.errors[0]!.message).toBe(`${HOST} runs Ubuntu 24.04.1 LTS, not Debian 13`);
-    expect(hintFor(r.print.errors[0]!.message)).toContain("--any-os is the owner's decision alone");
+    expect(r.print.errors[0]!.details).toEqual(["setup is verified on Debian 13 alone, and installs nothing else"]);
+    expect(hintFor(r.print.errors[0]!.message)).toBe("create a Debian 13 machine and run setup on it: setup installs nothing else");
     expect(b.machine.calls.map((call) => call.tag)).toEqual(["setup:preflight:read"]);
-
-    const anyway = await setup(b, options("--any-os"));
-    expect(anyway.code).toBe(0);
+    expect(parseSetupArguments([`root@${HOST}`, "--zone", ZONE, "--email", EMAIL, "--any-os"])).toMatchObject({ details: ["unknown option: --any-os", "see docs/setup.md"] });
   });
 
   test("an account without passwordless sudo, too little disk, another zone: refused before any step", () => {
     const facts: Facts = { os: "debian", version: "13", system: "Debian", architecture: "amd64", uid: 1000, freeKb: 40 * 1024 * 1024, sshPort: 22, clientAddress: null, connection: { client: null, local: null, port: null, device: null }, sudo: "yes", zone: null, tailnetOnly: false, ipv4: HOST, ipv6: null, tailnet: { ipv4: null, ipv6: null } };
-    const given = { host: HOST, zone: ZONE, anyOs: false };
+    const given = { host: HOST, zone: ZONE };
     expect(judgeFacts(facts, given, "admin")).toBeNull();
     expect(judgeFacts({ ...facts, sudo: "no" }, given, "admin")?.message).toBe(`admin@${HOST} has no sudo without a password`);
     expect(judgeFacts({ ...facts, freeKb: 1024 * 1024 }, given, "admin")?.message).toBe(`only 1.0 GB free on / of ${HOST}, setup needs 2 GB`);
@@ -967,14 +966,13 @@ describe("the passwords", () => {
 });
 
 describe("what setup runs", () => {
-  test("--minimal leaves out backups and the egress proxy, never the installer every deployment goes through", async () => {
+  test("every component, backups and the egress proxy included, with no option to leave one out", async () => {
     const { b } = world();
-    const r = await setup(b, options("--minimal"));
+    const r = await setup(b);
     expect(r.code).toBe(0);
-    expect(r.statuses.filter((status) => status.endsWith(":skip"))).toEqual(["backups:skip", "egress:skip"]);
-    expect(b.kit.tasks.map((task) => task.name)).not.toContain("deploy-egress.sh");
-    expect(b.kit.tasks.map((task) => task.name)).toContain("deploy-installer.sh");
-    expect(r.print.lines.join("\n")).toContain("run setup again without --minimal");
+    expect(r.statuses.filter((status) => status.endsWith(":skip"))).toEqual([]);
+    expect(b.kit.tasks.map((task) => task.name)).toEqual(expect.arrayContaining(["deploy-backup.sh install", "deploy-backup.sh enable", "deploy-installer.sh", "deploy-egress.sh"]));
+    expect(parseSetupArguments([`root@${HOST}`, "--zone", ZONE, "--email", EMAIL, "--minimal"])).toMatchObject({ details: ["unknown option: --minimal", "see docs/setup.md"] });
   });
 
   test("--dry-run reads every step and changes nothing", async () => {

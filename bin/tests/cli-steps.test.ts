@@ -115,9 +115,9 @@ describe("the step engine", () => {
 
   test("a skipped step is neither checked nor run, and says why", async () => {
     const w = world();
-    const r = await go(w, false, [step("one", { skip: () => "--minimal" }), step("two")]);
+    const r = await go(w, false, [step("one", { skip: () => "--skip-dns" }), step("two")]);
     expect(r.statuses).toEqual(["one:skip", "two:ok"]);
-    expect(r.reports[0]!.detail).toBe("--minimal");
+    expect(r.reports[0]!.detail).toBe("--skip-dns");
     expect(w.ran).toEqual(["two"]);
   });
 

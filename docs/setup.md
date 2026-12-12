@@ -15,8 +15,8 @@ sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
 ## What you need first
 
 - **A fresh Debian 13 machine**, from any provider, reachable as `root` with
-  your SSH key, or as an account with passwordless sudo. Setup refuses another
-  system unless `--any-os` says to go on at your own risk.
+  your SSH key, or as an account with passwordless sudo. Setup is verified on
+  Debian 13 alone, and refuses any other system.
 - **A domain, at any registrar, its DNS served by Cloudflare.** Setup
   creates the records through its API and Caddy obtains one wildcard
   certificate, with a token from
@@ -69,9 +69,9 @@ missing. The output is a checklist: `[done]` already there, `[ok]` done now,
 | installer | its code and unit template present | `bin/deploy-installer.sh` |
 | egress | the proxy active | `bin/deploy-egress.sh` |
 
-`--minimal` leaves out the backups and the egress proxy; running setup again
-without it adds them. It never leaves out the installer: every deployment
-goes through it, the owner's included. Caddy is only ever touched through
+Every component is installed, the backups and the egress proxy included, and
+the installer, which every deployment goes through, the owner's included.
+Caddy is only ever touched through
 `bin/deploy-caddy.sh` and `systemctl`, never `caddy stop` nor `caddy start`. A
 component already active
 is never deployed again: bringing the installed components to a newer

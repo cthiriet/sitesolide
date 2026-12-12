@@ -16,8 +16,7 @@
  *   resolution         this workstation resolves the zone to the machine
  *   caddy-zone ...     bin/deploy-caddy.sh, the drop-in, bin/deploy-caddy.sh again
  *   api ... monitor    every component, in the order docs/install.md verified
- *   backups, egress              the optional ones, left out with --minimal; the
- *                                installer never is: every deployment goes through it
+ *   backups, installer, egress   always: every deployment goes through the installer
  *
  * IDEMPOTENT AND RESUMABLE. Every step is a check that only reads, and a run
  * that does only what the check found missing: see bin/cli/steps.ts. A second
@@ -138,8 +137,6 @@ export type SetupOptions = {
   user: string;
   skipDns: boolean;
   dnsReplace: boolean;
-  minimal: boolean;
-  anyOs: boolean;
   dryRun: boolean;
   tokenStdin: boolean;
   /**
@@ -184,7 +181,7 @@ export type SetupOptions = {
 };
 
 const VALUED = ["--zone", "--email", "--contact", "--user", "--config-dir", "--acme", "--ssh-from", "--ssh-interface", "--tailscale-tag", "--host-key"] as const;
-const FLAGS = ["--skip-dns", "--dns-replace", "--minimal", "--any-os", "--dry-run", "--cloudflare-token-stdin", "--json", "--ssh-public", "--tailscale", "--tailscale-key-stdin", "--tailnet-only"] as const;
+const FLAGS = ["--skip-dns", "--dns-replace", "--dry-run", "--cloudflare-token-stdin", "--json", "--ssh-public", "--tailscale", "--tailscale-key-stdin", "--tailnet-only"] as const;
 
 /** A host key's fingerprint as ssh-keygen -l prints it: SHA256 and 43 characters of base64. */
 const HOST_KEY_FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
@@ -255,7 +252,7 @@ export const REFUSALS = {
   }),
   notDebian: (host: string, system: string): Refusal => ({
     message: `${host} runs ${system}, not Debian 13`,
-    details: ["setup is verified on Debian 13 alone; --any-os goes on anyway, at your own risk"],
+    details: ["setup is verified on Debian 13 alone, and installs nothing else"],
   }),
   noSudo: (server: string): Refusal => ({
     message: `${server} has no sudo without a password`,
@@ -390,8 +387,6 @@ export function parseSetupArguments(arguments_: readonly string[]): SetupOptions
     contact,
     user,
     dnsReplace: flags.has("--dns-replace"),
-    minimal: flags.has("--minimal"),
-    anyOs: flags.has("--any-os"),
     dryRun: flags.has("--dry-run"),
     tokenStdin: flags.has("--cloudflare-token-stdin"),
     skipDns: flags.has("--skip-dns"),
@@ -698,8 +693,8 @@ export function readFacts(output: string): Facts | null {
 }
 
 /** What stops setup in what the preflight read, the first refusal found. */
-export function judgeFacts(facts: Facts, options: Pick<SetupOptions, "host" | "zone" | "anyOs">, account: string): Refusal | null {
-  if (!options.anyOs && !(facts.os === "debian" && facts.version === "13")) return REFUSALS.notDebian(options.host, facts.system);
+export function judgeFacts(facts: Facts, options: Pick<SetupOptions, "host" | "zone">, account: string): Refusal | null {
+  if (!(facts.os === "debian" && facts.version === "13")) return REFUSALS.notDebian(options.host, facts.system);
   if (!["amd64", "arm64", "x86_64", "aarch64"].includes(facts.architecture)) return REFUSALS.architecture(options.host, facts.architecture);
   if (facts.sudo === "no") return REFUSALS.noSudo(`${account}@${options.host}`);
   if (facts.freeKb < MINIMUM_FREE_GB * 1024 * 1024) return REFUSALS.disk(options.host, `${(facts.freeKb / 1024 / 1024).toFixed(1)} GB`);
@@ -1256,7 +1251,6 @@ async function waitForResolution(context: SetupContext): Promise<string> {
 
 /** The steps that follow the hardening, every one of them run through the deploy account. */
 function installSteps(): Step<SetupContext>[] {
-  const optional = (context: SetupContext): string | null => (context.options.minimal ? "--minimal" : null);
   const zoneFiles = installCheck("setup:caddy-zone:check", [present("zone-file", "/etc/caddy/sitesolide.env"), present("domain-table", "/etc/caddy/domaines.map")]);
   return [
     {
@@ -1492,7 +1486,6 @@ function installSteps(): Step<SetupContext>[] {
     {
       id: "backups",
       title: "backups",
-      skip: optional,
       check: installCheck("setup:backups:check", COMPONENT_CONDITIONS.backups),
       // install, then the steward, whose unit opens /var/lib/sitesolide-backup
       // only if it exists when it starts, then the first run and the timer.
@@ -1508,8 +1501,8 @@ function installSteps(): Step<SetupContext>[] {
     {
       id: "installer",
       title: "installer",
-      // Never left out: every deployment goes through the API and the
-      // installer, the owner's included, none over SSH.
+      // Every deployment goes through the API and the installer, the
+      // owner's included, none over SSH.
       check: installCheck("setup:installer:check", COMPONENT_CONDITIONS.installer),
       run: (context) => script(context, "deploy-installer.sh"),
       inspect: (context) => `ssh ${context.server} 'ls -l ${LIB}/installer.js'`,
@@ -1517,7 +1510,6 @@ function installSteps(): Step<SetupContext>[] {
     {
       id: "egress",
       title: "egress proxy",
-      skip: optional,
       check: installCheck("setup:egress:check", COMPONENT_CONDITIONS["egress-proxy"]),
       run: (context) => script(context, "deploy-egress.sh"),
       inspect: (context) => journal(context, "sitesolide-egress"),
@@ -1930,7 +1922,6 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     `${environmentPrefix}sitesolide login${on}   checks that the dashboard accepts it`,
     `cd <your project> && ${environmentPrefix}sitesolide deploy${on}`,
     "the monitor's heartbeat, five minutes: monitor/README.md, \"Alerting: healthchecks.io in five minutes\"",
-    ...(options.minimal ? ["backups and the egress proxy were left out: run setup again without --minimal"] : []),
   ];
   out.say("");
   out.say(ran.length === 0 ? `-> ${server} was already installed: nothing was changed` : `-> sitesolide is installed on ${server}`);

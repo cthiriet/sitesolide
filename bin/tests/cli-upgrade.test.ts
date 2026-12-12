@@ -553,7 +553,7 @@ describe("--dry-run", () => {
 
 describe("components the machine does not carry", () => {
   test("never installed here: reported missing, and setup named for them", async () => {
-    // A machine set up with --minimal.
+    // A machine an earlier release set up with --minimal.
     const w = world({ absent: ["backups", "installer", "egress"], stale: ["monitor.js"] });
     const r = await upgrade(w);
     expect(r.code).toBe(0);

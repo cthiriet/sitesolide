@@ -4,8 +4,8 @@ The server snapshots every app's data folder each hour into a restic
 repository on its own disk. You restore one project at a time from the
 dashboard. A copy to a bucket is optional, and off until you configure it.
 
-`sitesolide setup` installs backups. `sitesolide setup --minimal` leaves them
-out: run setup again without `--minimal` to add them.
+`sitesolide setup` installs backups. A machine without them, set up by an
+earlier release's `--minimal`, gets them from `sitesolide setup` run again.
 
 This page is the operator's guide.
 [dashboard/src/backup/README.md](../dashboard/src/backup/README.md) describes
