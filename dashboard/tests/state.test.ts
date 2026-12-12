@@ -68,10 +68,10 @@ function messages(snapshot: ReturnType<typeof buildSnapshot>, slug: string | nul
 }
 
 describe("a tailnet-only server", () => {
-  test("the snapshot says it, from the machine's own environment, and a public one does not", () => {
-    expect(buildSnapshot(raw([]), true).tailnetOnly).toBe(true);
-    expect(buildSnapshot(raw([]), false).tailnetOnly).toBe(false);
-    // The tests' environment names no mode: a public installation.
+  test("the snapshot says it, from what the collector read, and a public one does not", () => {
+    expect(buildSnapshot({ ...raw([]), tailnetOnly: true }).tailnetOnly).toBe(true);
+    expect(buildSnapshot({ ...raw([]), tailnetOnly: false }).tailnetOnly).toBe(false);
+    // A file an older collector wrote names no mode: a public installation.
     expect(buildSnapshot(raw([])).tailnetOnly).toBe(false);
   });
 });

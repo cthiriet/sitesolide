@@ -32,7 +32,7 @@ import { readAccount, readBounded, readGroup, writeAtomically, type Examination 
 import { countLinks, readEstablished, rememberLinks, unitOfCgroup, type RawLink } from "./src/links";
 import { keptSize, readMeminfo, readShowBlocks, type EarlierSize } from "./src/sizes";
 import { unitOf, type Raw, type RawFolder, type RawMachine, type RawUnit } from "./src/state";
-import { readManifest, scheduledServices } from "./borrowed/manifest";
+import { readManifest, scheduledServices, servedTailnetOnly } from "./borrowed/manifest";
 import { isTimerUnit, unitArgument, unitNames } from "./borrowed/unit";
 
 const SITES_DIR = process.env.SITES_DIR ?? "/srv/sites";
@@ -617,6 +617,7 @@ async function collect(): Promise<Raw> {
   return {
     generated,
     zone: ZONE,
+    tailnetOnly: servedTailnetOnly(),
     folders,
     codes: await text(CODES_FILE, "{}"),
     domains: await text(DOMAINS_FILE),

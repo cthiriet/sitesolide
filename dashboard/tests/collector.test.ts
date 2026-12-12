@@ -405,7 +405,7 @@ describe("the reading, against the commands it used to run", () => {
     // Twice: the second pass carries its sizes over from the first.
     for (const pass of [1, 2]) {
       const raw = await collect(bin);
-      expect(Object.keys(raw).sort()).toEqual(["blocks", "codes", "domains", "folders", "generated", "links", "machine", "monitor", "ports", "previous", "zone"]);
+      expect(Object.keys(raw).sort()).toEqual(["blocks", "codes", "domains", "folders", "generated", "links", "machine", "monitor", "ports", "previous", "tailnetOnly", "zone"]);
       expect(raw.folders.map((folder) => folder.slug).sort()).toEqual(["blog", "dashboard", "lab", "shop"]);
       for (const folder of raw.folders) {
         expect(Object.keys(folder)).toEqual(folder.units === undefined ? ["slug", "manifest", "unit", "bytes", "deployed"] : ["slug", "manifest", "unit", "units", "bytes", "deployed"]);

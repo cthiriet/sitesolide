@@ -27,7 +27,6 @@ import {
   mainPort,
   PORTAL_SLUG,
   secretsOf,
-  servedTailnetOnly,
   servicesOf,
   type Manifest,
   type ServiceKind,
@@ -139,6 +138,12 @@ export type RawMachine = {
 export type Raw = {
   generated: number;
   zone: string;
+  /**
+   * The machine is reached over its tailnet alone, read by the collector from
+   * /etc/caddy/sitesolide.env: the dashboard's own service does not load that
+   * file. Absent from a file an older collector wrote, a public installation.
+   */
+  tailnetOnly?: boolean;
   folders: RawFolder[];
   /** Content of `/etc/caddy/locks-codes.json`, as it stands. */
   codes: string | null;
@@ -833,7 +838,7 @@ function ownEntry<T>(record: Record<string, T> | undefined, slug: string): T | u
 }
 
 /** The complete snapshot, sites sorted by slug and discrepancies sorted by severity. */
-export function buildSnapshot(raw: Raw, tailnetOnly: boolean = servedTailnetOnly()): Snapshot {
+export function buildSnapshot(raw: Raw): Snapshot {
   const table = readTable(raw.domains);
   const { codes, error: codesError } = readCodes(raw.codes);
   const discrepancies: Discrepancy[] = [];
@@ -930,7 +935,7 @@ export function buildSnapshot(raw: Raw, tailnetOnly: boolean = servedTailnetOnly
   return {
     generated: raw.generated,
     zone: raw.zone,
-    tailnetOnly,
+    tailnetOnly: raw.tailnetOnly === true,
     sites,
     discrepancies: sortDiscrepancies(discrepancies),
     machine: raw.machine,

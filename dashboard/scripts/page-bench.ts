@@ -652,6 +652,7 @@ function reading(now: number) {
   return {
     generated: generatedAt,
     zone: "example.com",
+    tailnetOnly: process.env.SITESOLIDE_TAILNET_ONLY === "1",
     folders,
     codes: JSON.stringify(CODES),
     domains: FRESH
