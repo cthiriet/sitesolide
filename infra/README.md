@@ -29,12 +29,12 @@ How the served zone's certificates are obtained is not in the Caddyfile: it
 depends on who holds the zone's DNS, which the repository does not know. The
 `(tls-zone)` snippet imports `/etc/caddy/tls-zone.caddy` by name, a whole
 `tls { }` block, and the zone's own blocks and every app's preview block import
-the snippet. `sitesolide setup` lays the file, root:root 0644, from the DNS it
-is given (`bin/cli/tls.ts`):
+the snippet. `sitesolide setup` lays the file, root:root 0644, for Cloudflare,
+the one DNS provider it speaks to (`bin/cli/tls.ts`):
 
 | DNS | `tls-zone.caddy` | Certificates |
 |---|---|---|
-| Cloudflare (`--dns cloudflare`, the default) | `dns cloudflare {env.CLOUDFLARE_API_TOKEN}`; on a machine set up with a provider since removed, that provider's `dns <module>` line | one for `*.<zone>` and one for the zone, through a DNS-01 challenge; the token in `/etc/caddy/cloudflare.env`, which systemd hands Caddy |
+| Cloudflare | `dns cloudflare {env.CLOUDFLARE_API_TOKEN}`; on a machine set up with a provider since removed, that provider's `dns <module>` line | one for `*.<zone>` and one for the zone, through a DNS-01 challenge; the token in `/etc/caddy/cloudflare.env`, which systemd hands Caddy |
 
 The file never holds a credential: a directive names one as `{env.NAME}`, which
 Caddy reads from its environment when it runs, and `tlsZoneContent` refuses

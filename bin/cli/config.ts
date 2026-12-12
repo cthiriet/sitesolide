@@ -88,15 +88,6 @@ export type Config = {
    */
   sites: string | null;
   /**
-   * Who serves the zone's DNS, as setup was told with `--dns`. Only a
-   * machine set up before records one: `manual`, removed, which setup and
-   * upgrade refuse, or a provider since removed, which setup refuses
-   * (bin/cli/dns/registry.ts). Absent means Cloudflare; setup reads
-   * it again when run without `--dns`, so that a run never switches a
-   * machine to another way of obtaining its certificates unasked.
-   */
-  dns?: string;
-  /**
    * `staging`: the zone's certificates come from Let's Encrypt's staging
    * environment, whose limits a test never reaches and whose certificates no
    * browser trusts, as setup was told with `--acme staging`. Absent means
@@ -418,7 +409,7 @@ export function configPath(home = homedir(), environment: Record<string, string 
 }
 
 /** The settings `init` writes only when they are given or already set. */
-export const OPTIONAL_SETTINGS = ["contact", "vault", "sites", "api", "dns", "acme", "token"] as const;
+export const OPTIONAL_SETTINGS = ["contact", "vault", "sites", "api", "acme", "token"] as const;
 
 /**
  * What setup alone writes, with options of its own that check their values,

@@ -69,7 +69,7 @@ import { join, resolve } from "node:path";
 import { generatePassword } from "../../dashboard/src/password";
 import { canonicalAddress, describePlan, manualRecords } from "./cloudflare";
 import { DnsError, ensureZoneRecords, type DnsEntry, type ZoneApi } from "./dns/dns";
-import { dnsEntry, dnsRefusalDetails, dnsVariables, shownDns } from "./dns/registry";
+import { CLOUDFLARE } from "./dns/cloudflare";
 import { fieldsToAsk, fromEnvironment, isFailure, missingFields, parseStdinCredentials, ProviderError, scrubSecrets, secretValues, type Credentials, type Fetch } from "./credentials";
 import { CADDY_RESTART, caddyRestartScript, policyPending, tlsZoneCheck, tlsZoneContent, tlsZoneRun, TLS_ZONE_FILE, TLS_ZONE_RESTARTED } from "./tls";
 import {
@@ -143,12 +143,6 @@ export type SetupOptions = {
   dryRun: boolean;
   tokenStdin: boolean;
   /**
-   * Who serves the zone's DNS: `cloudflare`, whose API makes the records and
-   * whose Caddy module obtains the wildcard (bin/cli/dns/registry.ts). Null
-   * when `--dns` was not given: the configuration's, else `cloudflare`.
-   */
-  dns: string | null;
-  /**
    * The zone's certificate authority: `production`, Let's Encrypt's, or
    * `staging`, its test environment, for a test installation. Null when
    * `--acme` was not given: the configuration's, else production.
@@ -189,7 +183,7 @@ export type SetupOptions = {
   json: boolean;
 };
 
-const VALUED = ["--zone", "--email", "--contact", "--user", "--config-dir", "--dns", "--acme", "--ssh-from", "--ssh-interface", "--tailscale-tag", "--host-key"] as const;
+const VALUED = ["--zone", "--email", "--contact", "--user", "--config-dir", "--acme", "--ssh-from", "--ssh-interface", "--tailscale-tag", "--host-key"] as const;
 const FLAGS = ["--skip-dns", "--dns-replace", "--minimal", "--any-os", "--dry-run", "--cloudflare-token-stdin", "--json", "--ssh-public", "--tailscale", "--tailscale-key-stdin", "--tailnet-only"] as const;
 
 /** A host key's fingerprint as ssh-keygen -l prints it: SHA256 and 43 characters of base64. */
@@ -213,8 +207,6 @@ const USAGE = "usage: sitesolide setup <user@host> --zone <dns.zone> --email <ad
 export const REFUSALS = {
   usage: (detail: string): Refusal => ({ message: USAGE, details: [detail, "see docs/setup.md"] }),
   invalid: (option: string, value: string, expected: string): Refusal => ({ message: `setup: ${option} is not valid: ${value}`, details: [expected] }),
-  /** A DNS `--dns` does not take, typed or read from the configuration: a provider since removed, most likely. */
-  dns: (where: string, name: string): Refusal => ({ message: `setup: ${where} is not valid: ${shownDns(name)}`, details: dnsRefusalDetails(name) }),
   otherServer: (path: string, configured: string, wanted: string): Refusal => ({
     message: `the configuration names another server: ${configured}`,
     details: [
@@ -362,8 +354,6 @@ export function parseSetupArguments(arguments_: readonly string[]): SetupOptions
   const user = values["--user"] ?? (login === "root" ? "deploy" : login);
   if (!ACCOUNT.test(user) || user === "root") return REFUSALS.invalid("--user", user, "an account other than root: lowercase letters, digits, dashes");
   const json = flags.has("--json");
-  const dns = values["--dns"] ?? null;
-  if (dns !== null && dnsEntry(dns) === undefined) return REFUSALS.dns("--dns", dns);
   const acme = values["--acme"] ?? null;
   if (acme !== null && acme !== "production" && acme !== ACME_STAGING) {
     return REFUSALS.invalid("--acme", /^[a-z]{1,20}$/.test(acme) ? acme : "(not shown)", "production, the default, or staging, for a test installation whose certificates no browser trusts");
@@ -405,7 +395,6 @@ export function parseSetupArguments(arguments_: readonly string[]): SetupOptions
     dryRun: flags.has("--dry-run"),
     tokenStdin: flags.has("--cloudflare-token-stdin"),
     skipDns: flags.has("--skip-dns"),
-    dns,
     acme,
     sshFrom,
     sshInterfaces,
@@ -820,7 +809,7 @@ export type SetupContext = HardenContext & {
   addresses: { ipv4: string; ipv6: string | null };
   /** The tag the machine joins its tailnet with, null when it joins none. */
   tailscale: string | null;
-  /** Who serves the zone's DNS. */
+  /** Who serves the zone's DNS: Cloudflare, the one provider setup speaks to. */
   dns: DnsEntry;
   /** Its credentials once obtained; undefined until a step asked for them. */
   dnsCredentials: Credentials | null | undefined;
@@ -1560,7 +1549,6 @@ function configurationStep(): Step<SetupContext> {
         file.server === context.server &&
         file.email === context.options.email &&
         (file.contact ?? null) === context.contact &&
-        (file.dns ?? "cloudflare") === (context.options.dns ?? "cloudflare") &&
         (file.acme ?? "production") === (context.options.acme ?? "production") &&
         sameRecordedAccess(file as Record<string, unknown>, context.sshAccess ?? PUBLIC_SSH) &&
         (file.tailscale ?? null) === context.tailscale &&
@@ -1570,9 +1558,6 @@ function configurationStep(): Step<SetupContext> {
     run: async (context) => {
       const { document, entry: previous } = read(context);
       const config = composeConfig({ server: context.server, zone: context.options.zone, email: context.options.email }, context.contact === null ? {} : { contact: context.contact }, previous);
-      // Cloudflare is what an absent key means: written only otherwise.
-      if (context.options.dns === null || context.options.dns === "cloudflare") delete config.dns;
-      else config.dns = context.options.dns;
       // Production too: written only for staging.
       if (context.options.acme === ACME_STAGING) config.acme = ACME_STAGING;
       else delete config.acme;
@@ -1703,7 +1688,7 @@ export function withoutToken(environment: Record<string, string | undefined>, js
   const child: Record<string, string> = {};
   // The DNS credentials, Cloudflare's token: a script setup launches never
   // needs them, and reaches them through nothing.
-  const kept = new Set([...dnsVariables(), AUTH_KEY_VARIABLE]);
+  const kept = new Set([...CLOUDFLARE.credentials.map((field) => field.variable), AUTH_KEY_VARIABLE]);
   for (const [key, value] of Object.entries(environment)) {
     if (value !== undefined && !kept.has(key)) child[key] = value;
   }
@@ -1782,16 +1767,9 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   }
   const entry = installationEntry(document, given.zone);
   const file = entry as Partial<Config>;
-  // The DNS: what --dns says, else what the configuration recorded, else
-  // Cloudflare. A configuration naming a provider since removed, or manual
-  // DNS, removed too, is refused, the way out said, rather than switched to
-  // Cloudflare unasked.
-  const dnsName = given.dns ?? (typeof file.dns === "string" && file.dns !== "" ? file.dns : "cloudflare");
-  const dns = dnsEntry(dnsName);
-  if (dns === undefined) return refuse(REFUSALS.dns("dns in the configuration", dnsName));
-  // The certificate authority likewise: --acme, else the configuration's, else production.
+  // The certificate authority: --acme, else the configuration's, else production.
   const acmeName = given.acme ?? (file.acme === ACME_STAGING ? ACME_STAGING : "production");
-  const options: SetupOptions = { ...given, dns: dnsName, acme: acmeName };
+  const options: SetupOptions = { ...given, acme: acmeName };
   // Who may reach ssh: the options', else the configuration's, never wider
   // by itself. The tailnet likewise.
   const chosenAccess = chooseAccess(given, file as Record<string, unknown>);
@@ -1881,7 +1859,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     server,
     contact,
     addresses,
-    dns,
+    dns: CLOUDFLARE,
     dnsCredentials: undefined,
     dashboardDrawn: false,
     childEnvironment: childEnvironment(deps.environment, { server, zone: options.zone, email: options.email, contact, folder, acme: acmeName, installation: options.zone }, options.json),

@@ -26,7 +26,6 @@ sitesolide setup <user@host>    install a fresh Debian 13 machine, resumable, a 
    --zone <dns.zone> --email <you@example.com>
    --contact <you@example.com>   shown on the page that asks for a preview code
    --user <name>                the account that deploys, deploy by default as root
-   --dns cloudflare             who serves the zone's DNS: cloudflare, the default and the one choice
    --acme staging               a test installation: Let's Encrypt's staging, untrusted certificates
    --skip-dns                   create the DNS records by hand: setup lists them and waits
    --dns-replace                replace records that point elsewhere, on your decision alone
@@ -227,7 +226,7 @@ each under its zone:
 The key of an entry is its zone, and an entry names no `zone` of its own: one
 that names another is refused. Every setting is per installation: `server`,
 `email`, `contact`, `vault`, `sites`, `api` (`https://dashboard.<zone>` when
-absent), `dns`, `acme`, `sshFrom`, `sshInterface`, `tailscale`,
+absent), `acme`, `sshFrom`, `sshInterface`, `tailscale`,
 `tailnetOnly` and `token`.
 
 **Naming the installation.** `--on <zone>`, anywhere on the line of any

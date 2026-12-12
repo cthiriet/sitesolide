@@ -197,21 +197,15 @@ to the dashboard, see [commands.md](commands.md#passkeys).
 
 ## DNS
 
-`--dns` says who serves the zone's DNS, and with it how the zone's
-certificates are obtained. Setup records it in `config.json` and reads it
-there again when run without the option, so that a later run never switches a
-machine to another way unasked.
+Cloudflare serves the zone's DNS, the one provider setup speaks to: setup
+makes the records through its API, and Caddy obtains one wildcard
+certificate through a DNS-01 challenge, see [cloudflare.md](dns/cloudflare.md).
+No option chooses another provider. A zone whose DNS is at another provider,
+a cloud's own or a registrar's, moves its DNS to Cloudflare first.
 
-| `--dns` | Records | Certificates | Its page |
-|---|---|---|---|
-| `cloudflare`, the default | through the API | one wildcard, DNS-01 | [cloudflare.md](dns/cloudflare.md) |
-
-A zone whose DNS is at another provider, a cloud's own or a registrar's,
-moves its DNS to Cloudflare first. A configuration that names another `dns`,
-`manual` or a provider an earlier release took, is refused: the machine goes
-on serving as it is, see
-[upgrading.md](upgrading.md#manual-dns-removed) and
-[upgrading.md](upgrading.md#every-dns-provider-but-cloudflare-removed).
+A `dns` key an earlier release wrote in an installation's entry of
+`config.json` is ignored: nothing reads it, and the next `sitesolide init`
+writes the entry without it.
 
 With Cloudflare, setup builds its module into Caddy, lays
 the token in `/etc/caddy/cloudflare.env`, and writes

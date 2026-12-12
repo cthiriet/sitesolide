@@ -5,7 +5,6 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { countItemized } from "../cli/comparison";
-import { MANUAL_REMOVED } from "../cli/dns/registry";
 import { hintFor } from "../cli/hints";
 import type { KitRunner, KitTask } from "../cli/setup";
 import { COMPONENT_CONDITIONS } from "../cli/setup";
@@ -380,7 +379,7 @@ describe("a machine whose every component is current", () => {
     expect(w.machine.calls.filter((call) => call.tag !== "upgrade:connection:read").every((call) => call.account === "deploy" && call.command.startsWith("sudo -n sh -s upgrade:"))).toBe(true);
   });
 
-  test("set up with a DNS provider since removed: upgraded as any other, its DNS left as it is", async () => {
+  test("a dns an older entry still records is ignored: upgraded as any other", async () => {
     const w = world({ config: { server: SERVER, zone: ZONE, email: EMAIL, dns: "route53" } });
     const r = await upgrade(w);
     expect(r.print.errors).toEqual([]);
@@ -637,25 +636,6 @@ describe("what stops upgrade before anything is read", () => {
   test("a server without its account", async () => {
     const r = await upgrade(world({ config: { server: HOST, zone: ZONE, email: EMAIL } }));
     expect(r.print.errors[0]!.message).toBe(`the configured server is not user@host: ${HOST}`);
-  });
-
-  test("a configuration recording manual DNS, removed: refused with the way out, the machine never reached, a dry run included", async () => {
-    // Upgraded, its shared service would refuse every site's name on demand,
-    // and the machine would stop obtaining its certificates.
-    for (const given of [{}, { dryRun: true }, { json: true }]) {
-      const w = world({ stale: ["api-current"], config: { server: SERVER, zone: ZONE, email: EMAIL, dns: "manual" } });
-      const r = await upgrade(w, given);
-      expect(r.code).toBe(1);
-      expect(r.print.errors).toHaveLength(1);
-      expect(r.print.errors[0]!.message).toBe("the configuration records manual DNS, which was removed");
-      expect(r.print.errors[0]!.details).toEqual([...MANUAL_REMOVED]);
-      expect(r.print.errors[0]!.details.join("\n")).toContain("move the zone's DNS to Cloudflare, then: sitesolide setup <user@host> --zone <zone> --email <address> --dns cloudflare");
-      expect(r.print.errors[0]!.details.join("\n")).toContain("the previous release's binary still sets one up and upgrades it");
-      expect(hintFor(r.print.errors[0]!.message)).toContain("manual DNS was removed");
-      expect(w.machine.calls).toEqual([]);
-      expect(w.kit.tasks).toEqual([]);
-      expect(r.statuses).toEqual([]);
-    }
   });
 
   test("a machine that refuses the login: cannot reach it, nothing changed", async () => {

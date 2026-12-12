@@ -254,7 +254,6 @@ import { PROJECT_PORTS_FILE, projectPortPairs, projectPortsFile, reachesOwnPorts
 import { shellQuote } from "./cli/harden";
 import { askAddress, WARM_UP_MS } from "./cli/verify";
 import { realClock } from "./cli/credentials";
-import { dnsEntry, dnsRefusalDetails, shownDns } from "./cli/dns/registry";
 import { deploysOverSsh, eventOutput, humanOutput, login, promptWithoutEcho, remoteMode, REMOTE_USAGE, runRemote, type BuildContext } from "./cli/remote";
 import { buildEnv, KitUnavailable, kitEnv, kitRoot, projectEnv, VERSION, workingFolder } from "./cli/kit";
 import { ownerGeneralCommand, ownerWriteCommand, readShareArguments, SHARE_USAGE, share, sshAccess, sshGeneral, sshLifecycle, sshRename } from "./cli/access";
@@ -3337,10 +3336,6 @@ async function initialise(arguments_: string[]): Promise<void> {
   if (config.acme !== undefined && config.acme !== ACME_STAGING && config.acme !== "production") {
     die(`acme is not valid: ${/^[a-z]{1,20}$/.test(config.acme) ? config.acme : "(not shown)"}`, ["production, the default, or staging; see docs/setup.md"]);
   }
-  // Setup reads it again when run without --dns: only a name it knows.
-  if (config.dns !== undefined && dnsEntry(config.dns) === undefined) {
-    die(`dns is not valid: ${shownDns(config.dns)}`, dnsRefusalDetails(config.dns));
-  }
   // A reference, never the token: what is typed after --token is not shown
   // back, it may be the very secret that must never reach the file.
   if (config.token !== undefined && !config.token.startsWith(TOKEN_REFERENCE)) {
@@ -3368,7 +3363,6 @@ function usage(zone: string | null): string {
     "     --zone <dns.zone> --email <you@example.com>",
     "     --contact <you@example.com>   shown on the page that asks for a preview code",
     "     --user <name>                the account that deploys, deploy by default as root",
-    "     --dns cloudflare             who serves the zone's DNS: cloudflare, the default and the one choice",
     "     --acme staging               a test installation: Let's Encrypt's staging, untrusted certificates",
     "     --skip-dns                   create the DNS records by hand: setup lists them and waits",
     "     --dns-replace                replace records that point elsewhere, on your decision alone",

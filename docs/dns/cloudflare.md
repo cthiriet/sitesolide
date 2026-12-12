@@ -3,9 +3,8 @@
 `sitesolide setup` points the zone at the machine through
 [Cloudflare's API](https://developers.cloudflare.com/api/), and gives Caddy the
 module that obtains the zone's wildcard certificate through a DNS-01
-challenge, then renews it. It is the one DNS provider setup speaks to, and the
-default: `--dns cloudflare` says nothing more than setup without the option.
-A zone served anywhere else moves its DNS to Cloudflare first, see
+challenge, then renews it. It is the one DNS provider setup speaks to, and no
+option chooses another. A zone served anywhere else moves its DNS to Cloudflare first, see
 [setup.md](../setup.md#dns).
 
 ```console

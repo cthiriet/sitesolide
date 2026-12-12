@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { APT_KEYS, aptKeyScript, BUN, BUN_CURRENT, bunInstallScript } from "../cli/pins";
 import { CLOUDFLARE } from "../cli/dns/cloudflare";
-import { dnsEntry } from "../cli/dns/registry";
 import { CADDY_BUILD } from "../cli/setup";
 import { caddyPins, rewritePins, rewriteWorkflow } from "../update-pins";
 
@@ -100,14 +99,10 @@ describe("Caddy's build", () => {
     expect(pins.XCADDY_VERSION).toMatch(/^v\d+\.\d+\.\d+$/);
   });
 
-  test("pins a version of the module of every DNS provider setup offers", () => {
+  test("pins a version of the module of Cloudflare, the one DNS provider setup speaks to", () => {
     const pins = caddyPins(build);
-    // Every provider dnsEntry takes: Cloudflare alone, today.
-    for (const provider of [CLOUDFLARE]) {
-      expect(dnsEntry(provider.name)).toBe(provider);
-      const module = provider.caddy.package;
-      expect({ module, pinned: pins[module] }).toEqual({ module, pinned: expect.stringMatching(/^v\d+\.\d+\.\d+$/) });
-    }
+    const module = CLOUDFLARE.caddy.package;
+    expect({ module, pinned: pins[module] }).toEqual({ module, pinned: expect.stringMatching(/^v\d+\.\d+\.\d+$/) });
   });
 
   test("never turns Go's checksum database off, nor asks Caddy's build service", () => {

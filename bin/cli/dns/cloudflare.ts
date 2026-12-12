@@ -70,7 +70,6 @@ function cloudflare(api: Api): ZoneApi {
 }
 
 export const CLOUDFLARE: DnsEntry = {
-  name: "cloudflare",
   title: "Cloudflare",
   credentials: [{ variable: TOKEN_VARIABLE, label: "API token", secret: true, shape: TOKEN_SHAPE }],
   credentialHelp: [

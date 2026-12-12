@@ -2,11 +2,9 @@
  * The zone's DNS: the records setup points at the machine, and what Caddy
  * needs to obtain the zone's wildcard certificate.
  *
- * A zone is served one way, which `--dns` names at setup:
- *
- *   cloudflare   setup creates the records through Cloudflare's API, and
- *                Caddy obtains the wildcard through a DNS-01 challenge with
- *                Cloudflare's Caddy module; the default
+ * A zone is served one way: setup creates the records through Cloudflare's
+ * API, and Caddy obtains the wildcard through a DNS-01 challenge with
+ * Cloudflare's Caddy module.
  *
  * What follows is what setup asks of the zone's DNS, with
  * Cloudflare's API behind it (./cloudflare.ts): the record engine, the
@@ -91,8 +89,6 @@ type CaddyDns = {
 };
 
 export type DnsEntry = {
-  /** What `--dns` takes: `cloudflare`. */
-  name: string;
   /** As a person writes it: `Cloudflare`. */
   title: string;
   /** What it needs, scoped to the zone; read from the environment, standard input, or typed at setup's prompt. */
