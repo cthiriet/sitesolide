@@ -346,9 +346,7 @@ installation, and only that, in a folder `0700`: the API token a
 command-line tool sends to one of your services, and `<slug>.env`, the
 project's build secrets and the variables of `sitesolide run`. One folder per
 zone, so that the same slug on two machines never reads the other's values;
-a configuration of the earlier, flat shape keeps
-`~/.config/sitesolide/secrets/` itself, and `vault` in the installation's
-entry names another folder. The sitesolide token is not there: the
+`vault` in the installation's entry names another folder. The sitesolide token is not there: the
 configuration names it by its 1Password reference, see
 [access.md](access.md#sign-in).
 

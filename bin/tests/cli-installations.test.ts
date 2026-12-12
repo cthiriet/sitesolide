@@ -78,15 +78,26 @@ describe("reading the file", () => {
     expect(readConfigFile(HOME, { SITESOLIDE_CONFIG_DIR: folderWith({ installations: { "one.invalid": { vault: "~/vault" } } }) }).vault).toBe("~/vault");
   });
 
-  test("the flat shape of an earlier release is one installation, named by its zone, its vault where it was", () => {
+  test("the flat shape of an earlier release is refused, with the shape to write instead", () => {
     const folder = folderWith({ server: "deploy@one.invalid", zone: "one.invalid", email: "me@one.invalid" });
-    const document = readConfigDocument(HOME, { SITESOLIDE_CONFIG_DIR: folder });
-    expect(document.format).toBe("flat");
-    expect(Object.keys(document.installations)).toEqual(["one.invalid"]);
-    const config = mergeConfig(readConfigFile(HOME, { SITESOLIDE_CONFIG_DIR: folder }), { SITESOLIDE_CONFIG_DIR: folder }, HOME);
-    expect(config).toMatchObject({ server: "deploy@one.invalid", zone: "one.invalid", vault: join(folder, "secrets") });
-    // Named, it answers to its zone.
-    expect(readConfigFile(HOME, { SITESOLIDE_CONFIG_DIR: folder, SITESOLIDE_ON: "one.invalid" }).server).toBe("deploy@one.invalid");
+    let problem: unknown;
+    try {
+      readConfigDocument(HOME, { SITESOLIDE_CONFIG_DIR: folder });
+    } catch (error) {
+      problem = error;
+    }
+    expect(problem).toBeInstanceOf(ConfigurationProblem);
+    expect((problem as ConfigurationProblem).message).toBe(`${join(folder, "config.json")} has settings outside installations: server, zone, email`);
+    expect((problem as ConfigurationProblem).details.join("\n")).toContain("docs/commands.md#the-configuration-and-several-installations");
+    // A setting left beside the installations is refused the same way.
+    expect(() => parseConfigDocument({ ...TWO, api: "https://dashboard.one.invalid" }, "/c/config.json")).toThrow("/c/config.json has settings outside installations: api");
+    // The CLI stops on it before anything, the scripts too.
+    const run = cli(folder, ["status"], childEnvironment(folder));
+    expect(run.code).toBe(1);
+    expect(run.error).toContain("has settings outside installations: server, zone, email");
+    const printed = Bun.spawnSync(["bun", join(REPO, "bin", "cli", "settings.ts")], { env: childEnvironment(folder) });
+    expect(printed.exitCode).toBe(1);
+    expect(printed.stdout.toString()).toBe("");
   });
 
   test("an entry whose zone disagrees with its key is refused, one that agrees is read", () => {
@@ -136,7 +147,7 @@ describe("choosing the installation", () => {
     }
     // Unless the environment describes that installation itself: setup's
     // scripts, before its entry is written.
-    expect(chooseInstallation(document, { SITESOLIDE_ON: "three.invalid", SITESOLIDE_ZONE: "three.invalid" })).toEqual({ name: "three.invalid", settings: {}, flat: false });
+    expect(chooseInstallation(document, { SITESOLIDE_ON: "three.invalid", SITESOLIDE_ZONE: "three.invalid" })).toEqual({ name: "three.invalid", settings: {} });
   });
 
   test("--on is taken out of the line anywhere before --, and given once", () => {
@@ -164,26 +175,8 @@ describe("writing an installation", () => {
     });
   });
 
-  test("a flat file is rewritten in the current shape, its settings carried into the entry", () => {
-    const folder = folderWith({ server: "deploy@one.invalid", zone: "one.invalid", email: "me@one.invalid", sshInterface: "tailscale0" });
-    const document = readConfigDocument(HOME, { SITESOLIDE_CONFIG_DIR: folder });
-    writeInstallation(document, "one.invalid", { ...installationEntry(document, "one.invalid"), contact: "door@one.invalid" });
-    expect(JSON.parse(readFileSync(join(folder, "config.json"), "utf8"))).toEqual({
-      installations: { "one.invalid": { server: "deploy@one.invalid", email: "me@one.invalid", sshInterface: "tailscale0", contact: "door@one.invalid" } },
-    });
-    // Another zone written over a flat file keeps the flat installation, under its zone.
-    const other = folderWith({ server: "deploy@one.invalid", zone: "one.invalid", email: "me@one.invalid" });
-    const read = readConfigDocument(HOME, { SITESOLIDE_CONFIG_DIR: other });
-    expect(installationEntry(read, "two.invalid")).toEqual({});
-    writeInstallation(read, "two.invalid", { server: "deploy@two.invalid", email: "me@two.invalid" });
-    expect(JSON.parse(readFileSync(join(other, "config.json"), "utf8")).installations).toEqual({
-      "one.invalid": { server: "deploy@one.invalid", email: "me@one.invalid" },
-      "two.invalid": { server: "deploy@two.invalid", email: "me@two.invalid" },
-    });
-  });
-
-  test("init writes one entry, keeps the others, and migrates a flat file", () => {
-    const folder = folderWith({ server: "deploy@one.invalid", zone: "one.invalid", email: "me@one.invalid", vault: "~/vault" });
+  test("init writes one entry and keeps the others", () => {
+    const folder = folderWith({ installations: { "one.invalid": { server: "deploy@one.invalid", email: "me@one.invalid", vault: "~/vault" } } });
     const first = cli(folder, ["init", "--zone", "two.invalid", "--server", "deploy@two.invalid", "--email", "me@two.invalid", "--token", "op://Development/two/token"], childEnvironment(folder));
     expect(first.error).toBe("");
     expect(first.code).toBe(0);

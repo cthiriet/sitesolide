@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { CLOUDFLARE } from "../cli/dns/cloudflare";
 import { CLOUDFLARE_POLICY, tlsZoneCheck, tlsZoneContent } from "../cli/tls";
 import { REPO, TEST_EMAIL, TEST_ZONE, zoneFileOf } from "./e2e/run";
+import { configFile } from "./config-file";
 
 /**
  * What a machine whose zone is at Cloudflare carries on its TLS path, to the
@@ -101,7 +102,7 @@ afterEach(() => {
 function zoneFile(tailnetOnly: boolean): Promise<string> {
   const folder = mkdtempSync(join(tmpdir(), "config-golden-"));
   temporary.push(folder);
-  writeFileSync(join(folder, "config.json"), JSON.stringify({ server: "sample@host.invalid", zone: TEST_ZONE, email: TEST_EMAIL, ...(tailnetOnly ? { tailnetOnly: "true" } : {}) }));
+  writeFileSync(join(folder, "config.json"), configFile({ server: "sample@host.invalid", zone: TEST_ZONE, email: TEST_EMAIL, ...(tailnetOnly ? { tailnetOnly: "true" } : {}) }));
   return zoneFileOf({ PATH: process.env.PATH, HOME: process.env.HOME, SITESOLIDE_CONFIG_DIR: folder });
 }
 

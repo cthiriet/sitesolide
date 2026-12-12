@@ -6,6 +6,7 @@ import type { Manifest } from "../../cli/manifest";
 import { FIRST_CERTIFICATE_MS, TLS_ZONE_FILE, TLS_ZONE_STATES } from "../../cli/tls";
 import { REPO, run, TEST_EMAIL, TEST_ZONE } from "./run";
 import { createFakeVm, type FakeVm } from "./fake-vm";
+import { configFile } from "../config-file";
 
 /**
  * bin/deploy-caddy.sh and the zone's TLS policy, /etc/caddy/tls-zone.caddy,
@@ -143,7 +144,7 @@ describe("sitesolide deploy and remove write no list of the zone's sites", () =>
     const folder = realpathSync(mkdtempSync(join(tmpdir(), "home-zone-")));
     TEMP_DIRS.push(folder);
     mkdirSync(join(folder, ".config", "sitesolide"), { recursive: true });
-    writeFileSync(join(folder, ".config", "sitesolide", "config.json"), JSON.stringify({ zone: TEST_ZONE, email: TEST_EMAIL }));
+    writeFileSync(join(folder, ".config", "sitesolide", "config.json"), configFile({ zone: TEST_ZONE, email: TEST_EMAIL }));
     return { HOME: folder, SITESOLIDE_CONFIG_DIR: join(folder, ".config", "sitesolide") };
   }
 

@@ -15,6 +15,7 @@ import {
   writeConfigFile,
 } from "../cli/config";
 import { printSettings, settings } from "../cli/settings";
+import { configFile } from "./config-file";
 
 const HOME = "/Users/test";
 const MINIMUM = { server: "me@elsewhere", zone: "test.invalid", email: "me@test.invalid" };
@@ -39,14 +40,14 @@ describe("paths", () => {
   test("the scripts under bin/ read the folder SITESOLIDE_CONFIG_DIR names", () => {
     const folder = mkdtempSync(join(tmpdir(), "config-dir-"));
     try {
-      writeFileSync(join(folder, "config.json"), JSON.stringify({ server: "me@second.invalid", zone: "second.invalid", email: "me@second.invalid" }));
+      writeFileSync(join(folder, "config.json"), configFile({ server: "me@second.invalid", zone: "second.invalid", email: "me@second.invalid" }));
       const environment: Record<string, string> = {};
       for (const [key, value] of Object.entries(process.env)) if (value !== undefined && !key.startsWith("SITESOLIDE_")) environment[key] = value;
       const printed = Bun.spawnSync(["bun", join(import.meta.dir, "..", "cli", "settings.ts")], {
         env: { ...environment, HOME: folder, SITESOLIDE_CONFIG_DIR: folder },
       });
       expect(printed.stdout.toString()).toContain("SITESOLIDE_SERVER='me@second.invalid'");
-      expect(printed.stdout.toString()).toContain(`SITESOLIDE_VAULT='${join(folder, "secrets")}'`);
+      expect(printed.stdout.toString()).toContain(`SITESOLIDE_VAULT='${join(folder, "secrets", "second.invalid")}'`);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
@@ -305,7 +306,7 @@ describe("the configuration file is private, like the folder that holds the secr
     const previous = process.umask(0o022);
     try {
       const folder = join(home, ".config", "sitesolide");
-      writeConfigFile(join(folder, "config.json"), { server: "sample@host.invalid" });
+      writeConfigFile(join(folder, "config.json"), { installations: {} });
       expect({ folder: mode(folder), file: mode(join(folder, "config.json")) }).toEqual({ folder: 0o700, file: 0o600 });
     } finally {
       process.umask(previous);
@@ -321,7 +322,7 @@ describe("the configuration file is private, like the folder that holds the secr
       writeFileSync(join(folder, "config.json"), "{}\n");
       chmodSync(folder, 0o755);
       chmodSync(join(folder, "config.json"), 0o644);
-      writeConfigFile(join(folder, "config.json"), { server: "sample@host.invalid" });
+      writeConfigFile(join(folder, "config.json"), { installations: {} });
       expect({ folder: mode(folder), file: mode(join(folder, "config.json")) }).toEqual({ folder: 0o700, file: 0o600 });
     } finally {
       rmSync(home, { recursive: true, force: true });

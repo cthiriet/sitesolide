@@ -1553,9 +1553,8 @@ function configurationStep(): Step<SetupContext> {
     check: async (context) => {
       const { document, entry } = read(context);
       const file = entry as Partial<Config>;
-      // A flat file that already says all of it is left as it is: setup
-      // rewrites it in the current shape when it has something to write,
-      // and a machine installed otherwise is only ever read.
+      // An entry that already says all of it is left as it is: a machine
+      // installed otherwise is only ever read.
       const same =
         document.installations[context.options.zone] !== undefined &&
         file.server === context.server &&
@@ -1782,9 +1781,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     throw error;
   }
   const entry = installationEntry(document, given.zone);
-  // The flat file of an earlier release names its zone at the top: the
-  // entry it gives is that zone's, or, naming none, the one it will be.
-  const file = { ...entry, ...(Object.keys(entry).length === 0 ? {} : { zone: given.zone }) } as Partial<Config>;
+  const file = entry as Partial<Config>;
   // The DNS: what --dns says, else what the configuration recorded, else
   // Cloudflare. A configuration naming a provider since removed, or manual
   // DNS, removed too, is refused, the way out said, rather than switched to
@@ -1806,7 +1803,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   const tailnetOnly = given.tailnetOnly || tailnetOnlyFromConfig(file as Record<string, unknown>);
   const configured = {
     server: deps.environment.SITESOLIDE_SERVER ?? file.server,
-    zone: deps.environment.SITESOLIDE_ZONE ?? file.zone,
+    zone: deps.environment.SITESOLIDE_ZONE,
   };
   const guard = await configGuard(configPath, configured, readMarker(folder, options.zone), { host: options.host, user: options.user, zone: options.zone }, deps.sameMachine);
   if (guard.kind === "refuse") return refuse(guard);

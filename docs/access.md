@@ -169,9 +169,7 @@ see [commands.md](commands.md#the-configuration-and-several-installations).
 no secret, and the environment chooses which entry is read: a
 `SITESOLIDE_API` naming another dashboard would otherwise send the token
 there. It is refused, `unauthenticated`, unless `SITESOLIDE_TOKEN` comes with
-it. A `secrets/team-token` or `team-token-api` an earlier release left in the
-vault is never read: a command that needs the token says once that it should
-be deleted. The dashboard's certificate is checked whatever the
+it. The dashboard's certificate is checked whatever the
 environment says, `NODE_TLS_REJECT_UNAUTHORIZED=0` included. What the CLI
 cannot refuse is an environment that adds an authority of its own,
 `NODE_EXTRA_CA_CERTS`, beside a proxy, `HTTPS_PROXY`, that answers with a

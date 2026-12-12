@@ -9,6 +9,7 @@ import { upgradeComponents } from "../../cli/upgrade";
 import { createFakeVm, type FakeVm } from "./fake-vm";
 import { TEST_HOST } from "./fake-ssh";
 import { CLI, run, TESTS_ROOT, TEST_EMAIL, TEST_ZONE } from "./run";
+import { configFile } from "../config-file";
 
 /**
  * `sitesolide upgrade`, the real CLI, in front of the fake machine of
@@ -41,10 +42,10 @@ function folder(): string {
 }
 
 /** A workstation whose configuration names the fake machine, or nothing. */
-function workstation(config: Record<string, string> | null = { server: TEST_HOST, zone: TEST_ZONE, email: TEST_EMAIL }): string {
+function workstation(configured = true): string {
   const home = folder();
   mkdirSync(join(home, "config"), { recursive: true });
-  if (config !== null) writeFileSync(join(home, "config", "config.json"), JSON.stringify(config));
+  if (configured) writeFileSync(join(home, "config", "config.json"), configFile({ server: TEST_HOST, zone: TEST_ZONE, email: TEST_EMAIL }));
   return home;
 }
 
@@ -92,7 +93,7 @@ function machine(installed: string[], answers: Record<string, string> = {}): Fak
 describe("sitesolide upgrade, in front of the fake machine", () => {
   test("no configuration: refused before any connection, with a hint", async () => {
     vm = createFakeVm();
-    const r = await upgrade(vm, workstation(null), ["--json"]);
+    const r = await upgrade(vm, workstation(false), ["--json"]);
     expect(r.code).toBe(1);
     const last = events(r.output).at(-1)!;
     expect(last).toMatchObject({ type: "error", message: "missing settings: server, zone, email" });

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REPO, TEST_EMAIL, TEST_ZONE, zoneFileOf } from "./run";
 import { createFakeVm, type FakeVm } from "./fake-vm";
+import { configFile } from "../config-file";
 
 /**
  * bin/deploy-caddy.sh on a tailnet-only installation, really run in front of
@@ -46,7 +47,7 @@ function testRepo(): string {
 function configFolder(tailnetOnly: boolean): string {
   const folder = temporary("config-tailnet-");
   const config = { server: "sample@host.invalid", zone: TEST_ZONE, email: TEST_EMAIL, ...(tailnetOnly ? { tailnetOnly: "true" } : {}) };
-  writeFileSync(join(folder, "config.json"), `${JSON.stringify(config, null, 2)}\n`);
+  writeFileSync(join(folder, "config.json"), configFile(config));
   return folder;
 }
 

@@ -8,6 +8,7 @@ import type { Manifest } from "../../cli/manifest";
 import { generateUnits, unitFileName, withLoopbackWord } from "../../cli/unit";
 import { createFakeVm, type FakeVm } from "./fake-vm";
 import { CLI, TEST_EMAIL, TEST_ZONE, type Result } from "./run";
+import { configFile } from "../config-file";
 
 /**
  * `sitesolide refresh`, the real CLI, in front of the fake machine of
@@ -54,7 +55,7 @@ function machine(): FakeVm {
 function workstation(): Record<string, string> {
   const home = folder("refresh-home-");
   mkdirSync(join(home, "config"));
-  writeFileSync(join(home, "config", "config.json"), JSON.stringify({ zone: TEST_ZONE, email: TEST_EMAIL, contact: TEST_EMAIL }));
+  writeFileSync(join(home, "config", "config.json"), configFile({ zone: TEST_ZONE, email: TEST_EMAIL, contact: TEST_EMAIL }));
   return { HOME: home, SITESOLIDE_CONFIG_DIR: join(home, "config") };
 }
 

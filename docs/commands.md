@@ -246,9 +246,9 @@ but choose no entry.
 **Writing it.** `sitesolide setup <user@host> --zone <zone>` and `sitesolide
 init --zone <zone>` add or update that zone's entry and leave the others as
 they are; setup refuses an entry of that zone that names another server or
-account. A file of the earlier, flat shape (`server`, `zone`, `email` at the
-top) is read as one installation named by its `zone`, and rewritten in this
-shape by the next `init` or `setup`.
+account. A file with settings outside `installations`, as the earlier flat
+shape put `server`, `zone` and `email` at the top, is refused: move each
+setting into its zone's entry, by hand, the zone as the key.
 
 **The token is never in the file.** `token` is the 1Password secret
 reference of the installation's token, `op://<vault>/<item>/<field>`, and
@@ -262,8 +262,7 @@ alone: a `SITESOLIDE_API` naming another address is refused, unless
 
 **The vault.** Each installation's is `~/.config/sitesolide/secrets/<zone>/`,
 so that the same slug on two machines never reads the other's `<slug>.env`;
-a flat configuration keeps `~/.config/sitesolide/secrets/`, and `vault` or
-`SITESOLIDE_VAULT` names another folder.
+`vault` or `SITESOLIDE_VAULT` names another folder.
 
 `SITESOLIDE_CONFIG_DIR` moves the whole folder, configuration and vault,
 elsewhere than `~/.config/sitesolide`, as the tests do; `setup --config-dir`
@@ -759,10 +758,7 @@ through the API reads the token the same way, at the moment it needs it.
 `SITESOLIDE_API` and `SITESOLIDE_TOKEN` in the environment win over the
 configuration, for an agent's sandbox, the two together: the token a
 reference gives goes to its own installation's address and to no other, and a
-`SITESOLIDE_API` naming another is refused, `unauthenticated`. A
-`secrets/team-token` or `team-token-api` an earlier release left in the vault
-is read by nothing: a command that needs the token says once that it should
-be deleted.
+`SITESOLIDE_API` naming another is refused, `unauthenticated`.
 A token is the owner's, minted on the Tokens page,
 and never gives anyone access: `share` with a token is refused, see
 [access.md](access.md#giving-access-to-what-you-deployed).

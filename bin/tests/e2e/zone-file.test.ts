@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { parseEnv } from "../../cli/envfile";
 import { createFakeVm, type FakeVm } from "./fake-vm";
 import { REPO, TEST_EMAIL, TEST_ZONE, zoneFileOf } from "./run";
+import { configFile } from "../config-file";
 
 /**
  * /etc/caddy/sitesolide.env has two readers that must agree: systemd, which
@@ -33,7 +34,7 @@ function temporary(prefix: string): string {
 
 function configFolder(): string {
   const folder = temporary("config-zone-file-");
-  writeFileSync(join(folder, "config.json"), `${JSON.stringify({ server: "sample@host.invalid", zone: TEST_ZONE, email: TEST_EMAIL }, null, 2)}\n`);
+  writeFileSync(join(folder, "config.json"), configFile({ server: "sample@host.invalid", zone: TEST_ZONE, email: TEST_EMAIL }));
   return folder;
 }
 

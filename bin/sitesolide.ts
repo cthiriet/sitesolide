@@ -3274,8 +3274,7 @@ function optionValue(arguments_: string[], name: string): string | undefined {
 /**
  * Writes the entry of one installation in `~/.config/sitesolide/config.json`,
  * the only thing the CLI cannot guess: which machine to serve, and under
- * which zone. The other installations of the file are left as they are, and
- * a file of the earlier, flat shape is rewritten in the current one.
+ * which zone. The other installations of the file are left as they are.
  *
  * No value is offered by default for those two. A default would aim at the
  * machine of whoever wrote the file, and a `deploy` launched without
@@ -3600,7 +3599,7 @@ if (import.meta.main) {
   // `sitesolide` started again read it, so that they read the same entry.
   try {
     const installation = chooseInstallation(readConfigDocument(), process.env);
-    if (installation !== null && installation.name !== null) process.env[INSTALLATION_VARIABLE] = installation.name;
+    if (installation !== null) process.env[INSTALLATION_VARIABLE] = installation.name;
   } catch (error) {
     if (error instanceof ConfigurationProblem) die(error.message, error.details);
     throw error;

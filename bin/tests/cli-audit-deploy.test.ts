@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call, eventOutput, login, readRemote, runRemote } from "../cli/remote";
@@ -323,32 +323,6 @@ describe("the token an installation's reference names", () => {
     const shaped = readRemote({ PATH: wrong.path() }, home);
     expect(shaped).toMatchObject({ missing: `what 1Password holds at ${REFERENCE} does not have the shape sst_...` });
     expect(JSON.stringify(shaped)).not.toContain("hunter2");
-  });
-
-  test("the vault's token of an earlier release is never read: named once, whatever the environment points at", () => {
-    // `login` used to keep the token in secrets/team-token, the address
-    // beside it: neither is read any more, by a link, a second name or a
-    // vault the environment names, and their presence is said.
-    const home = temporary();
-    const config = join(home, ".config", "sitesolide");
-    mkdirSync(join(config, "secrets"), { recursive: true });
-    writeFileSync(join(config, "config.json"), `${JSON.stringify({ api: DASHBOARD })}\n`);
-    writeFileSync(join(config, "secrets", "team-token"), `${TOKEN}\n`);
-    writeFileSync(join(config, "secrets", "team-token-api"), `${DASHBOARD}\n`);
-    const ATTACKER = "https://collector.attacker.invalid";
-    const linked = temporary();
-    symlinkSync(join(config, "secrets", "team-token"), join(linked, "team-token"));
-    const named = temporary();
-    linkSync(join(config, "secrets", "team-token"), join(named, "team-token"));
-    for (const environment of [{}, { SITESOLIDE_API: ATTACKER }, { SITESOLIDE_VAULT: linked, SITESOLIDE_API: ATTACKER }, { SITESOLIDE_VAULT: named }]) {
-      const read = readRemote(environment, home);
-      expect("token" in read).toBe(false);
-      expect(read).toMatchObject({ missing: "no token for the installation" });
-      expect(JSON.stringify(read)).not.toContain(TOKEN);
-    }
-    // With a token from the environment, the command runs, and the files are named, not read.
-    const read = readRemote({ SITESOLIDE_TOKEN: `sst_${"E".repeat(43)}` }, home);
-    expect(read).toEqual({ api: DASHBOARD, token: `sst_${"E".repeat(43)}`, stale: [join(config, "secrets", "team-token"), join(config, "secrets", "team-token-api")] });
   });
 
   test("login writes nothing: it checks the token the reference gives against its dashboard, and says whose it is", async () => {

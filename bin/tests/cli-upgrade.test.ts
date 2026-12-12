@@ -33,6 +33,7 @@ import {
 import { zoneFileMode } from "../cli/tailnet-only";
 import { scriptLabels } from "../cli/steps";
 import { EMAIL, FakeMachine, fakeKit, HOST, printed, ZONE, type Printed } from "./setup-fakes";
+import { configFile } from "./config-file";
 
 /**
  * `sitesolide upgrade`: what decides, and the whole sequence against the model
@@ -183,7 +184,7 @@ function currentLabels(): string[] {
 type World = { machine: FakeMachine; kit: UpgradeKit; home: string };
 
 /** A machine setup installed, every component current unless `stale` names labels to remove, `absent` components to leave out. */
-function world(options: { stale?: string[]; absent?: string[]; config?: Record<string, string> | null } = {}): World {
+function world(options: { stale?: string[]; absent?: string[]; config?: ({ zone: string } & Record<string, string>) | null } = {}): World {
   const machine = new FakeMachine([]);
   machine.logins.add("deploy");
   machine.sudo.add("deploy");
@@ -193,7 +194,7 @@ function world(options: { stale?: string[]; absent?: string[]; config?: Record<s
   const home = folder("upgrade-home-");
   if (options.config !== null) {
     mkdirSync(join(home, ".config", "sitesolide"), { recursive: true });
-    writeFileSync(join(home, ".config", "sitesolide", "config.json"), JSON.stringify(options.config ?? { server: SERVER, zone: ZONE, email: EMAIL }));
+    writeFileSync(join(home, ".config", "sitesolide", "config.json"), configFile(options.config ?? { server: SERVER, zone: ZONE, email: EMAIL }));
   }
   return { machine, kit: upgradeKit(machine), home };
 }
@@ -571,7 +572,7 @@ describe("components the machine does not carry", () => {
     const w = world({ absent: ["installer"], config: null });
     const config = join(w.home, "test-install");
     mkdirSync(config, { recursive: true });
-    writeFileSync(join(config, "config.json"), JSON.stringify({ server: SERVER, zone: ZONE, email: EMAIL }));
+    writeFileSync(join(config, "config.json"), configFile({ server: SERVER, zone: ZONE, email: EMAIL }));
     const print = printed();
     await runUpgrade({ dryRun: true, json: false }, { connect: () => w.machine, kit: w.kit.run, kitRoot: REPO, home: w.home, environment: { SITESOLIDE_CONFIG_DIR: config }, output: print.output });
     expect(print.results[0]!.next).toEqual([`SITESOLIDE_CONFIG_DIR=${config} sitesolide setup ${SERVER} --zone ${ZONE} --email ${EMAIL}`]);
@@ -799,7 +800,7 @@ describe("the web's ports, through upgrade", () => {
     const r = await upgrade(w, { sshPublic: true });
     expect(r.code).toBe(0);
     expect(webRuns(w)[0]!.input).not.toMatch(/ufw allow (80|443)\/tcp/);
-    expect(JSON.parse(readFileSync(join(w.home, ".config", "sitesolide", "config.json"), "utf8"))).toMatchObject({ tailnetOnly: "true" });
+    expect(JSON.parse(readFileSync(join(w.home, ".config", "sitesolide", "config.json"), "utf8")).installations[ZONE]).toMatchObject({ tailnetOnly: "true" });
   });
 
   test("a machine that says tailnet-only and a configuration that does not: refused before any component, dry run included", async () => {

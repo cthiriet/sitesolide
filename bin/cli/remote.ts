@@ -26,9 +26,7 @@
  * environment wins over it, for a sandbox or a CI that has no 1Password. The
  * dashboard's address is the entry's `api`, `https://dashboard.<zone>` when
  * it names none, or `SITESOLIDE_API`; the token a reference gives goes to its
- * own entry's address and nowhere else (readRemote). Up to this release the
- * token sat in the vault, `secrets/team-token`: nothing reads it any more,
- * and a file left there is said once, never read (staleTokenFiles).
+ * own entry's address and nowhere else (readRemote).
  *
  * **The token only ever goes to that address.** The archive is sent to
  * `<api>/api/v1/deployments/<id>/bundle`, built here, and never to an address
@@ -106,23 +104,11 @@ import { listingText, MAX_STORAGE_BYTES, MAX_STORAGE_FILES, STORAGE_INDEX, STORA
 import type { MissingIo, StoreTransport } from "./store-cli";
 import type { StoreMissing } from "./store-protocol";
 
-/**
- * Where `login` kept the token in the vault up to this release, and the
- * address it was checked against beside it. Nothing reads them any more: a
- * file left there is named once, so that the owner deletes it, and never
- * opened.
- */
-export const RETIRED_TOKEN_FILES = ["team-token", "team-token-api"] as const;
-
 /** The limits the dashboard applies, checked here first so that a refusal comes before the upload. */
 export const LIMITS = { bundleBytes: 100 * 1024 * 1024, extractedBytes: 512 * 1024 * 1024, entries: 20_000 };
 
-/**
- * Where a command through the API goes, and with what. `stale` names the
- * files of an earlier release that held a token, said once by the command,
- * never read.
- */
-export type Remote = { api: string; token: string; stale?: string[] };
+/** Where a command through the API goes, and with what. */
+export type Remote = { api: string; token: string };
 
 export type Environment = Record<string, string | undefined>;
 
@@ -216,8 +202,6 @@ export function readRemote(environment: Environment, home = homedir()): Remote |
       ? { missing: "no dashboard address", details: ["an installation's dashboard is https://dashboard.<zone>, or its api in config.json: sitesolide init writes them", "an agent or a CI sets SITESOLIDE_API and SITESOLIDE_TOKEN instead"] }
       : { missing: `not an https address: ${raw}` };
   }
-  const stale = staleTokenFiles(environment, home, settings.vault);
-  const withStale = (remote: Remote): Remote => (stale.length === 0 ? remote : { ...remote, stale });
   let token = environment.SITESOLIDE_TOKEN ?? "";
   if (token === "") {
     const installationName = zone ?? "the installation";
@@ -245,10 +229,10 @@ export function readRemote(environment: Environment, home = homedir()): Remote |
     if (!/^sst_[A-Za-z0-9_-]{43}$/.test(token)) {
       return { missing: `what 1Password holds at ${reference} does not have the shape sst_...`, details: ["the reference may name another field of the item: point it at the token's", "or ask the owner of the machine for a new token"] };
     }
-    return withStale({ api, token });
+    return { api, token };
   }
   if (!/^sst_[A-Za-z0-9_-]{43}$/.test(token)) return { missing: "the token does not have the shape sst_...: ask the owner of the machine for a new one" };
-  return withStale({ api, token });
+  return { api, token };
 }
 
 /** The refusal of a `token` that is no reference: never shown, since it may be the token itself. */
@@ -287,41 +271,6 @@ function readReference(reference: string, installation: string, environment: Env
     return { missing: `op could not read ${reference}: ${said}`, details: ["sign in to 1Password (op signin), and check that the reference names the token's field", ...advice] };
   }
   return { token: (run.stdout ?? Buffer.alloc(0)).toString() };
-}
-
-/**
- * The token files an earlier release left in the vault, by their path, read
- * by nobody: the installation's vault, and the flat file's `secrets/` where
- * `login` wrote them, which the new default vault no longer is. Only their
- * presence is looked at, never their content.
- */
-function staleTokenFiles(environment: Environment, home: string, vault: string | undefined): string[] {
-  const folders = new Set([
-    expandHome(environment.SITESOLIDE_VAULT ?? vault ?? defaultPaths(home, environment).vault, home),
-    defaultPaths(home, environment).vault,
-  ]);
-  const found: string[] = [];
-  for (const folder of folders) {
-    for (const name of RETIRED_TOKEN_FILES) {
-      const path = join(folder, name);
-      try {
-        lstatSync(path);
-        found.push(path);
-      } catch {
-        // Absent, the ordinary case.
-      }
-    }
-  }
-  return found;
-}
-
-/** Says, once, that the files an earlier release kept the token in are read no more. */
-export function warnStale(output: Output, remote: Remote): void {
-  if (remote.stale === undefined || remote.stale.length === 0) return;
-  warnOn(output, `nothing reads ${remote.stale.join(" or ")} any more: delete ${remote.stale.length === 1 ? "it" : "them"}`, [
-    "an installation's token is a 1Password reference under token in config.json, or SITESOLIDE_TOKEN",
-    "a token kept in a file is one to revoke on the dashboard's Tokens page once nothing uses it",
-  ]);
 }
 
 // --- talking to the API ------------------------------------------------------------
@@ -763,7 +712,6 @@ export async function login(arguments_: string[], dependencies: Omit<RemoteDepen
   if (refused !== null) return report(output, refused);
   const remote = readRemote(dependencies.environment, dependencies.home ?? homedir());
   if ("missing" in remote) return report(output, { error: "unauthenticated", message: remote.missing, ...(remote.details === undefined ? {} : { details: remote.details }) });
-  warnStale(output, remote);
   const answer = await call<{ identity: Identity }>(remote, "/api/v1/whoami", {}, dependencies.fetcher);
   if (!answer.ok) return report(output, answer.failure);
   const source = (dependencies.environment.SITESOLIDE_TOKEN ?? "") !== "" ? "SITESOLIDE_TOKEN" : "the installation's 1Password reference";
@@ -1864,7 +1812,6 @@ export async function runRemote(command: string, arguments_: string[], dependenc
     if (command !== "deploy") return report(output, { error: "unauthenticated", message: remote.missing, ...(details.length === 0 ? {} : { details }) });
     return report(output, { error: "unauthenticated", message: `sitesolide deploy needs a token: ${remote.missing}`, details: [...details, ...tokenAdvice(dependencies.environment, dependencies.home ?? homedir())] });
   }
-  warnStale(output, remote);
   switch (command) {
     case "deploy":
       return deploy(remote, dependencies, deployOptions(arguments_));

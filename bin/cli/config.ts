@@ -21,9 +21,7 @@
  * command that guessed would deploy, lock or remove on the wrong machine.
  *
  * A file of the earlier, flat shape (`server`, `zone`, `email` at the top) is
- * read as one installation named by its `zone`, so that the day the CLI is
- * updated breaks nothing; the next write, `init` or `setup`, rewrites it in
- * this shape.
+ * refused, with the shape to write instead: nothing reads it any more.
  *
  * **Nothing has a default value that names a machine.** The server, the zone
  * and the contact address have none: a ready-made value here would aim at the
@@ -183,8 +181,7 @@ export function privateFolder(home = homedir(), environment: Record<string, stri
 
 /**
  * The default paths, outside every repository: the vault of a workstation
- * with no installation, or with a configuration of the flat shape, which
- * keeps the folder it always had so that nothing moves under it.
+ * with no installation, described by the environment alone.
  */
 export function defaultPaths(home = homedir(), environment: Record<string, string | undefined> = process.env): { vault: string } {
   return {
@@ -213,21 +210,15 @@ export class ConfigurationProblem extends Error {
   }
 }
 
-/**
- * The file as read, every installation under its name. `flat` is a file of
- * the earlier shape, one installation at the top, kept apart because its
- * default vault stays where it was and because the next write rewrites it.
- * A flat file that names no zone, as `login` once left one holding only the
- * dashboard's address, is one installation without a name, under "".
- */
+/** The file as read, every installation under its name. */
 export type ConfigDocument = {
   path: string;
-  format: "absent" | "flat" | "installations";
+  format: "absent" | "installations";
   installations: Record<string, Record<string, unknown>>;
 };
 
 /** One installation, chosen: its name, the key of its entry, and its settings as written. */
-export type Installation = { name: string | null; settings: Record<string, unknown>; flat: boolean };
+export type Installation = { name: string; settings: Record<string, unknown> };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -236,11 +227,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
 /** Reads the file's contents, refusing a shape the CLI would have to guess about. */
 export function parseConfigDocument(raw: unknown, path: string): ConfigDocument {
   if (!isObject(raw)) throw new ConfigurationProblem(`${path} does not hold a JSON object`, ["sitesolide init writes it again"]);
-  if (raw.installations === undefined) {
-    const { zone, ...rest } = raw;
-    const name = typeof zone === "string" ? zone : "";
-    return { path, format: "flat", installations: { [name]: rest } };
+  // The flat shape of an earlier release, its settings at the top: refused
+  // rather than read, so that a file is read one way only.
+  const outside = Object.keys(raw).filter((key) => key !== "installations");
+  if (outside.length > 0) {
+    throw new ConfigurationProblem(`${path} has settings outside installations: ${outside.join(", ")}`, [
+      'the file maps each zone to its settings: { "installations": { "<zone>": { "server": "<user@host>", "email": "<address>", "token": "op://<vault>/<item>/<field>" } } }',
+      "move each setting into its zone's entry, the zone as the key and no zone field inside: see docs/commands.md#the-configuration-and-several-installations",
+    ]);
   }
+  if (raw.installations === undefined) return { path, format: "installations", installations: {} };
   if (!isObject(raw.installations)) {
     throw new ConfigurationProblem(`installations in ${path} is not an object`, ["it maps each zone to its installation's settings: see docs/commands.md"]);
   }
@@ -282,9 +278,9 @@ export function readConfigDocument(home = homedir(), environment: Record<string,
   return parseConfigDocument(raw, path);
 }
 
-/** The names a message lists: the file's installations, the unnamed one of a flat file shown as such. */
+/** The names a message lists: the file's installations. */
 function names(document: ConfigDocument): string {
-  const listed = Object.keys(document.installations).map((name) => (name === "" ? "(one with no zone)" : name));
+  const listed = Object.keys(document.installations);
   return listed.length === 0 ? "none" : listed.join(", ");
 }
 
@@ -306,11 +302,10 @@ function names(document: ConfigDocument): string {
 export function chooseInstallation(document: ConfigDocument, environment: Record<string, string | undefined> = process.env): Installation | null {
   const named = environment[INSTALLATION_VARIABLE] ?? "";
   const entries = Object.entries(document.installations);
-  const flat = document.format === "flat";
   if (named !== "") {
     const entry = document.installations[named];
-    if (entry !== undefined) return { name: named, settings: entry, flat };
-    if (environment.SITESOLIDE_ZONE === named) return { name: named, settings: {}, flat: false };
+    if (entry !== undefined) return { name: named, settings: entry };
+    if (environment.SITESOLIDE_ZONE === named) return { name: named, settings: {} };
     throw new ConfigurationProblem(`no installation named ${named} in ${document.path}`, [
       `the installations it describes: ${names(document)}`,
       `name one of them with ${INSTALLATION_OPTION} <zone> or ${INSTALLATION_VARIABLE}=<zone>; sitesolide init or setup adds another`,
@@ -319,7 +314,7 @@ export function chooseInstallation(document: ConfigDocument, environment: Record
   if (entries.length === 0) return null;
   if (entries.length === 1) {
     const [name, settings] = entries[0]!;
-    return { name: name === "" ? null : name, settings, flat };
+    return { name, settings };
   }
   throw new ConfigurationProblem(`${document.path} describes several installations, and none was named: ${names(document)}`, [
     `name one on every command: ${INSTALLATION_OPTION} <zone>, or ${INSTALLATION_VARIABLE}=<zone> in the environment; the option wins`,
@@ -356,14 +351,14 @@ export function takeInstallationOption(arguments_: readonly string[]): { argumen
 /**
  * An installation's settings as the rest of the CLI reads them: its zone, the
  * key, and its vault when the entry names none, a folder of its own under
- * `secrets/` (installationVault). A flat file keeps `secrets/` itself.
+ * `secrets/` (installationVault).
  */
 export function installationSettings(installation: Installation | null, home = homedir(), environment: Record<string, string | undefined> = process.env): Partial<Config> {
   if (installation === null) return {};
   const settings = { ...installation.settings } as Partial<Config>;
-  if (installation.name !== null) settings.zone = installation.name;
+  settings.zone = installation.name;
   const vault = settings.vault;
-  if ((vault === undefined || vault === "") && installation.name !== null && !installation.flat) settings.vault = installationVault(installation.name, home, environment);
+  if (vault === undefined || vault === "") settings.vault = installationVault(installation.name, home, environment);
   return settings;
 }
 
@@ -474,34 +469,18 @@ export function writeConfigFile(path: string, config: Record<string, unknown>): 
   chmodSync(path, 0o600);
 }
 
-/**
- * The entry a writer starts from for this zone: the file's entry of that
- * name, or, in a flat file, its settings when they are that zone's or name
- * none, which the write then carries into the entry.
- */
+/** The entry a writer starts from for this zone: the file's entry of that name, else none. */
 export function installationEntry(document: ConfigDocument, zone: string): Record<string, unknown> {
-  const entry = document.installations[zone];
-  if (entry !== undefined) return { ...entry };
-  if (document.format === "flat" && document.installations[""] !== undefined) return { ...document.installations[""] };
-  return {};
+  return { ...(document.installations[zone] ?? {}) };
 }
 
 /**
- * Writes the entry of one installation, every other entry left as it was,
- * in the file's current shape: a flat file is rewritten as `installations`,
- * its own installation carried under its zone. The entry is written without
- * a `zone`, which its key says.
+ * Writes the entry of one installation, every other entry left as it was.
+ * The entry is written without a `zone`, which its key says.
  */
 export function writeInstallation(document: ConfigDocument, zone: string, entry: Record<string, unknown>): void {
-  const installations: Record<string, Record<string, unknown>> = {};
-  for (const [name, settings] of Object.entries(document.installations)) {
-    // A flat file's unnamed installation was carried into this entry by
-    // installationEntry: written under no name, it would be a second one.
-    if (name !== "") installations[name] = settings;
-  }
   const { zone: _ignored, ...settings } = entry;
-  installations[zone] = settings;
-  writeConfigFile(document.path, { installations });
+  writeConfigFile(document.path, { installations: { ...document.installations, [zone]: settings } });
 }
 
 /** `~/Code/x` and `$HOME/Code/x` mean the same thing once written here. */

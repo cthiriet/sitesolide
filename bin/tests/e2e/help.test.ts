@@ -6,6 +6,7 @@ import { SHARE_USAGE } from "../../cli/access";
 import { STORE_USAGE } from "../../cli/store-cli";
 import { REMOTE_USAGE } from "../../cli/remote";
 import { run, TEST_ZONE } from "./run";
+import { configFile } from "../config-file";
 
 /**
  * `help` and `--version`, on a workstation where `init` never ran: they are
@@ -81,7 +82,7 @@ describe("help and version, with no configuration", () => {
   test("a team member's workstation, a token and no server, gets the commands the token runs", async () => {
     const home = emptyHome();
     mkdirSync(join(home, ".config", "sitesolide"), { recursive: true });
-    writeFileSync(join(home, ".config", "sitesolide", "config.json"), JSON.stringify({ api: `https://dashboard.${TEST_ZONE}` }));
+    writeFileSync(join(home, ".config", "sitesolide", "config.json"), configFile({ zone: TEST_ZONE, token: "op://Development/sitesolide/token" }));
     // Named outright: the tests' own private folder is an empty one (tests/no-workstation.ts).
     const r = await run(WORK, ["--help"], { env: { HOME: home, SITESOLIDE_CONFIG_DIR: join(home, ".config", "sitesolide") } });
     expect(r.code).toBe(0);

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REPO, TEST_EMAIL, TEST_ZONE } from "./run";
+import { configFile } from "../config-file";
 
 /**
  * bin/generate-domains.sh, its remote commands really run, in a folder that
@@ -78,7 +79,7 @@ function testRepo(): string {
 
 async function generateDomains(m: { root: string; env: Record<string, string> }): Promise<{ code: number; output: string; error: string }> {
   const config = temporary("config-domains-");
-  writeFileSync(join(config, "config.json"), `${JSON.stringify({ server: HOST, zone: TEST_ZONE, email: TEST_EMAIL })}\n`);
+  writeFileSync(join(config, "config.json"), configFile({ server: HOST, zone: TEST_ZONE, email: TEST_EMAIL }));
   // The one command of the script that names a file outside the rewritten folders: the machine's generator.
   const ssh = join(m.root, "bin", "ssh");
   writeFileSync(ssh, readFileSync(ssh, "utf8").replace('exec bash -c "$command"', `case "$command" in *scripts/generate-domains.ts*) printf '%s' '${NEW_TABLE.trimEnd()}'; echo; exit 0 ;; esac\nexec bash -c "$command"`));

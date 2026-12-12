@@ -19,6 +19,7 @@ import { utcTime } from "../../cli/caddy-lock";
 import { CLI, REPO, run, TEST_EMAIL, TEST_ZONE, zoneFileOf } from "./run";
 import { createFakeVm, type FakeVm } from "./fake-vm";
 import { SWITCHES } from "./fake-ssh";
+import { configFile } from "../config-file";
 
 /**
  * The lock that the CLI and the scripts share with the dashboard's
@@ -75,7 +76,7 @@ function offlineHome(): Record<string, string> {
     // A complete configuration, minus the server, which vm.env lays down: the
     // CLI refuses to guess a machine, and a missing setting would make the
     // test fail on that refusal rather than on what it measures.
-    JSON.stringify({ zone: TEST_ZONE, email: TEST_EMAIL }),
+    configFile({ zone: TEST_ZONE, email: TEST_EMAIL }),
   );
   // Named as well as implied by HOME: a SITESOLIDE_CONFIG_DIR in the test
   // runner's environment would otherwise win over it.
