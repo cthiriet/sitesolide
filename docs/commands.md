@@ -55,6 +55,7 @@ sitesolide refresh <slug>       its units generated again from the manifest on t
    --dry-run                    show the units it would write, change nothing
 sitesolide init                 write one installation's entry in ~/.config/sitesolide/config.json, the others kept
    --server <user@host> --zone <dns.zone> --email <you@example.com>
+   --zone <dns.zone> --token <op://...>   a member who deploys with a token alone: no server, no SSH
    --contact <you@example.com>   shown on the page that asks for a preview code
    --vault <dir>                the workstation's own credentials, ~/.config/sitesolide/secrets/<zone> by default
    --sites <dir>                a repository holding several projects, for the checks that read them all
@@ -243,7 +244,10 @@ but choose no entry.
 **Writing it.** `sitesolide setup <user@host> --zone <zone>` and `sitesolide
 init --zone <zone>` add or update that zone's entry and leave the others as
 they are; setup refuses an entry of that zone that names another server or
-account. A file with settings outside `installations`, as the earlier flat
+account. `init --zone <zone> --token <op://...>`, with no `--server` and over
+an entry that names none, writes a member's entry, the zone and the token's
+reference alone: whoever deploys with a token has no SSH to the machine, and
+the commands that need it stop on the missing server. A file with settings outside `installations`, as the earlier flat
 shape put `server`, `zone` and `email` at the top, is refused: move each
 setting into its zone's entry, by hand, the zone as the key.
 

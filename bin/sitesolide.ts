@@ -3275,6 +3275,12 @@ function optionValue(arguments_: string[], name: string): string | undefined {
  * the only thing the CLI cannot guess: which machine to serve, and under
  * which zone. The other installations of the file are left as they are.
  *
+ * A member who deploys with a token alone, an agent in a VM for instance,
+ * has no SSH to the machine: `--token` without `--server`, over an entry
+ * that names none, writes the zone and the token's reference, and asks for
+ * neither a server nor an address for the certificate authority. The
+ * dashboard is `--api`, or `https://dashboard.<zone>`.
+ *
  * No value is offered by default for those two. A default would aim at the
  * machine of whoever wrote the file, and a `deploy` launched without
  * configuration would leave for theirs: better to refuse than to get the
@@ -3314,21 +3320,29 @@ async function initialise(arguments_: string[]): Promise<void> {
   }
   const offered = installationEntry(document, current ?? "");
 
-  const ask = (name: string, question: string, current?: string): string => {
+  const ask = (name: string, question: string, current: string | undefined, required: string[]): string => {
     const given = value(name);
     if (given !== undefined) return given;
     const response = prompt(current === undefined ? `${question} ` : `${question} [${current}] `);
     const chosen = response === null || response.trim() === "" ? (current ?? "") : response.trim();
-    if (chosen === "") die(`${name} is required`, ["it is what tells the CLI which machine to serve"]);
+    if (chosen === "") die(`${name} is required`, required);
     return chosen;
   };
+  const text = (entry: Record<string, unknown>, key: string): string | undefined => (typeof entry[key] === "string" && entry[key] !== "" ? entry[key] : undefined);
 
-  const server = ask("server", "SSH target, user@host:", typeof offered.server === "string" ? offered.server : undefined);
-  const zone = ask("zone", "DNS zone served, e.g. example.com:", current);
-  const email = ask("email", "Contact address for the certificate authority:", typeof offered.email === "string" ? offered.email : undefined);
+  const zone = ask("zone", "DNS zone served, e.g. example.com:", current, ["it is what tells the CLI which machine to serve"]);
   // A zone typed other than the one offered is another installation: its
   // own entry is the one carried over, the offered one left as it is.
   const previous = zone === current ? offered : installationEntry(document, zone);
+  // A token's reference and no server, given or written: a member's entry.
+  const tokenOnly = value("server") === undefined && text(previous, "server") === undefined && (value("token") ?? text(previous, "token") ?? "") !== "";
+  const server = tokenOnly
+    ? undefined
+    : ask("server", "SSH target, user@host:", text(previous, "server"), [
+        "it is what tells the CLI which machine to serve",
+        'a member who deploys with a token alone gives its reference instead, --token "op://<vault>/<item>/<field>"',
+      ]);
+  const email = tokenOnly ? (value("email") ?? text(previous, "email")) : ask("email", "Contact address for the certificate authority:", text(previous, "email"), ["the certificate authority writes to it"]);
 
   // The paths are written only if they are given or already set: see
   // composeConfig, which `sitesolide setup` writes the file through too.
@@ -3392,6 +3406,7 @@ function usage(zone: string | null): string {
     "     --dry-run                    show the units it would write, change nothing",
     "  sitesolide init                 write one installation's entry in ~/.config/sitesolide/config.json, the others kept",
     "     --server <user@host> --zone <dns.zone> --email <you@example.com>",
+    "     --zone <dns.zone> --token <op://...>   a member who deploys with a token alone: no server, no SSH",
     "     --contact <you@example.com>   shown on the page that asks for a preview code",
     "     --vault <dir>                the workstation's own credentials, ~/.config/sitesolide/secrets/<zone> by default",
     "     --sites <dir>                a repository holding several projects, for the checks that read them all",

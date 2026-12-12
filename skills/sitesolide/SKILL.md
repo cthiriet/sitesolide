@@ -171,7 +171,9 @@ ones:
   only when the user asks, with their own credentials from the environment;
   a server already installed is `sitesolide init`; someone with a token sets
   `SITESOLIDE_API` and `SITESOLIDE_TOKEN`, or names the token's reference in
-  the configuration. Never guess a server or a zone.
+  the configuration with `sitesolide init --zone <dns.zone> --token
+  "op://<vault>/<item>/<field>"`, given by the user. Never guess a server or
+  a zone.
 - **Several installations, and none named.** The configuration describes
   more than one: run the command again with `--on <zone>`, the zone the user
   means among those the message lists. Never pick one yourself.

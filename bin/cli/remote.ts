@@ -1653,11 +1653,19 @@ async function standardInput(): Promise<Uint8Array> {
   return Bun.stdin.bytes();
 }
 
-/** What a command that needs the machine's root says through the API. */
-function needsSsh(command: string): Failure {
+/**
+ * What a command that needs the machine's root says through the API, naming
+ * the server that is missing, unless `--api` chose the API over one.
+ */
+function needsSsh(command: string, environment: Environment, home: string): Failure {
+  const read = chosen(environment, home);
+  const settings = read instanceof ConfigurationProblem ? {} : read.settings;
+  const server = environment.SITESOLIDE_SERVER ?? settings.server ?? "";
+  const zone = read instanceof ConfigurationProblem ? null : (read.installation?.name ?? null);
+  const missing = server !== "" ? "" : zone === null ? ": no server is configured" : `: the installation ${zone} names no server`;
   return {
     error: "needs-ssh",
-    message: `sitesolide ${command} needs the owner's SSH access to the machine`,
+    message: `sitesolide ${command} needs the owner's SSH access to the machine${missing}`,
     details: [
       "with a token, this workstation runs: deploy, status, logs, secrets, restart, login",
       "ask the owner of the machine, who runs it from a workstation configured with sitesolide init",
@@ -1735,7 +1743,7 @@ export function deploysOverSsh(folder: string): boolean {
 }
 
 /** The commands only the owner's SSH access carries. */
-export const SSH_COMMANDS = ["lock", "unlock", "domain", "remove", "run", "share", "passkey", "refresh", "backups"];
+export const SSH_COMMANDS = ["lock", "unlock", "domain", "remove", "rename", "disable", "enable", "run", "share", "passkey", "refresh", "backups"];
 
 export const REMOTE_USAGE = [
   "usage, with a token:",
@@ -1789,7 +1797,7 @@ function tokenAdvice(environment: Environment, home: string): string[] {
 export async function runRemote(command: string, arguments_: string[], dependencies: RemoteDependencies): Promise<number> {
   const output = dependencies.output ?? humanOutput;
   const remote = readRemote(dependencies.environment, dependencies.home ?? homedir());
-  if (SSH_COMMANDS.includes(command)) return report(output, needsSsh(command));
+  if (SSH_COMMANDS.includes(command)) return report(output, needsSsh(command, dependencies.environment, dependencies.home ?? homedir()));
   if (!["deploy", "status", "logs", "secrets", "restart"].includes(command)) {
     const [title, ...usage] = REMOTE_USAGE;
     return report(output, { error: "usage", message: command === "" ? (title ?? "usage") : `unknown command with a token: ${command}`, details: command === "" ? usage : REMOTE_USAGE });

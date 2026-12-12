@@ -89,7 +89,7 @@ describe("share with a token", () => {
       });
       const output = await new Response(proc.stdout).text();
       expect(await proc.exited).toBe(1);
-      expect(events(output).at(-1)).toMatchObject({ type: "error", message: "sitesolide share needs the owner's SSH access to the machine" });
+      expect(events(output).at(-1)).toMatchObject({ type: "error", message: "sitesolide share needs the owner's SSH access to the machine: no server is configured" });
     } finally {
       vm.cleanup();
     }

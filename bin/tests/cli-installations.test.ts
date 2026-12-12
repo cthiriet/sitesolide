@@ -201,6 +201,51 @@ describe("writing an installation", () => {
     expect(readFileSync(join(folder, "config.json"), "utf8")).toBe(before);
   });
 
+  test("init with a token's reference and no server writes a member's entry: the zone and the reference alone, the others kept", () => {
+    const folder = folderWith(TWO);
+    const written = cli(folder, ["init", "--zone", "three.invalid", "--token", "op://Development/three/token"], childEnvironment(folder));
+    expect(written.error).toBe("");
+    expect(written.code).toBe(0);
+    expect(JSON.parse(readFileSync(join(folder, "config.json"), "utf8")).installations).toEqual({ ...TWO.installations, "three.invalid": { token: "op://Development/three/token" } });
+    // Run again over that entry, the reference already written: still no server asked for.
+    const again = cli(folder, ["init", "--zone", "three.invalid", "--api", "https://panel.three.invalid"], childEnvironment(folder));
+    expect(again.code).toBe(0);
+    expect(JSON.parse(readFileSync(join(folder, "config.json"), "utf8")).installations["three.invalid"]).toEqual({ token: "op://Development/three/token", api: "https://panel.three.invalid" });
+    // A literal token is refused there too, never shown, nothing written.
+    const before = readFileSync(join(folder, "config.json"), "utf8");
+    const token = `sst_${"T".repeat(43)}`;
+    const refused = cli(folder, ["init", "--zone", "four.invalid", "--token", token], childEnvironment(folder));
+    expect(refused.code).toBe(1);
+    expect(refused.error).toContain("token is not a 1Password reference: a token is never written in the configuration");
+    expect(refused.error + refused.output).not.toContain(token);
+    expect(readFileSync(join(folder, "config.json"), "utf8")).toBe(before);
+    // Neither a server nor a token: the server is asked for, and its absence says how a member does without.
+    const neither = cli(folder, ["init", "--zone", "four.invalid"], childEnvironment(folder));
+    expect(neither.code).toBe(1);
+    expect(neither.error).toContain("server is required");
+    expect(neither.error).toContain('--token "op://<vault>/<item>/<field>"');
+  });
+
+  test("a member's entry: the commands that need SSH stop on the missing server, the others go through the API", () => {
+    const folder = folderWith({ installations: { "test-zone.invalid": { token: "op://Development/sitesolide/token", api: "http://127.0.0.1:1" } } });
+    const project = temporary();
+    writeFileSync(join(project, "sitesolide.json"), JSON.stringify({ slug: "shop", publicDir: "public" }));
+    const token = { SITESOLIDE_TOKEN: `sst_${"T".repeat(43)}` };
+    for (const command of ["refresh", "rename", "disable", "lock", "remove", "backups"]) {
+      const run = cli(project, [command, "--json"], childEnvironment(folder, token));
+      expect({ command, code: run.code }).toEqual({ command, code: 1 });
+      expect(JSON.parse(run.output.trim().split("\n").at(-1)!)).toMatchObject({
+        type: "error",
+        message: `sitesolide ${command} needs the owner's SSH access to the machine: the installation test-zone.invalid names no server`,
+      });
+    }
+    const upgrade = cli(project, ["upgrade", "--dry-run"], childEnvironment(folder, token));
+    expect(upgrade.code).toBe(1);
+    expect(upgrade.error).toContain("missing settings: server");
+    // status goes to the entry's dashboard, here an address nothing answers.
+    expect(cli(project, ["status"], childEnvironment(folder, token)).error).toContain("http://127.0.0.1:1 unreachable");
+  });
+
   test("init with several installations, and no zone nor name, stops", () => {
     const folder = folderWith(TWO);
     const refused = cli(folder, ["init", "--server", "deploy@one.invalid", "--email", "me@one.invalid"], childEnvironment(folder));

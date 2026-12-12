@@ -229,7 +229,7 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
 export const REMOTE_HINTS: Readonly<Record<string, string>> = {
   // --- refused before a request leaves
   "unknown-option": "run the command without that option; `details` lists the ones it takes with a token",
-  "needs-ssh": "this command is the owner's: ask the owner of the machine to run it; with a token, only deploy, status, logs, share, secrets, restart and login run",
+  "needs-ssh": "this command is the owner's: ask the owner of the machine to run it; with a token, only deploy, status, logs, secrets, restart and login run",
   "value-in-arguments":
     "never put a secret's value on a command line: the user runs `sitesolide secrets set NAME` in their terminal and types it at the prompt; a value you generate yourself, a random key, you may pipe to `sitesolide secrets set NAME --stdin`; never a value read from the conversation; if a real value was on that line, tell the user to change it at its source",
   "needs-stdin":

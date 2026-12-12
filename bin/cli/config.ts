@@ -421,19 +421,20 @@ const SETUP_SETTINGS = ["sshFrom", "sshInterface", "tailscale", "tailnetOnly"] a
 
 /**
  * The file `sitesolide init` writes, and `sitesolide setup` too: the three
- * settings that name the machine, then each optional one given now or already
- * in the file. A file that stays silent about a path lets the defaults play,
+ * settings that name the machine, `server` and `email` left out of a member's
+ * entry, then each optional one given now or already in the file. A file that stays silent about a path lets the defaults play,
  * and therefore never lies; the flag and the key carry the same name, so that
  * what is typed is what lands in the file. `previous` is the file as read:
  * what it already sets is carried over, and a key not among the settings is
  * left out.
  */
 export function composeConfig(
-  required: { server: string; zone: string; email: string },
+  required: { server: string | undefined; zone: string; email: string | undefined },
   given: Partial<Record<(typeof OPTIONAL_SETTINGS)[number], string>>,
   previous: Record<string, unknown>,
 ): Record<string, string> {
-  const config: Record<string, string> = { ...required };
+  const config: Record<string, string> = {};
+  for (const [key, value] of Object.entries(required)) if (value !== undefined) config[key] = value;
   for (const key of OPTIONAL_SETTINGS) {
     const value = given[key] ?? previous[key];
     if (typeof value === "string" && value !== "") config[key] = value;

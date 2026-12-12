@@ -567,7 +567,7 @@ describe("refused before anything is read", () => {
     const r = await refresh(on, ["--all", "--json"], token);
     expect(r.code).toBe(1);
     const error = ended(r, "error");
-    expect(error.message).toBe("sitesolide refresh needs the owner's SSH access to the machine");
+    expect(error.message).toBe("sitesolide refresh needs the owner's SSH access to the machine: the installation test-zone.invalid names no server");
     expect(error.hint).toBe(REMOTE_HINTS["needs-ssh"]);
     expect(on.logs()).toEqual([]);
     expect(existsSync(join(on.root, "logs"))).toBe(false);

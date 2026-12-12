@@ -141,21 +141,24 @@ You need the CLI, one executable that needs neither Bun nor a clone:
 curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh
 ```
 
-Then write `~/.config/sitesolide/config.json`, its folder 0700 and the file
-0600, with the installation under its zone and the token by its 1Password
-reference:
+Then write the installation's entry, its zone and the token by its
+1Password reference, and check it:
+
+```bash
+sitesolide init --zone example.com --token "op://<vault>/<item>/<field>"
+sitesolide login
+```
+
+`init` writes `~/.config/sitesolide/config.json`, its folder 0700 and the
+file 0600, the other installations kept:
 
 ```json
 { "installations": { "example.com": { "token": "op://<vault>/<item>/<field>" } } }
 ```
 
-and check it:
-
-```bash
-sitesolide login
-```
-
-The dashboard is `https://dashboard.<zone>`, or the entry's `api`. The
+It asks for no server and no email: you have no SSH to the machine, and
+need none. The dashboard is `https://dashboard.<zone>`, or `--api <url>`,
+written as the entry's `api`. The
 configuration names the token by its reference, never the token itself: keep the token in 1Password, and
 the CLI reads it with `op read`, the `op` CLI of your PATH, each time a
 command needs it, never printing or writing it. A `token` that does not start
@@ -179,8 +182,9 @@ certificate it signed: an agent's sandbox is set up by whoever trusts it.
 holds. An installation with no `server` in its configuration uses the dashboard
 for `status`, `logs`, `secrets` and `restart` too. Every other
 command needs the owner's SSH access: `share`, `lock`, `unlock`, `domain`,
-`remove`, `run`, `passkey`, `refresh` and `backups` are refused `needs-ssh`
-there, and `rename`, `disable` and `enable` as unknown with a token.
+`remove`, `rename`, `disable`, `enable`, `run`, `passkey`, `refresh` and
+`backups` are refused `needs-ssh` there, the message naming the server the
+entry lacks, and `upgrade` stops on the missing server too.
 
 ### In an agent's sandbox
 
