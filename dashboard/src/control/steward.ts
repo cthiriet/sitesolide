@@ -539,37 +539,6 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
     });
   }
 
-  /**
-   * `POST /tokens/owner { label, expiresAt }` on the owner's socket, which
-   * root alone opens: the owner's own token, every permission and every
-   * project (`all`), minted for the workstation that runs `sitesolide login
-   * --owner` over SSH, as the Tokens page mints one under the unlock. Root
-   * over SSH is the proof the unlock stands for: whoever opens this socket
-   * already holds the machine. The secret goes back in this answer alone,
-   * which the CLI writes into the workstation's vault, never on a screen.
-   */
-  async function ownerToken(req: Request): Promise<Response> {
-    const body = await readBody(req, ["label", "expiresAt"]);
-    if (body instanceof Response) return body;
-    const request = readTokenRequest(
-      { label: body.label, expiresAt: body.expiresAt ?? null, scope: { slugs: [], create: true, outbound: true, domain: true, public: true, secrets: true, all: true } },
-      system.now(),
-      options.zone,
-    );
-    if ("refusal" in request) return failure("invalid", request.refusal);
-    return serially(async () => {
-      const registry = await team();
-      if (registry instanceof Response) return registry;
-      const created = await createToken(registry, request, system.now(), options.random);
-      if ("refusal" in created) return failure("invalid", created.refusal);
-      const refused = await save(created.team);
-      if (refused !== null) return refused;
-      console.log(`control: token ${created.view.id} created for the owner, every project, over SSH`);
-      const response: CreatedTokenResponse = { token: created.view, secret: created.secret };
-      return Response.json(response, { status: 201 });
-    });
-  }
-
   async function revoke(req: Request): Promise<Response> {
     const body = await readBody(req, ["id"]);
     if (body instanceof Response) return body;
@@ -1741,7 +1710,6 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
     owner: serve({
       "/tokens/project": { DELETE: forgetProject },
       "/tokens/claim": { GET: claimRoute, DELETE: takeBackRoute },
-      "/tokens/owner": { POST: ownerToken },
       "/control/rename": { POST: (req) => renameRoute(req, "ssh") },
       "/control/lifecycle": { POST: (req) => lifecycleRoute(req, "ssh") },
     }),

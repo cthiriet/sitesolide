@@ -1328,10 +1328,8 @@ generators.
   on memory or services, a new name on a domain switched on, `--force`,
   and `DELETE /control/claim`, which takes a name back from the token that
   holds it (`sitesolide deploy --adopt`). Minted on the *Tokens* page under
-  the unlock, *Every project, as you*, or on the owner's socket,
-  `POST /tokens/owner`, which root alone opens; the CLI no longer calls it,
-  the owner keeping the token in a password manager rather than in a file of
-  the workstation.
+  the unlock, *Every project, as you*, and kept in a password manager rather
+  than in a file of the workstation.
 - **Each one the owner's**, minted for whatever will hold it, an agent or a
   CI: a label, one line of 64 characters at most with no control character,
   C1 included, since a terminal prints it, an optional expiry, and a scope, all off by default: existing slugs it may deploy; whether it may create projects,

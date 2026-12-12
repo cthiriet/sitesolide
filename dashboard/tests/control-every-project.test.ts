@@ -4,7 +4,7 @@ import { STORAGE_INDEX } from "../borrowed/storage";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decideSlug, everyProject, scopeRefusals } from "../src/control/policy";
-import { INSTALLER_TEMPLATE, type Identity, type InstallRequest, type PlanResponse, type Scope, type TokenView } from "../src/control/protocol";
+import { INSTALLER_TEMPLATE, type Identity, type InstallRequest, type PlanResponse, type Scope } from "../src/control/protocol";
 import { createControlSteward } from "../src/control/steward";
 import { createControlSystem, type ControlSystem } from "../src/control/system";
 import { readScope } from "../src/control/tokens";
@@ -125,18 +125,6 @@ function deployed(s: Setup, slug: string, manifest: object): void {
 }
 
 describe("the steward", () => {
-  test("the owner's socket mints the owner's token for every project, its value once and never written", async () => {
-    const s = setup();
-    const response = await s.handler.owner(new Request("http://steward/tokens/owner", { method: "POST", body: JSON.stringify({ label: "workstation", expiresAt: null }) }));
-    expect(response.status).toBe(201);
-    const { token, secret } = (await response.json()) as { token: TokenView; secret: string };
-    expect(token).toMatchObject({ email: "owner", scope: EVERY });
-    expect(secret).toMatch(/^sst_[A-Za-z0-9_-]{43}$/);
-    expect(readFileSync(join(s.root, "state", "team.json"), "utf8")).not.toContain(secret);
-    // Never on the dashboard's socket.
-    expect((await call(s, "POST", "/tokens/owner", { label: "x", expiresAt: null })).status).toBe(404);
-  });
-
   test("it reaches every project the machine carries, but the platform's and another token's", async () => {
     const s = setup();
     const created = await call(s, "POST", "/tokens/create", { token: UNLOCK, label: "Laptop", holder: "owner", expiresAt: null, scope: { ...NONE, all: true } });

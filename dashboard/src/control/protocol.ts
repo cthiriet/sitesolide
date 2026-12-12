@@ -387,7 +387,6 @@ export const CONTROL_STATUSES: Record<ControlErrorCode, number> = {
 //   DELETE /tokens/project        { slug }    a project removed: its token ownership and its guests forgotten
 //   GET    /tokens/claim?slug=<slug>          -> ClaimView: does a token hold or claim a name, and is a deployment of it under way
 //   DELETE /tokens/claim          { slug }    -> ClaimReleased: the owner takes such a name back, its store moved aside
-//   POST   /tokens/owner          OwnerTokenRequest -> CreatedTokenResponse: the owner's own token, every permission, `sitesolide login --owner`
 //
 // Any error returns `ControlFailure`. An older steward answers 404 `no such route` to all of
 // them: the dashboard turns that into `not-available`.
@@ -469,14 +468,6 @@ export type PlanResponse = {
   storage?: StoredFile[];
 };
 
-/**
- * The owner's own token, minted on the owner's socket at the end of
- * `sitesolide setup`, which root alone opens: every permission and every
- * project (`all`), for the workstation that ran setup to deploy with. The
- * secret goes back over that SSH session alone, straight into the
- * workstation's vault, and is never printed.
- */
-export type OwnerTokenRequest = { label: string; expiresAt: number | null };
 export type LogsRequest = { bearer: string; slug: string; lines: number; cursor: string | null };
 export type LogsResponse = { lines: string[]; cursor: string | null };
 
