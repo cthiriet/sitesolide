@@ -17,7 +17,7 @@
  * of its repository move for the tests alone: with BACKUP_ISOLATION=none, and
  * never under systemd (pathsFrom).
  */
-import { RESTIC_KEY, RESTIC_REPOSITORY } from "../../borrowed/backups";
+import { RESTIC_BINARY, RESTIC_KEY, RESTIC_REPOSITORY } from "../../borrowed/backups";
 import { MACHINE_SOURCES, MACHINE_VIEW, type MachineSource } from "./machine";
 import { offsiteFrom, type OffsiteSetting } from "./offsite";
 import { policyFrom, type RetentionPolicy } from "./retention";
@@ -165,7 +165,7 @@ export function configFrom(env: Environment, entry: { bun: string; script: strin
     sitesDir: own.SITES_DIR ?? "/srv/sites",
     repository: own.BACKUP_REPOSITORY ?? RESTIC_REPOSITORY,
     repositoryKey: own.BACKUP_REPOSITORY_KEY ?? RESTIC_KEY,
-    restic: own.BACKUP_RESTIC ?? "/usr/bin/restic",
+    restic: own.BACKUP_RESTIC ?? RESTIC_BINARY,
     choom: own.BACKUP_CHOOM ?? "/usr/bin/choom",
     resticCache: own.BACKUP_RESTIC_CACHE ?? "/var/cache/sitesolide-restic",
     stateFolder: own.BACKUP_STATE_FOLDER ?? STATE_FOLDER,

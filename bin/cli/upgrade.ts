@@ -94,6 +94,7 @@ import { MACHINE_NOT_TAILNET_ONLY, machineTailnetOnlyRefusal, TAILNET_FILTER, ta
 import { BAN_ADVICE, closeSsh, CONNECTION_LOST, HOST_KEY_CHANGED, hostKeyAdvice, machineCheck, proveAccessPath, RESOLVED_DROP_IN, resolverCheck, resolverRun, rootCheck, rootRun, runScript, SSHD_DROP_IN, sshCheck, webPorts, type Machine } from "./harden";
 import { ACCESS_KEYS, accessFromConfig, accessToConfig, connectionScript, describeAccess, parseInterfaces, parseNetworks, PUBLIC_SSH, readConnection, sameAccess, sshRuleConditions, sshRulesRun, type SshAccess, type SshConnection } from "./ssh-access";
 import { isCompiled, KitUnavailable, kitRoot, VERSION } from "./kit";
+import { RESTIC_BINARY } from "./backups";
 import { formatEvent } from "./output";
 import {
   CADDY_DROP_IN,
@@ -337,6 +338,21 @@ function machineState(context: UpgradeContext, id: string, conditions: Condition
   return rootCheck(context.machine, context.operator, tag, machineCheck(tag, conditions));
 }
 
+/**
+ * restic as bin/deploy-backup.sh lays it: the binary of the release pinned in
+ * infra/backup/restic-release.sh, for the machine's architecture, whichever it
+ * is. A machine still on Debian's restic, or on an older release, is out of date.
+ */
+export function resticCondition(release: string): Condition {
+  const pinned = (name: string) => {
+    const match = new RegExp(`^${name}=([0-9a-f]{64})$`, "m").exec(release);
+    if (match === null) throw new Error(`infra/backup/restic-release.sh: no ${name}`);
+    return match[1]!;
+  };
+  const binaries = [pinned("RESTIC_BINARY_SHA256_ARM64"), pinned("RESTIC_BINARY_SHA256_AMD64")];
+  return { label: "restic-release", test: `case "$(sha256sum '${RESTIC_BINARY}' 2>/dev/null | cut -d' ' -f1)" in ${binaries.join("|")}) true ;; *) false ;; esac` };
+}
+
 /** The files a deploy script would install, from its own `--fingerprint`. */
 async function scriptFingerprints(context: UpgradeContext, name: string): Promise<Condition[]> {
   const task: KitTask = { kind: "script", name, args: ["--fingerprint"], quiet: true };
@@ -462,7 +478,12 @@ export function upgradeComponents(): Component[] {
       title: "backups",
       installed: present("installed", `${LIB}/backup.js`),
       plan: "bin/deploy-backup.sh install",
-      check: async (context) => machineState(context, "backups", [...C["backups-installed"], ...(await scriptFingerprints(context, "deploy-backup.sh"))]),
+      check: async (context) =>
+        machineState(context, "backups", [
+          ...C["backups-installed"],
+          ...(await scriptFingerprints(context, "deploy-backup.sh")),
+          resticCondition(readFileSync(join(context.deps.kitRoot, "infra/backup/restic-release.sh"), "utf8")),
+        ]),
       run: (context) => script(context, "deploy-backup.sh", ["install"]),
       inspect: (context) => journal(context, "sitesolide-backup"),
     },

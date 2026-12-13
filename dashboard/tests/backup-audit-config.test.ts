@@ -62,7 +62,7 @@ describe("root's programs and folders, under systemd", () => {
       unitsFolder: config.unitsFolder,
       offsiteFile: config.offsiteFile,
     }).toEqual({
-      restic: "/usr/bin/restic",
+      restic: "/usr/local/bin/restic",
       choom: "/usr/bin/choom",
       systemctl: "/usr/bin/systemctl",
       systemdRun: "/usr/bin/systemd-run",

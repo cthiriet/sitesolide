@@ -11,8 +11,8 @@
 #
 # Like the steward and the gatekeeper, its code does not travel with the
 # dashboard: a root component that reads every project's data only changes by
-# this deliberate gesture. `install` installs restic from Debian's archive if
-# it is missing and refuses one older than 0.18.0, builds dashboard/backup.ts
+# this deliberate gesture. `install` lays restic's own release, pinned in
+# infra/backup/restic-release.sh, at /usr/local/bin/restic, builds dashboard/backup.ts
 # into one file, installs it as root:root under /usr/local/lib/sitesolide/,
 # places sitesolide-backup.service, its timer and the sitesolide-restore@
 # template, draws the repository's key once (/var/backups/sitesolide-restic.key,
@@ -40,10 +40,11 @@ REPOSITORY="/var/backups/sitesolide-restic"
 KEY="/var/backups/sitesolide-restic.key"
 # The offsite copy's settings, which the dashboard's Server page writes.
 OFFSITE_SETTINGS="/etc/sitesolide/dashboard-backup.env"
-# The oldest restic this component was measured with: Debian 13's.
-RESTIC_MINIMUM="0.18.0"
+# restic's release this component runs, pinned with its fingerprints.
+. "$REPO_ROOT/infra/backup/restic-release.sh"
+RESTIC_BINARY="/usr/local/bin/restic"
 # restic as root, the repository's key in a file, no cache: nothing it says names the key.
-RESTIC="sudo env RESTIC_REPOSITORY=$REPOSITORY RESTIC_PASSWORD_FILE=$KEY /usr/bin/restic --no-cache"
+RESTIC="sudo env RESTIC_REPOSITORY=$REPOSITORY RESTIC_PASSWORD_FILE=$KEY $RESTIC_BINARY --no-cache"
 MODE="${1:-}"
 
 case "$MODE" in
@@ -52,18 +53,6 @@ case "$MODE" in
 esac
 
 JOURNAL_UNIT="sitesolide-backup"
-
-# Whether version $1 is at least $2, both as restic prints them (0.18.0).
-version_at_least() {
-  local IFS=.
-  local -a have=($1) want=($2)
-  local i
-  for i in 0 1 2; do
-    [ "${have[i]:-0}" -gt "${want[i]:-0}" ] && return 0
-    [ "${have[i]:-0}" -lt "${want[i]:-0}" ] && return 1
-  done
-  return 0
-}
 
 # A run or a restore in progress is left to finish: nothing here is urgent.
 busy() {
@@ -173,28 +162,34 @@ in_progress="$(busy)"
 [ -z "$in_progress" ] || fail "a backup run or a restore is in progress, try again in a few minutes" "$in_progress"
 
 echo "-> restic"
-# Debian's package, from the archive the machine already trusts: this install
-# is the deliberate gesture that adds it. Then its version, refused below the
-# one this component was measured with: --stdin-from-command and the exit
-# codes 10 and 11 came in 0.17.0, 12 in 0.17.1.
-if ! ssh -n "$SITESOLIDE_SERVER" "test -x /usr/bin/restic"; then
-  # Once from the lists the machine has, and if they are too old to know it,
-  # once more after refreshing them.
-  APT="sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600"
-  ssh -n "$SITESOLIDE_SERVER" "$APT install -y -q restic </dev/null || { $APT update -q </dev/null && $APT install -y -q restic </dev/null; }" \
-    || fail "restic could not be installed from Debian's archive" "try by hand: sudo apt-get update && sudo apt-get install restic"
+# restic's own release, fetched here and checked against the fingerprints
+# pinned in infra/backup/restic-release.sh before anything is sent: the
+# machine runs it as root against every project's data. Debian's package, if
+# the machine has one, stays as it was and is never run by the component.
+case "$(ssh -n "$SITESOLIDE_SERVER" "uname -m")" in
+  aarch64|arm64) RESTIC_ARCH=arm64; ARCHIVE_SHA256="$RESTIC_ARCHIVE_SHA256_ARM64"; BINARY_SHA256="$RESTIC_BINARY_SHA256_ARM64" ;;
+  x86_64|amd64) RESTIC_ARCH=amd64; ARCHIVE_SHA256="$RESTIC_ARCHIVE_SHA256_AMD64"; BINARY_SHA256="$RESTIC_BINARY_SHA256_AMD64" ;;
+  *) fail "restic: no pinned release for this machine's architecture" "infra/backup/restic-release.sh knows arm64 and amd64" ;;
+esac
+installed_restic="$(ssh -n "$SITESOLIDE_SERVER" "sha256sum $RESTIC_BINARY 2>/dev/null | cut -d' ' -f1" || true)"
+if [ "$installed_restic" = "$BINARY_SHA256" ]; then
+  echo "   restic $RESTIC_VERSION, already in place"
+else
+  ARCHIVE="restic_${RESTIC_VERSION}_linux_${RESTIC_ARCH}.bz2"
+  curl -fsSL --proto '=https' --max-time 300 -o "$LOCAL/$ARCHIVE" "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/${ARCHIVE}" \
+    || fail "restic $RESTIC_VERSION could not be downloaded from its GitHub release"
+  [ "$(shasum -a 256 < "$LOCAL/$ARCHIVE" | cut -d' ' -f1)" = "$ARCHIVE_SHA256" ] || fail "the downloaded $ARCHIVE does not match its pinned fingerprint: nothing was sent"
+  bunzip2 -c "$LOCAL/$ARCHIVE" > "$LOCAL/restic"
+  [ "$(shasum -a 256 < "$LOCAL/restic" | cut -d' ' -f1)" = "$BINARY_SHA256" ] || fail "the decompressed restic does not match its pinned fingerprint: nothing was sent"
+  echo "   restic $RESTIC_VERSION ($RESTIC_ARCH), its archive and binary match their fingerprints"
 fi
-restic_version="$(ssh -n "$SITESOLIDE_SERVER" "/usr/bin/restic version </dev/null" | awk '{print $2}')"
-if ! [[ "$restic_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || ! version_at_least "${BASH_REMATCH[0]}" "$RESTIC_MINIMUM"; then
-  fail "restic $restic_version is too old: $RESTIC_MINIMUM or later is required" "Debian 13 ships 0.18; Debian 12's 0.14 is refused"
-fi
-echo "   restic $restic_version"
 
 echo "-> sending"
 # A folder whose name is drawn by mktemp rather than predictable: what comes out
 # of it is installed as root.
 REMOTE="$(ssh -n "$SITESOLIDE_SERVER" "mktemp -d")"
 SOURCES=("$LOCAL/backup.js")
+[ -f "$LOCAL/restic" ] && SOURCES+=("$LOCAL/restic")
 for unit in "${UNITS[@]}"; do SOURCES+=("$REPO_ROOT/infra/backup/$unit"); done
 rsync -a "${SOURCES[@]}" "$SITESOLIDE_SERVER:$REMOTE/"
 
@@ -203,6 +198,11 @@ echo "-> installation"
 # for writing, and a run started by the timer meanwhile finds it there.
 ssh -n "$SITESOLIDE_SERVER" "
   set -e
+  # restic first: the code laid below runs it from its new place.
+  if [ -f $REMOTE/restic ]; then
+    sudo install -m 0755 -o root -g root $REMOTE/restic $RESTIC_BINARY.new
+    sudo mv -f $RESTIC_BINARY.new $RESTIC_BINARY
+  fi
   # The repository's key: drawn once, written straight to its file, never shown.
   sudo sh -c 'umask 077; test -s $KEY || head -c 48 /dev/urandom | base64 -w0 > $KEY'
   sudo chown root:root $KEY
@@ -232,6 +232,9 @@ ssh -n "$SITESOLIDE_SERVER" "
 "
 
 echo "-> verifications, read only"
+[ "$(ssh -n "$SITESOLIDE_SERVER" "sha256sum $RESTIC_BINARY" | cut -d' ' -f1)" = "$BINARY_SHA256" ] || fail "$RESTIC_BINARY does not match its pinned fingerprint"
+[ "$(ssh -n "$SITESOLIDE_SERVER" "stat -c '%a %U:%G' $RESTIC_BINARY")" = "755 root:root" ] || fail "$RESTIC_BINARY has unexpected permissions"
+echo "   $(ssh -n "$SITESOLIDE_SERVER" "$RESTIC_BINARY version </dev/null")"
 installed="$(ssh -n "$SITESOLIDE_SERVER" "sudo sha256sum $TARGET_JS" | cut -d' ' -f1)"
 [ "$installed" = "$FINGERPRINT" ] || fail "the installed file does not match the local build"
 

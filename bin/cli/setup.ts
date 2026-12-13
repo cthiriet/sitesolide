@@ -120,6 +120,7 @@ import {
 } from "./harden";
 import { hintFor } from "./hints";
 import { APT_KEYS, aptKeyScript, BUN, BUN_CURRENT, BUN_PATH, bunInstallScript } from "./pins";
+import { RESTIC_BINARY } from "./backups";
 import { isCompiled, kitEnv, kitRoot } from "./kit";
 import { eventFor, forEachLine, formatEvent, type OutputEvent } from "./output";
 import { runSteps, StepFailure, type Check, type Condition, type Step, type StepReport } from "./steps";
@@ -924,7 +925,7 @@ export const COMPONENT_CONDITIONS = {
   "backups-installed": [
     present("backup-code", `${LIB}/backup.js`),
     present("backup-timer", `${UNITS}/sitesolide-backup.timer`),
-    present("backup-restic", "/usr/bin/restic"),
+    present("backup-restic", RESTIC_BINARY),
     present("backup-key", "/var/backups/sitesolide-restic.key"),
     present("backup-repository", "/var/backups/sitesolide-restic/config"),
   ],

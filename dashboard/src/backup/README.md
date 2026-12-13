@@ -75,7 +75,10 @@ files are put back by hand ([below](#the-machines-own-state)).
 **Left out on purpose**, and said so on the page and in the status file: a
 static site (no data folder), an app whose data folder is missing or empty, and
 an app whose manifest says `"backup": false` (see
-[docs/manifest.md](../../../docs/manifest.md#backup)).
+[docs/manifest.md](../../../docs/manifest.md#backup)). The `unsaved/` folder
+beside the data, which a manifest with `"unsaved": true` asks for, is never
+read: a run copies `data/` alone, and a restore swaps `data/` alone, leaving
+`unsaved/` as it is ([docs/manifest.md](../../../docs/manifest.md#unsaved)).
 
 **Refused, rather than half saved**, and said so: a data folder of more than
 2,000,000 files and folders (an extraction would refuse its archive, so none

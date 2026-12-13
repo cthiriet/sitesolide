@@ -20,6 +20,8 @@ export const RESTIC_REPOSITORY = "/var/backups/sitesolide-restic";
 
 /** Its password, drawn at install and never shown: root's, 0600, beside it. */
 export const RESTIC_KEY = "/var/backups/sitesolide-restic.key";
+/** restic's own release, which bin/deploy-backup.sh lays: infra/backup/restic-release.sh. */
+export const RESTIC_BINARY = "/usr/local/bin/restic";
 
 
 /** The component, built into one file by bin/deploy-backup.sh. */

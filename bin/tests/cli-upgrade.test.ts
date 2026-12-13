@@ -16,6 +16,7 @@ import {
   NOT_INSTALLED,
   parseUpgradeArguments,
   readFingerprints,
+  resticCondition,
   runUpgrade,
   sameFile,
   stateOf,
@@ -177,6 +178,8 @@ function currentLabels(): string[] {
     "llmnr-closed",
     // No file closes the dashboard: a run without an option leaves it so.
     "dashboard-reach-current",
+    // restic, the release infra/backup/restic-release.sh pins.
+    "restic-release",
   ];
 }
 
@@ -964,5 +967,31 @@ describe("ssh access, through upgrade", () => {
     const w = world();
     expect((await upgrade(w, { dryRun: true, sshFrom: ["203.0.113.0/24"] })).code).toBe(0);
     expect(configOf(w)).not.toHaveProperty("sshFrom");
+  });
+});
+
+describe("restic, as the backups component lays it", () => {
+  const release = readFileSync(join(import.meta.dir, "../../infra/backup/restic-release.sh"), "utf8");
+
+  test("the pinned release names a version and four fingerprints", () => {
+    expect(release).toMatch(/^RESTIC_VERSION=\d+\.\d+\.\d+$/m);
+    for (const name of ["ARCHIVE_SHA256_ARM64", "ARCHIVE_SHA256_AMD64", "BINARY_SHA256_ARM64", "BINARY_SHA256_AMD64"]) {
+      expect(release).toMatch(new RegExp(`^RESTIC_${name}=[0-9a-f]{64}$`, "m"));
+    }
+  });
+
+  test("the machine's binary holds when it is either architecture's, and not otherwise", () => {
+    const condition = resticCondition(release);
+    const binary = (arch: string) => new RegExp(`^RESTIC_BINARY_SHA256_${arch}=([0-9a-f]{64})$`, "m").exec(release)![1]!;
+    const holds = (sha: string) => Bun.spawnSync(["sh", "-c", condition.test.replace(/\$\(sha256sum [^)]*\)/, sha)]).exitCode === 0;
+    expect(condition.test).toInclude("/usr/local/bin/restic");
+    expect(holds(binary("ARM64"))).toBe(true);
+    expect(holds(binary("AMD64"))).toBe(true);
+    expect(holds("0".repeat(64))).toBe(false);
+    expect(holds("")).toBe(false);
+  });
+
+  test("a release file missing a fingerprint is refused", () => {
+    expect(() => resticCondition("RESTIC_VERSION=0.20.0\n")).toThrow("RESTIC_BINARY_SHA256_ARM64");
   });
 });
