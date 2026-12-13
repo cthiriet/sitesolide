@@ -87,7 +87,8 @@ export type Host = {
    * bin/sitesolide.ts sets them. "created" when `/srv/sites/<slug>` did not
    * exist before.
    */
-  prepareTree: (slug: string, application: boolean) => Promise<"created" | "present">;
+  /** `unsaved`: the folder beside the data that no snapshot copies, for a manifest that asks for it. */
+  prepareTree: (slug: string, application: boolean, unsaved?: boolean) => Promise<"created" | "present">;
   /**
    * The store's folders laid, as storePrepareCommand does over SSH
    * (bin/cli/store.ts): `projects/`, `projects/<slug>/` and its `files/`,

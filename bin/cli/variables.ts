@@ -27,7 +27,7 @@ export const MAX_VALUE_BYTES = 8 * 1024;
  * service write somewhere other than its own directory. bin/cli/manifest.ts
  * re-exports it.
  */
-export const RESERVED_ENV: readonly string[] = ["PORT", "DATA_DIR", "PUBLIC_DIR"];
+export const RESERVED_ENV: readonly string[] = ["PORT", "DATA_DIR", "PUBLIC_DIR", "UNSAVED_DIR"];
 
 /**
  * The names that change the way the runtime behaves, and not what the site

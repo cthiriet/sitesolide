@@ -784,9 +784,12 @@ In this order, from the workstation, each step checked before the next. The
 privileged commands are the scripts'; nothing here is done by hand on the
 machine except reading.
 
-1. **`bin/deploy-backup.sh install`.** Installs restic from Debian's archive
-   if it is missing, and refuses one older than 0.18.0 (Debian 13 ships
-   0.18.0); builds `backup.js`, installs it with the three units, draws the
+1. **`bin/deploy-backup.sh install`.** Lays restic's own release at
+   `/usr/local/bin/restic`, the version and fingerprints pinned in
+   `infra/backup/restic-release.sh`: downloaded on the workstation, its archive
+   and binary checked against them before anything is sent (Debian 13's
+   0.18.0 trails the fixes; a Debian package left on the machine is never
+   run). Then it builds `backup.js`, installs it with the three units, draws the
    repository's key once, initialises the repository when restic says there
    is none, creates `/var/lib/sitesolide-backup`, reloads systemd. It starts
    nothing and takes no snapshot. Check: it ends with *installed and verified, nothing started*,

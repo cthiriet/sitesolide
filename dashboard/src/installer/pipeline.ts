@@ -92,6 +92,7 @@ import {
   hasStore,
   isApp,
   isServicePort,
+  hasUnsavedFolder,
   readManifest,
   scheduledServices,
   secretsOf,
@@ -470,7 +471,7 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     const account = await host.ensureAccount(slug);
     created.account = account === "created";
     if (created.account) host.log(`   site-${slug} created`);
-    created.tree = (await host.prepareTree(slug, application)) === "created";
+    created.tree = (await host.prepareTree(slug, application, hasUnsavedFolder(manifest))) === "created";
     if (request.creating && !created.tree) throw takenMeanwhile(slug);
     // Said at once: an installer killed from here on leaves a folder it laid itself.
     if (created.tree) host.laid(true);

@@ -97,6 +97,21 @@ describe("confinement", () => {
     expect(unit).toInclude(`BindPaths=${paths.dataDir}`);
   });
 
+  test("an unsaved folder is bound and named only when the manifest asks for it", () => {
+    const paths = projectPaths("budget");
+    const plain = generateUnit(APP);
+    expect(plain).not.toInclude("unsaved");
+    expect(plain).not.toInclude("UNSAVED_DIR");
+    const unit = generateUnit({ ...APP, unsaved: true });
+    expect(paths.unsavedDir).toBe("/srv/sites/budget/unsaved");
+    expect(unit).toInclude(`Environment=UNSAVED_DIR=${paths.unsavedDir}`);
+    expect(unit).toInclude(`ReadWritePaths=${paths.unsavedDir}`);
+    expect(unit).toInclude(`BindPaths=${paths.unsavedDir}`);
+    // Everything else is the unit without it, line for line.
+    const without = unit.split("\n").filter((line) => !line.includes(paths.unsavedDir));
+    expect(without.join("\n")).toBe(plain);
+  });
+
   test("does not re-expose any other project under /srv", () => {
     const unit = generateUnit(APP);
     for (const line of unit.split("\n")) {

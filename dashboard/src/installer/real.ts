@@ -588,7 +588,7 @@ export function createHost(config: HostConfig): Host {
       return "created";
     },
 
-    async prepareTree(slug, application) {
+    async prepareTree(slug, application, unsaved = false) {
       const base = root(slug);
       const existed = existsSync(base);
       const folders = application ? [base, join(base, "app"), join(base, "public")] : [base, join(base, "public")];
@@ -602,12 +602,17 @@ export function createHost(config: HostConfig): Host {
       // The data folder is the service's own, and the only one it writes. Its
       // content is never walked: a link the service laid there must not lead
       // root's chown elsewhere.
-      const data = join(base, "data");
-      const created = !existsSync(data);
-      mkdirSync(data, { recursive: true, mode: 0o750 });
+      // The unsaved folder, alike, when the manifest asks for it: the unit binds
+      // it, and a missing one would fail every start. Never removed here when the
+      // manifest stops asking: its files are the project's, `remove` takes them.
       const owner = projectIds(slug);
-      if (owner !== null && (created || lstatSync(data).uid === 0)) chownSync(data, owner.uid, owner.gid);
-      chmodSync(data, 0o750);
+      for (const name of unsaved ? ["data", "unsaved"] : ["data"]) {
+        const folder = join(base, name);
+        const created = !existsSync(folder);
+        mkdirSync(folder, { recursive: true, mode: 0o750 });
+        if (owner !== null && (created || lstatSync(folder).uid === 0)) chownSync(folder, owner.uid, owner.gid);
+        chmodSync(folder, 0o750);
+      }
       return existed ? "present" : "created";
     },
 

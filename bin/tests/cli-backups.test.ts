@@ -13,7 +13,7 @@ import {
   type Listing,
 } from "../cli/backups";
 import { reachesOwnPorts, projectPortPairs } from "../cli/loopback";
-import { KNOWN_KEYS, SERVICE_KEYS, commandWords, isBackedUp, isDataFolder, servicesOf, validate, type Manifest } from "../cli/manifest";
+import { KNOWN_KEYS, SERVICE_KEYS, commandWords, hasUnsavedFolder, isBackedUp, isDataFolder, RESERVED_ENV, servicesOf, validate, type Manifest } from "../cli/manifest";
 import { generateUnits } from "../cli/unit";
 
 const ZONE = "test-zone.invalid";
@@ -109,6 +109,30 @@ describe("the backup key of the manifest", () => {
     expect(validate({ slug: "notes", publicDir: "dist", backup: false }, ZONE)).toEqual([
       "backup: without `start`, there is no data folder to back up",
     ]);
+  });
+});
+
+describe("the unsaved key of the manifest", () => {
+  test("true gives an app the folder, absent does not", () => {
+    expect(KNOWN_KEYS).toContain("unsaved");
+    expect(validate({ ...APP, unsaved: true }, ZONE)).toEqual([]);
+    expect(hasUnsavedFolder({ ...APP, unsaved: true })).toBe(true);
+    expect(hasUnsavedFolder(APP)).toBe(false);
+  });
+
+  test("false is refused: the absence already says it", () => {
+    expect(validate({ ...APP, unsaved: false } as unknown as Manifest, ZONE)).toEqual([
+      "unsaved: true gives the services a folder no snapshot copies, UNSAVED_DIR; leave the key out otherwise",
+    ]);
+  });
+
+  test("a static site has no service to write in it", () => {
+    expect(validate({ slug: "notes", publicDir: "dist", unsaved: true }, ZONE)).toEqual(["unsaved: without `start`, there is no service to write in it"]);
+  });
+
+  test("UNSAVED_DIR is the deployment's, never the manifest's", () => {
+    expect(RESERVED_ENV).toContain("UNSAVED_DIR");
+    expect(validate({ ...APP, env: { UNSAVED_DIR: "/elsewhere" } }, ZONE).length).toBeGreaterThan(0);
   });
 });
 

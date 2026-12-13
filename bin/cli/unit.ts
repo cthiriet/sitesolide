@@ -14,6 +14,7 @@ import { CADDY_ADMIN_PORT } from "./loopback";
 import {
   commandErrors,
   hasStore,
+  hasUnsavedFolder,
   isAnchored,
   isValidCpu,
   isValidDescription,
@@ -41,6 +42,8 @@ export type ProjectPaths = {
   app: string;
   publicDir: string;
   dataDir: string;
+  /** Beside the data, never in a snapshot: only for a manifest with `"unsaved": true`. */
+  unsavedDir: string;
 };
 
 /** The served tree on the VM, the same for every project. */
@@ -51,6 +54,7 @@ export function projectPaths(slug: string, sitesRoot = "/srv/sites"): ProjectPat
     app: `${root}/app`,
     publicDir: `${root}/public`,
     dataDir: `${root}/data`,
+    unsavedDir: `${root}/unsaved`,
   };
 }
 
@@ -479,6 +483,9 @@ function renderUnit(
     `WorkingDirectory=${paths.app}`,
     "",
     ...treeVariables(manifest, service).map(([key, value]) => `Environment=${key}=${value}`),
+    // Here and not in treeVariables: a backup command, which is handed those,
+    // is never bound the unsaved folder (dashboard/src/backup/hooks.ts).
+    ...(hasUnsavedFolder(manifest) ? [`Environment=UNSAVED_DIR=${paths.unsavedDir}`] : []),
   );
 
   // The proxy, only for a project that lists hosts to reach: the unit of every
@@ -540,6 +547,7 @@ function renderUnit(
     "ProtectSystem=strict",
     "ProtectHome=true",
     `ReadWritePaths=${paths.dataDir}`,
+    ...(hasUnsavedFolder(manifest) ? [`ReadWritePaths=${paths.unsavedDir}`] : []),
     "",
     "# /srv is replaced by an empty mount, then only this project's folders",
     "# are exposed again in it: the service cannot read the landing nor the",
@@ -548,6 +556,7 @@ function renderUnit(
     `BindReadOnlyPaths=${paths.app}`,
     `BindReadOnlyPaths=${paths.publicDir}`,
     `BindPaths=${paths.dataDir}`,
+    ...(hasUnsavedFolder(manifest) ? [`BindPaths=${paths.unsavedDir}`] : []),
     "",
   );
 

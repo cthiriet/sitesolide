@@ -1032,7 +1032,7 @@ describe("secrets, validation", () => {
 
   test("RESERVED_ENV lives in variables.ts, re-exported here", () => {
     expect(RESERVED_ENV).toBe(VARIABLES_RESERVED_ENV);
-    expect(RESERVED_ENV).toEqual(["PORT", "DATA_DIR", "PUBLIC_DIR"]);
+    expect(RESERVED_ENV).toEqual(["PORT", "DATA_DIR", "PUBLIC_DIR", "UNSAVED_DIR"]);
   });
 });
 

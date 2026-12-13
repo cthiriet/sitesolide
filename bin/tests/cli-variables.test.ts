@@ -35,7 +35,7 @@ describe("a variable's name", () => {
   });
 
   test("the reserved ones, in the steward's words", () => {
-    expect(RESERVED_ENV).toEqual(["PORT", "DATA_DIR", "PUBLIC_DIR"]);
+    expect(RESERVED_ENV).toEqual(["PORT", "DATA_DIR", "PUBLIC_DIR", "UNSAVED_DIR"]);
     expect(MANIFEST_RESERVED_ENV).toBe(RESERVED_ENV);
     expect(reservedReason("PORT")).toBe("PORT is set by the deployment, a secret would move the service elsewhere");
     for (const name of ["PATH", "path", "LD_PRELOAD", "NODE_OPTIONS", "https_proxy", "CREDENTIALS_DIRECTORY", "LC_ALL", "PYTHONPATH"]) {

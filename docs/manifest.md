@@ -663,7 +663,7 @@ Three markers are replaced at deploy time: `{slug}`, `{zone}` and `{contact}`.
 They are what let a committed manifest avoid naming your machine.
 
 A name is uppercase letters, digits and `_`, a letter first. `PORT`,
-`DATA_DIR` and `PUBLIC_DIR` are set by the deployment and refused.
+`DATA_DIR`, `PUBLIC_DIR` and `UNSAVED_DIR` are set by the deployment and refused.
 
 - **The build receives the project's `env`**, never a service's own, and
   never a name starting with `SITESOLIDE_`, which reaches the services alone.
@@ -1038,6 +1038,32 @@ room on the backups disk every hour.
 up, and `true` would be a second way of writing it. A static site has no data
 folder, so the key is refused there. The other value is an object, a
 service's backup command, below.
+
+### `unsaved`
+
+```json
+"unsaved": true
+```
+
+A second folder for the services, `/srv/sites/<slug>/unsaved`, beside
+`data/`, which no snapshot ever copies. Its path is in `UNSAVED_DIR`; the
+services write there as in `DATA_DIR`, under the same account and walls. For
+large files kept elsewhere too, videos for one: in `data/`, each would cost
+the backups disk about its size again, and the bucket's upload as much.
+
+- **Never saved**: a run copies `data/` alone. A file there exists once, on
+  the machine's disk: lost with it.
+- **Never touched by a restore**: a restore swaps `data/` alone. A database
+  restored to an hour ago meets `unsaved/` as it is now: what it names that
+  was written since is there, what it no longer names stays until the app
+  removes it. An app that keeps an index of `unsaved/` in `data/` reconciles
+  the two.
+- **Kept when the key goes away**: the unit no longer binds it, its files stay
+  on the disk until `sitesolide remove` takes the whole project.
+
+`true` is its only value, the absence saying no, and it needs a service:
+a static site has nothing to write in it. `UNSAVED_DIR` is the deployment's,
+as `DATA_DIR` is: neither `env` nor a secret may set it.
 
 ### A service's backup command
 

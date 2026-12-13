@@ -157,6 +157,11 @@ export type Manifest = {
    * form with one `start`, as `start` and `port` are its own: see ServiceBackup.
    */
   backup?: false | ServiceBackup;
+  /**
+   * `true` gives the services a second folder beside `data/`, `unsaved/`, which
+   * no snapshot ever copies: see hasUnsavedFolder.
+   */
+  unsaved?: true;
 };
 
 /**
@@ -194,6 +199,7 @@ export const KNOWN_KEYS = [
   "egress",
   "privateNetworks",
   "backup",
+  "unsaved",
 ];
 
 /** The keys of one entry of `services`, refused beyond these for the same reason. */
@@ -1364,8 +1370,33 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
   }
 
   errors.push(...backupErrors(manifest, isApplication));
+  errors.push(...unsavedErrors(manifest, isApplication));
 
   return errors;
+}
+
+/**
+ * Does the project ask for `unsaved/`? A folder beside `data/`, the services'
+ * own like it and handed to them as `UNSAVED_DIR`, which the backup component
+ * never reads: it only ever copies `data/`, and a restore swaps `data/` alone,
+ * so `unsaved/` is neither saved nor touched by one. For large files the owner
+ * keeps a copy of elsewhere, videos for one, which would cost the backups disk
+ * twice their size every hour for nothing.
+ */
+export function hasUnsavedFolder(manifest: Manifest): boolean {
+  return manifest.unsaved === true;
+}
+
+/**
+ * `true` is its only value, as `false` is `backup`'s: its absence already says
+ * no. It needs a service to write in it.
+ */
+function unsavedErrors(manifest: Manifest, isApplication: boolean): string[] {
+  const unsaved = manifest.unsaved as unknown;
+  if (unsaved === undefined) return [];
+  if (unsaved !== true) return ["unsaved: true gives the services a folder no snapshot copies, UNSAVED_DIR; leave the key out otherwise"];
+  if (!isApplication) return ["unsaved: without `start`, there is no service to write in it"];
+  return [];
 }
 
 /**
