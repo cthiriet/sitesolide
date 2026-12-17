@@ -46,6 +46,15 @@ const APP: Manifest = {
   domain: { name: "kanban.example", active: true },
 };
 
+/** A platform component, whose block takes the strict policy (zoneTls in bin/cli/fragment.ts). */
+const DASHBOARD: Manifest = {
+  slug: "dashboard",
+  port: 3022,
+  publicDir: "public",
+  start: "bun run server.ts",
+  routes: ["/api/*"],
+};
+
 type Adapted = { code: number; json: Record<string, unknown> | null; error: string };
 
 describe.skipIf(CADDY === null)(`the zone's TLS policy in a file, in Caddy${WITH_MODULE ? "" : " (without the Cloudflare module: the directive stood in for)"}`, () => {
@@ -134,23 +143,39 @@ describe.skipIf(CADDY === null)(`the zone's TLS policy in a file, in Caddy${WITH
     expect(tls.automation.on_demand.permission.endpoint).toBe("http://127.0.0.1:3001/interne/domaine-autorise");
   });
 
-  test("every name is served over TLS 1.3 and its post-quantum hybrid key exchange alone", () => {
+  test("every name is served over TLS 1.3, the post-quantum hybrid first, the platform's components with it alone", () => {
     writeFileSync(policy, directive(tlsZoneContent(CLOUDFLARE_POLICY)));
     writeFileSync(caddyfile, current);
-    const whole = adapt(caddyfile);
-    expect(whole.code).toBe(0);
-    type Server = { listen?: string[]; tls_connection_policies?: Array<{ protocol_min?: string; curves?: string[] }> };
-    const servers = Object.values((whole.json!.apps as { http: { servers: Record<string, Server> } }).http.servers);
-    const secure = servers.filter((server) => server.listen?.includes(":443"));
-    expect(secure.length).toBe(1);
-    // One policy per kind of block, the zone's and the on-demand ones: a
-    // block that forgot the two lines would add one without them, and
-    // Caddy would serve its names over a classical key exchange.
-    const connections = secure[0]!.tls_connection_policies ?? [];
-    expect(connections.length).toBeGreaterThan(0);
-    for (const connection of connections) {
-      expect(connection.protocol_min).toBe("tls1.3");
-      expect(connection.curves).toEqual(["x25519mlkem768"]);
+    // A platform component beside the app: its block takes the strict policy.
+    const dashboard = join(etc, "sites", `${DASHBOARD.slug}.caddy`);
+    writeFileSync(dashboard, localize(generateFragment(DASHBOARD)!));
+    try {
+      const whole = adapt(caddyfile);
+      expect(whole.code).toBe(0);
+      type Connection = { match?: { sni?: string[] }; protocol_min?: string; curves?: string[] };
+      type Server = { listen?: string[]; tls_connection_policies?: Connection[] };
+      const servers = Object.values((whole.json!.apps as { http: { servers: Record<string, Server> } }).http.servers);
+      const secure = servers.filter((server) => server.listen?.includes(":443"));
+      expect(secure.length).toBe(1);
+      // One policy per kind of block, the zone's, the on-demand ones and the
+      // platform's: a block that forgot the two lines would add one without
+      // them, and Caddy would serve its names over any classical curve.
+      const connections = secure[0]!.tls_connection_policies ?? [];
+      expect(connections.length).toBeGreaterThan(0);
+      for (const connection of connections) expect(connection.protocol_min).toBe("tls1.3");
+      const of = (sni: string): number => connections.findIndex((connection) => connection.match?.sni?.includes(sni));
+      // The dashboard's own name: the hybrid alone, and matched before the
+      // wildcard, which Caddy would otherwise pick for it.
+      const strict = of(`${DASHBOARD.slug}.${ZONE}`);
+      expect(strict).toBeGreaterThanOrEqual(0);
+      expect(connections[strict]!.curves).toEqual(["x25519mlkem768"]);
+      expect(strict).toBeLessThan(of(`*.${ZONE}`));
+      // Every other policy, the sites': the hybrid, then X25519.
+      for (const [index, connection] of connections.entries()) {
+        if (index !== strict) expect(connection.curves).toEqual(["x25519mlkem768", "x25519"]);
+      }
+    } finally {
+      rmSync(dashboard, { force: true });
     }
   });
 

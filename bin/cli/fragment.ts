@@ -6,7 +6,8 @@
  * Four rules are non-negotiable there, each one paid for by a bug or checked by
  * api/tests/caddyfile.test.ts:
  *
- *   1. `import tls-zone` in the preview block, failing which that block gets
+ *   1. `import tls-zone` in the preview block (`tls-zone-strict` for a
+ *      platform component, see `zoneTls`), failing which that block gets
  *      its own certificate instead of sharing the wildcard, silently;
  *   2. `import /etc/caddy/locks/*.caddy` in that same block, and in the block
  *      of the site's own domain beside `vars sitesolide_site <slug>`: without
@@ -37,6 +38,7 @@ import {
   isValidServiceName,
   isValidSlug,
   NEVER_SENT,
+  PLATFORM_COMPONENTS,
   servicesOf,
   type Manifest,
 } from "./manifest";
@@ -286,11 +288,23 @@ const OWN_DOMAIN_COMMENT = [
 ];
 
 /**
- * How every block of the site's own names obtains its certificate, and the one
- * handshake it accepts: TLS 1.3 with the post-quantum hybrid key exchange, as
- * the Caddyfile's `(tls-zone)` snippet says for the zone's names.
+ * How every block of the site's own names obtains its certificate, and the
+ * handshakes it accepts: TLS 1.3, the post-quantum hybrid key exchange first,
+ * then X25519 for a client without it, a link-preview crawler, as the
+ * Caddyfile's `(tls-zone)` snippet says for the zone's names. A platform
+ * component has no domain of its own.
  */
-const ON_DEMAND_TLS = ["\ttls {", "\t\ton_demand", "\t\tprotocols tls1.3", "\t\tcurves x25519mlkem768", "\t}"];
+const ON_DEMAND_TLS = ["\ttls {", "\t\ton_demand", "\t\tprotocols tls1.3", "\t\tcurves x25519mlkem768 x25519", "\t}"];
+
+/**
+ * The Caddyfile's snippet for a project's address under the zone: the
+ * platform's components, the dashboard and the portal, take the hybrid alone,
+ * every other site the hybrid then X25519. See the Caddyfile, above
+ * `(tls-zone)`.
+ */
+export function zoneTls(slug: string): string {
+  return PLATFORM_COMPONENTS.includes(slug) ? "import tls-zone-strict" : "import tls-zone";
+}
 
 /** The domain table, under the name the machine carries (CLAUDE.md), as the Caddyfile imports it too. */
 export const DOMAIN_TABLE = "/etc/caddy/domaines.map";
@@ -483,7 +497,7 @@ export function generateFragment(
     `${slug}.${ZONE_HOST} {`,
     "\t# Same TLS policy as the wildcard block, failing which this project",
     "\t# would get a certificate of its own instead of sharing the wildcard.",
-    "\timport tls-zone",
+    `\t${zoneTls(slug)}`,
     "",
     ...(declaresRobots(manifest)
       ? ["\t# X-Robots-Tag comes from the manifest headers, laid in the snippet."]
@@ -705,7 +719,7 @@ export function disabledFragment(manifest: Manifest): string {
     "# Enabling it again lays its own block back. Do not edit by hand.",
     "",
     `${slug}.${ZONE_HOST} {`,
-    "\timport tls-zone",
+    `\t${zoneTls(slug)}`,
     ...answer,
     "}",
     "",

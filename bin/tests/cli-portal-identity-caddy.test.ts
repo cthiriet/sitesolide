@@ -200,7 +200,7 @@ describe.skipIf(CADDY === null)("the identity headers, in Caddy", () => {
       const opening = (address: string) => [`http://${address}:${caddyPort} {`, ...(inject ? INJECTED : [])].join("\n");
       return text
         .replace(`${slug}.${ZONE_HOST} {`, opening(host))
-        .replace(`${OPEN_DOMAIN} {\n\ttls {\n\t\ton_demand\n\t\tprotocols tls1.3\n\t\tcurves x25519mlkem768\n\t}\n`, `${opening(OPEN_DOMAIN)}\n`)
+        .replace(`${OPEN_DOMAIN} {\n\ttls {\n\t\ton_demand\n\t\tprotocols tls1.3\n\t\tcurves x25519mlkem768 x25519\n\t}\n`, `${opening(OPEN_DOMAIN)}\n`)
         .replace("import /etc/caddy/locks/*.caddy", `import ${folder}/locks/*.caddy`)
         .replaceAll(`import ${DOMAIN_TABLE}`, `import ${join(folder, "domains.map")}`)
         .replaceAll(`/srv/sites/${slug}/public`, join(folder, publicDir))
@@ -216,6 +216,9 @@ describe.skipIf(CADDY === null)("the identity headers, in Caddy", () => {
         "\tauto_https off",
         "}",
         "(tls-zone) {",
+        "}",
+        // The portal's block, a platform component's, takes the strict one.
+        "(tls-zone-strict) {",
         "}",
         block(caddyfile, "(commun) {"),
         local(generateFragment(protectedSite)!, "sample", SITE, "public", true),

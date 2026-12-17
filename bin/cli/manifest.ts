@@ -950,6 +950,17 @@ export type SecretsDeclaration = {
 };
 
 /**
+ * The platform's own components, which `sitesolide setup` and `upgrade`
+ * deploy over the owner's SSH access, from the kit: the dashboard, which
+ * serves the API every other deployment goes through, cannot be deployed
+ * through itself, nor can the portal, which no token may touch (RESERVED_SLUGS
+ * in dashboard/src/control/policy.ts). Every other project deploys through
+ * the API, the owner's included. Their blocks take the strict TLS policy
+ * (bin/cli/fragment.ts, zoneTls).
+ */
+export const PLATFORM_COMPONENTS: readonly string[] = ["dashboard", "portal"];
+
+/**
  * The platform's projects that have no store: the dashboard's and the
  * portal's units read `/etc/sitesolide/<slug>.env`, which carries the owner's
  * password hash and which Change password writes; nothing else goes there,

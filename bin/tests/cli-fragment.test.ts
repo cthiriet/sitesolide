@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { decideBlock, DOMAIN_GENERATIONS, DOMAIN_TABLE, domainLeftOpen, FILE_GENERATIONS, FORWARD_GENERATIONS, gatesDomain, generateFragment, HEADLESS_ANSWER, INACTIVE_ANSWER, INACTIVE_HEADER, INACTIVE_VALUE, isEarlierGeneration, isSwitchedOff, ZONE_HOST, IMPORT_LOCKS, matcher, SITE_VARIABLE } from "../cli/fragment";
+import { decideBlock, DOMAIN_GENERATIONS, DOMAIN_TABLE, domainLeftOpen, FILE_GENERATIONS, FORWARD_GENERATIONS, gatesDomain, generateFragment, HEADLESS_ANSWER, INACTIVE_ANSWER, INACTIVE_HEADER, INACTIVE_VALUE, isEarlierGeneration, isSwitchedOff, ZONE_HOST, IMPORT_LOCKS, matcher, SITE_VARIABLE, zoneTls } from "../cli/fragment";
 import { buildFragment, SITE_VARIABLE as LOCKS_SITE_VARIABLE, stanzaClosesEveryAddress } from "../../api/src/locks";
-import { validate, type Manifest } from "../cli/manifest";
+import { PLATFORM_COMPONENTS, validate, type Manifest } from "../cli/manifest";
 import { fragmentPassesIdentity, IDENTITY_STRIP, PORTAL_GENERATIONS, PORTAL_PORT, portalStanza } from "../cli/portal";
 import { block } from "./caddy-lab";
 
@@ -119,7 +119,20 @@ describe("the four non negotiable rules", () => {
     // Without it, this block obtains its own certificate instead of sharing
     // the wildcard, and nothing says so.
     const preview = block(generateFragment(MIXED) ?? "", `budget.${ZONE_HOST} {`);
-    expect(preview).toInclude("import tls-zone");
+    expect(preview).toInclude("\timport tls-zone\n");
+  });
+
+  test("a platform component's preview block imports the strict policy, a site's never", () => {
+    // The dashboard and the portal take the post-quantum hybrid alone; every
+    // other site the hybrid, then X25519 for link-preview crawlers.
+    for (const slug of PLATFORM_COMPONENTS) {
+      const preview = block(generateFragment({ ...MIXED, slug }) ?? "", `${slug}.${ZONE_HOST} {`);
+      expect(preview).toInclude("\timport tls-zone-strict\n");
+      expect(preview).not.toInclude("\timport tls-zone\n");
+      expect(zoneTls(slug)).toBe("import tls-zone-strict");
+    }
+    expect(generateFragment(MIXED) ?? "").not.toInclude("tls-zone-strict");
+    expect(zoneTls("budget")).toBe("import tls-zone");
   });
 
   test("the preview block imports the locks, by glob", () => {
@@ -521,7 +534,7 @@ describe("the site's own domain", () => {
     const domainBlock = block(gated, "sample-agency.example {");
     const outside = gated.replace(domainBlock, domainBlock.replace("\t\timport budget-routes\n", "").replace("\thandle {\n", "\timport budget-routes\n\thandle {\n"));
     const aliases = block(gated, "www.sample-agency.example, sample-agency.test, www.sample-agency.test {");
-    const bare = gated.replace(aliases, "www.sample-agency.example, sample-agency.test, www.sample-agency.test {\n\ttls {\n\t\ton_demand\n\t\tprotocols tls1.3\n\t\tcurves x25519mlkem768\n\t}\n\tredir https://sample-agency.example{uri} permanent\n}");
+    const bare = gated.replace(aliases, "www.sample-agency.example, sample-agency.test, www.sample-agency.test {\n\ttls {\n\t\ton_demand\n\t\tprotocols tls1.3\n\t\tcurves x25519mlkem768 x25519\n\t}\n\tredir https://sample-agency.example{uri} permanent\n}");
     for (const edited of [outside, bare]) {
       expect(edited).not.toBe(gated);
       expect(isEarlierGeneration(edited, withAlias)).toBe(false);

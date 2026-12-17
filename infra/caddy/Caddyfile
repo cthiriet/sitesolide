@@ -72,25 +72,51 @@
 # client block that diverged here would obtain its own certificate without
 # anything signalling it.
 #
-# TLS 1.3 and its post-quantum hybrid key exchange alone, X25519MLKEM768
-# (RFC 10024), here and in every block that certifies on demand. A handshake
-# on a classical curve, and every TLS 1.2 one is, is one whoever records it
-# today decrypts the day elliptic curves fall, and what goes through here is
-# passwords, tokens and secrets shown once. A client that does not know the
-# hybrid is refused: an iPhone from before iOS 26, a curl built on LibreSSL
-# as macOS's own, where deploy.sh needs another curl or the CLI. Every current
-# browser, curl with OpenSSL 3.5 and Bun speak it.
+# TLS 1.3 alone, and the post-quantum hybrid key exchange X25519MLKEM768
+# (RFC 10024) first, here and in every block that certifies on demand. A
+# handshake on a classical curve, and every TLS 1.2 one is, is one whoever
+# records it today decrypts the day elliptic curves fall.
 #
-# The list holds one name, and a hybrid to come is added here by hand: left to
-# Caddy's defaults, it would bring the classical curves back with it. See
-# SECURITY.md, "Post-quantum".
+# Two policies, by what goes through the names:
+#
+#   (tls-zone)         every site: the wildcard, each project's address under
+#                      the zone, and the on-demand blocks of the sites' own
+#                      domains. X25519MLKEM768, then X25519 for a client that
+#                      does not know the hybrid. Link-preview crawlers (X,
+#                      Slack, LinkedIn...) are such clients: refused, no shared
+#                      link ever showed a card. A client that knows the hybrid
+#                      still gets it: the server takes the first curve of this
+#                      list the client offers, and TLS 1.3 signs the whole
+#                      negotiation, so nobody in the middle can push it down to
+#                      X25519. Only a client that had no connection at all
+#                      before gets a classical one now.
+#   (tls-zone-strict)  the platform's own components, the dashboard and the
+#                      portal (PLATFORM_COMPONENTS in bin/cli/manifest.ts):
+#                      X25519MLKEM768 alone. What goes through them is
+#                      passwords, tokens and secrets shown once, to the
+#                      owner's own clients, which all speak the hybrid. A
+#                      client that does not is refused: an iPhone from before
+#                      iOS 26, a curl built on LibreSSL as macOS's own, where
+#                      deploy.sh needs another curl or the CLI. Every current
+#                      browser, curl with OpenSSL 3.5 and Bun speak it.
+#
+# A hybrid to come is added here by hand: left to Caddy's defaults, the lists
+# would bring every classical curve back. See SECURITY.md, "Post-quantum".
 #
 # A second tls directive beside the policy's own is merged by Caddy, and only
 # the connection policy reads this one: the automation policy, the one that
-# must stay identical to the wildcard's, is untouched. It is written per block
-# and not in (commun), which app blocks import inside a handle, where tls
-# cannot stand.
+# must stay identical to the wildcard's, is untouched, the same file in both
+# snippets. It is written per block and not in (commun), which app blocks
+# import inside a handle, where tls cannot stand.
 (tls-zone) {
+	import /etc/caddy/tls-zone.caddy
+	tls {
+		protocols tls1.3
+		curves x25519mlkem768 x25519
+	}
+}
+
+(tls-zone-strict) {
 	import /etc/caddy/tls-zone.caddy
 	tls {
 		protocols tls1.3
@@ -312,7 +338,7 @@ https:// {
 	tls {
 		on_demand
 		protocols tls1.3
-		curves x25519mlkem768
+		curves x25519mlkem768 x25519
 	}
 
 	import commun

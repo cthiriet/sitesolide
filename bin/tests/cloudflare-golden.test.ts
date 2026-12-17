@@ -87,7 +87,7 @@ SITESOLIDE_TAILNET_ONLY=${mode}
 }
 
 /** The Caddyfile's directives, comments and blank lines left out, hashed. */
-const CADDYFILE_DIRECTIVES_SHA256 = "864c0ab0f7fc1b310fe7e952287fcdec540846f0f7d901460017b41ddae00af8";
+const CADDYFILE_DIRECTIVES_SHA256 = "f32de62223b34daee5dfbbfcc8a3aa6e893bb54d8d1526c025221112688e5933";
 
 function sha256(text: string): string {
   return new Bun.CryptoHasher("sha256").update(text).digest("hex");

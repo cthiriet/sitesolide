@@ -528,7 +528,7 @@ describe("what the scripts evaluate", () => {
 
   test("the Caddyfile's snippet imports the file by name", () => {
     const caddyfile = readFileSync(join(REPO_ROOT, "infra", "caddy", "Caddyfile"), "utf8");
-    expect(caddyfile).toContain(`(tls-zone) {\n\timport ${TLS_ZONE_FILE}\n\ttls {\n\t\tprotocols tls1.3\n\t\tcurves x25519mlkem768\n\t}\n}\n`);
+    expect(caddyfile).toContain(`(tls-zone) {\n\timport ${TLS_ZONE_FILE}\n\ttls {\n\t\tprotocols tls1.3\n\t\tcurves x25519mlkem768 x25519\n\t}\n}\n`);
     expect(caddyfile).not.toContain("dns cloudflare");
   });
 });

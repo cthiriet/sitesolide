@@ -96,12 +96,21 @@ proving them:
   unlocked agent included, is root on the machine for as long as port 22
   reaches it.
 - **Post-quantum: the key exchanges are, the signatures are not yet.** What
-  is recorded today and decrypted later is closed: Caddy serves TLS 1.3 with
-  the hybrid X25519MLKEM768 alone (RFC 10024), which every current browser,
+  is recorded today and decrypted later is closed: Caddy serves TLS 1.3 alone
+  and the hybrid X25519MLKEM768 (RFC 10024), which every current browser,
   curl with OpenSSL 3.5 and Bun speak, and sshd accepts a hybrid key exchange
-  alone, ML-KEM or NTRU Prime beside X25519. A client without the hybrid is
-  refused: an iPhone from before iOS 26, or a curl built on LibreSSL as
-  macOS's own, where `deploy.sh` needs another curl or the CLI. What rests on a secret alone is
+  alone, ML-KEM or NTRU Prime beside X25519. The platform's own components,
+  the dashboard, its API and the portal, take the hybrid alone: a client
+  without it is refused, an iPhone from before iOS 26, or a curl built on
+  LibreSSL as macOS's own, where `deploy.sh` needs another curl or the CLI.
+  The sites take the hybrid first, then X25519 for a client without it, the
+  link-preview crawlers (X, Slack, LinkedIn) among them, which a hybrid
+  alone left with no card for any shared link. A client that knows the
+  hybrid still gets it: the server picks the first curve of its list the
+  client offers, and TLS 1.3 signs the negotiation, so nobody in the middle
+  pushes it down. The residual risk: a site's traffic with a client that
+  knows no hybrid can be recorded and decrypted later, where before that
+  client had no connection at all. What rests on a secret alone is
   untouched by a quantum computer at these sizes: the backups (AES-256),
   the passwords (Argon2id), the tokens and cookies (SHA-256). What
   authenticates is still classical, because nothing public issues or reads

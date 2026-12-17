@@ -88,6 +88,7 @@ import {
   missingExclusions,
   NEVER_SENT,
   parserComplaint,
+  PLATFORM_COMPONENTS,
   readManifest,
   secretsOf,
   servicesOf,
@@ -1717,16 +1718,6 @@ function unknownOptions(command: string, arguments_: string[]): Failure | null {
   }
   return null;
 }
-
-/**
- * The platform's own components, which `sitesolide setup` and `upgrade`
- * deploy over the owner's SSH access, from the kit: the dashboard, which
- * serves the API every other deployment goes through, cannot be deployed
- * through itself, nor can the portal, which no token may touch (RESERVED_SLUGS
- * in dashboard/src/control/policy.ts). Every other project deploys through
- * the API, the owner's included.
- */
-const PLATFORM_COMPONENTS: readonly string[] = ["dashboard", "portal"];
 
 /**
  * Whether `sitesolide deploy` in this folder runs over SSH: a platform
