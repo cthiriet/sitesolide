@@ -9,6 +9,7 @@ import { STORE_UNIT_LINES_AFTER, storeCredentials, storeEnvironmentFile } from "
 import {
   projectPaths,
   decideUnit,
+  deniedBindLines,
   earlierGenerations,
   generateUnit,
   generateUnits,
@@ -967,6 +968,11 @@ describe("workers, scheduled services and their timers", () => {
       expect(anchor).toInclude(`\n${line}\n`);
     }
     expect(anchor).toInclude("[Install]\nWantedBy=multi-user.target\n");
+    // It runs as the project's account: the monitor judges it by the bind lines like any other unit.
+    for (const line of [...deniedBindLines(), UNDECLARED_BIND_LINE]) expect(anchor).toInclude(`\n${line}\n`);
+    // An anchor the release before wrote, without them, is the generator's own: replaced without --force.
+    const before = anchor.split("\n").filter((line) => !line.startsWith("SocketBindDeny=") && !line.startsWith("# It listens on nothing")).join("\n");
+    expect(decideUnit({ installed: before, generated: anchor, replace: false })).toBe("install");
     expect(generateUnit(ANCHORED, PLACEHOLDERS)).toBe(anchor);
     for (const { unit, text: secondary } of anchored.slice(1)) {
       expect({ unit, partOf: secondary.includes("\nPartOf=lab.service\n") }).toEqual({ unit, partOf: true });

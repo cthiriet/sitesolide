@@ -353,11 +353,32 @@ function renderAnchor(manifest: Manifest, wanted: string[]): string {
     "PrivateNetwork=true",
     "ProtectSystem=strict",
     "ProtectHome=true",
+    ...ANCHOR_BIND_COMMENT,
+    ...deniedBindLines(),
+    UNDECLARED_BIND_LINE,
     "",
     "[Install]",
     "WantedBy=multi-user.target",
     "",
   ].join("\n");
+}
+
+/**
+ * Why an anchor, which listens on nothing, still carries the bind lines: it
+ * runs as the project's account like every other unit, and the monitor and
+ * deploy-loopback.sh judge every such unit by them (unboundStates). Without
+ * them, a project of scheduled services alone showed as `binds` down.
+ */
+const ANCHOR_BIND_COMMENT = ["# It listens on nothing, and says so like every unit of the project's account."];
+
+/**
+ * `text` as the release before wrote an anchor: without its bind lines and
+ * their comment. Any other unit comes back as it is.
+ */
+function withoutAnchorBinds(text: string): string {
+  if (!text.startsWith("# Anchor of project ")) return text;
+  const dropped = new Set([...ANCHOR_BIND_COMMENT, ...deniedBindLines(), UNDECLARED_BIND_LINE]);
+  return text.split("\n").filter((line) => !dropped.has(line)).join("\n");
 }
 
 /**
@@ -835,7 +856,7 @@ function syscallLines(): string[] {
 export function earlierGenerations(text: string): string[] {
   const withFile = withHashFile(text);
   const before = withLoopbackWord(withFile);
-  return [...new Set([before, withFile])].filter((earlier) => earlier !== text);
+  return [...new Set([before, withFile, withoutAnchorBinds(text)])].filter((earlier) => earlier !== text);
 }
 
 /**
