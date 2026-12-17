@@ -142,6 +142,18 @@ export const FORWARD_GENERATIONS = ["visitor", "peer"] as const;
 
 export type ForwardGeneration = (typeof FORWARD_GENERATIONS)[number];
 
+/**
+ * The generations of a block's TLS lines, the current one first:
+ *
+ * - `split`: the sites take the post-quantum hybrid first, then X25519, the
+ *   platform's components the hybrid alone (`zoneTls`, ON_DEMAND_TLS);
+ * - `hybrid`: the blocks deployed before, every one with the hybrid alone,
+ *   `import tls-zone` in a platform component's too.
+ */
+export const TLS_GENERATIONS = ["split", "hybrid"] as const;
+
+export type TlsGeneration = (typeof TLS_GENERATIONS)[number];
+
 /** The variable that tells the preview locks whose site a block serves, see api/src/locks.ts. */
 export const SITE_VARIABLE = "sitesolide_site";
 
@@ -296,6 +308,9 @@ const OWN_DOMAIN_COMMENT = [
  */
 const ON_DEMAND_TLS = ["\ttls {", "\t\ton_demand", "\t\tprotocols tls1.3", "\t\tcurves x25519mlkem768 x25519", "\t}"];
 
+/** The same lines in the `hybrid` generation, see TLS_GENERATIONS. */
+const ON_DEMAND_TLS_HYBRID = ["\ttls {", "\t\ton_demand", "\t\tprotocols tls1.3", "\t\tcurves x25519mlkem768", "\t}"];
+
 /**
  * The Caddyfile's snippet for a project's address under the zone: the
  * platform's components, the dashboard and the portal, take the hybrid alone,
@@ -406,10 +421,12 @@ export function generateFragment(
   files: FileGeneration = "hidden",
   domains: DomainGeneration = "gated",
   forwarded: ForwardGeneration = "visitor",
+  tls: TlsGeneration = "split",
 ): string | null {
   if (!isApp(manifest)) return null;
 
   const slug = manifest.slug;
+  const onDemand = tls === "split" ? ON_DEMAND_TLS : ON_DEMAND_TLS_HYBRID;
   // The second barrier, as for the routes and the headers below (writableRoute,
   // writableHeader): the slug names this block, its `(<slug>-routes)` snippet
   // and its `<slug>.{zone}` address, and a service name becomes a
@@ -446,7 +463,7 @@ export function generateFragment(
     lines.push(
       ...OWN_DOMAIN_COMMENT,
       `${domain.name} {`,
-      ...ON_DEMAND_TLS,
+      ...onDemand,
       "",
       ...openStanza(generation),
       `\timport ${slug}-routes`,
@@ -473,7 +490,7 @@ export function generateFragment(
       ...(isProtected(manifest) ? [] : openStanza(generation)),
       `\timport ${slug}-routes`,
     ];
-    lines.push(...OWN_DOMAIN_COMMENT, `${name} {`, ...ON_DEMAND_TLS, "", ...(gated ? gate(name, slug, site) : site), "}", "");
+    lines.push(...OWN_DOMAIN_COMMENT, `${name} {`, ...onDemand, "", ...(gated ? gate(name, slug, site) : site), "}", "");
     if (others.length > 0) {
       const redirect = [`\tredir https://${name}{uri} permanent`];
       lines.push(
@@ -481,7 +498,7 @@ export function generateFragment(
         "# address for the site, so one door, one cookie, and one page for",
         "# search engines. Nothing is served here, open or closed.",
         `${others.join(", ")} {`,
-        ...ON_DEMAND_TLS,
+        ...onDemand,
         "",
         ...(gated ? gate(name, slug, redirect) : redirect),
         "}",
@@ -497,7 +514,7 @@ export function generateFragment(
     `${slug}.${ZONE_HOST} {`,
     "\t# Same TLS policy as the wildcard block, failing which this project",
     "\t# would get a certificate of its own instead of sharing the wildcard.",
-    `\t${zoneTls(slug)}`,
+    `\t${tls === "split" ? zoneTls(slug) : "import tls-zone"}`,
     "",
     ...(declaresRobots(manifest)
       ? ["\t# X-Robots-Tag comes from the manifest headers, laid in the snippet."]
@@ -527,18 +544,21 @@ export function generateFragment(
  * portal.ts; the file servers deployed before they hid `.git` and `.env`, see
  * FILE_GENERATIONS; the blocks of a site's own domain before it closed with
  * the preview, and before the domain table switched them off, see
- * DOMAIN_GENERATIONS; and the proxies deployed before they handed on the
- * visitor's address, see FORWARD_GENERATIONS.
+ * DOMAIN_GENERATIONS; the proxies deployed before they handed on the
+ * visitor's address, see FORWARD_GENERATIONS; and the TLS lines from before
+ * the sites fell back to X25519, see TLS_GENERATIONS.
  */
 export function isEarlierGeneration(block: string, manifest: Manifest): boolean {
   const current = generateFragment(manifest);
   return PORTAL_GENERATIONS.some((generation) =>
     FILE_GENERATIONS.some((files) =>
       DOMAIN_GENERATIONS.some((domains) =>
-        FORWARD_GENERATIONS.some((forwarded) => {
-          const earlier = generateFragment(manifest, generation, files, domains, forwarded);
-          return earlier !== null && earlier !== current && sameDirectives(block, earlier);
-        }),
+        FORWARD_GENERATIONS.some((forwarded) =>
+          TLS_GENERATIONS.some((tls) => {
+            const earlier = generateFragment(manifest, generation, files, domains, forwarded, tls);
+            return earlier !== null && earlier !== current && sameDirectives(block, earlier);
+          }),
+        ),
       ),
     ),
   );
@@ -572,7 +592,7 @@ export function domainLeftOpen(manifest: Manifest, served: Served): string | nul
   // domain differs, and a site deployed before either closes its domain as
   // well once switched on.
   const closing = DOMAIN_GENERATIONS.filter((domains) => domains !== "open").flatMap((domains) =>
-    FORWARD_GENERATIONS.map((forwarded) => generateFragment(manifest, "identity", "hidden", domains, forwarded)),
+    FORWARD_GENERATIONS.flatMap((forwarded) => TLS_GENERATIONS.map((tls) => generateFragment(manifest, "identity", "hidden", domains, forwarded, tls))),
   );
   const current = (block: string) => closing.some((one) => one !== null && sameDirectives(block, one));
   if (generated !== null && (served.block === null || !current(served.block))) {

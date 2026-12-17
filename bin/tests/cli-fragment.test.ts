@@ -583,6 +583,25 @@ describe("the site's own domain", () => {
     expect(generateFragment(MIXED, "identity", "hidden", "closable")).toBe(generateFragment(MIXED));
   });
 
+  test("the block from before the sites fell back to X25519 is upgraded without --force", () => {
+    // A site with its own domain: its on-demand blocks named the hybrid alone.
+    const before = generateFragment(OWN, "identity", "hidden", "gated", "visitor", "hybrid")!;
+    expect(before).toInclude("\t\tcurves x25519mlkem768\n");
+    expect(generateFragment(OWN)!).toInclude("\t\tcurves x25519mlkem768 x25519\n");
+    expect(isEarlierGeneration(before, OWN)).toBe(true);
+    expect(decideBlock({ manifest: OWN, inService: before, replace: false, doorConfirmed: false })).toBe("upgrades");
+    expect(domainLeftOpen({ ...OWN, portal: true }, { block: generateFragment({ ...OWN, portal: true }, "identity", "hidden", "gated", "visitor", "hybrid"), caddyfile: null, locks: null })).toBeNull();
+    // A platform component: its preview block imported the zone's snippet.
+    for (const slug of PLATFORM_COMPONENTS) {
+      const component = { ...MIXED, slug };
+      const earlier = generateFragment(component, "identity", "hidden", "gated", "visitor", "hybrid")!;
+      expect(earlier).toInclude("\timport tls-zone\n");
+      expect(isEarlierGeneration(earlier, component)).toBe(true);
+    }
+    // A site without a domain: the two generations are one block.
+    expect(generateFragment(MIXED, "identity", "hidden", "gated", "visitor", "hybrid")).toBe(generateFragment(MIXED));
+  });
+
   test("the block an earlier release wrote, its domain alone and open, is upgraded without --force", () => {
     const earlier = generateFragment(OWN, "identity", "hidden", "open")!;
     expect(earlier).not.toInclude(SITE_VARIABLE);
