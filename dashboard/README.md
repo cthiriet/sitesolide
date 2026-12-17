@@ -107,6 +107,19 @@ together, well inside the unit's 45; one that does not finish is killed and
 that project's size reads as unknown, and once the 20 seconds are spent the
 projects left are not measured at all. The snapshot is written either way.
 
+**A service's memory is its working set.** MemoryCurrent counts the page
+cache of every file the service read, which the kernel charges to its cgroup
+and takes back only when it needs room: a service serving a few hundred
+megabytes of files sits at its MemoryMax while holding a tenth of it. The
+collector reads `inactive_file` from the unit's cgroup v2 `memory.stat`
+beside systemd's properties, and `src/state.ts` subtracts it, as Kubernetes
+and cAdvisor do; when it does not read, MemoryCurrent stands. MemoryPeak
+counts the cache too, so the peak that warns is the highest working set a
+pass saw since the unit started, carried from snapshot to snapshot like the
+CPU counters: a sample once a minute, which misses a shorter spike. systemd's
+own peak is shown only where no pass saw the run, said to include the cache,
+and never warns.
+
 **A size is measured at a deployment, then once a quarter of an hour.** `du`
 over every folder was most of what a pass cost, every minute. A pass carries a
 project's size over from the previous snapshot, and measures it again when the

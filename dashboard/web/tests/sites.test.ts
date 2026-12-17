@@ -6,6 +6,7 @@ import {
   computeCpuShare,
   serviceSummaryOf,
   siteWeight,
+  memoryReading,
 } from "../src/lib/sites"
 import { rowClickOutcome } from "../src/lib/rows"
 import type { Click } from "../src/lib/pages"
@@ -351,5 +352,31 @@ describe("a project of several services in the inventory", () => {
 
   test("a single service keeps its own figures, with no count", () => {
     expect(serviceSummaryOf(site(), NOW)).toMatchObject({ kind: "active", services: null })
+  })
+})
+
+describe("a service's memory reading", () => {
+  const MB = 1024 ** 2
+
+  test("the tooltip says the figure leaves the file cache out, and that the peak is the highest seen", () => {
+    expect(memoryReading(47 * MB, 60 * MB, 256 * MB, true, true)).toEqual({
+      percent: 18,
+      level: "normal",
+      text: "47 of 256 MB",
+      title: "47 MB of its 256 MB limit, 18%, reclaimable file cache excluded; highest seen 60 MB, 23%",
+    })
+    expect(memoryReading(40 * MB, null, null, false, true).title).toBe("40 MB, reclaimable file cache excluded, no memory limit")
+  })
+
+  test("a figure the collector could not split is MemoryCurrent, and claims nothing about the cache", () => {
+    expect(memoryReading(250 * MB, null, 256 * MB).title).toBe("250 MB of its 256 MB limit, 98%")
+  })
+
+  test("a project's weight leaves the cache out only when every service counted does", () => {
+    const web = siteService({ name: "web", unit: "shop", main: true, service: service({ memory: 47 * MB }) })
+    const queue = (workingSet: boolean) =>
+      siteService({ name: "queue", unit: "shop.queue", kind: "worker", internal: true, service: service({ memory: 30 * MB, workingSet }) })
+    expect(siteWeight(site({ service: service({ memory: 47 * MB }), services: [web, queue(true)] })).workingSet).toBe(true)
+    expect(siteWeight(site({ service: service({ memory: 47 * MB }), services: [web, queue(false)] })).workingSet).toBe(false)
   })
 })

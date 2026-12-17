@@ -75,7 +75,7 @@ function CpuTag({ site, cores }: { site: ListedSite; cores: number | null }) {
 function MemoryCell({ site }: { site: ListedSite }) {
   const usage = memoryUsage(site)
   if (usage === null) return null
-  return <MemoryUsage reading={memoryReading(usage.memory, usage.peak, usage.limit)} className="flex text-[0.8125rem]" />
+  return <MemoryUsage reading={memoryReading(usage.memory, usage.peak, usage.limit, false, usage.workingSet)} className="flex text-[0.8125rem]" />
 }
 
 /** The row's word when it has one: its tone, "+2", and every message in the tooltip, the first in strong. */

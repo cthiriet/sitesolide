@@ -588,6 +588,7 @@ export type ServiceStatus = {
   subState: string;
   restarts: number | null;
   since: number | null;
+  /** In bytes, the working set as the dashboard shows it: see memoryOf in src/state.ts. */
   memory: number | null;
   /** A scheduled service's timer and runs; null for a server and a worker. */
   schedule: ScheduleStatus | null;

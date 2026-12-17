@@ -159,7 +159,12 @@ export function describeRuns(isApplication: boolean, runs: Runs): string {
 
 // --- status ------------------------------------------------------------------
 
-/** One unit of a project, as `status` reads it on the machine. Memory figures in megabytes. */
+/**
+ * One unit of a project, as `status` reads it on the machine. Memory figures in
+ * megabytes: `memoryMB` the working set, the reclaimable file cache left out
+ * when its cgroup's memory.stat reads, as the dashboard shows it; `peakMB`
+ * systemd's MemoryPeak, which counts that cache.
+ */
 type UnitStatus = {
   /**
    * `active`, `inactive`, `failed`...; null for a project with no unit, a
@@ -245,8 +250,18 @@ row() {
   if [ -e "$timer" ] && [ "$service" = inactive ] && [ "$(systemctl is-active "$unit.timer" 2>/dev/null)" = active ]; then
     service=waiting
   fi
-  memory=$(megabytes "$(systemctl show "$unit" -p MemoryCurrent --value 2>/dev/null)")
-  # The peak since the last start, which systemd keeps itself. It is the only way
+  # The working set, as the dashboard shows it: MemoryCurrent less the
+  # inactive file cache of the unit's cgroup, which the kernel takes back
+  # first and lets fill the cgroup up to its limit. A memory.stat that does
+  # not read leaves MemoryCurrent as it stands.
+  memory=$(systemctl show "$unit" -p MemoryCurrent --value 2>/dev/null)
+  cgroup=$(systemctl show "$unit" -p ControlGroup --value 2>/dev/null)
+  inactive=
+  case "$cgroup" in /?*) inactive=$(awk '$1 == "inactive_file" && $2 ~ /^[0-9]+$/ { print $2 }' "/sys/fs/cgroup$cgroup/memory.stat" 2>/dev/null) ;; esac
+  case "$memory" in *[!0-9]*|"") ;; *) if [ -n "$inactive" ]; then memory=$((memory > inactive ? memory - inactive : 0)); fi ;; esac
+  memory=$(megabytes "$memory")
+  # The peak since the last start, which systemd keeps itself, the file cache
+  # included: near the limit, it says nothing alone. It is the only way
   # to read a MemoryMax decision back: the current value says nothing of the
   # moment when the service consumed the most, and sampling from the outside
   # misses the short spikes. It resets to zero on every restart, so a figure

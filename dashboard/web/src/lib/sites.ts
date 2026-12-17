@@ -272,15 +272,25 @@ export type MemoryReading = { percent: number | null; level: Level; text: string
  * the service's own bounds, and the figure beside it. `full` writes the limit
  * after the figure, "47 of 256 MB", where there is room for it; the tooltip
  * says the limit, the share and the peak in any case.
+ *
+ * `workingSet` says the figure leaves out the file cache the kernel may take
+ * back, and the tooltip says it too: the figure is then smaller than what
+ * `systemctl status` prints. The peak is the highest the dashboard saw, once a
+ * minute, which the tooltip says as well.
  */
-export function memoryReading(memory: number, peak: number | null, limit: number | null, full = false): MemoryReading {
+export function memoryReading(memory: number, peak: number | null, limit: number | null, full = false, workingSet = false): MemoryReading {
   const percent = memoryShare(memory, limit)
-  const peakWords = peak === null ? "" : limit === null || limit <= 0 ? `; peak ${size(peak)}` : `; peak ${size(peak)}, ${Math.round((peak / limit) * 100)}%`
+  const cacheWords = workingSet ? ", reclaimable file cache excluded" : ""
+  const peakWords =
+    peak === null ? "" : limit === null || limit <= 0 ? `; highest seen ${size(peak)}` : `; highest seen ${size(peak)}, ${Math.round((peak / limit) * 100)}%`
   return {
     percent,
     level: serviceLevel(memory, peak, limit),
     text: full && limit !== null ? sizeOutOf(memory, limit) : size(memory),
-    title: limit === null ? `${size(memory)}, no memory limit${peakWords}` : `${size(memory)} of its ${size(limit)} limit, ${percent}%${peakWords}`,
+    title:
+      limit === null
+        ? `${size(memory)}${cacheWords}, no memory limit${peakWords}`
+        : `${size(memory)} of its ${size(limit)} limit, ${percent}%${cacheWords}${peakWords}`,
   }
 }
 
@@ -289,8 +299,12 @@ export function memoryReading(memory: number, peak: number | null, limit: number
  * the CPU share of the last minute, the restarts. The site card shows more, see
  * lib/site-card.ts.
  */
-/** What a project's running services weigh together, each figure null when one of them lacks it. */
-export type Weight = { counted: number; memory: number | null; peak: number | null; limit: number | null; cpuShare: number | null }
+/**
+ * What a project's running services weigh together, each figure null when one
+ * of them lacks it; `workingSet` when every memory counted leaves the file
+ * cache out.
+ */
+export type Weight = { counted: number; memory: number | null; workingSet: boolean; peak: number | null; limit: number | null; cpuShare: number | null }
 
 /**
  * A project of several services weighs what all of its running ones weigh:
@@ -303,7 +317,7 @@ export type Weight = { counted: number; memory: number | null; peak: number | nu
  */
 export function siteWeight(site: Pick<Site, "service"> & Partial<Pick<Site, "services">>): Weight {
   const service = site.service
-  const none: Weight = { counted: 0, memory: null, peak: null, limit: null, cpuShare: null }
+  const none: Weight = { counted: 0, memory: null, workingSet: false, peak: null, limit: null, cpuShare: null }
   if (service === null || service.active !== "active") return none
   const entries = site.services ?? []
   const anchored = isAnchoredSite({ services: entries })
@@ -326,6 +340,7 @@ export function siteWeight(site: Pick<Site, "service"> & Partial<Pick<Site, "ser
   return {
     counted: counted.length,
     memory: sum((entry) => entry.memory),
+    workingSet: counted.every((entry) => entry?.workingSet === true),
     peak: sum((entry) => entry.peak),
     limit: sum((entry) => entry.limit),
     cpuShare: sum((entry) => entry.cpuShare),

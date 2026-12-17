@@ -135,7 +135,7 @@ export function SiteDiscrepancies({ discrepancies }: { discrepancies: readonly D
 function MemoryLine({ service }: { service: Service }) {
   return (
     <FactRow label="Memory">
-      <MemoryUsage reading={memoryReading(service.memory!, service.peak, service.limit, true)} muted={false} />
+      <MemoryUsage reading={memoryReading(service.memory!, service.peak, service.limit, true, service.workingSet)} muted={false} />
     </FactRow>
   )
 }

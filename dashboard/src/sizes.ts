@@ -63,6 +63,29 @@ export function readMeminfo(text: string): { total: number | null; available: nu
 }
 
 /**
+ * The `inactive_file` line of a cgroup v2 `memory.stat`, in bytes, as the
+ * kernel wrote it: the digits alone, or null when the line is missing or does
+ * not read. Passed on as it stands; src/state.ts subtracts it.
+ */
+export function readInactiveFile(text: string): string | null {
+  const match = /^inactive_file (\d+)$/m.exec(text);
+  return match === null ? null : match[1]!;
+}
+
+/**
+ * Where a unit's `memory.stat` lies, from the `ControlGroup` systemd gave and
+ * the root the cgroup v2 hierarchy is mounted on; null for a unit with no
+ * control group, which systemd writes as an empty value, and for anything that
+ * is not an absolute path of plain segments: the collector reads it as root.
+ */
+export function memoryStatPath(root: string, controlGroup: string | undefined): string | null {
+  if (controlGroup === undefined || !controlGroup.startsWith("/")) return null;
+  const segments = controlGroup.split("/").slice(1);
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) return null;
+  return `${root}${controlGroup}/memory.stat`;
+}
+
+/**
  * The blocks `systemctl show` prints for several units, one per unit in the
  * order asked, a blank line between two; each as its `Key=Value` lines.
  */

@@ -181,7 +181,7 @@ function ServiceCard({ node, now }: { node: MapNode; now: number }) {
   const state = nodeState(service)
   const figures = figuresLine(service, now)
   const unit = service.service
-  const memory = unit !== null && unit.active === "active" && unit.memory !== null ? memoryReading(unit.memory, unit.peak, unit.limit, true) : null
+  const memory = unit !== null && unit.active === "active" && unit.memory !== null ? memoryReading(unit.memory, unit.peak, unit.limit, true, unit.workingSet) : null
   const schedule = scheduleLabel(service)
   return (
     <>

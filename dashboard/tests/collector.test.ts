@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { buildStatus } from "../../monitor/src/status";
 import { monitorRefusal } from "../src/monitor";
 import { SIZE_MAX_AGE_MS, sizeWindow } from "../src/sizes";
-import type { Raw } from "../src/state";
+import { INACTIVE_FILE, type Raw } from "../src/state";
 
 /**
  * The collector, run as its timer runs it, on a test tree, when the account
@@ -135,7 +135,7 @@ function project(slug: string, manifest: unknown): void {
 }
 
 describe("the units read beside a project's main one", () => {
-  const SERVICE = ["LoadState", "ActiveState", "SubState", "MemoryCurrent", "MemoryPeak", "MemoryMax", "NRestarts", "ActiveEnterTimestamp", "CPUUsageNSec"];
+  const SERVICE = ["LoadState", "ActiveState", "SubState", "MemoryCurrent", "MemoryPeak", "MemoryMax", "NRestarts", "ActiveEnterTimestamp", "CPUUsageNSec", "ControlGroup"];
   const RUN = [...SERVICE, "Result", "ExecMainStatus", "ExecMainStartTimestamp", "ExecMainExitTimestamp"];
   const TIMER = ["LoadState", "ActiveState", "SubState", "LastTriggerUSec", "NextElapseUSecRealtime"];
 
@@ -183,6 +183,111 @@ describe("the units read beside a project's main one", () => {
     writeFileSync(join(SITES, "broken", "sitesolide.json"), "{ not json");
     const { folders } = await collect(fakeSystemctl());
     for (const slug of ["tool", "notes", "broken"]) expect([slug, folders.find((one) => one.slug === slug)!.units]).toEqual([slug, undefined]);
+  });
+});
+
+describe("the file cache of each unit's cgroup, and the highest working set seen", () => {
+  const CGROUP = join(D, "cgroup");
+  const STATE = join(DASHBOARD_DATA, "state.json");
+  const MB = 1024 * 1024;
+
+  /**
+   * A `systemctl` answering as a running service would: `ControlGroup` under
+   * /system.slice, its name with `.service` as systemd writes it, or what
+   * `CONTROL_GROUP` names, MemoryCurrent from the file
+   * `memory-current`, an ActiveEnterTimestamp that never moves.
+   */
+  function runningSystemctl(): string {
+    const bin = join(D, "bin-running");
+    mkdirSync(bin, { recursive: true });
+    const script = [
+      "#!/bin/sh",
+      '[ "$1" = show ] || exit 1',
+      "shift",
+      'properties=""',
+      'units=""',
+      'while [ "$#" -gt 0 ]; do',
+      '  case "$1" in -p) properties="$properties $2"; shift ;; --*) ;; *) units="$units $1" ;; esac',
+      "  shift",
+      "done",
+      "first=1",
+      "for unit in $units; do",
+      '  [ "$first" = 1 ] || echo',
+      "  first=0",
+      "  for property in $properties; do",
+      '    case "$property" in',
+      "      LoadState) echo LoadState=loaded ;;",
+      "      ActiveState) echo ActiveState=active ;;",
+      "      SubState) echo SubState=running ;;",
+      `      MemoryCurrent) echo "MemoryCurrent=$(cat '${join(D, "memory-current")}')" ;;`,
+      "      MemoryPeak) echo MemoryPeak=268435456 ;;",
+      "      MemoryMax) echo MemoryMax=268435456 ;;",
+      "      ActiveEnterTimestamp) echo ActiveEnterTimestamp=@1756400000 ;;",
+      '      ControlGroup) case "$unit" in *.*) name=$unit ;; *) name=$unit.service ;; esac; echo "ControlGroup=${CONTROL_GROUP:-/system.slice/$name}" ;;',
+      '      *) echo "$property=" ;;',
+      "    esac",
+      "  done",
+      "done",
+      "",
+    ].join("\n");
+    writeFileSync(join(bin, "systemctl"), script, { mode: 0o755 });
+    return bin;
+  }
+
+  function memoryStat(unit: string, text: string): void {
+    mkdirSync(join(CGROUP, "system.slice", unit), { recursive: true });
+    writeFileSync(join(CGROUP, "system.slice", unit, "memory.stat"), text);
+  }
+
+  const shop = (raw: Raw) => raw.folders.find((folder) => folder.slug === "shop")!.unit!;
+
+  test("inactive_file is passed on as the kernel wrote it, beside systemd's properties", async () => {
+    project("shop", { slug: "shop", start: "bun server.ts", port: 3040 });
+    writeFileSync(join(D, "memory-current"), String(250 * MB));
+    memoryStat("shop.service", `anon ${11 * MB}\nfile ${230 * MB}\nactive_file ${10 * MB}\ninactive_file ${220 * MB}\n`);
+    const unit = shop(await collect(runningSystemctl(), { CGROUP_DIR: CGROUP }));
+    expect(unit.ControlGroup).toBe("/system.slice/shop.service");
+    expect(unit[INACTIVE_FILE]).toBe(String(220 * MB));
+  });
+
+  test("a memory.stat missing, without the line, or not a number leaves MemoryCurrent alone", async () => {
+    project("shop", { slug: "shop", start: "bun server.ts", port: 3040 });
+    writeFileSync(join(D, "memory-current"), String(250 * MB));
+    const bin = runningSystemctl();
+    expect(shop(await collect(bin, { CGROUP_DIR: CGROUP }))[INACTIVE_FILE]).toBeUndefined();
+    memoryStat("shop.service", `anon ${11 * MB}\nfile ${230 * MB}\n`);
+    expect(shop(await collect(bin, { CGROUP_DIR: CGROUP }))[INACTIVE_FILE]).toBeUndefined();
+    memoryStat("shop.service", "inactive_file lots\n");
+    expect(shop(await collect(bin, { CGROUP_DIR: CGROUP }))[INACTIVE_FILE]).toBeUndefined();
+  });
+
+  test("a control group that climbs out of the hierarchy, or none, is not read", async () => {
+    project("shop", { slug: "shop", start: "bun server.ts", port: 3040 });
+    writeFileSync(join(D, "memory-current"), String(250 * MB));
+    // What the climb would reach.
+    writeFileSync(join(D, "memory.stat"), "inactive_file 7\n");
+    const bin = runningSystemctl();
+    expect(shop(await collect(bin, { CGROUP_DIR: CGROUP, CONTROL_GROUP: "/.." }))[INACTIVE_FILE]).toBeUndefined();
+    expect(shop(await collect(bin, { CGROUP_DIR: join(CGROUP, "x"), CONTROL_GROUP: "/../.." }))[INACTIVE_FILE]).toBeUndefined();
+  });
+
+  test("the highest working set is carried from pass to pass while the unit's start does not move", async () => {
+    project("shop", { slug: "shop", start: "bun server.ts", port: 3040 });
+    const bin = runningSystemctl();
+    const pass = async (current: number, inactive: number) => {
+      writeFileSync(join(D, "memory-current"), String(current));
+      memoryStat("shop.service", `inactive_file ${inactive}\n`);
+      return collect(bin, { CGROUP_DIR: CGROUP });
+    };
+    await pass(250 * MB, 200 * MB);
+    // The second pass carries the first one's working set.
+    expect((await pass(250 * MB, 230 * MB)).previous?.peaks?.shop).toEqual({ since: 1_756_400_000_000, bytes: 50 * MB });
+    // The third, the highest of the two before it, not the latest.
+    expect((await pass(250 * MB, 230 * MB)).previous?.peaks?.shop).toEqual({ since: 1_756_400_000_000, bytes: 50 * MB });
+    // A peak from another start is dropped: this one's alone counts.
+    const written = JSON.parse(readFileSync(STATE, "utf8")) as Raw;
+    writeFileSync(STATE, JSON.stringify({ ...written, previous: { ...written.previous, peaks: { shop: { since: 1, bytes: 240 * MB } } } }));
+    expect((await pass(250 * MB, 230 * MB)).previous?.peaks?.shop).toEqual({ since: 1_756_400_000_000, bytes: 20 * MB });
   });
 });
 
@@ -259,7 +364,7 @@ describe("the previous snapshot, read back as root from the dashboard's director
 
   test("one the collector wrote is read back for the processor rates", async () => {
     writeFileSync(STATE, JSON.stringify({ generated: 1234, folders: [{ slug: "shop", unit: { CPUUsageNSec: "42" } }] }));
-    expect((await collect()).previous).toEqual({ generated: 1234, cpu: { shop: 42 } });
+    expect((await collect()).previous).toEqual({ generated: 1234, cpu: { shop: 42 }, peaks: {} });
   });
 
   test("a symbolic link in its place is not followed: what it points to never reaches the snapshot", async () => {
@@ -387,7 +492,7 @@ describe("the reading, against the commands it used to run", () => {
   // free, df -B1 and nproc are Linux's: the comparison runs where the machine's
   // commands exist, and a workstation of another system skips it.
   test.skipIf(process.platform !== "linux")("same fields and same values as systemctl per unit, du, free, df and nproc gave", async () => {
-    const SERVICE = ["LoadState", "ActiveState", "SubState", "MemoryCurrent", "MemoryPeak", "MemoryMax", "NRestarts", "ActiveEnterTimestamp", "CPUUsageNSec"];
+    const SERVICE = ["LoadState", "ActiveState", "SubState", "MemoryCurrent", "MemoryPeak", "MemoryMax", "NRestarts", "ActiveEnterTimestamp", "CPUUsageNSec", "ControlGroup"];
     const RUN = [...SERVICE, "Result", "ExecMainStatus", "ExecMainStartTimestamp", "ExecMainExitTimestamp"];
     const TIMER = ["LoadState", "ActiveState", "SubState", "LastTriggerUSec", "NextElapseUSecRealtime"];
     project("lab", {

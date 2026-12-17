@@ -180,7 +180,9 @@ journal, which the deployment account `setup` makes cannot read on its own,
 and that account already holds sudo without a password.
 
 `sitesolide status` reads what the machine runs, one line per unit under each
-project. A worker reads as any service, `active` with its memory. A scheduled
+project. Its memory is the working set, the reclaimable file cache left out as
+on the dashboard; its peak is systemd's, which counts that cache, and near the
+limit says nothing alone. A worker reads as any service, `active` with its memory. A scheduled
 service shows its schedule, when it last ran and how that run ended, and when
 it runs next. Between two runs it reads `waiting` while its timer is armed,
 its normal state and no outage, `failed` after a run that failed, until the

@@ -88,11 +88,33 @@ export function codeAddress(slug: string, zone: string, manifest: Manifest | nul
  */
 export const STALE_AFTER_MS = 3 * 60 * 1000;
 
-/** A peak beyond this share of the limit deserves to be seen before the OOM. */
+/**
+ * A peak beyond this share of the limit deserves to be seen before the OOM.
+ * The sampled peak of the working set, never systemd's MemoryPeak, which the
+ * file cache fills up to the limit on a healthy service: see samplePeak.
+ */
 const WORRYING_PEAK_SHARE = 0.8;
 
-/** What `systemctl show` returned, one property per key, with no interpretation. */
+/**
+ * What `systemctl show` returned, one property per key, with no interpretation,
+ * and, under INACTIVE_FILE, what the collector read of the unit's cgroup.
+ */
 export type RawUnit = Record<string, string>;
+
+/**
+ * The key under which the collector puts the `inactive_file` of the unit's
+ * cgroup v2 `memory.stat`, in bytes, beside systemd's properties: no systemd
+ * property is named so. Absent when the unit has no control group, the file or
+ * the line could not be read, or the collector is older than it.
+ */
+export const INACTIVE_FILE = "memory.stat:inactive_file";
+
+/**
+ * The highest working set the collector saw a unit at, over the run that
+ * started at `since`, ActiveEnterTimestamp in epoch milliseconds: see
+ * samplePeak.
+ */
+export type SampledPeak = { since: number; bytes: number };
 
 /** A directory of `/srv/sites`, as the collector read it. */
 export type RawFolder = {
@@ -174,7 +196,7 @@ export type Raw = {
   blocks: Record<string, string>;
   machine: RawMachine | null;
   /**
-   * The previous reading, reduced to what is needed for a rate.
+   * The previous reading, reduced to what is needed for a rate and a peak.
    *
    * systemd gives no CPU level, only `CPUUsageNSec`, the processor time
    * accumulated since the unit started. A percentage exists only between two
@@ -182,7 +204,16 @@ export type Raw = {
    * snapshot it replaces, and the division is done in this module, where it is
    * tested without a VM.
    */
-  previous: { generated: number; cpu: Record<string, number> } | null;
+  previous: {
+    generated: number;
+    cpu: Record<string, number>;
+    /**
+     * The highest working set seen of each unit since its start, keyed as
+     * `cpu` is, carried from snapshot to snapshot the same way: see
+     * samplePeak. Absent from a file an older collector wrote.
+     */
+    peaks?: Record<string, SampledPeak>;
+  } | null;
 };
 
 export type Service = {
@@ -190,8 +221,27 @@ export type Service = {
   loaded: boolean;
   active: string;
   subState: string;
+  /**
+   * What the service holds: its working set, MemoryCurrent less the file
+   * cache the kernel may take back, when `workingSet` says the collector could
+   * read it; MemoryCurrent as it stands otherwise.
+   */
   memory: number | null;
+  /** `memory` leaves the reclaimable file cache out. */
+  workingSet: boolean;
+  /**
+   * The highest working set the dashboard saw since the service started,
+   * sampled once a pass: see samplePeak. Null when it saw none. This is the
+   * peak that warns.
+   */
   peak: number | null;
+  /**
+   * systemd's MemoryPeak since the last start: exact, but it counts the file
+   * cache, which the kernel lets fill the cgroup up to its limit. Shown for
+   * what it is where no sampled peak exists, a scheduled service between two
+   * short runs; it never warns.
+   */
+  cgroupPeak: number | null;
   limit: number | null;
   restarts: number | null;
   /** Since when the service has been active, in epoch milliseconds. */
@@ -537,10 +587,68 @@ export function computeCpuShare(
   return Math.round((elapsed / (windowMs * 1_000_000)) * 1000) / 10;
 }
 
+/**
+ * A unit's memory: its working set when the collector read the cgroup's
+ * `inactive_file`, MemoryCurrent otherwise, as before it did.
+ *
+ * MemoryCurrent counts the page cache of every file the service read, which
+ * the kernel charges to its cgroup and only takes back when it needs room: a
+ * service that serves a few hundred megabytes of files sits at its MemoryMax
+ * while holding a tenth of it, and is in no danger. The working set,
+ * MemoryCurrent less `inactive_file`, is what Kubernetes and cAdvisor judge a
+ * container by: the inactive file pages are the first the kernel reclaims
+ * before it would ever kill. Never below zero: the two figures are read a
+ * moment apart.
+ */
+export function memoryOf(unit: RawUnit | null | undefined): { bytes: number | null; workingSet: boolean } {
+  const current = readNumber(unit ?? null, "MemoryCurrent");
+  if (current === null) return { bytes: null, workingSet: false };
+  const inactive = readNumber(unit ?? null, INACTIVE_FILE);
+  if (inactive === null || inactive < 0) return { bytes: current, workingSet: false };
+  return { bytes: Math.max(0, current - inactive), workingSet: true };
+}
+
+/**
+ * The highest working set seen of a unit over its current run, from this
+ * reading and what the previous snapshot carried, or null when none was seen.
+ *
+ * systemd's MemoryPeak counts the file cache like MemoryCurrent, and the
+ * kernel keeps no peak of the working set: a peak judged on MemoryPeak would
+ * warn of every service that reads its files, which is the false alarm the
+ * working set removes. The dashboard therefore keeps its own, the highest
+ * working set the collector read since the unit's ActiveEnterTimestamp, and
+ * starts again when that timestamp moves, a restart. It is a sample, once a
+ * pass, and misses a spike shorter than a minute; what such a spike costs
+ * when it does reach the limit, a kill, shows as a restart or a failed run.
+ * On its first pass after an upgrade, or after the dashboard's own snapshot
+ * was lost, it knows only the current reading.
+ *
+ * `earlier` comes from the previous snapshot, a file: nothing in it is
+ * trusted. The collector calls this to carry the figure over, and
+ * buildSnapshot to display it, so that both say the same.
+ */
+export function samplePeak(unit: RawUnit | null | undefined, earlier: unknown): SampledPeak | null {
+  if (unit === null || unit === undefined) return null;
+  const since = readTimestamp(unit, "ActiveEnterTimestamp");
+  if (since === null) return null;
+  const kept = isSampledPeak(earlier) && earlier.since === since ? earlier.bytes : null;
+  const { bytes, workingSet } = memoryOf(unit);
+  const now = workingSet ? bytes : null;
+  if (kept === null && now === null) return null;
+  return { since, bytes: Math.max(kept ?? 0, now ?? 0) };
+}
+
+function isSampledPeak(value: unknown): value is SampledPeak {
+  if (typeof value !== "object" || value === null) return false;
+  const { since, bytes } = value as Record<string, unknown>;
+  return typeof since === "number" && Number.isFinite(since) && typeof bytes === "number" && Number.isFinite(bytes) && bytes >= 0;
+}
+
 function readService(
   name: string,
   unit: RawUnit | null,
   cpuBefore: number | undefined,
+  peakBefore: unknown,
   windowMs: number,
 ): Service | null {
   // LoadState distinguishes the missing unit from the stopped unit: a static
@@ -549,17 +657,20 @@ function readService(
   if (unit === null || unit.LoadState !== "loaded") return null;
 
   const cpu = readNumber(unit, "CPUUsageNSec");
+  const memory = memoryOf(unit);
 
   return {
     unit: name,
     loaded: true,
     active: unit.ActiveState ?? "unknown",
     subState: unit.SubState ?? "unknown",
-    memory: readNumber(unit, "MemoryCurrent"),
-    // The peak since the last startup, which systemd keeps itself: the current
-    // value says nothing about the moment when the service consumed the most,
-    // and it goes back to zero at every restart.
-    peak: readNumber(unit, "MemoryPeak"),
+    memory: memory.bytes,
+    workingSet: memory.workingSet,
+    // The peak since the last startup: the current value says nothing about
+    // the moment when the service consumed the most. The dashboard's own,
+    // of the working set, see samplePeak; systemd's beside it, cache included.
+    peak: samplePeak(unit, peakBefore)?.bytes ?? null,
+    cgroupPeak: readNumber(unit, "MemoryPeak"),
     limit: readNumber(unit, "MemoryMax"),
     restarts: readNumber(unit, "NRestarts"),
     since: readTimestamp(unit, "ActiveEnterTimestamp"),
@@ -857,7 +968,7 @@ export function buildSnapshot(raw: Raw): Snapshot {
   for (const folder of folders) {
     const { slug } = folder;
     const { manifest, error } = readManifest(folder.manifest);
-    const service = readService(unitOf(slug), folder.unit, ownEntry(raw.previous?.cpu, slug), windowMs);
+    const service = readService(unitOf(slug), folder.unit, ownEntry(raw.previous?.cpu, slug), ownEntry(raw.previous?.peaks, slug), windowMs);
 
     if (error !== null) {
       // This manifest is the one the domain table and the lock generator read:
@@ -899,7 +1010,7 @@ export function buildSnapshot(raw: Raw): Snapshot {
         listening: servicePort === null ? null : raw.ports.includes(servicePort),
         routes: Array.isArray(view.routes) ? view.routes : null,
         internal: view.internal,
-        service: main ? service : readService(view.unit, folder.units?.[view.unit] ?? null, raw.previous?.cpu[view.unit], windowMs),
+        service: main ? service : readService(view.unit, folder.units?.[view.unit] ?? null, raw.previous?.cpu[view.unit], ownEntry(raw.previous?.peaks, view.unit), windowMs),
         schedule: view.kind === "scheduled" ? readSchedule(view, folder.units) : null,
         backup: view.backup !== null && typeof view.backup.folder === "string" ? view.backup.folder : null,
       };
@@ -1170,6 +1281,9 @@ function findDiscrepancies(sites: Site[], raw: Raw): Discrepancy[] {
 
     const measured = site.services.length > 0 ? site.services : [{ name: null, main: true, service: site.service }];
     for (const { name, main, service: measuredService } of measured) {
+      // The sampled peak of the working set alone: cgroupPeak counts the file
+      // cache, and a service that reads its files reaches its limit with it
+      // while in no danger at all.
       const peak = measuredService?.peak ?? null;
       const limit = measuredService?.limit ?? null;
       if (peak !== null && limit !== null && limit > 0 && peak >= limit * WORRYING_PEAK_SHARE) {

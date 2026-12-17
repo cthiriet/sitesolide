@@ -220,6 +220,11 @@ describe("the status table", () => {
           "  relay:LoadState|relay.queue:LoadState|relay.digest:LoadState|relay.cleanup:LoadState) echo loaded ;;",
           "  *:LoadState) echo not-found ;;",
           "  relay:MemoryCurrent) echo 41943040 ;;",
+          // The queue's cgroup holds 30 MB of file cache beside 12 MB of its own.
+          "  relay.queue:MemoryCurrent) echo 44040192 ;;",
+          "  relay.queue:ControlGroup) echo /system.slice/relay.queue.service ;;",
+          // The main unit's memory.stat does not read: MemoryCurrent stands.
+          "  relay:ControlGroup) echo /system.slice/relay.service ;;",
           '  *:MemoryCurrent|*:MemoryPeak) echo "[not set]" ;;',
           "  *:MemoryMax) echo 268435456 ;;",
           '  relay.digest:ExecMainStartTimestamp) echo "Mon 2026-10-12 14:15:00 UTC" ;;',
@@ -232,7 +237,10 @@ describe("the status table", () => {
         tool("du", ['printf "1.0M\\t%s\\n" "$2"']);
         tool("ss", ['echo "LISTEN 0 512 127.0.0.1:3060 0.0.0.0:*"']);
         tool("free", ['echo "               total        used        free      shared  buff/cache   available"', 'echo "Mem:            7941        1234        4000          12        2707        6500"']);
-        const script = STATUS_SCRIPT.replaceAll("/srv/sites", join(root, "sites")).replaceAll("/etc/systemd/system", units);
+        const cgroup = join(root, "cgroup");
+        mkdirSync(join(cgroup, "system.slice", "relay.queue.service"), { recursive: true });
+        writeFileSync(join(cgroup, "system.slice", "relay.queue.service", "memory.stat"), `anon 12582912\nactive_file 0\ninactive_file 31457280\n`);
+        const script = STATUS_SCRIPT.replaceAll("/srv/sites", join(root, "sites")).replaceAll("/etc/systemd/system", units).replaceAll("/sys/fs/cgroup", cgroup);
         const output = Bun.spawnSync(["sh", "-c", script], { env: { PATH: `${join(root, "bin")}:/usr/bin:/bin` } }).stdout.toString();
         const status = readStatus(output);
         expect(status.projects.map((project) => [project.slug, project.service])).toEqual([["blog", null], ["relay", "active"]]);
@@ -252,7 +260,8 @@ describe("the status table", () => {
             lastResult: "success",
             nextRun: "Mon 2026-10-12 14:30:00 UTC",
           },
-          { name: "queue", unit: "relay.queue", service: "active", memoryMB: null, peakMB: null, limitMB: 256 },
+          // Its working set, the file cache left out, as the dashboard shows it.
+          { name: "queue", unit: "relay.queue", service: "active", memoryMB: 12, peakMB: null, limitMB: 256 },
         ]);
         expect(status.ports).toEqual([3060]);
       } finally {

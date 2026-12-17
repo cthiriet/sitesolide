@@ -80,10 +80,12 @@ export function busyShare(site: ListedSite, cores: number | null): number | null
  * and the level of the service's own bounds, amber from a peak at 80 % of the
  * limit, red past 90 %. Null when nothing runs.
  */
-export function memoryUsage(site: ListedSite): { memory: number; peak: number | null; limit: number | null; share: number | null; level: Level } | null {
-  const { counted, memory, peak, limit } = siteWeight(site)
+export function memoryUsage(
+  site: ListedSite,
+): { memory: number; workingSet: boolean; peak: number | null; limit: number | null; share: number | null; level: Level } | null {
+  const { counted, memory, workingSet, peak, limit } = siteWeight(site)
   if (counted === 0 || memory === null) return null
-  return { memory, peak, limit, share: memoryShare(memory, limit), level: serviceLevel(memory, peak, limit) }
+  return { memory, workingSet, peak, limit, share: memoryShare(memory, limit), level: serviceLevel(memory, peak, limit) }
 }
 
 // --- What the list keeps ---------------------------------------------------------

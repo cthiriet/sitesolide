@@ -80,7 +80,7 @@ function serviceFacts(service: SiteService, now: number): Fact[] {
   } else if (running) {
     facts.push({ label: "Up", value: unit.since === null ? "Running" : duration(now - unit.since) })
   }
-  if (running && unit.memory !== null) facts.push({ label: "Memory", value: <MemoryUsage reading={memoryReading(unit.memory, unit.peak, unit.limit, true)} muted={false} /> })
+  if (running && unit.memory !== null) facts.push({ label: "Memory", value: <MemoryUsage reading={memoryReading(unit.memory, unit.peak, unit.limit, true, unit.workingSet)} muted={false} /> })
   if (running && unit.cpuShare !== null) facts.push({ label: "CPU", value: `${computeCpuShare(unit.cpuShare)} of one core` })
   if (unit !== null && (unit.restarts ?? 0) > 0) facts.push({ label: "Restarts", value: String(unit.restarts) })
   if (service.port !== null)

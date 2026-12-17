@@ -126,6 +126,14 @@ describe("a site's service", () => {
     })
   })
 
+  test("a stopped service with no sampled peak shows systemd's, and says it counts the file cache", () => {
+    const stopped = (peak: number | null) =>
+      serviceCard(site({ service: service({ active: "inactive", subState: "dead", memory: null, peak, cgroupPeak: 250 * MO, limit: 256 * MO }) }), NOW)
+    const memoryPeak = (card: ReturnType<typeof serviceCard>) => (card.kind === "app" ? card.facts.find((one) => one.label === "Memory peak") : undefined)
+    expect(memoryPeak(stopped(null))).toEqual({ label: "Memory peak", value: "250 of 256 MB", detail: "File cache included", tone: "neutral" })
+    expect(memoryPeak(stopped(40 * MO))).toEqual({ label: "Memory peak", value: "40 of 256 MB", detail: null, tone: "neutral" })
+  })
+
   test("a peak beyond the ceiling is capped on the track, not in the text", () => {
     const card = serviceCard(site({ service: service({ memory: 250 * MO, peak: 300 * MO, limit: 256 * MO }) }), NOW)
     expect(card).toMatchObject({ gauge: { peak: 100, peakDetail: "Peak 300 MB, 117% of the limit" } })

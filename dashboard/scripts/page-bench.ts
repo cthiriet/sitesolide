@@ -105,6 +105,7 @@ import { storeMay, storeView } from "../src/secrets/store";
 import { hasStore, secretsOf, type Manifest } from "../borrowed/manifest";
 import { missingByProject } from "../src/secrets/missing";
 import { PLATFORM_PORTS } from "../borrowed/services";
+import { INACTIVE_FILE } from "../src/state";
 import { INTERRUPTED_TRANSACTION_REASON } from "../src/secrets/portal";
 import { hashFingerprint } from "../src/secrets/unlock";
 import { benchBackupRoutes } from "./bench-backups";
@@ -174,7 +175,9 @@ const start = Date.now();
 type FakeUnit = {
   active?: string;
   subState?: string;
+  /** The working set; the cgroup holds FAKE_CACHE of file cache on top of it. */
   memory: number;
+  /** The highest working set the dashboard saw since the start; systemd's MemoryPeak adds the cache. */
   peak: number;
   /** Null for no ceiling, an anchor's. */
   limit: number | null;
@@ -201,6 +204,9 @@ type FakeFolder = {
   deployedMs: number;
   portal?: boolean;
 };
+
+/** The reclaimable file cache every running fake unit's cgroup holds beside its working set. */
+const FAKE_CACHE = 24 * 1024 * 1024;
 
 /** A scheduled service between two runs: no process, so no memory, no processor. */
 const IDLE = { active: "inactive", subState: "dead", memory: 0, peak: 0, sinceMs: 0, cpu: 0 };
@@ -580,6 +586,7 @@ function monitorStatus(generatedAt: number): string {
 function reading(now: number) {
   const generatedAt = process.env.BENCH_STALE === "1" ? start - 10 * MINUTE : now;
   const cpu: Record<string, number> = {};
+  const peaks: Record<string, { since: number; bytes: number }> = {};
   // The current stanza hands the site who is in; outside the showcase, brand
   // keeps the one from before identities, for the Sharing section to say so.
   const earlier = "\tforward_auth @portal_guard 127.0.0.1:3026 {\n\t\turi /verifier\n\t}\n";
@@ -597,12 +604,15 @@ function reading(now: number) {
     cpu[key] = before;
     const active = fake.active ?? "active";
     const at = (ms: number) => `@${Math.floor((generatedAt - ms) / 1000)}`;
+    // The peak the previous pass carried, of the run that started at sinceMs.
+    if (active === "active" && fake.peak > 0) peaks[key] = { since: Math.floor((generatedAt - fake.sinceMs) / 1000) * 1000, bytes: fake.peak };
     return {
       LoadState: "loaded",
       ActiveState: active,
       SubState: fake.subState ?? "running",
-      MemoryCurrent: active === "active" ? String(fake.memory) : "[not set]",
-      MemoryPeak: String(fake.peak),
+      MemoryCurrent: active === "active" ? String(fake.memory + FAKE_CACHE) : "[not set]",
+      ...(active === "active" ? { [INACTIVE_FILE]: String(FAKE_CACHE) } : {}),
+      MemoryPeak: String(fake.peak + FAKE_CACHE),
       MemoryMax: fake.limit === null ? "infinity" : String(fake.limit),
       NRestarts: String(fake.restarts ?? 0),
       ActiveEnterTimestamp: active === "active" ? at(fake.sinceMs) : "@0",
@@ -675,7 +685,7 @@ function reading(now: number) {
       load15: 0.9,
       cores: 6,
     },
-    previous: { generated: generatedAt - MINUTE, cpu },
+    previous: { generated: generatedAt - MINUTE, cpu, peaks },
   };
 }
 

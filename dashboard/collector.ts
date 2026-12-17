@@ -30,8 +30,8 @@ import { $ } from "bun";
 import { copyMonitorStatus, monitorRefusal, statusFileRefusal } from "./src/monitor";
 import { readAccount, readBounded, readGroup, writeAtomically, type Examination } from "./src/secrets/system";
 import { countLinks, readEstablished, rememberLinks, unitOfCgroup, type RawLink } from "./src/links";
-import { keptSize, readMeminfo, readShowBlocks, type EarlierSize } from "./src/sizes";
-import { unitOf, type Raw, type RawFolder, type RawMachine, type RawUnit } from "./src/state";
+import { keptSize, memoryStatPath, readInactiveFile, readMeminfo, readShowBlocks, type EarlierSize } from "./src/sizes";
+import { INACTIVE_FILE, samplePeak, unitOf, type Raw, type RawFolder, type RawMachine, type RawUnit, type SampledPeak } from "./src/state";
 import { readManifest, scheduledServices, servedTailnetOnly } from "./borrowed/manifest";
 import { isTimerUnit, unitArgument, unitNames } from "./borrowed/unit";
 
@@ -40,6 +40,12 @@ const CODES_FILE = process.env.CODES_FILE ?? "/etc/caddy/locks-codes.json";
 const DOMAINS_FILE = process.env.DOMAINS_FILE ?? "/etc/caddy/domaines.map";
 const BLOCKS_DIR = process.env.BLOCKS_FOLDER ?? "/etc/caddy/sites";
 const STATE_FILE = process.env.STATE_FILE ?? "/srv/sites/dashboard/data/state.json";
+
+/** Where the cgroup v2 hierarchy is mounted, which a unit's ControlGroup is relative to. */
+const CGROUP_DIR = process.env.CGROUP_DIR ?? "/sys/fs/cgroup";
+
+/** A `memory.stat` is some fifty short lines: past this, it is no such file. */
+const MEMORY_STAT_MAX_BYTES = 64 * 1024;
 
 /**
  * The status the monitor leaves after each pass (monitor/README.md), in the
@@ -101,6 +107,8 @@ const PROPERTIES = [
   // Processor time accumulated since the unit started. systemd gives no CPU
   // level: the rate is computed between two readings, in src/state.ts.
   "CPUUsageNSec",
+  // Where the unit's cgroup lies, for its memory.stat: see withInactiveFile.
+  "ControlGroup",
 ];
 
 /**
@@ -256,6 +264,23 @@ async function readUnits(requests: readonly UnitRequest[]): Promise<(RawUnit | n
     units.push(alone === null ? null : (readShowBlocks(alone)[0] ?? {}));
   }
   return units;
+}
+
+/**
+ * The unit's reading, with the `inactive_file` of its cgroup's `memory.stat`
+ * under INACTIVE_FILE when it reads: the file cache the kernel takes back
+ * first, which src/state.ts subtracts from MemoryCurrent. Missing, for a unit
+ * with no control group, a file or a line that does not read, the reading is
+ * left as it was, and MemoryCurrent stands alone. cgroup v2 only, which every
+ * systemd the platform supports mounts.
+ */
+function withInactiveFile(unit: RawUnit | null): RawUnit | null {
+  if (unit === null) return null;
+  const path = memoryStatPath(CGROUP_DIR, unit.ControlGroup);
+  if (path === null) return unit;
+  const stat = readPlainText(path, MEMORY_STAT_MAX_BYTES);
+  const inactive = stat === null ? null : readInactiveFile(stat);
+  return inactive === null ? unit : { ...unit, [INACTIVE_FILE]: inactive };
 }
 
 /**
@@ -476,14 +501,16 @@ const STATE_MAX_BYTES = 32 * 1024 * 1024;
 
 /**
  * What must be kept from the previous reading to compute a CPU rate: its date
- * and each unit's counter; and the links it remembered, which this reading
+ * and each unit's counter; the highest working set seen of each unit since
+ * it started, see samplePeak in src/state.ts; and the links it remembered, which this reading
  * remembers in turn. The file that is about to be replaced is the only place
  * where that state lives, which saves the collector from holding one of its
  * own: it is launched afresh every minute by the timer, and therefore has no
  * memory between two passes.
  *
  * A file that is missing, truncated or from an earlier version returns null,
- * and the rates are then displayed as blanks instead of lying; its links are
+ * and the rates are then displayed as blanks instead of lying, the peaks
+ * starting again from the current reading; its links are
  * left as they stand, for rememberLinks to check one by one. Each folder's
  * size and manifest date come back too, as they stand, for keptSize of
  * src/sizes.ts to decide which sizes this pass carries over.
@@ -508,9 +535,16 @@ function previousReading(): Earlier {
     if (typeof previousRaw.generated !== "number" || !Array.isArray(previousRaw.folders)) return { previous: null, links: null, sizes: new Map() };
 
     const cpu: Record<string, number> = {};
+    // The highest working set seen of each unit, that snapshot's reading
+    // added to what it carried itself: samplePeak, the function the page
+    // displays it with. A file from an older collector carries none.
+    const peaks: Record<string, SampledPeak> = {};
+    const earlierPeaks: unknown = (previousRaw.previous as { peaks?: unknown } | null)?.peaks;
     const keep = (key: string, unit: RawUnit | null | undefined): void => {
       const value = Number(unit?.CPUUsageNSec);
       if (unit?.CPUUsageNSec !== undefined && Number.isFinite(value)) cpu[key] = value;
+      const peak = samplePeak(unit, ownValue(earlierPeaks, key));
+      if (peak !== null) peaks[key] = peak;
     };
     const sizes = new Map<string, EarlierSize>();
     for (const folder of previousRaw.folders) {
@@ -522,10 +556,15 @@ function previousReading(): Earlier {
       for (const [unit, properties] of Object.entries(folder.units ?? {})) keep(unit, properties);
     }
     // The links it remembered, checked one by one by rememberLinks.
-    return { previous: { generated: previousRaw.generated, cpu }, links: previousRaw.links ?? null, sizes };
+    return { previous: { generated: previousRaw.generated, cpu, peaks }, links: previousRaw.links ?? null, sizes };
   } catch {
     return { previous: null, links: null, sizes: new Map() };
   }
+}
+
+/** A key of an object read from a file, its own alone: never one its prototype answers. */
+function ownValue(record: unknown, key: string): unknown {
+  return typeof record === "object" && record !== null && Object.hasOwn(record, key) ? (record as Record<string, unknown>)[key] : undefined;
 }
 
 /**
@@ -585,12 +624,14 @@ async function collect(): Promise<Raw> {
 
   // Each project's main unit, then its others, keyed by the names the
   // manifest gives them and asked of systemd by unitArgument's.
-  const read = await readUnits(
-    found.flatMap((one) => [
-      { name: unitOf(one.slug), asked: PROPERTIES },
-      ...one.others.map((other) => ({ name: unitArgument(other.name), asked: other.asked })),
-    ]),
-  );
+  const read = (
+    await readUnits(
+      found.flatMap((one) => [
+        { name: unitOf(one.slug), asked: PROPERTIES },
+        ...one.others.map((other) => ({ name: unitArgument(other.name), asked: other.asked })),
+      ]),
+    )
+  ).map(withInactiveFile);
 
   const folders: RawFolder[] = [];
   // Every measure together: past it, the projects left read as unknown.

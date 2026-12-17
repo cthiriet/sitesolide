@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { LANDING_FOLDER, buildSnapshot, type Raw, type Discrepancy, type Site } from "../src/state";
+import { INACTIVE_FILE, LANDING_FOLDER, buildSnapshot, type Raw, type Discrepancy, type Site } from "../src/state";
 import { MAX_RESTART_MS } from "../src/secrets/protocol";
 import { LEFTOVER_SETTINGS, PASSWORD_VARIABLE, PLATFORM_FILES, outsideHashRefusal } from "../src/secrets/scope";
 import { OFFSITE_VARIABLES, offsiteFrom } from "../src/backup/offsite";
@@ -90,7 +90,11 @@ const MO = 1024 * 1024;
 const WITH_DOOR = "forward_auth @portal_guard 127.0.0.1:3026 {\n\turi /verifier\n}";
 const NO_GATE = "reverse_proxy 127.0.0.1:3040";
 
-function unit(active: string, subState: string, memory: { current: number; peak: number; limit: number }) {
+/** When every unit() started, ActiveEnterTimestamp in seconds. */
+const STARTED_S = Math.round(NOW / 1000) - 3600;
+
+/** `cache`, the cgroup's inactive file pages, in megabytes: none unless said. */
+function unit(active: string, subState: string, memory: { current: number; peak: number; limit: number; cache?: number }) {
   return {
     LoadState: "loaded",
     ActiveState: active,
@@ -99,8 +103,9 @@ function unit(active: string, subState: string, memory: { current: number; peak:
     MemoryPeak: String(memory.peak * MO),
     MemoryMax: String(memory.limit * MO),
     NRestarts: "0",
-    ActiveEnterTimestamp: `@${Math.round(NOW / 1000) - 3600}`,
+    ActiveEnterTimestamp: `@${STARTED_S}`,
     CPUUsageNSec: "1000000",
+    [INACTIVE_FILE]: String((memory.cache ?? 0) * MO),
   };
 }
 
@@ -143,13 +148,16 @@ const RAW: Raw = {
     folder("stopping", app("stopping", 3012), unit("deactivating", "stop", repos)),
     folder("fallen", app("fallen", 3013), unit("failed", "failed", repos)),
     folder("no-unit", app("no-unit", 3014)),
+    // The highest working set the dashboard saw, carried in `previous` below.
     folder("peak-under", app("peak-under", 3015), unit("active", "running", { current: 40, peak: 204, limit: 256 })),
     folder("peak-over", app("peak-over", 3016), unit("active", "running", { current: 40, peak: 205, limit: 256 })),
+    // The cgroup full of file cache, systemd's peak at the limit: neither side warns.
+    folder("cache-full", app("cache-full", 3017), unit("active", "running", { current: 250, peak: 256, limit: 256, cache: 205 })),
     folder(LANDING_FOLDER, null, unit("active", "running", repos)),
   ],
   codes: JSON.stringify({ "lock": "K7PX3M", "code-without-lock": "H4RT9Q" }),
   domains: "\tactive-other.test other\n\trouted.test domain-routed\n\tok.test domain-ok\n",
-  ports: [3001, 3002, 3010, 3011, 3012, 3013, 3014, 3015, 3016],
+  ports: [3001, 3002, 3010, 3011, 3012, 3013, 3014, 3015, 3016, 3017],
   blocks: {
     "gate": WITH_DOOR,
     "wanted-only": NO_GATE,
@@ -157,7 +165,14 @@ const RAW: Raw = {
     "static-gate": WITH_DOOR,
   },
   machine: null,
-  previous: null,
+  previous: {
+    generated: NOW - 60_000,
+    cpu: {},
+    peaks: {
+      "peak-under": { since: STARTED_S * 1000, bytes: 204 * MO },
+      "peak-over": { since: STARTED_S * 1000, bytes: 205 * MO },
+    },
+  },
 };
 
 const SNAPSHOT = buildSnapshot(RAW);
@@ -219,6 +234,7 @@ describe("the page and the server say the same thing", () => {
       expect([site.slug, warn]).toEqual([site.slug, hasDiscrepancy(site, "Memory peak")]);
     }
     expect(SITES.some((site) => hasDiscrepancy(site, "Memory peak"))).toBe(true);
+    expect(SITES.find((site) => site.slug === "cache-full")!.service).toMatchObject({ memory: 45 * MO, workingSet: true });
     expect(PEAK_WARNING_SHARE).toBeGreaterThan(0);
   });
 

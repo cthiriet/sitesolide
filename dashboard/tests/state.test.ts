@@ -14,12 +14,27 @@ import {
   unitLabel,
   unitOf,
   withMissingSecrets,
+  INACTIVE_FILE,
+  memoryOf,
+  samplePeak,
   type Raw,
   type RawFolder,
   type RawUnit,
 } from "../src/state";
 
 const CODE = "A7B2K9";
+
+/** The start every unit() carries, ActiveEnterTimestamp in milliseconds. */
+const SINCE = 1_756_400_000_000;
+
+/** A previous reading that carried these sampled peaks, keyed as its CPU counters are. */
+function sampled(peaks: Record<string, number>): Raw["previous"] {
+  return {
+    generated: SINCE - 60_000,
+    cpu: {},
+    peaks: Object.fromEntries(Object.entries(peaks).map(([key, bytes]) => [key, { since: SINCE, bytes }])),
+  };
+}
 
 function unit(properties: Partial<RawUnit> = {}): RawUnit {
   return {
@@ -215,7 +230,7 @@ describe("service", () => {
 
   test("a peak close to the limit is a warning", () => {
     const snapshot = buildSnapshot(
-      raw([folder("tool", manifest, { unit: unit({ MemoryPeak: "241591910" }) })], { ports: [3030] }),
+      raw([folder("tool", manifest, { unit: unit({ [INACTIVE_FILE]: "0" }) })], { ports: [3030], previous: sampled({ tool: 241591910 }) }),
     );
     expect(messages(snapshot, "tool")).toEqual(["Memory peak at 90% of the limit"]);
   });
@@ -284,8 +299,9 @@ describe("a project with several services", () => {
 
   test("a secondary service's memory peak is its own warning", () => {
     const snapshot = buildSnapshot(
-      raw([folder("lab", LAB, { unit: unit(), units: { "lab.api": unit(), "lab.worker": unit({ MemoryPeak: "260000000" }) } })], {
+      raw([folder("lab", LAB, { unit: unit(), units: { "lab.api": unit(), "lab.worker": unit() } })], {
         ports: [3050, 3051, 3052],
+        previous: sampled({ "lab.worker": 260000000 }),
       }),
     );
     expect(messages(snapshot, "lab")).toEqual([expect.stringContaining("Service worker: memory peak at")]);
@@ -373,8 +389,8 @@ describe("workers and scheduled services", () => {
     },
   };
 
-  function shop(units: Record<string, RawUnit | null>, main: RawUnit = unit()) {
-    return buildSnapshot(raw([folder("shop", SHOP, { unit: main, units })], { generated: GENERATED, ports: [3050] }));
+  function shop(units: Record<string, RawUnit | null>, main: RawUnit = unit(), previous: Raw["previous"] = null) {
+    return buildSnapshot(raw([folder("shop", SHOP, { unit: main, units })], { generated: GENERATED, ports: [3050], previous }));
   }
 
   const HEALTHY = { "shop.sync": idle(), "shop.sync.timer": timer(), "shop.queue": unit() };
@@ -467,10 +483,16 @@ describe("workers and scheduled services", () => {
     expect(messages(snapshot, "shop")).toEqual(["Service sync: last run failed 1 h ago (resources)"]);
   });
 
-  test("a scheduled service's memory peak is named, its CPU counter absent between runs", () => {
-    const snapshot = shop({ ...HEALTHY, "shop.sync": idle({ MemoryPeak: "250000000" }) });
+  test("a scheduled service's memory peak seen during its run is named, its CPU counter absent between runs", () => {
+    const snapshot = shop({ ...HEALTHY, "shop.sync": idle({ MemoryPeak: "250000000" }) }, unit(), sampled({ "shop.sync": 250000000 }));
     expect(messages(snapshot, "shop")).toEqual([expect.stringContaining("Service sync: memory peak at")]);
     expect(snapshot.sites[0]!.services[1]!.service?.cpuShare).toBeNull();
+  });
+
+  test("a run too short to be seen leaves systemd's peak alone, shown for what it is and never a warning", () => {
+    const snapshot = shop({ ...HEALTHY, "shop.sync": idle({ MemoryPeak: "250000000" }) });
+    expect(messages(snapshot, "shop")).toEqual([]);
+    expect(snapshot.sites[0]!.services[1]!.service).toMatchObject({ peak: null, cgroupPeak: 250000000 });
   });
 
   describe("a project whose every service is scheduled", () => {
@@ -490,8 +512,8 @@ describe("workers and scheduled services", () => {
       "nightly.purge": idle(),
       "nightly.purge.timer": timer({ NextElapseUSecRealtime: after(300) }),
     };
-    const nightly = (main: RawUnit | null, units: Record<string, RawUnit | null> = UNITS) =>
-      buildSnapshot(raw([folder("nightly", NIGHTLY, { unit: main, units })], { generated: GENERATED }));
+    const nightly = (main: RawUnit | null, units: Record<string, RawUnit | null> = UNITS, previous: Raw["previous"] = null) =>
+      buildSnapshot(raw([folder("nightly", NIGHTLY, { unit: main, units })], { generated: GENERATED, previous }));
 
     test("its main unit is the anchor, none of its services is the main one, and it serves no page", () => {
       const snapshot = nightly(anchor());
@@ -514,7 +536,7 @@ describe("workers and scheduled services", () => {
     });
 
     test("one of its services' memory peak is named, being none the main one", () => {
-      const snapshot = nightly(anchor(), { ...UNITS, "nightly.purge": idle({ MemoryPeak: "250000000" }) });
+      const snapshot = nightly(anchor(), UNITS, sampled({ "nightly.purge": 250000000 }));
       expect(messages(snapshot, "nightly")).toEqual([expect.stringContaining("Service purge: memory peak at")]);
     });
   });
@@ -814,10 +836,10 @@ describe("each discrepancy's label", () => {
           folder("forgotten", null),
           { slug: "broken", manifest: "{ oops", unit: null, bytes: null, deployed: null },
           folder("looping", app("looping", 3030), { unit: unit({ ActiveState: "activating", SubState: "auto-restart" }) }),
-          folder("heavy", app("heavy", 3031), { unit: unit({ MemoryPeak: String(Math.round(268435456 * 0.86)) }) }),
+          folder("heavy", app("heavy", 3031), { unit: unit() }),
           folder("shop", { slug: "shop", publicDir: "public", domain: { name: "shop.example", active: true } }),
         ],
-        { blocks: { ghost: "" }, ports: [3031], codes: "{ oops" },
+        { blocks: { ghost: "" }, ports: [3031], codes: "{ oops", previous: sampled({ heavy: Math.round(268435456 * 0.86) }) },
       ),
     );
     const labels = snapshot.discrepancies.map((discrepancy) => [discrepancy.slug, discrepancy.label]);
@@ -901,5 +923,58 @@ describe("a slug every object already answers to", () => {
     );
     expect(snapshot.sites[0]?.portal.installed).toBe(false);
     expect(snapshot.sites[0]?.service?.cpuShare).toBeNull();
+  });
+});
+
+describe("a service's memory: the working set, and the highest seen", () => {
+  const MB = 1024 * 1024;
+  const manifest = { slug: "drive", port: 3030, start: "bun run server.ts" };
+  /** A service that serves hundreds of megabytes of files: the cache fills its cgroup to the limit. */
+  const cached = (properties: Partial<RawUnit> = {}) =>
+    unit({ MemoryCurrent: String(250 * MB), MemoryPeak: String(256 * MB), MemoryMax: String(256 * MB), [INACTIVE_FILE]: String(205 * MB), ...properties });
+  const drive = (main: RawUnit, previous: Raw["previous"] = null) =>
+    buildSnapshot(raw([folder("drive", manifest, { unit: main })], { ports: [3030], previous }));
+
+  test("a cgroup the file cache fills is no alarm: its figure and its peak leave the cache out", () => {
+    const snapshot = drive(cached());
+    expect(snapshot.sites[0]!.service).toMatchObject({ memory: 45 * MB, workingSet: true, peak: 45 * MB, cgroupPeak: 256 * MB, limit: 256 * MB });
+    expect(messages(snapshot, "drive")).toEqual([]);
+  });
+
+  test("an inactive_file missing or unreadable leaves MemoryCurrent as it stands, and systemd's peak warns of nothing", () => {
+    for (const properties of [{ [INACTIVE_FILE]: undefined }, { [INACTIVE_FILE]: "" }, { [INACTIVE_FILE]: "lots" }]) {
+      const main = cached();
+      Object.assign(main, properties);
+      if (main[INACTIVE_FILE] === undefined) delete main[INACTIVE_FILE];
+      const snapshot = drive(main);
+      expect(snapshot.sites[0]!.service).toMatchObject({ memory: 250 * MB, workingSet: false, peak: null, cgroupPeak: 256 * MB });
+      expect(messages(snapshot, "drive")).toEqual([]);
+    }
+  });
+
+  test("never below zero, the two figures being read a moment apart", () => {
+    expect(memoryOf(unit({ MemoryCurrent: String(40 * MB), [INACTIVE_FILE]: String(41 * MB) }))).toEqual({ bytes: 0, workingSet: true });
+    expect(memoryOf(unit({ MemoryCurrent: "[not set]", [INACTIVE_FILE]: "0" }))).toEqual({ bytes: null, workingSet: false });
+  });
+
+  test("the peak is the highest working set seen since the unit's start, and a restart starts it again", () => {
+    expect(drive(cached(), sampled({ drive: 120 * MB })).sites[0]!.service?.peak).toBe(120 * MB);
+    expect(drive(cached(), sampled({ drive: 10 * MB })).sites[0]!.service?.peak).toBe(45 * MB);
+    const restarted = cached({ ActiveEnterTimestamp: `@${SINCE / 1000 + 60}` });
+    expect(drive(restarted, sampled({ drive: 240 * MB })).sites[0]!.service?.peak).toBe(45 * MB);
+    expect(messages(drive(restarted, sampled({ drive: 240 * MB })), "drive")).toEqual([]);
+    // One seen at 86 % of the limit since this start warns, the cache left out.
+    expect(messages(drive(cached(), sampled({ drive: 220 * MB })), "drive")).toEqual(["Memory peak at 86% of the limit"]);
+  });
+
+  test("a peak carried from a file is trusted for nothing", () => {
+    for (const earlier of [null, "big", { since: SINCE }, { since: SINCE, bytes: -1 }, { since: String(SINCE), bytes: 1 }, { since: SINCE, bytes: Infinity }]) {
+      expect(samplePeak(cached(), earlier)).toEqual({ since: SINCE, bytes: 45 * MB });
+    }
+    // A unit with no start, or none, has no peak at all.
+    expect(samplePeak(cached({ ActiveEnterTimestamp: "@0" }), { since: SINCE, bytes: MB })).toBeNull();
+    expect(samplePeak(null, { since: SINCE, bytes: MB })).toBeNull();
+    // A stopped unit keeps the peak of the run that started at its timestamp.
+    expect(samplePeak(cached({ ActiveState: "inactive", MemoryCurrent: "[not set]" }), { since: SINCE, bytes: 90 * MB })).toEqual({ since: SINCE, bytes: 90 * MB });
   });
 });

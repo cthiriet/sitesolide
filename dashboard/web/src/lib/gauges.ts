@@ -53,7 +53,13 @@ export function level(percent: number | null): Level {
   return "normal"
 }
 
-/** A service's memory against its ceiling: the peak warns, the current level alarms. */
+/**
+ * A service's memory against its ceiling: the peak warns, the current level
+ * alarms. Both are the working set when the collector could read it, the
+ * reclaimable file cache left out, and the peak the highest the dashboard
+ * saw: systemd's MemoryPeak, which the cache fills to the limit, never comes
+ * here. See memoryOf and samplePeak in src/state.ts.
+ */
 export function serviceLevel(memory: number | null, peak: number | null, limit: number | null): Level {
   if (limit === null || limit <= 0) return "normal"
   if (memory !== null && memory > limit * MEMORY_CRITICAL_SHARE) return "critical"

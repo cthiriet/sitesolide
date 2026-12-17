@@ -211,7 +211,7 @@ export function serviceRows(site: Pick<Site, "services">, now: number): ServiceR
       listening: entry.listening,
       state,
       memory: !running ? null : service.limit === null ? size(service.memory) : sizeOutOf(service.memory, service.limit),
-      reading: running && service.memory !== null ? memoryReading(service.memory, service.peak, service.limit, true) : null,
+      reading: running && service.memory !== null ? memoryReading(service.memory, service.peak, service.limit, true, service.workingSet) : null,
       restarts: restartsLabel(service?.restarts ?? null),
       runs: entry.kind === "scheduled" ? runLines(entry, now) : null,
     }
@@ -299,9 +299,20 @@ export function serviceCard(
         restarts !== null && restarts > 0 ? "attention" : "neutral",
       ),
     )
+    // The highest working set the dashboard saw; failing that, systemd's own
+    // peak, a run too short to be sampled, which counts the file cache and
+    // says so.
     if (!active && service.peak !== null) {
       facts.push(
         fact("Memory peak", service.limit === null ? size(service.peak) : sizeOutOf(service.peak, service.limit)),
+      )
+    } else if (!active && service.cgroupPeak !== null) {
+      facts.push(
+        fact(
+          "Memory peak",
+          service.limit === null ? size(service.cgroupPeak) : sizeOutOf(service.cgroupPeak, service.limit),
+          "File cache included",
+        ),
       )
     }
   }
