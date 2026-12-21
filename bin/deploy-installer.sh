@@ -41,6 +41,9 @@ VARIANTS_SOURCE="$REPO_ROOT/infra/installer/sitesolide-rename-lifecycle@.service
 TARGET_JS="/usr/local/lib/sitesolide/installer.js"
 UNITS_FOLDER="/etc/systemd/system"
 ENV_FILE="/etc/sitesolide-installer.env"
+# The folders of /run the units name, laid at every boot.
+TMPFILES_SOURCE="$REPO_ROOT/infra/installer/sitesolide-installer.tmpfiles.conf"
+TMPFILES_CONF="/etc/tmpfiles.d/sitesolide-installer.conf"
 # The projects' stores of secrets, bin/cli/store.ts's STORE_ROOT.
 STORE_ROOT="/etc/sitesolide/projects"
 
@@ -53,6 +56,7 @@ esac
 
 [ -f "$UNIT_SOURCE" ] || fail "unit not found: $UNIT_SOURCE"
 [ -f "$VARIANTS_SOURCE" ] || fail "unit not found: $VARIANTS_SOURCE"
+[ -f "$TMPFILES_SOURCE" ] || fail "file not found: $TMPFILES_SOURCE"
 # The account that owns the served trees, the one the SSH path deploys as: the
 # installer hands every tree it places to it, so that an owner deploying the
 # same project over SSH afterwards finds files it can replace.
@@ -84,6 +88,7 @@ if [ -n "$FINGERPRINT_ONLY" ]; then
   sitesolide_fingerprint "$RENAME_SOURCE" "$UNITS_FOLDER/$RENAME_UNIT"
   sitesolide_fingerprint "$LIFECYCLE_SOURCE" "$UNITS_FOLDER/$LIFECYCLE_UNIT"
   sitesolide_fingerprint "$LOCAL/sitesolide-installer.env" "$ENV_FILE"
+  sitesolide_fingerprint "$TMPFILES_SOURCE" "$TMPFILES_CONF"
   exit 0
 fi
 
@@ -116,7 +121,7 @@ echo "-> sending"
 # A folder whose name is drawn by mktemp rather than predictable: what comes out
 # of it is installed as root.
 REMOTE="$(ssh -n "$SITESOLIDE_SERVER" "mktemp -d")"
-rsync -a "$LOCAL/installer.js" "$LOCAL/sitesolide-installer.env" "$UNIT_SOURCE" "$RENAME_SOURCE" "$LIFECYCLE_SOURCE" "$SITESOLIDE_SERVER:$REMOTE/"
+rsync -a "$LOCAL/installer.js" "$LOCAL/sitesolide-installer.env" "$UNIT_SOURCE" "$RENAME_SOURCE" "$LIFECYCLE_SOURCE" "$TMPFILES_SOURCE" "$SITESOLIDE_SERVER:$REMOTE/"
 
 echo "-> installation"
 # The stores' root, before the unit that makes it writable: the unit names it
@@ -132,6 +137,8 @@ ssh -n "$SITESOLIDE_SERVER" "
   sudo install -m 0644 -o root -g root '$REMOTE/$RENAME_UNIT' '$UNITS_FOLDER/$RENAME_UNIT'
   sudo install -m 0644 -o root -g root '$REMOTE/$LIFECYCLE_UNIT' '$UNITS_FOLDER/$LIFECYCLE_UNIT'
   sudo install -m 0644 -o root -g root $REMOTE/sitesolide-installer.env $ENV_FILE
+  sudo install -D -m 0644 -o root -g root $REMOTE/sitesolide-installer.tmpfiles.conf $TMPFILES_CONF
+  sudo systemd-tmpfiles --create $TMPFILES_CONF
   rm -rf $REMOTE
   sudo systemctl daemon-reload
 "
@@ -140,7 +147,7 @@ echo "-> verifications, read only"
 installed="$(ssh -n "$SITESOLIDE_SERVER" "sudo sha256sum $TARGET_JS" | cut -d' ' -f1)"
 [ "$installed" = "$FINGERPRINT" ] || fail "the installed file does not match the local build"
 
-permissions="$(ssh -n "$SITESOLIDE_SERVER" "sudo stat -c '%a %U:%G' $TARGET_JS '$UNITS_FOLDER/$UNIT' '$UNITS_FOLDER/$RENAME_UNIT' '$UNITS_FOLDER/$LIFECYCLE_UNIT' $ENV_FILE" | sort -u)"
+permissions="$(ssh -n "$SITESOLIDE_SERVER" "sudo stat -c '%a %U:%G' $TARGET_JS '$UNITS_FOLDER/$UNIT' '$UNITS_FOLDER/$RENAME_UNIT' '$UNITS_FOLDER/$LIFECYCLE_UNIT' $ENV_FILE $TMPFILES_CONF" | sort -u)"
 [ "$permissions" = "644 root:root" ] || fail "unexpected permissions on the code, the unit or its environment: $permissions"
 
 # A template is only checked through an instance: the FILE:NAME syntax names it

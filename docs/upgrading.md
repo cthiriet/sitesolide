@@ -58,7 +58,7 @@ component (active, enabled, its files present), plus:
 | dashboard | `sitesolide deploy --dry-run --compare` finds a difference: a file to send or delete, its manifest, a missing unit, its Caddy block; every new release, whose version its page names | `sitesolide deploy` in `dashboard/` |
 | collector | `collector.js`, its unit or its timer differs | `bin/deploy-collector.sh` |
 | gatekeeper | `gatekeeper.js` or one of its templates differs | `bin/deploy-gatekeeper.sh` |
-| installer | `installer.js`, its template or its environment file differs | `bin/deploy-installer.sh` |
+| installer | `installer.js`, its templates, its environment file or its `tmpfiles.d` file differs | `bin/deploy-installer.sh` |
 | the Caddyfile | `/etc/caddy/Caddyfile` differs from the release's | `bin/deploy-caddy.sh`, which validates, reloads, verifies and restores on failure |
 | portal | as the dashboard | `sitesolide deploy` in `portal/` |
 | monitor | `monitor.js`, its unit or its timer differs | `bin/deploy-monitor.sh` |

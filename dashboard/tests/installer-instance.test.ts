@@ -333,6 +333,23 @@ describe("the unit template", () => {
     expect(script).toContain("mkdir -p -m 700 $STORE_ROOT; chown root:root $STORE_ROOT; chmod 700 $STORE_ROOT");
   });
 
+  test("every folder of /run a unit writes in is laid at boot, or its namespace fails after a reboot", () => {
+    const folder = join(REPO, "infra", "installer");
+    const laid = readFileSync(join(folder, "sitesolide-installer.tmpfiles.conf"), "utf8");
+    const variants = readFileSync(join(folder, "sitesolide-rename-lifecycle@.service.in"), "utf8");
+    for (const text of [UNIT, variants]) {
+      const named = text
+        .split("\n")
+        .filter((line) => line.startsWith("ReadWritePaths="))
+        .flatMap((line) => line.slice("ReadWritePaths=".length).split(" "))
+        .filter((path) => path.startsWith("/run/"));
+      expect(named).toContain("/run/sitesolide-gatekeeper");
+      for (const path of named) expect(laid.split("\n")).toContain(`d ${path} 0755 root root -`);
+    }
+    // Laid by the script that places the units, at once and not only at the next boot.
+    expect(readFileSync(join(REPO, "bin", "deploy-installer.sh"), "utf8")).toContain("sudo systemd-tmpfiles --create $TMPFILES_CONF");
+  });
+
   test("its delay covers the steps it bounds: extraction, install, a Caddy step, and the services watched after their restart", () => {
     const minutes = Number(/^TimeoutStartSec=(\d+)min$/m.exec(UNIT)?.[1]);
     expect(minutes * 60).toBeGreaterThan(300 + 900 + 90 + STABILITY_WINDOW_MS / 1000);

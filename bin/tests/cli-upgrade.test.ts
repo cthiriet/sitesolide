@@ -97,7 +97,7 @@ const FINGERPRINTED: Record<string, string[]> = {
     "/etc/systemd/system/sitesolide-gatekeeper-code@.service",
     "/etc/systemd/system/sitesolide-gatekeeper-renew@.service",
   ],
-  "deploy-installer.sh": ["/usr/local/lib/sitesolide/installer.js", "/etc/systemd/system/sitesolide-installer@.service", "/etc/systemd/system/sitesolide-rename@.service", "/etc/systemd/system/sitesolide-lifecycle@.service", "/etc/sitesolide-installer.env"],
+  "deploy-installer.sh": ["/usr/local/lib/sitesolide/installer.js", "/etc/systemd/system/sitesolide-installer@.service", "/etc/systemd/system/sitesolide-rename@.service", "/etc/systemd/system/sitesolide-lifecycle@.service", "/etc/sitesolide-installer.env", "/etc/tmpfiles.d/sitesolide-installer.conf"],
   "deploy-monitor.sh": ["/usr/local/lib/sitesolide/monitor.js", "/etc/systemd/system/sitesolide-monitor.service", "/etc/systemd/system/sitesolide-monitor.timer"],
   "deploy-collector.sh": ["/usr/local/lib/sitesolide/collector.js", "/etc/systemd/system/sitesolide-collector.service", "/etc/systemd/system/sitesolide-collector.timer"],
 };

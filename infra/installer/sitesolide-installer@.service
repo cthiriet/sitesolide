@@ -92,6 +92,8 @@ CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH 
 # files exist; the dash ignores them on a system that keeps neither.
 ProtectSystem=strict
 ReadWritePaths=/srv/sites /etc /run/sitesolide-gatekeeper -/var/log/lastlog -/var/log/faillog
+# The gatekeeper's folder is laid at boot by
+# infra/installer/sitesolide-installer.tmpfiles.conf.
 ReadOnlyPaths=/etc/sitesolide
 ReadWritePaths=-/etc/sitesolide/projects -/var/lib/sitesolide-steward/precedents/projects
 ProtectHome=true
