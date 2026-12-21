@@ -25,6 +25,7 @@ import type {
   SessionResponse,
   AccessPageResponse,
   EntryResponse,
+  AgentResponse,
   GeneralAccess,
   GeneralResponse,
   GenerateFormat,
@@ -95,6 +96,15 @@ export function putAccess(slug: string, who: string, expiresInS: number | null) 
 
 export function removeAccess(slug: string, who: string) {
   return send<EntryResponse & Failure>("DELETE", "/api/access/entry", { slug, who })
+}
+
+/** An agent key drawn, a key already under that name replaced: the key comes back once. */
+export function putAgentKey(slug: string, name: string, expiresInS: number | null) {
+  return send<AgentResponse & Failure>("PUT", "/api/access/agent", { slug, name, expiresInS })
+}
+
+export function removeAgentKey(slug: string, name: string) {
+  return send<AgentResponse & Failure>("DELETE", "/api/access/agent", { slug, name })
 }
 
 /**

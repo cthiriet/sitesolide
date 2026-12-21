@@ -4,7 +4,7 @@
  * server, for its part, creates only one.
  */
 import { clientKey, remainingWait, isAcceptableSubmission } from "../borrowed/auth";
-import { grantActor, grantExpiration, type PasswordGrant } from "./access";
+import { AGENT_KEY, grantActor, grantExpiration, type PasswordGrant } from "./access";
 import { recordQuietly, type AuditStore, type NewEvent } from "./database";
 import { signInPage } from "./page";
 import type { AccessReader } from "./projection";
@@ -14,6 +14,9 @@ import {
   guestHash,
   doorHeaders,
   identityHeaders,
+  agentKeyHash,
+  AGENT_BLOCK_HEADER,
+  AGENT_KEY_HEADER,
   readAnnounced,
   readCookie,
   readToken,
@@ -67,6 +70,11 @@ export type Routes = {
 
 function refuse(text: string, status: number): Response {
   return new Response(text, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+/** A refused agent key: JSON for the script that sent it, never the sign-in page. */
+function keyRefused(status: number, error: string, headers: Record<string, string> = {}): Response {
+  return Response.json({ error }, { status, headers: { "Cache-Control": "no-store", "X-Portal": "key", ...headers } });
 }
 
 /** How long a site's sign-in failures are kept once nobody fails there any more. */
@@ -148,6 +156,68 @@ export function createRoutes(options: Options, clock: () => number = Date.now): 
 
   const audit = (event: NewEvent, now: number) => recordQuietly(options.audit, event, now);
 
+  /** A counter's failures as they stand, forgotten after a quiet day. */
+  function recordOf(counter: string, now: number): { failures: number; lastAt: number } {
+    const kept = attempts.get(counter);
+    return kept === undefined || now - kept.lastAt >= QUIET_PERIOD_MS ? { failures: 0, lastAt: 0 } : kept;
+  }
+
+  /**
+   * One more failure for a counter. The counters are bounded, and so is the
+   * work of bounding them: a full table is swept of what no longer waits once
+   * a minute at most, and between two sweeps the oldest counter leaves for
+   * the new one. Without either, addresses enough to keep it full made every
+   * failure walk the whole table, which only grew.
+   */
+  function countFailure(counter: string, record: { failures: number }, now: number): void {
+    if (attempts.size >= ATTEMPTS_KEPT && !attempts.has(counter)) {
+      if (now - sweptAt >= 60_000) {
+        sweptAt = now;
+        for (const [key, one] of attempts) if (now - one.lastAt >= QUIET_PERIOD_MS || remainingWait(one.failures, one.lastAt, now) === 0) attempts.delete(key);
+      }
+      if (attempts.size >= ATTEMPTS_KEPT) attempts.delete(attempts.keys().next().value!);
+    }
+    attempts.set(counter, { failures: record.failures + 1, lastAt: now });
+  }
+
+  /**
+   * A request that carries an agent key: judged on the key alone, whatever
+   * cookie comes with it, and answered in JSON, since no person reads it.
+   *
+   * No Origin or frame check: those protect a cookie a browser sends by
+   * itself, and a browser never sends this header by itself. A page of
+   * another origin that set it would first send a preflight, which carries
+   * no key and meets the sign-in page.
+   *
+   * A valid key always opens: drawn over 256 bits, it cannot be guessed,
+   * and a stale key retried by one agent must not shut out another agent on
+   * the same machine. Refusals are counted per site and per client all the
+   * same, to bound what they write to the audit. A success is not recorded:
+   * an agent makes a request per action, and the site keeps its own log of
+   * what the agent did.
+   */
+  function verifyAgent(presented: string, host: string, site: string, req: Request, now: number): Response {
+    // A block from before agent keys would hand the key on to the site: no key opens through it.
+    if (req.headers.get(AGENT_BLOCK_HEADER) !== "1") {
+      return keyRefused(401, "this site's block predates agent keys: deploy the site again");
+    }
+    // A portal without its signing key recognises nobody: the same rule for keys as for cookies.
+    const key = options.key !== null && AGENT_KEY.test(presented) ? options.access.agentByHash(agentKeyHash(presented), site, now) : null;
+    if (key !== null) return new Response(null, { status: 200, headers: identityHeaders("agent", key.name) });
+    const client = clientKey(req.headers.get("x-forwarded-for"));
+    const counter = `agent|${site}|${client}`;
+    const record = recordOf(counter, now);
+    const wait = remainingWait(record.failures, record.lastAt, now);
+    if (wait > 0) {
+      const seconds = Math.ceil(wait / 1000);
+      return keyRefused(429, `too many refused keys, try again in ${seconds} s`, { "Retry-After": String(seconds) });
+    }
+    countFailure(counter, record, now);
+    audit({ actor: "anonymous", action: "portal.key_refused", target: host, detail: { method: "agent-key" } }, now);
+    // One message for every cause: unknown, removed, expired, malformed, or for another site.
+    return keyRefused(401, "agent key refused");
+  }
+
   function open(returnTo: string, token: string, durationS: number): Response {
     return new Response(null, {
       status: 303,
@@ -176,10 +246,14 @@ export function createRoutes(options: Options, clock: () => number = Date.now): 
       if (announced === null) return refuse("portal: unknown host", 401);
       const { host, site } = announced;
 
+      const now = clock();
+      // An agent key decides alone: present, it is the whole answer, right or wrong.
+      const presented = req.headers.get(AGENT_KEY_HEADER);
+      if (presented !== null) return verifyAgent(presented, host, site, req, now);
+
       const method = req.headers.get("x-forwarded-method") ?? "GET";
       const returnTo = returnForRequest(method, req.headers.get("x-forwarded-uri"));
       const token = readCookie(req.headers.get("cookie"), cookieName(options.online));
-      const now = clock();
 
       const bearer = readToken(token, options.key, host, Math.floor(now / 1000), options.cookieDurationS);
       if (bearer === null) return door(returnTo, 401);
@@ -246,8 +320,7 @@ export function createRoutes(options: Options, clock: () => number = Date.now): 
       // sent wrong passwords kept the owner out of it for an hour at a time.
       const client = clientKey(req.headers.get("x-forwarded-for"));
       const counter = `${site}|${client}`;
-      const kept = attempts.get(counter);
-      const record = kept === undefined || now - kept.lastAt >= QUIET_PERIOD_MS ? { failures: 0, lastAt: 0 } : kept;
+      const record = recordOf(counter, now);
       const wait = remainingWait(record.failures, record.lastAt, now);
       if (wait > 0) {
         const seconds = Math.ceil(wait / 1000);
@@ -302,19 +375,7 @@ export function createRoutes(options: Options, clock: () => number = Date.now): 
       }
 
       if (!ok) {
-        // The counters are bounded, and so is the work of bounding them: a
-        // full table is swept of what no longer waits once a minute at most,
-        // and between two sweeps the oldest counter leaves for the new one.
-        // Without either, addresses enough to keep it full made every
-        // failure walk the whole table, which only grew.
-        if (attempts.size >= ATTEMPTS_KEPT && !attempts.has(counter)) {
-          if (now - sweptAt >= 60_000) {
-            sweptAt = now;
-            for (const [key, one] of attempts) if (now - one.lastAt >= QUIET_PERIOD_MS || remainingWait(one.failures, one.lastAt, now) === 0) attempts.delete(key);
-          }
-          if (attempts.size >= ATTEMPTS_KEPT) attempts.delete(attempts.keys().next().value!);
-        }
-        attempts.set(counter, { failures: record.failures + 1, lastAt: now });
+        countFailure(counter, record, now);
         // The rate limiting above bounds these writes: a stranger hammering
         // one site writes a row per attempt it is allowed, not per request.
         audit({ actor: "anonymous", action: "portal.signin_failed", target: host, detail: { method: "password" } }, now);

@@ -501,7 +501,7 @@ describe("sitesolide domain does not deposit a stale door", () => {
     const inactive: Manifest = { ...PROTECTED, domain: { name: "sample-door.example", active: false } };
     vm = createFakeVm();
     vm.writeManifest(APP.slug, text(inactive));
-    vm.writeBlock(APP.slug, generateFragment(inactive, "identity", "hidden", "open")!);
+    vm.writeBlock(APP.slug, generateFragment(inactive, "agent", "hidden", "open")!);
     const r = await run(project(inactive), ["domain", "--activate", "--dry-run"], { vm });
     expect(r.code).toBe(1);
     expect(r.error).toContain(`${APP.slug} is closed, and what Caddy serves would not close its domain`);
@@ -515,7 +515,7 @@ describe("sitesolide domain does not deposit a stale door", () => {
   test("an app whose block predates the gate is switched all the same, saying its domain keeps answering on its certificate", async () => {
     const live: Manifest = { ...APP, domain: { name: "sample-door.example", active: true } };
     for (const [block, warned] of [
-      [generateFragment(live, "identity", "hidden", "closable")!, true],
+      [generateFragment(live, "agent", "hidden", "closable")!, true],
       [generateFragment(live)!, false],
     ] as const) {
       vm = createFakeVm();
@@ -532,7 +532,7 @@ describe("sitesolide domain does not deposit a stale door", () => {
     const off: Manifest = { ...APP, domain: { name: "sample-door.example", active: false } };
     vm = createFakeVm();
     vm.writeManifest(APP.slug, text(off));
-    vm.writeBlock(APP.slug, generateFragment(off, "identity", "hidden", "closable")!);
+    vm.writeBlock(APP.slug, generateFragment(off, "agent", "hidden", "closable")!);
     const on = await run(project(off), ["domain", "--activate", "--dry-run", "--force"], { vm });
     expect(on.code).toBe(0);
     expect(on.error).toContain(`/etc/caddy/sites/${APP.slug}.caddy predates switching a domain off with the table`);

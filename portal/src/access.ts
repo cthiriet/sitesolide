@@ -22,6 +22,14 @@
  * argon2id would make it. It opens the site as `visitor`; the owner, with a
  * passkey or the owner's password, opens every site as `admin`.
  *
+ * ## Agent keys
+ *
+ * A script or an AI agent sends a key the steward drew for it, for one site,
+ * in the `Sitesolide-Key` header of every request: no cookie, no sign-in
+ * page. The projection carries its SHA-256, as for a password, for the same
+ * reasons: the key is drawn over 256 bits. It opens the site as `agent`, and
+ * the site learns the name the owner gave it.
+ *
  * Pure: the dashboard borrows this file, so that the steward writes exactly
  * what the portal reads. Its one import, `./email`, is borrowed beside it.
  */
@@ -48,14 +56,46 @@ export type PasswordGrant = {
   expiresAt: number | null;
 };
 
+/** An agent key as the portal needs it: which hash opens it, under which name, until when. */
+export type AgentKey = {
+  /** 16 characters of base64url: how the steward's registry names it. */
+  id: string;
+  /** The name the owner gave it, sent to the site in `X-Sitesolide-Agent`. */
+  name: string;
+  /** SHA-256 of the key, in hexadecimal. */
+  hash: string;
+  /** Milliseconds; null, until it is removed. */
+  expiresAt: number | null;
+};
+
 /**
- * One site's password accesses. A projection written before company sign-in
+ * What an agent key looks like: `sak_` and 43 characters of base64url, 32
+ * random bytes. Anything else is refused before any lookup.
+ */
+export const AGENT_KEY = /^sak_[A-Za-z0-9_-]{43}$/;
+
+/**
+ * An agent's name: it goes into a request header, so it stays within
+ * letters, digits, dot, dash and underscore, and starts with a letter or a
+ * digit.
+ */
+export const AGENT_NAME_MAX = 40;
+const AGENT_NAME = new RegExp(`^[A-Za-z0-9][A-Za-z0-9._-]{0,${AGENT_NAME_MAX - 1}}$`);
+
+export function isAgentName(value: unknown): value is string {
+  return typeof value === "string" && AGENT_NAME.test(value);
+}
+
+/**
+ * One site's password accesses and agent keys. A projection written before company sign-in
  * went carries `people` and `domains` beside them, which nothing reads any
  * more: they are ignored, and the steward's next write leaves them out.
  */
 export type SiteAccess = {
   slug: string;
   passwords: PasswordGrant[];
+  /** Absent from a projection written before agent keys: read as none. */
+  agents: AgentKey[];
 };
 
 export type Projection = {
@@ -94,7 +134,7 @@ export function isAccessId(value: unknown): value is string {
 
 function readSite(value: unknown): SiteAccess | null {
   if (!isObject(value)) return null;
-  const { slug, passwords } = value;
+  const { slug, passwords, agents = [] } = value;
   if (typeof slug !== "string" || !SLUG.test(slug) || !Array.isArray(passwords)) return null;
   const readPasswords: PasswordGrant[] = [];
   for (const grant of passwords) {
@@ -104,7 +144,16 @@ function readSite(value: unknown): SiteAccess | null {
     if (expiresAt !== null && !isDate(expiresAt)) return null;
     readPasswords.push({ id, who, hash, expiresAt });
   }
-  return { slug, passwords: readPasswords };
+  if (!Array.isArray(agents)) return null;
+  const readAgents: AgentKey[] = [];
+  for (const key of agents) {
+    if (!isObject(key)) return null;
+    const { id, name, hash, expiresAt } = key;
+    if (!isAccessId(id) || !isAgentName(name) || typeof hash !== "string" || !HASH.test(hash)) return null;
+    if (expiresAt !== null && !isDate(expiresAt)) return null;
+    readAgents.push({ id, name, hash, expiresAt });
+  }
+  return { slug, passwords: readPasswords, agents: readAgents };
 }
 
 /**
@@ -146,8 +195,8 @@ export function encodeProjection(projection: Projection): string {
 
 // --- the portal's decisions ------------------------------------------------------
 
-/** Does this password access open a site right now? An expired one closes as a removed one does. */
-export function grantOpens(grant: PasswordGrant | null | undefined, now: number): grant is PasswordGrant {
+/** Does this password access or agent key open a site right now? An expired one closes as a removed one does. */
+export function grantOpens<T extends { expiresAt: number | null }>(grant: T | null | undefined, now: number): grant is T {
   return grant !== null && grant !== undefined && (grant.expiresAt === null || grant.expiresAt > now);
 }
 
@@ -156,6 +205,15 @@ export function passwordIndex(projection: Projection): Map<string, { host: strin
   const index = new Map<string, { host: string; grant: PasswordGrant }>();
   for (const [host, site] of Object.entries(projection.sites)) {
     for (const grant of site.passwords) index.set(grant.hash, { host, grant });
+  }
+  return index;
+}
+
+/** Every agent key by its hash, with its host: a request finds its key without going over the others. */
+export function agentIndex(projection: Projection): Map<string, { host: string; key: AgentKey }> {
+  const index = new Map<string, { host: string; key: AgentKey }>();
+  for (const [host, site] of Object.entries(projection.sites)) {
+    for (const key of site.agents) index.set(key.hash, { host, key });
   }
   return index;
 }

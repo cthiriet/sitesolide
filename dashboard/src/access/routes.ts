@@ -6,6 +6,8 @@
  *   GET    /api/access?slug=<slug>      the general access and the guests
  *   PUT    /api/access/entry            a guest given password access, with the unlock
  *   DELETE /api/access/entry            a guest taken off
+ *   PUT    /api/access/agent            an agent key drawn, with the unlock, shown once
+ *   DELETE /api/access/agent            an agent key taken off
  *   PUT    /api/access/general          public or the code, with the unlock and the slug retyped; a new code, with the unlock; restricted, with neither
  *
  * **The dashboard decides nothing.** It checks the origin of a change, the
@@ -39,6 +41,8 @@ export type AccessRoutes = {
   list: Handler;
   put: Handler;
   remove: Handler;
+  putAgent: Handler;
+  removeAgent: Handler;
   general: Handler;
 };
 
@@ -54,7 +58,7 @@ const error = (status: number, code: string, message: string) => json({ error: c
 const ACCESS_NOT_AVAILABLE = "The steward on this machine does not keep guests yet: run sitesolide upgrade.";
 
 /** What the page reads when a change needs the unlock. */
-export const ACCESS_LOCKED = "Unlock first: giving password access, making a site public, or a code needs it.";
+export const ACCESS_LOCKED = "Unlock first: giving password access, an agent key, making a site public, or a code needs it.";
 
 /** Any bigger, it is no change of access. */
 const MAX_BODY_BYTES = 16 * 1024;
@@ -135,6 +139,26 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies, clock
       const body = await readBody(req);
       if (body === null) return error(400, "invalid", "Unreadable request body.");
       return answer(hash, await reach(() => steward.remove({ slug: body.slug, who: body.who })), null);
+    },
+
+    /** An agent key drawn: the steward asks for the unlock, as for a password access. The key comes back once, written nowhere here. */
+    async putAgent(req) {
+      const hash = await owner(req, true);
+      if (hash instanceof Response) return hash;
+      const body = await readBody(req);
+      if (body === null) return error(400, "invalid", "Unreadable request body.");
+      const kept = dependencies.tokens.read(hash)?.token ?? null;
+      const fields = { slug: body.slug, name: body.name, ...(body.expiresInS === undefined ? {} : { expiresInS: body.expiresInS }) };
+      const reached = await reach(() => steward.putAgent({ ...(kept === null ? {} : { token: kept }), ...fields }), kept === null ? [] : [kept]);
+      return answer(hash, reached, kept);
+    },
+
+    async removeAgent(req) {
+      const hash = await owner(req, true);
+      if (hash instanceof Response) return hash;
+      const body = await readBody(req);
+      if (body === null) return error(400, "invalid", "Unreadable request body.");
+      return answer(hash, await reach(() => steward.removeAgent({ slug: body.slug, name: body.name })), null);
     },
 
     /**

@@ -28,7 +28,7 @@ and the *Tokens* page the tokens.
 | General access | Who opens the site |
 |---|---|
 | Public | anyone |
-| Restricted | the owner and the site's guests, through the portal's sign-in page |
+| Restricted | the owner and the site's guests, through the portal's sign-in page, and its agents, with a key |
 | Anyone with the code (the preview code) | anyone with the code, and the owner |
 
 **The owner** is whoever holds the dashboard's passkeys, or its password
@@ -54,6 +54,21 @@ identity: the name or email was typed by the owner, never verified, and
 nothing is ever sent to it. A guest matters
 only while the site is Restricted: a Public site keeps its list for when it
 is restricted again.
+
+**An agent** has an agent key: a script or an AI agent that calls the site
+without a browser. The machine draws the key, `sak_` and 43 characters, for
+that one site, shown once to the owner, with the same expiries as a password
+access ([portal/README.md](../portal/README.md#agent-keys)). The owner gives
+it from the site's *Access* section, under the unlock, or with `sitesolide
+share --agent <name>` over SSH; removing it needs no unlock and holds from the
+next request. The agent reads it from its environment, `SITESOLIDE_KEY`, never from a
+command line, and sends it on every request, `curl -H "Sitesolide-Key:
+$SITESOLIDE_KEY"`; the site learns `X-Sitesolide-Role: agent` and
+`X-Sitesolide-Agent: <name>`, the name the owner gave the key, never the key
+itself. Like a guest's, a key matters only while the site is Restricted, and
+opens nothing else: no other site, no dashboard. A site deployed before
+agent keys refuses every key until it is deployed again
+([upgrading.md](upgrading.md#agent-keys)).
 
 **Reading a secret back is the owner's alone**, in the dashboard, unlocked:
 no token, no agent and no command over SSH gets a value from the server once

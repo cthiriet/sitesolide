@@ -6,7 +6,7 @@ import { DOMAIN_TABLE, generateFragment, ZONE_HOST } from "../cli/fragment";
 import { readManifest, type Manifest } from "../cli/manifest";
 import { PORTAL_PORT } from "../cli/portal";
 import { encodeProjection, PROJECTION_VERSION, type Projection, type SiteAccess } from "../../portal/src/access";
-import { guestHash } from "../../portal/src/gate";
+import { agentKeyHash, guestHash } from "../../portal/src/gate";
 import { block, freePort, waitFor } from "./caddy-lab";
 
 /**
@@ -150,7 +150,7 @@ describe.skipIf(CADDY === null)("the identity headers, in Caddy", () => {
     const projection: Projection = {
       version: PROJECTION_VERSION,
       writtenAt,
-      sites: Object.fromEntries(Object.entries(sites).map(([host, site]) => [host, { slug: host.split(".")[0]!, passwords: [], ...site }])),
+      sites: Object.fromEntries(Object.entries(sites).map(([host, site]) => [host, { slug: host.split(".")[0]!, passwords: [], agents: [], ...site }])),
     };
     writeFileSync(`${accessFile}.new`, encodeProjection(projection));
     renameSync(`${accessFile}.new`, accessFile);
@@ -290,6 +290,35 @@ describe.skipIf(CADDY === null)("the identity headers, in Caddy", () => {
     expect(entry.status).toBe(303);
     expect(await received(browser, "/list")).toEqual({ status: 200, identity: { "x-sitesolide-role": "visitor" } });
     project({});
+  });
+
+  test("an agent key opens the site as agent, by name, and the site never sees the key", async () => {
+    const key = `sak_${"k".repeat(43)}`;
+    project({ [SITE]: { agents: [{ id: "AgEnTkEyAcCeSs01", name: "claude", hash: agentKeyHash(key), expiresAt: null }] } });
+    const browser = new Browser();
+    const forged = { ...FORGED, "X-Sitesolide-Agent": "root", "Sitesolide-Key": key };
+    for (const method of ["GET", "POST"]) {
+      const response = await browser.get(`http://${SITE}/list`, { method, headers: forged });
+      expect(response.status).toBe(200);
+      expect(((await response.json()) as { identity: unknown }).identity).toEqual({ "x-sitesolide-role": "agent", "x-sitesolide-agent": "claude" });
+    }
+    // On an exempted path the portal is not asked, and the key is taken off all the same.
+    const exempt = await browser.get(`http://${SITE}/webhook/inbound`, { headers: { "Sitesolide-Key": key } });
+    expect(((await exempt.json()) as { identity: unknown }).identity).toEqual({});
+    // A wrong key gets the portal's JSON refusal, and the service is never reached.
+    const refused = await browser.get(`http://${SITE}/list`, { headers: { "Sitesolide-Key": `sak_${"x".repeat(43)}` } });
+    expect(refused.status).toBe(401);
+    expect(await refused.json()).toEqual({ error: "agent key refused" });
+    // Through a block from before agent keys, which would hand the key on, the key opens nothing.
+    project({ [SITE]: { agents: [{ id: "AgEnTkEyAcCeSs01", name: "claude", hash: agentKeyHash(key), expiresAt: null }] }, [LEGACY]: { agents: [{ id: "AgEnTkEyAcCeSs02", name: "claude", hash: agentKeyHash(key), expiresAt: null }] } });
+    const old = await browser.get(`http://${LEGACY}/list`, { headers: { "Sitesolide-Key": key } });
+    expect(old.status).toBe(401);
+    expect(await old.json()).toEqual({ error: "this site's block predates agent keys: deploy the site again" });
+    // A site not behind the portal takes the key off too: its app never logs one.
+    const open = await browser.get(`http://${OPEN}/list`, { headers: { "Sitesolide-Key": key } });
+    expect(((await open.json()) as { identity: unknown }).identity).toEqual({});
+    project({});
+    expect((await browser.get(`http://${SITE}/list`, { headers: { "Sitesolide-Key": key } })).status).toBe(401);
   });
 
   test("a block from before identities keeps working with this portal, and passes nothing", async () => {

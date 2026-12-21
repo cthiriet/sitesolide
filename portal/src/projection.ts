@@ -26,9 +26,11 @@ import { basename } from "node:path";
 import {
   EMPTY_PROJECTION,
   PROJECTION_MAX_BYTES,
+  agentIndex,
   grantOpens,
   passwordIndex,
   readProjection,
+  type AgentKey,
   type PasswordGrant,
   type Projection,
 } from "./access";
@@ -43,6 +45,8 @@ export type AccessReader = {
   passwordByHash: (hash: string, host: string, now: number) => PasswordGrant | null;
   /** The password access a cookie names, still in place and unexpired on this host. */
   passwordById: (host: string, id: string, now: number) => PasswordGrant | null;
+  /** The agent key this hash opens on this host, right now. */
+  agentByHash: (hash: string, host: string, now: number) => AgentKey | null;
 };
 
 export type AccessReaderOptions = {
@@ -190,16 +194,16 @@ export function watchFile<T>(options: {
   };
 }
 
-type AccessState = { reading: Reading; projection: Projection; index: ReturnType<typeof passwordIndex> };
+type AccessState = { reading: Reading; projection: Projection; index: ReturnType<typeof passwordIndex>; agents: ReturnType<typeof agentIndex> };
 
 export function createAccessReader(options: AccessReaderOptions): AccessReader {
   const { file } = options;
   const refresh = watchFile<AccessState>({
     file,
-    empty: { reading: "unreadable", projection: EMPTY_PROJECTION, index: new Map() },
+    empty: { reading: "unreadable", projection: EMPTY_PROJECTION, index: new Map(), agents: new Map() },
     judge(text) {
       const read = readProjection(text);
-      return "unreadable" in read ? read : { reading: "steward", projection: read, index: passwordIndex(read) };
+      return "unreadable" in read ? read : { reading: "steward", projection: read, index: passwordIndex(read), agents: agentIndex(read) };
     },
     read: options.read ?? readText,
     now: options.now ?? Date.now,
@@ -224,6 +228,11 @@ export function createAccessReader(options: AccessReaderOptions): AccessReader {
     passwordByHash(hash, host, now) {
       const found = refresh().index.get(hash);
       return found !== undefined && found.host === host && grantOpens(found.grant, now) ? found.grant : null;
+    },
+
+    agentByHash(hash, host, now) {
+      const found = refresh().agents.get(hash);
+      return found !== undefined && found.host === host && grantOpens(found.key, now) ? found.key : null;
     },
 
     passwordById(host, id, now) {

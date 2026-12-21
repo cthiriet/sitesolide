@@ -8,6 +8,7 @@
 export type {
   Alerting,
   Discrepancy,
+  Portal,
   Snapshot,
   RawMachine,
   Service,
@@ -90,7 +91,7 @@ export type { PasskeyOffer, SessionResponse } from "../../../src/passkeys/protoc
  * Access, from its contract (src/access/protocol.ts): a project's general
  * access and its guests.
  */
-export type { AccessPageResponse, EntryResponse, EntryView, GeneralAccess, GeneralResponse, GeneralView } from "../../../src/access/protocol"
+export type { AccessPageResponse, AgentResponse, AgentView, EntryResponse, EntryView, GeneralAccess, GeneralResponse, GeneralView } from "../../../src/access/protocol"
 
 /**
  * The machine's audit, every component's in one shape (src/audit/protocol.ts).

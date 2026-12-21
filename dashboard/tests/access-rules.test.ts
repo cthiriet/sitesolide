@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readProjection } from "../borrowed/access";
-import { EMPTY_REGISTRY, encodeRegistry, entryViews, projectionOf, putEntry, readRegistry, readWho, removeEntry, type PasswordRecord, type Registry } from "../src/access/registry";
+import { agentViews, agentsOf, EMPTY_REGISTRY, encodeRegistry, entryViews, projectionOf, putAgent, putEntry, readRegistry, readWho, removeAgent, removeEntry, type PasswordRecord, type Registry } from "../src/access/registry";
 import { projectRefusal, readDuration } from "../src/access/rules";
 
 /**
@@ -154,7 +154,7 @@ describe("the portal's projection", () => {
     expect(projection).toEqual({
       version: 1,
       writtenAt: NOW,
-      sites: { "blog.test-zone.invalid": { slug: "blog", passwords: [{ id: "AAAAAAAAAAAAAAAA", who: "guest@example.org", hash: "b".repeat(64), expiresAt: NOW + 5 }] } },
+      sites: { "blog.test-zone.invalid": { slug: "blog", passwords: [{ id: "AAAAAAAAAAAAAAAA", who: "guest@example.org", hash: "b".repeat(64), expiresAt: NOW + 5 }], agents: [] } },
     });
     expect(readProjection(JSON.stringify(projection))).toEqual(projection);
   });
@@ -168,5 +168,72 @@ describe("the portal's projection", () => {
 
   test("a project without a host, the platform's, is left out", () => {
     expect(projectionOf(registry({ blog: ["dev@acme.test"] }), () => null, NOW).sites).toEqual({});
+  });
+});
+
+describe("agent keys", () => {
+  let keys = 0;
+  /** An agent key as the caller draws it: only its hash, never the key. */
+  const key = (expiresAt: number | null = null) => ({ id: `agent${String(++keys).padStart(11, "0")}`, hash: String(keys % 10).repeat(64), expiresAt });
+
+  function withAgents(slug: string, names: string[], from: Registry = EMPTY_REGISTRY): Registry {
+    let next = from;
+    for (const name of names) {
+      const put = putAgent(next, slug, name, "owner", NOW, () => key());
+      if ("refusal" in put) throw new Error(put.refusal);
+      next = put.registry;
+    }
+    return next;
+  }
+
+  test("a registry without agent keys is written as before, with no agents table", () => {
+    const current = registry({ blog: ["dev@acme.test"] });
+    expect(encodeRegistry(current)).not.toContain("agents");
+    const removed = removeAgent(withAgents("blog", ["claude"], current), "blog", "claude");
+    if ("refusal" in removed) throw new Error(removed.refusal);
+    expect(removed.registry).toEqual(current);
+  });
+
+  test("read back as written, sorted by name, the projects in slug order", () => {
+    const current = withAgents("shop", ["zed"], withAgents("blog", ["claude", "ci-bot"], registry({ blog: ["dev@acme.test"] })));
+    expect(Object.keys(current.agents!)).toEqual(["blog", "shop"]);
+    expect(agentsOf(current, "blog").map((agent) => agent.name)).toEqual(["ci-bot", "claude"]);
+    expect(readRegistry(encodeRegistry(current))).toEqual({ registry: current, leftOut: 0 });
+  });
+
+  test("a name twice, a bad name or hash, a bad slug: none is guessed at", () => {
+    const agent = { ...key(), name: "claude", by: "owner", createdAt: 1 };
+    const file = (agents: unknown) => JSON.stringify({ version: 1, projects: {}, agents });
+    expect(readRegistry(file({ blog: [agent, agent] }))).toMatchObject({ unreadable: expect.stringContaining("twice") });
+    expect(readRegistry(file({ blog: [{ ...agent, name: "has space" }] }))).toMatchObject({ unreadable: expect.any(String) });
+    expect(readRegistry(file({ blog: [{ ...agent, hash: "sak_bench-fake" }] }))).toMatchObject({ unreadable: expect.any(String) });
+    expect(readRegistry(file({ "../x": [agent] }))).toMatchObject({ unreadable: expect.any(String) });
+    expect(readRegistry(file([]))).toMatchObject({ unreadable: expect.any(String) });
+  });
+
+  test("the same name again replaces the key; twenty per project at most", () => {
+    const one = withAgents("blog", ["claude"]);
+    const again = putAgent(one, "blog", "claude", "owner", NOW + 1, () => key());
+    if ("refusal" in again) throw new Error(again.refusal);
+    expect(again.change).toBe("replace");
+    expect(agentsOf(again.registry, "blog")).toEqual([again.agent]);
+    expect(again.agent.createdAt).toBe(NOW + 1);
+    const full = withAgents("blog", Array.from({ length: 20 }, (_, n) => `bot-${n}`));
+    expect(putAgent(full, "blog", "bot-20", "owner", NOW, () => key())).toMatchObject({ refusal: expect.stringContaining("20 agent keys"), code: "invalid" });
+    expect(putAgent(full, "blog", "bot-0", "owner", NOW, () => key())).toMatchObject({ change: "replace" });
+  });
+
+  test("projected by host with their hash, never the key, which the portal reads back; a site of agents alone included", () => {
+    const current = withAgents("shop", ["claude"]);
+    const projection = projectionOf(current, (slug) => `${slug}.test-zone.invalid`, NOW);
+    const agent = agentsOf(current, "shop")[0]!;
+    expect(projection.sites).toEqual({ "shop.test-zone.invalid": { slug: "shop", passwords: [], agents: [{ id: agent.id, name: "claude", hash: agent.hash, expiresAt: null }] } });
+    expect(readProjection(JSON.stringify(projection))).toEqual(projection);
+  });
+
+  test("shown by name, never the hash nor the identifier, an expiry passed said", () => {
+    const put = putAgent(EMPTY_REGISTRY, "blog", "claude", "owner", NOW, () => key(NOW - 1));
+    if ("refusal" in put) throw new Error(put.refusal);
+    expect(agentViews(agentsOf(put.registry, "blog"), NOW)).toEqual([{ name: "claude", by: "owner", createdAt: NOW, expiresAt: NOW - 1, expired: true }]);
   });
 });

@@ -805,6 +805,22 @@ lookup. A guest goes only on a deployed project, never on the platform's own
 (`dashboard`, `portal`, `api`, the landing), and taking one away holds from
 their next request. The rules are [src/access/rules.ts](src/access/rules.ts).
 
+**An agent key lets a script or an AI agent in**, without a browser: it
+sends `Sitesolide-Key: sak_<43 base64url characters>` on every request, and
+the portal passes `X-Sitesolide-Role: agent` and `X-Sitesolide-Agent:
+<name>` to the site. The steward draws it from 32 random bytes, shows it
+once, and keeps its SHA-256 alone, with the name the owner gave it (1 to 40
+letters, digits, dots, dashes and underscores), for the same four expiries.
+It needs the unlock as a password does. A name that has a key gets a new one
+when it is given again, and the old one stops at once: a key cannot be shown
+again, so a new one is the way out of a lost one. A project takes 20 at
+most. Like a guest, a key only matters while the site is Restricted. A
+restricted site whose running block predates agent keys refuses every key
+until it is deployed again: the snapshot's `portal.passesAgents` and the
+steward's `general.passesAgents` say so, and the page and `sitesolide share`
+warn of it. The page and the command show the key once on its own, and
+every example reads it from `SITESOLIDE_KEY`, never the key itself.
+
 ### One registry, the steward's
 
 ```
@@ -817,7 +833,9 @@ dashboard          site-dashboard: reads neither, asks the steward
 ```
 
 **The registry** holds, per project, its guests, each `{ who, by,
-createdAt, updatedAt, password: { id, hash, expiresAt } }`. It is root's for
+createdAt, updatedAt, password: { id, hash, expiresAt } }`, and under
+`agents`, absent when there are none, its agent keys, each `{ id, name,
+hash, expiresAt, by, createdAt }`. It is root's for
 the reason the tokens' registry is: one the dashboard or the portal could
 write would let either of them let anyone in. The steward reads it at every
 decision, so an access taken away holds from the next request, and makes
@@ -834,7 +852,8 @@ many, and they go from the file at its next change. Its password accesses
 are kept as they stand, a name one was carried over under included.
 
 **The projection** is what the portal needs and nothing more: per host,
-`<slug>.<zone>`, `{ slug, passwords: [{ id, who, hash, expiresAt }] }`
+`<slug>.<zone>`, `{ slug, passwords: [{ id, who, hash, expiresAt }],
+agents: [{ id, name, hash, expiresAt }] }`
 ([portal/src/access.ts](../portal/src/access.ts)). Root writes it, the portal's
 account reads it, the dashboard's cannot. The steward writes it **before**
 the registry: a change the portal cannot be told of is no change, and the
@@ -886,17 +905,20 @@ the steward:
 | Who asks | From | Asks for |
 |---|---|---|
 | the owner, over SSH | `sitesolide share`, on the owner's socket | nothing more: it is root |
-| the owner, in the dashboard | a site's *Access* | the unlock, to give password access; never to take one away |
+| the owner, in the dashboard | a site's *Access* | the unlock, to give password access or draw an agent key; never to take one away |
 
 - **Giving asks for the unlock**, since a password lets someone in, and a
   dashboard session alone, which a compromised dashboard holds, must not hand
   that out. Taking access away never waits for one.
 - **Password access is given once.** Asked again, it keeps its password and
-  answers `none`; removing it and giving it anew draws another.
+  answers `none`; removing it and giving it anew draws another. **An agent
+  key is replaced**: asked again for the same name, it draws a new key,
+  answers `replace`, and the old one stops.
 - **No email is sent**: the page and the command show the password once, for
   the owner to send with the site's address.
 - **Every change is journaled** by the steward, `access.add` or
-  `access.remove`, under `owner`, with the project and the expiry, in its
+  `access.remove`, under `owner`, with the project and the expiry, an agent
+  key as `<name>: agent key ...`, never the key, in its
   access log, `access-log.jsonl`, kept 180 days; a refusal as `rejects`, in
   the journal (see
   [How long each source keeps its audit](#how-long-each-source-keeps-its-audit)).
@@ -930,6 +952,8 @@ carry no session: the dashboard calls them for the owner's sessions alone.
 | owner's, dashboard's | `GET /access?slug=<slug>` | a project's general access, guests, and what the portal decides from |
 | owner's, dashboard's | `PUT /access/entry` `{ slug, who, expiresInS? }` | gives password access, the password once when one is drawn; on the dashboard's, `token`, the owner's live unlock |
 | owner's, dashboard's | `DELETE /access/entry` `{ slug, who }` | takes access away, never an unlock |
+| owner's, dashboard's | `PUT /access/agent` `{ slug, name, expiresInS? }` | draws an agent key, replacing the name's key if it has one, the key once; on the dashboard's, `token`, the owner's live unlock |
+| owner's, dashboard's | `DELETE /access/agent` `{ slug, name }` | takes an agent key away, never an unlock |
 | owner's | `POST /general` `{ slug, access, renew? }` | root's general access, `sitesolide lock` and `unlock`: no unlock, no retyping, journaled under `owner`; the code in the answer |
 | dashboard's | `POST /general` `{ token?, slug, access, renew?, confirmation }` | the owner's session's general access |
 | dashboard's | `POST /control/store/list` `{ bearer, slug }`, `PATCH /control/store` `{ bearer, slug, set, remove }`, `POST /control/store/generate`, `PUT` and `DELETE /control/store/file`, `POST /control/restart` `{ bearer, slug }` | a token's, see [Secrets by token](#secrets-by-token) |
@@ -939,7 +963,7 @@ carry no session: the dashboard calls them for the owner's sessions alone.
 The routes of company sign-in, under `/people/`, `/access/person/`,
 `/tokens/person/` and `/control/access`, are gone and answer `no such
 route`. The page reaches the access routes at `/api/access`,
-`/api/access/entry` and `/api/access/general`
+`/api/access/entry`, `/api/access/agent` and `/api/access/general`
 ([src/access/routes.ts](src/access/routes.ts)).
 
 ### Threat model
@@ -950,6 +974,7 @@ route`. The page reaches the access routes at `/api/access`,
 | A compromised portal | It opens every restricted site. It cannot change the registry, root's, nor the projection, which root writes and it only reads: it gives nobody access. |
 | A stolen token | It gives nobody access: no route of access takes a bearer. Minted with *Manage secrets*, it sets, generates and removes any name of its projects' stores, and their files, never reading one back, within its hourly bounds: see [Secrets by token](#secrets-by-token). |
 | A guest reaching further | Their password opens one site until its expiry, kept as a SHA-256 by the registry and the portal; it never signs in to the dashboard and mints no token. |
+| A leaked agent key | It opens one site, as `agent`, until its expiry or its removal, and nothing more: no dashboard, no token. It is 256 random bits, kept as a SHA-256 by the registry and the portal, never journaled; the dashboard sees it once, as it carries it to the page. Drawing a new key under the same name stops it at once. |
 | A person's token or session of before | A token record naming a person is refused at every use, reason `person`, and can be revoked from *Tokens*; a session row naming a person reads as no session and is purged at the next sign-in. |
 | A registry that does not read | Nothing is guessed: every change is refused, and the steward's log and every answer say why, until the owner repairs it. A projection that does not read opens a restricted site to the owner alone. |
 

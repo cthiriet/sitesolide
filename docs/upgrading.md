@@ -932,3 +932,34 @@ close` from the previous kit lays the first block alone again. The reserved
 ports stay, harmless; `bin/deploy-loopback.sh remove` of this release takes
 the file away, and the kernel forgets them at the next boot.
 
+
+## Agent keys
+
+**What the release brings.** A restricted site opens to a script or an AI
+agent that sends a key in the `Sitesolide-Key` header, see
+[access.md](access.md) and [portal/README.md](../portal/README.md#agent-keys).
+The owner gives a key from the site's *Access* section or with `sitesolide
+share --agent <name>`.
+
+**What `sitesolide upgrade` brings**: the portal, which judges a key; the
+steward, which keeps the keys in its registry beside the password accesses
+and writes them into the portal's projection; the dashboard, with its *Agent
+keys* section. An older portal ignores the keys in a newer projection, and a
+newer portal reads an older one as having none.
+
+**Then, by hand: deploy each protected site again before you give it a
+key.** The portal opens a key only through a block of the new generation,
+which takes the key off after the portal's answer: an older block would hand
+it on to the site. Through an older one, every key is refused with
+`{"error":"this site's block predates agent keys: deploy the site again"}`.
+`sitesolide deploy` replaces the older block without `--force`. Public sites
+gain one line too, which takes off a key an agent still sends, at their next
+deployment.
+
+**For an app that reads the role**: `X-Sitesolide-Role` can now say `agent`,
+with the key's name in `X-Sitesolide-Agent`. An app that took anything other
+than `admin` for a guest must learn the third value.
+
+**Rolling back.** An earlier steward does not know the keys and drops them at
+its next write: every key is revoked, and must be given again after the
+upgrade is applied once more.

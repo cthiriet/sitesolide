@@ -493,7 +493,7 @@ A restricted project writes no sign-in of its own. It trusts Caddy,
 which is sound only because of the loopback rule. It also learns who came in,
 from one request header, `X-Sitesolide-Role`: `admin` for the owner, `visitor`
 for a guest, whose email was typed by the owner, not verified, and is no
-identity. Its block takes the visitor's own `X-Sitesolide-*` headers off every
+identity, `agent` for an agent key, with its name in `X-Sitesolide-Agent`. Its block takes the visitor's own `X-Sitesolide-*` headers off every
 request before copying the portal's on, so a site can trust it once its block
 has been deployed with it. A public site has them taken off too, and learns
 nobody. See [portal/README.md](../portal/README.md).

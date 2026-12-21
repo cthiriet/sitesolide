@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readProjection, type Projection } from "../borrowed/access";
-import { createAccessRoutes, createAccessStore, LOG_FULL, passwordHash, PASSWORD_LOCKED, type AccessEvent } from "../src/access/steward";
+import { AGENT_KEY } from "../borrowed/access";
+import { AGENT_LOCKED, createAccessRoutes, createAccessStore, drawAgentKey, LOG_FULL, passwordHash, PASSWORD_LOCKED, type AccessEvent } from "../src/access/steward";
 import { createAccessRoutes as createDashboardAccessRoutes, ACCESS_LOCKED } from "../src/access/routes";
 import type { AccessSteward } from "../src/access/client";
 import { createTokens } from "../src/secrets/tokens";
@@ -75,6 +76,7 @@ function bench(registry: Registry, options: { zone?: string; full?: () => boolea
     },
     journal: async (event) => void events.push(event),
     drawPassword: () => `Pass-word-${++drawn}-xxxx`,
+    drawKey: () => `sak_bench-fake-agent-key-${String(++drawn).padStart(4, "0")}-xxxxxxxxxxxxxxxxx`,
     drawId: () => `id${String(drawn).padStart(14, "0")}`,
   });
   const call = (table: "owner" | "dashboard", method: string, path: string, body?: object) => {
@@ -151,8 +153,8 @@ describe("the owner, over SSH", () => {
 
   test("no route of company sign-in is left", () => {
     const { routes } = bench(seed([]));
-    expect(Object.keys(routes.owner).sort()).toEqual(["/access", "/access/entry"]);
-    expect(Object.keys(routes.dashboard).sort()).toEqual(["/access", "/access/entry"]);
+    expect(Object.keys(routes.owner).sort()).toEqual(["/access", "/access/agent", "/access/entry"]);
+    expect(Object.keys(routes.dashboard).sort()).toEqual(["/access", "/access/agent", "/access/entry"]);
   });
 });
 
@@ -185,6 +187,125 @@ describe("the owner, in the dashboard", () => {
   });
 });
 
+/** The fake keys the bench draws: `sak_` and 43 characters, as AGENT_KEY wants. */
+const fakeKey = (n: number) => `sak_bench-fake-agent-key-${String(n).padStart(4, "0")}-xxxxxxxxxxxxxxxxx`;
+
+describe("agent keys", () => {
+  test("the bench's fake keys and a real draw have the shape the portal reads", () => {
+    expect(fakeKey(1)).toMatch(AGENT_KEY);
+    const drawn = drawAgentKey();
+    expect(drawn).toMatch(AGENT_KEY);
+    expect(drawn).toHaveLength(47);
+    expect(drawAgentKey()).not.toBe(drawn);
+  });
+
+  test("drawn over SSH, shown once, only its hash kept and projected, the journal naming it and never the key", async () => {
+    const { call, projection, saved, events, state } = bench(seed([]));
+    const response = await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude", expiresInS: 86400 });
+    expect(response.status).toBe(201);
+    const body = await json(response);
+    expect(body).toMatchObject({ slug: "blog", change: "add", agent: { name: "claude", by: "owner", expired: false }, key: fakeKey(1) });
+    expect((body.agent as { expiresAt: number }).expiresAt).toBe((body.agent as { createdAt: number }).createdAt + 86_400_000);
+    expect(JSON.stringify(body.agent)).not.toContain(passwordHash(fakeKey(1)));
+    expect(projection().sites[HOST]!.agents).toEqual([{ id: expect.any(String), name: "claude", hash: passwordHash(fakeKey(1)), expiresAt: expect.any(Number) }]);
+    expect(saved().agents?.blog).toEqual([expect.objectContaining({ name: "claude", hash: passwordHash(fakeKey(1)), by: "owner" })]);
+    expect(JSON.stringify(saved())).not.toContain(fakeKey(1));
+    expect(readFileSync(join(state, "access.json"), "utf8")).not.toContain(fakeKey(1));
+    expect(events).toEqual([{ operation: "access.add", result: "ok", actor: "owner", member: null, slug: "blog", detail: expect.stringMatching(/^claude: agent key until /) }]);
+    expect(JSON.stringify(events)).not.toContain(fakeKey(1));
+    // Listed by name, never the key nor its hash.
+    const list = await json(await call("owner", "GET", "/access?slug=blog"));
+    expect(list.agents).toEqual([{ name: "claude", by: "owner", createdAt: expect.any(Number), expiresAt: expect.any(Number), expired: false }]);
+    expect(JSON.stringify(list)).not.toContain(passwordHash(fakeKey(1)));
+  });
+
+  test("the expiries are the password access's: 7 days by default, none, and nothing else", async () => {
+    const { call } = bench(seed([]));
+    const week = await json(await call("owner", "PUT", "/access/agent", { slug: "blog", name: "a" }));
+    const agent = week.agent as { createdAt: number; expiresAt: number };
+    expect(agent.expiresAt - agent.createdAt).toBe(7 * 86_400_000);
+    expect(await json(await call("owner", "PUT", "/access/agent", { slug: "blog", name: "b", expiresInS: null }))).toMatchObject({ agent: { expiresAt: null } });
+    expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name: "c", expiresInS: 60 })).status).toBe(400);
+  });
+
+  test("a name that is not an agent's, a project not deployed or the platform's are refused", async () => {
+    const { call, saved } = bench(seed([]));
+    for (const name of ["", "-x", "has space", "a".repeat(41), "x@y.test", 7]) {
+      expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name })).status).toBe(400);
+    }
+    expect((await call("owner", "PUT", "/access/agent", { slug: "gone", name: "claude" })).status).toBe(404);
+    expect((await call("owner", "PUT", "/access/agent", { slug: "dashboard", name: "claude" })).status).toBe(403);
+    expect(saved().agents).toBeUndefined();
+  });
+
+  test("given again under the same name, a new key replaces the old one, which stops at once", async () => {
+    const { call, projection, events } = bench(seed([]));
+    await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude" });
+    const again = await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude", expiresInS: null });
+    expect(again.status).toBe(201);
+    expect(await json(again)).toMatchObject({ change: "replace", key: fakeKey(2), agent: { name: "claude", expiresAt: null } });
+    const agents = projection().sites[HOST]!.agents;
+    expect(agents.map((agent) => agent.hash)).toEqual([passwordHash(fakeKey(2))]);
+    expect(events.at(-1)).toMatchObject({ operation: "access.add", detail: "claude: agent key replaced, no expiry" });
+  });
+
+  test("twenty keys per project at most, a replacement still allowed", async () => {
+    const { call, saved } = bench(seed([]));
+    for (let n = 0; n < 20; n++) expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name: `bot-${n}` })).status).toBe(201);
+    const refused = await call("owner", "PUT", "/access/agent", { slug: "blog", name: "bot-20" });
+    expect(refused.status).toBe(400);
+    expect(await json(refused)).toMatchObject({ error: "invalid", message: expect.stringContaining("20 agent keys at most") });
+    expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name: "bot-3" })).status).toBe(201);
+    expect(saved().agents!.blog).toHaveLength(20);
+    // Another project counts its own.
+    expect((await call("owner", "PUT", "/access/agent", { slug: "shop", name: "bot-20" })).status).toBe(201);
+  });
+
+  test("a guest and an agent key may share a name: each is its own", async () => {
+    const { call, projection } = bench(seed([["blog", "claude"]]));
+    expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude" })).status).toBe(201);
+    expect(whoOn(projection(), HOST)).toEqual(["claude"]);
+    expect((await call("owner", "DELETE", "/access/agent", { slug: "blog", name: "claude" })).status).toBe(200);
+    expect(whoOn(projection(), HOST)).toEqual(["claude"]);
+    expect(projection().sites[HOST]!.agents).toEqual([]);
+  });
+
+  test("drawing needs the unlock in the dashboard, a replacement too; removing never waits for it", async () => {
+    const { call, saved, key, events } = bench(seed([]));
+    for (const token of [undefined, "wrong"]) {
+      const refused = await call("dashboard", "PUT", "/access/agent", { slug: "blog", name: "claude", ...(token === undefined ? {} : { token }) });
+      expect(refused.status).toBe(401);
+      expect(await json(refused)).toEqual({ error: "locked", message: AGENT_LOCKED });
+    }
+    expect(saved().agents).toBeUndefined();
+    expect(existsSync(join(key, "access.json"))).toBe(false);
+    expect(events).toEqual([]);
+    expect((await call("dashboard", "PUT", "/access/agent", { slug: "blog", name: "claude", token: UNLOCK })).status).toBe(201);
+    expect((await call("dashboard", "PUT", "/access/agent", { slug: "blog", name: "claude" })).status).toBe(401);
+    const removed = await call("dashboard", "DELETE", "/access/agent", { slug: "blog", name: "claude" });
+    expect(await json(removed)).toMatchObject({ change: "remove", agent: { name: "claude" } });
+    expect(events.at(-1)).toEqual({ operation: "access.remove", result: "ok", actor: "owner", member: null, slug: "blog", detail: "claude: agent key" });
+    expect((await call("dashboard", "DELETE", "/access/agent", { slug: "blog", name: "claude" })).status).toBe(404);
+  });
+
+  test("a full access log refuses a new key in the dashboard, as it refuses a password", async () => {
+    const { call } = bench(seed([]), { full: () => true });
+    expect((await call("dashboard", "PUT", "/access/agent", { slug: "blog", name: "claude", token: UNLOCK })).status).toBe(507);
+    expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude" })).status).toBe(201);
+  });
+
+  test("a project removed drops its keys, one renamed carries them", async () => {
+    const { routes, call, saved, projection, events } = bench(seed([]));
+    await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude" });
+    expect(await routes.renameProject("blog", "shop", "owner")).toBe(1);
+    expect(projection().sites[`shop.${ZONE}`]!.agents.map((agent) => agent.name)).toEqual(["claude"]);
+    expect(projection().sites[HOST]).toBeUndefined();
+    expect(await routes.forgetProject("shop", "owner")).toBe(1);
+    expect(saved().agents).toBeUndefined();
+    expect(events.at(-1)).toMatchObject({ operation: "project.remove", detail: expect.stringContaining("agent key claude") });
+  });
+});
+
 describe("both halves: the dashboard's routes over the steward's", () => {
   const NOW = Date.now();
   const PUBLIC_URL = `https://dashboard.${ZONE}`;
@@ -195,13 +316,17 @@ describe("both halves: the dashboard's routes over the steward's", () => {
       list: (slug) => steward.call("dashboard", "GET", `/access?slug=${slug}`),
       put: (body) => steward.call("dashboard", "PUT", "/access/entry", body),
       remove: (body) => steward.call("dashboard", "DELETE", "/access/entry", body),
+      putAgent: (body) => steward.call("dashboard", "PUT", "/access/agent", body),
+      removeAgent: (body) => steward.call("dashboard", "DELETE", "/access/agent", body),
       general: async () => Response.json({}),
     };
     const tokens = createTokens(() => NOW);
     const session = { hash: "h1", createdAt: NOW, seenAt: NOW, identity: "owner" };
     const routes = createDashboardAccessRoutes({ publicUrl: PUBLIC_URL, stateFile: "/nonexistent/state.json", steward: relay, session: async () => session, tokens }, () => NOW);
     const put = (body: object) => routes.put(new Request(`${PUBLIC_URL}/api/access/entry`, { method: "PUT", headers: { origin: PUBLIC_URL }, body: JSON.stringify(body) }));
-    return { put, tokens, saved: steward.saved };
+    const putAgent = (body: object) => routes.putAgent(new Request(`${PUBLIC_URL}/api/access/agent`, { method: "PUT", headers: { origin: PUBLIC_URL }, body: JSON.stringify(body) }));
+    const removeAgent = (body: object) => routes.removeAgent(new Request(`${PUBLIC_URL}/api/access/agent`, { method: "DELETE", headers: { origin: PUBLIC_URL }, body: JSON.stringify(body) }));
+    return { put, putAgent, removeAgent, tokens, saved: steward.saved };
   }
 
   test("the owner's session without a live unlock gets the page's 423, and the password once unlocked", async () => {
@@ -214,6 +339,21 @@ describe("both halves: the dashboard's routes over the steward's", () => {
     const given = await put({ slug: "blog", who: "guest@example.org" });
     expect(given.status).toBe(201);
     expect(await given.json()).toMatchObject({ entry: { who: "guest@example.org" }, password: "Pass-word-1-xxxx" });
+  });
+
+  test("an agent key: 423 without the unlock, the key once unlocked, removed without it", async () => {
+    const { putAgent, removeAgent, tokens, saved } = dashboard();
+    const locked = await putAgent({ slug: "blog", name: "claude" });
+    expect(locked.status).toBe(423);
+    expect(await locked.json()).toEqual({ error: "locked", message: ACCESS_LOCKED });
+    expect(saved().agents).toBeUndefined();
+    tokens.set("h1", { token: UNLOCK, expiresAt: NOW + 60_000 });
+    const given = await putAgent({ slug: "blog", name: "claude", expiresInS: null });
+    expect(given.status).toBe(201);
+    expect(await given.json()).toMatchObject({ change: "add", agent: { name: "claude", expiresAt: null }, key: fakeKey(1) });
+    tokens.forget("h1");
+    expect((await removeAgent({ slug: "blog", name: "claude" })).status).toBe(200);
+    expect(saved().agents).toBeUndefined();
   });
 });
 

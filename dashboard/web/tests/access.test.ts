@@ -10,6 +10,10 @@ import {
   PASSWORD_DURATIONS,
   PLATFORM_SLUGS,
   addressesLine,
+  AGENT_KEY_NOTE,
+  agentBlockWarning,
+  agentExample,
+  agentInertNote,
   byText,
   changeProgress,
   changeResult,
@@ -27,6 +31,7 @@ import {
   isPlatform,
   mayRenew,
   passwordMessage,
+  planAgent,
   planGuest,
   plannedEnd,
   platformText,
@@ -35,6 +40,7 @@ import {
   removalConfirmation,
   sharedReason,
   siteAddresses,
+  sortAgents,
   sortGuests,
   stewardChoices,
 } from "../src/lib/access"
@@ -336,5 +342,47 @@ describe("guests", () => {
     expect(readingProblem({ reading: "steward", writtenAt: NOW })).toBeNull()
     expect(readingProblem({ reading: "unknown", writtenAt: null })).toBeNull()
     expect(readingProblem({ reading: "unreadable", writtenAt: null })).toMatchObject({ tone: "error" })
+  })
+})
+
+describe("agent keys", () => {
+  test("a name is read as the steward reads it; one that has a key says a new one replaces it", () => {
+    const agents = [{ name: "claude" }]
+    expect(planAgent("  ", agents)).toMatchObject({ state: "empty", name: null })
+    expect(planAgent(" ci-bot ", agents)).toMatchObject({ state: "ready", name: "ci-bot" })
+    expect(planAgent("Claude", agents)).toMatchObject({ state: "ready", name: "Claude" })
+    expect(planAgent("claude", agents)).toMatchObject({ state: "existing", name: "claude", hint: expect.stringContaining("replaces it") })
+    for (const bad of ["-bot", "has space", "x@y.test", "a".repeat(41)]) expect(planAgent(bad, agents)).toMatchObject({ state: "invalid", name: null })
+    // Said as what is wrong, a fix when it is plain.
+    expect(planAgent("my agent", agents).hint).toBe("No spaces: try my-agent.")
+    expect(planAgent("a".repeat(41), agents).hint).toBe("Too long: 40 characters at most.")
+    expect(planAgent("-bot", agents).hint).toStartWith("Start with a letter or a digit.")
+    expect(planAgent("x@y.test", agents).hint).toStartWith('No "@": up to 40 letters')
+    expect(planAgent("a".repeat(40), agents)).toMatchObject({ state: "ready" })
+  })
+
+  test("the example sends the key in its header to the site's address", () => {
+    expect(agentExample("https://blog.test-zone.invalid/")).toBe('curl -H "Sitesolide-Key: $SITESOLIDE_KEY" https://blog.test-zone.invalid/')
+    expect(AGENT_KEY_NOTE).toBe("Give it to your agent as the environment variable SITESOLIDE_KEY. It can't be shown again.")
+  })
+
+  test("a restricted site whose block predates agent keys is warned of; one current, open, or unknown is not", () => {
+    const text = "This site was deployed before agent keys: deploy it again, or its keys are refused."
+    expect(agentBlockWarning({ installed: true, passesAgents: false })).toBe(text)
+    expect(agentBlockWarning({ installed: true, passesAgents: true })).toBeNull()
+    expect(agentBlockWarning({ installed: false, passesAgents: false })).toBeNull()
+    expect(agentBlockWarning({ installed: true })).toBeNull()
+  })
+
+  test("keys only matter while the site is restricted, said as for guests", () => {
+    expect(agentInertNote("cms", "restricted")).toBeNull()
+    expect(agentInertNote("wheels", "public")).toBe("wheels is public: agent keys only matter once it's restricted.")
+    expect(agentInertNote("cms", "code")).toBe("cms opens with its preview code: agent keys only matter once it's restricted.")
+  })
+
+  test("the keys that still open the site first, then by name", () => {
+    const now = 1_800_000_000_000
+    const agent = (name: string, expiresAt: number | null) => ({ name, by: "owner", createdAt: now - 1000, expiresAt, expired: false })
+    expect(sortAgents([agent("zed", null), agent("old", now - 1), agent("alpha", now + 1000)], now).map((one) => one.name)).toEqual(["alpha", "zed", "old"])
   })
 })

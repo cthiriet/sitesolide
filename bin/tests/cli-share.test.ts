@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   accessWarnings,
+  agentText,
   describeAccess,
   entryText,
   OWNER_SOCKET,
@@ -12,10 +13,13 @@ import {
   readCurlAnswer,
   readShareArguments,
   readWho,
+  SHARE_USAGE,
   share,
   sshAccess,
   type AccessState,
   type AccessTransport,
+  type AgentAnswer,
+  type AgentView,
   type EntryAnswer,
   type EntryView,
   type Execution,
@@ -24,7 +28,7 @@ import {
 } from "../cli/access";
 import type { Manifest } from "../cli/manifest";
 import type { Failure, Output } from "../cli/remote";
-import { FAKE_NOW, FAKE_PASSWORD } from "./e2e/fake-ssh";
+import { FAKE_AGENT_KEY, FAKE_NOW, FAKE_PASSWORD } from "./e2e/fake-ssh";
 import { createFakeVm, type FakeVm } from "./e2e/fake-vm";
 import { CLI, TEST_EMAIL, TEST_ZONE } from "./e2e/run";
 
@@ -67,6 +71,11 @@ const events = (output: string): Event[] =>
 /** A guest as the steward shows them. */
 function entry(who: string, expiresAt: number | null = FAKE_NOW + 7 * 24 * 3_600_000): EntryView {
   return { who, by: "owner", createdAt: FAKE_NOW, updatedAt: FAKE_NOW, expiresAt, expired: expiresAt !== null && expiresAt < FAKE_NOW };
+}
+
+/** An agent key as the steward shows it. */
+function agentView(name: string, expiresAt: number | null = FAKE_NOW + 7 * 24 * 3_600_000): AgentView {
+  return { name, by: "owner", createdAt: FAKE_NOW, expiresAt, expired: expiresAt !== null && expiresAt < FAKE_NOW };
 }
 
 afterEach(() => {
@@ -152,6 +161,26 @@ describe("share as the owner, over SSH to the steward's owner socket", () => {
     const again = await owner(project(), ["share", "zoe@elsewhere.test"]);
     expect(again.output).toContain("   nothing to change: zoe@elsewhere.test already has password access with no expiry; remove them first to draw a new password");
     expect(again.output).not.toContain(FAKE_PASSWORD);
+  });
+
+  test("--agent draws a key over SSH, the body on standard input, shown once; given again, replaced; --remove takes it away", async () => {
+    machine.acceptWrites();
+    const result = await owner(project(), ["share", "--agent", "claude", "--expires", "30d"]);
+    expect(result.code).toBe(0);
+    expect(machine.logs()).toEqual(["ACCESS GET kanban", 'AGENT PUT {"slug":"kanban","name":"claude","expiresInS":2592000}', "ACCESS GET kanban"]);
+    expect(result.output).toContain("-> claude: agent key until 2026-11-02 04:00 UTC on kanban");
+    expect(result.output).toContain(`   key for claude: ${FAKE_AGENT_KEY}`);
+    expect(result.output.split(FAKE_AGENT_KEY).length).toBe(2);
+    expect(result.output).toContain("   agent keys:");
+
+    const again = await owner(project(), ["share", "--agent", "claude", "--json"]);
+    expect(events(again.output).at(-1)).toMatchObject({ type: "result", command: "share", changed: true, changes: [{ who: "claude", agent: true, change: "replace", key: FAKE_AGENT_KEY }] });
+
+    const removed = await owner(project(), ["share", "--remove", "--agent", "claude"]);
+    expect(removed.code).toBe(0);
+    expect(machine.logs().at(-2)).toBe('AGENT DELETE {"slug":"kanban","name":"claude"}');
+    expect(removed.output).not.toContain(FAKE_AGENT_KEY);
+    expect(machine.access().projects.kanban!.agents).toEqual([]);
   });
 
   test("--remove takes one or several off, from their next request", async () => {
@@ -266,7 +295,7 @@ function state(fields: Partial<AccessState> = {}): AccessState {
 }
 
 /** A transport that answers from `before`, then `after`, and gives what `answers` names, a new guest by default. */
-function fakeTransport(before: AccessState, answers: Record<string, Reading<EntryAnswer>> = {}, after: Reading<AccessState> = { ok: true, value: before }) {
+function fakeTransport(before: AccessState, answers: Record<string, Reading<EntryAnswer>> = {}, after: Reading<AccessState> = { ok: true, value: before }, agentAnswers: Record<string, Reading<AgentAnswer>> = {}) {
   const calls: string[] = [];
   let reads = 0;
   const transport: AccessTransport = {
@@ -282,6 +311,14 @@ function fakeTransport(before: AccessState, answers: Record<string, Reading<Entr
     async remove(slug, who) {
       calls.push(`remove ${slug} ${who}`);
       return answers[who] ?? { ok: true, value: { entry: entry(who), change: "remove" } };
+    },
+    async giveAgent(slug, name, expiresInS) {
+      calls.push(`give-agent ${slug} ${name} ${expiresInS}`);
+      return agentAnswers[name] ?? { ok: true, value: { agent: agentView(name), change: "add", key: FAKE_AGENT_KEY } };
+    },
+    async removeAgent(slug, name) {
+      calls.push(`remove-agent ${slug} ${name}`);
+      return agentAnswers[name] ?? { ok: true, value: { agent: agentView(name), change: "remove" } };
     },
   };
   return { calls, transport };
@@ -311,7 +348,7 @@ describe("share, over a fake transport", () => {
     expect(await share(["share", "--json"], "kanban", transport, out.output)).toBe(0);
     expect(calls).toEqual(["list kanban"]);
     expect(out.said).toEqual([`-> access to kanban, ${URL_}, over a fake`, "   general access: Restricted: visitors are asked to sign in.", "   guests:", "     alice@acme.test  password access with no expiry", ALSO]);
-    expect(out.results).toEqual([{ command: "share", fields: { slug: "kanban", url: URL_, general: "restricted", entries: [entry("alice@acme.test", null)], changed: false } }]);
+    expect(out.results).toEqual([{ command: "share", fields: { slug: "kanban", url: URL_, general: "restricted", entries: [entry("alice@acme.test", null)], agents: [], changed: false } }]);
   });
 
   test("each one asked is given in turn with the expiry, then the access is read again", async () => {
@@ -345,6 +382,63 @@ describe("share, over a fake transport", () => {
     expect(out.said.slice(-1)).toEqual(["   already done: a@acme.test"]);
     expect(out.failures).toEqual([refusal]);
     expect(out.results).toEqual([]);
+  });
+
+  test("--agent: each key drawn in turn with the expiry, shown once, carried in the JSON change", async () => {
+    const after = state({ agents: [agentView("claude"), agentView("ci-bot")] });
+    const { calls, transport } = fakeTransport(state(), {}, { ok: true, value: after }, { "ci-bot": { ok: true, value: { agent: agentView("ci-bot"), change: "replace", key: FAKE_AGENT_KEY } } });
+    const out = recorder();
+    expect(await share(["share", "--agent", "claude", "ci-bot", "--expires", "7d"], "kanban", transport, out.output)).toBe(0);
+    expect(calls).toEqual(["list kanban", "give-agent kanban claude 604800", "give-agent kanban ci-bot 604800", "list kanban"]);
+    expect(out.said).toContain(`   key for claude: ${FAKE_AGENT_KEY}`);
+    expect(out.said).toContain("-> ci-bot: new agent key until 2026-10-10 04:00 UTC on kanban, the previous key stops working");
+    expect(out.said).toContain("   shown once, the machine keeps only its hash: give it to your agent as the environment variable SITESOLIDE_KEY");
+    expect(out.said).toContain(`   curl -H "Sitesolide-Key: $SITESOLIDE_KEY" ${URL_}`);
+    // The key alone on its line, never inside a command.
+    expect(out.said.filter((line) => line.includes(FAKE_AGENT_KEY))).toEqual([`   key for claude: ${FAKE_AGENT_KEY}`, `   key for ci-bot: ${FAKE_AGENT_KEY}`]);
+    expect(out.results[0]!.fields).toMatchObject({ agents: after.agents, changed: true });
+    expect(out.results[0]!.fields.changes).toEqual([
+      { who: "claude", agent: true, change: "add", key: FAKE_AGENT_KEY },
+      { who: "ci-bot", agent: true, change: "replace", key: FAKE_AGENT_KEY },
+    ]);
+  });
+
+  test("--remove is about guests alone, even for a name only an agent key has; --remove --agent takes the key", async () => {
+    const before = state({ entries: [entry("claude")], agents: [agentView("claude"), agentView("ci-bot")] });
+    const guests = fakeTransport(before);
+    expect(await share(["share", "--remove", "claude", "ci-bot"], "kanban", guests.transport, recorder().output)).toBe(0);
+    expect(guests.calls).toEqual(["list kanban", "remove kanban claude", "remove kanban ci-bot", "list kanban"]);
+    const agent = fakeTransport(before);
+    const out = recorder();
+    expect(await share(["share", "--remove", "--agent", "claude"], "kanban", agent.transport, out.output)).toBe(0);
+    expect(agent.calls).toEqual(["list kanban", "remove-agent kanban claude", "list kanban"]);
+    expect(out.said).toContain("-> the agent key claude no longer opens kanban: refused from its next request");
+  });
+
+  test("a key given on a restricted site whose block predates agent keys is warned of; a current block or an old steward is not", async () => {
+    const restricted = (passesAgents?: boolean) => state({ general: { access: "restricted", modifiable: true, reason: null, ...(passesAgents === undefined ? {} : { passesAgents }) } });
+    const old = recorder();
+    await share(["share", "--agent", "claude"], "kanban", fakeTransport(restricted(false)).transport, old.output);
+    expect(old.said).toContain("!! This site was deployed before agent keys: deploy it again, or its keys are refused.");
+    for (const passes of [true, undefined]) {
+      const out = recorder();
+      await share(["share", "--agent", "claude"], "kanban", fakeTransport(restricted(passes)).transport, out.output);
+      expect(out.said.some((line) => line.startsWith("!!"))).toBe(false);
+    }
+  });
+
+  test("docs/commands.md quotes every line of share's usage", async () => {
+    const documented = await Bun.file(join(import.meta.dir, "..", "..", "docs", "commands.md")).text();
+    for (const line of SHARE_USAGE) expect({ line, documented: documented.includes(line) }).toEqual({ line, documented: true });
+  });
+
+  test("a refused key stops before the next, and says what was already done", async () => {
+    const refusal = { error: "invalid", message: "20 agent keys at most on one project: remove one first: nothing was changed" };
+    const { transport } = fakeTransport(state(), {}, undefined, { b: { ok: false, failure: refusal } });
+    const out = recorder();
+    expect(await share(["share", "--agent", "a", "b", "c"], "kanban", transport, out.output)).toBe(1);
+    expect(out.said.at(-1)).toBe("   already done: a");
+    expect(out.failures).toEqual([refusal]);
   });
 
   test("a read that fails after the changes falls back to the access read before", async () => {
@@ -475,11 +569,37 @@ describe("the pure parts", () => {
   });
 
   test("share's --remove: one or several, a name of before as it stands, and nothing else beside it", () => {
-    expect(readShareArguments(["share", "--remove", "a@acme.test", "Client Bob"])).toEqual({ action: "remove", who: ["a@acme.test", "Client Bob"] });
+    expect(readShareArguments(["share", "--remove", "A@acme.test", "Client Bob"])).toEqual({ action: "remove", who: ["a@acme.test", "Client Bob"] });
     expect(readShareArguments(["share", "--remove"])).toMatchObject({ error: "usage" });
     expect(readShareArguments(["share", "a@acme.test", "--remove", "b@acme.test"])).toMatchObject({ error: "usage" });
     expect(readShareArguments(["share", "Client Bob"])).toMatchObject({ error: "invalid" });
     expect(readShareArguments(["share", "--remove", "@acme.test"])).toMatchObject({ error: "invalid" });
+  });
+
+  test("share's --agent: names as typed, once each, alone in their command; --remove --agent in either order", () => {
+    expect(readShareArguments(["share", "--agent", "Claude", "ci-bot", "Claude", "--expires", "never"])).toEqual({ action: "give-agent", names: ["Claude", "ci-bot"], expiresInS: null });
+    expect(readShareArguments(["share", "--agent", "claude"])).toEqual({ action: "give-agent", names: ["claude"], expiresInS: undefined });
+    expect(readShareArguments(["share", "--remove", "--agent", "claude"])).toEqual({ action: "remove-agent", names: ["claude"] });
+    expect(readShareArguments(["share", "--agent", "--remove", "claude"])).toEqual({ action: "remove-agent", names: ["claude"] });
+    expect(readShareArguments(["share", "--agent"])).toMatchObject({ error: "usage" });
+    expect(readShareArguments(["share", "alice", "--agent", "claude"])).toMatchObject({ error: "usage", message: expect.stringContaining("--agent comes before") });
+    expect(readShareArguments(["share", "--agent", "claude", "--remove", "x"])).toMatchObject({ error: "usage" });
+    expect(readShareArguments(["share", "--remove", "--agent", "claude", "--expires", "7d"])).toMatchObject({ error: "usage" });
+    for (const bad of ["has space", "x@y.test", "a".repeat(41), "_x"]) expect(readShareArguments(["share", "--agent", bad])).toMatchObject({ error: "invalid", message: expect.stringContaining("not an agent's name") });
+  });
+
+  test("an agent key in words: until when, expired, or no expiry", () => {
+    expect(agentText(agentView("claude", null))).toBe("agent key with no expiry");
+    expect(agentText(agentView("claude", FAKE_NOW + 604_800_000))).toBe("agent key until 2026-10-10 04:00 UTC");
+    expect(agentText(agentView("claude", FAKE_NOW - 1))).toBe("agent key expired 2026-10-03 03:59 UTC");
+  });
+
+  test("the access in lines: agent keys listed when there are some, said to matter once restricted", () => {
+    const lines = describeAccess(state({ agents: [agentView("claude", null)] }));
+    expect(lines).toEqual(["   general access: Restricted: visitors are asked to sign in.", "   guests: nobody yet", "   agent keys:", "     claude      agent key with no expiry", ALSO]);
+    expect(describeAccess(state({ general: { access: "public", modifiable: true, reason: null }, agents: [agentView("claude")] })).at(-1)).toBe(
+      "   kanban is not restricted: its agent keys matter once you restrict it.",
+    );
   });
 
   test("share's refusals: the options that are gone, any other option", () => {
@@ -553,6 +673,8 @@ describe("the pure parts", () => {
     for (const [method, path] of [
       ["PUT", "/access/entry"],
       ["DELETE", "/access/entry"],
+      ["PUT", "/access/agent"],
+      ["DELETE", "/access/agent"],
     ] as const) {
       const arguments_ = curlArguments(ownerWriteCommand(method, path));
       expect(arguments_.slice(0, 5)).toEqual(["-sS", "--max-time", "30", "-X", method]);

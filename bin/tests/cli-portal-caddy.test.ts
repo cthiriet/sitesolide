@@ -53,7 +53,7 @@ describe.skipIf(CADDY === null)("the fragment of a protected site, in Caddy", ()
     const projection: Projection = {
       version: PROJECTION_VERSION,
       writtenAt,
-      sites: Object.fromEntries(Object.entries(sites).map(([host, site]) => [host, { slug: "sample", people: {}, domains: [], passwords: [], ...site }])),
+      sites: Object.fromEntries(Object.entries(sites).map(([host, site]) => [host, { slug: "sample", people: {}, domains: [], passwords: [], agents: [], ...site }])),
     };
     writeFileSync(`${accessFile}.new`, encodeProjection(projection));
     renameSync(`${accessFile}.new`, accessFile);

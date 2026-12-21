@@ -61,7 +61,7 @@ function bench(file: string, clock = () => START) {
       verifyPassword: async () => false,
       online: true,
       cookieDurationS: DURATION,
-      access: { passwordByHash: () => null, passwordById: () => null, state: () => ({ reading: "steward", writtenAt: 0 }) },
+      access: { passwordByHash: () => null, passwordById: () => null, agentByHash: () => null, state: () => ({ reading: "steward", writtenAt: 0 }) },
       audit,
       passkeys: { offered: signIn.offered, known: (ref) => passkeys.byRef(ref) !== null },
     },

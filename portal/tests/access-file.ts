@@ -1,6 +1,6 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { encodeProjection, PROJECTION_VERSION, type PasswordGrant, type Projection, type SiteAccess } from "../src/access";
+import { encodeProjection, PROJECTION_VERSION, type AgentKey, type PasswordGrant, type Projection, type SiteAccess } from "../src/access";
 import { DATA_DIR } from "../src/config";
 import { createAccessReader, type AccessReader, type AccessReaderOptions } from "../src/projection";
 
@@ -9,9 +9,9 @@ if (!DATA_DIR.endsWith(".attempts")) throw new Error(`isolated tests expected, D
 /** When the tests' steward writes, unless a test says otherwise. */
 export const WRITTEN_AT = 1_800_000_000_000;
 
-/** One site's password accesses, none unless the test says so. */
+/** One site's password accesses and agent keys, none unless the test says so. */
 export function site(slug: string, rest: Partial<Omit<SiteAccess, "slug">> = {}): SiteAccess {
-  return { slug, passwords: [], ...rest };
+  return { slug, passwords: [], agents: [], ...rest };
 }
 
 export function projection(sites: Record<string, SiteAccess>, writtenAt = WRITTEN_AT): Projection {
@@ -20,6 +20,13 @@ export function projection(sites: Record<string, SiteAccess>, writtenAt = WRITTE
 
 export function grant(rest: Partial<PasswordGrant> = {}): PasswordGrant {
   return { id: "PaSsWoRdAcCeSs01", who: "alice@elsewhere.test", hash: "a".repeat(64), expiresAt: null, ...rest };
+}
+
+/** A well formed agent key, clearly fake, and the projection entry it opens. */
+export const AGENT_SECRET = `sak_${"f".repeat(43)}`;
+
+export function agent(rest: Partial<AgentKey> = {}): AgentKey {
+  return { id: "AgEnTkEyAcCeSs01", name: "claude", hash: new Bun.CryptoHasher("sha256").update(AGENT_SECRET).digest("hex"), expiresAt: null, ...rest };
 }
 
 let folders = 0;

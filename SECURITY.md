@@ -45,9 +45,10 @@ In particular:
   another project's service over the loopback, or listening on a port
   reserved to Caddy, the portal or the egress proxy;
 - getting past the portal, a preview lock or a site's general access, or
-  forging the `X-Sitesolide-Role` header a restricted site trusts;
+  forging the `X-Sitesolide-Role` or `X-Sitesolide-Agent` header a
+  restricted site trusts, or an agent key reaching the site behind the portal;
 - a guest, a token or an agent doing more than it was given: a password
-  access opening another site or the dashboard, reading a secret's value
+  access or an agent key opening another site or the dashboard, reading a secret's value
   back as anyone but the owner in the unlocked dashboard, a token or the
   build included, a token giving anyone access or reaching a project it was
   not granted;

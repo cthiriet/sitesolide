@@ -4,7 +4,7 @@ import type { PasswordGrant } from "../src/access";
 import { DATA_DIR } from "../src/config";
 import { deriveKey, issueToken, guestHash } from "../src/gate";
 import { actorOf, ATTEMPTS_KEPT, createRoutes, VERIFICATIONS_WAITING, type Options } from "../src/routes";
-import { accessFolder, grant, projection, site } from "./access-file";
+import { accessFolder, agent, AGENT_SECRET, grant, projection, site } from "./access-file";
 import { memoryAudit } from "./memory";
 
 // The diversion of DATA_DIR is checked rather than assumed: without it, a test
@@ -483,6 +483,12 @@ describe("who came in, as the site learns it", () => {
     expect(Object.fromEntries(visitor.headers)).toEqual({ "x-sitesolide-role": "visitor" });
   });
 
+  test("a visitor's own X-Sitesolide-Agent is never echoed back: only a key names an agent", () => {
+    const r = routes();
+    const owner = r.verify(verification({ "X-Portal-Hote": HOST, Cookie: `__Host-portal=${issueToken(KEY, HOST, NOW_S + 60)}`, "X-Sitesolide-Agent": "root" }));
+    expect(Object.fromEntries(owner.headers)).toEqual({ "x-sitesolide-role": "admin" });
+  });
+
   test("the company account's routes are gone: nothing answers them here", () => {
     const r = routes() as unknown as Record<string, unknown>;
     expect(Object.keys(r).sort()).toEqual(["health", "signIn", "signOut", "verify"]);
@@ -578,6 +584,113 @@ describe("the audit of sign-ins", () => {
     } finally {
       console.error = original;
     }
+  });
+});
+
+describe("an agent key", () => {
+  const DOMAIN = "kanban.example";
+
+  function withAgents(agents = [agent()], extra: Partial<Options> = {}, clock = () => START) {
+    const access = accessFolder("routes-agents");
+    access.write(projection({ [HOST]: site("kanban", { agents }), [OTHER]: site("roster") }));
+    return routes({ access: access.reader(), ...extra }, clock);
+  }
+
+  function call(r: ReturnType<typeof routes>, key: string, headers: Record<string, string> = {}) {
+    return r.verify(verification({ "X-Portal-Hote": HOST, "Sitesolide-Key": key, "X-Portal-Agent-Keys": "1", "X-Forwarded-For": "100.64.0.7", ...headers }));
+  }
+
+  test("it opens its site as agent, and names the agent", () => {
+    const opened = call(withAgents(), AGENT_SECRET);
+    expect(opened.status).toBe(200);
+    expect(Object.fromEntries(opened.headers)).toEqual({ "x-sitesolide-role": "agent", "x-sitesolide-agent": "claude" });
+  });
+
+  test("it opens any method, without Origin, and from a script with no browser headers", () => {
+    const r = withAgents();
+    for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) expect(call(r, AGENT_SECRET, { "X-Forwarded-Method": method }).status).toBe(200);
+  });
+
+  test("a wrong, malformed or foreign key gets a JSON 401, never the sign-in page", async () => {
+    const r = withAgents();
+    for (const key of [`sak_${"e".repeat(43)}`, "sak_short", "", "Bearer x", AGENT_SECRET.toUpperCase()]) {
+      const refused = call(r, key, { "X-Forwarded-For": `100.64.1.${key.length}` });
+      expect(refused.status).toBe(401);
+      expect(refused.headers.get("content-type")).toContain("application/json");
+      expect(refused.headers.get("x-portal")).toBe("key");
+      expect(refused.headers.get("x-sitesolide-role")).toBeNull();
+      expect(await refused.json()).toEqual({ error: "agent key refused" });
+    }
+  });
+
+  test("on another site it opens nothing", () => {
+    const r = withAgents();
+    const refused = r.verify(verification({ "X-Portal-Hote": OTHER, "Sitesolide-Key": AGENT_SECRET, "X-Portal-Agent-Keys": "1" }));
+    expect(refused.status).toBe(401);
+  });
+
+  test("on the site's own domain it opens, as the block announces the site", () => {
+    const r = withAgents();
+    const opened = r.verify(verification({ "X-Portal-Hote": `${DOMAIN} ${HOST}`, "Sitesolide-Key": AGENT_SECRET, "X-Portal-Agent-Keys": "1" }));
+    expect(opened.status).toBe(200);
+    expect(r.verify(verification({ "X-Portal-Hote": `${DOMAIN} ${OTHER}`, "Sitesolide-Key": AGENT_SECRET, "X-Portal-Agent-Keys": "1" })).status).toBe(401);
+  });
+
+  test("a key decides alone: a wrong key with the owner's cookie is refused", () => {
+    const r = withAgents();
+    const cookie = `__Host-portal=${issueToken(KEY, HOST, START / 1000 + 60)}`;
+    expect(r.verify(verification({ "X-Portal-Hote": HOST, Cookie: cookie })).status).toBe(200);
+    expect(call(r, "sak_wrong", { Cookie: cookie }).status).toBe(401);
+  });
+
+  test("expired or removed, it closes at the next request", () => {
+    let now = START;
+    const access = accessFolder("routes-agents-expiry");
+    access.write(projection({ [HOST]: site("kanban", { agents: [agent({ expiresAt: START + 1000 })] }) }));
+    const r = routes({ access: access.reader() }, () => now);
+    expect(call(r, AGENT_SECRET).status).toBe(200);
+    now = START + 1000;
+    expect(call(r, AGENT_SECRET).status).toBe(401);
+    now = START;
+    access.write(projection({ [HOST]: site("kanban") }));
+    expect(call(r, AGENT_SECRET).status).toBe(401);
+  });
+
+  test("through a block from before agent keys, which would hand the key on, no key opens", async () => {
+    const r = withAgents();
+    const old = r.verify(verification({ "X-Portal-Hote": HOST, "Sitesolide-Key": AGENT_SECRET }));
+    expect(old.status).toBe(401);
+    expect(await old.json()).toEqual({ error: "this site's block predates agent keys: deploy the site again" });
+  });
+
+  test("without the portal's signing key, a key opens nothing either", () => {
+    expect(call(withAgents([agent()], { key: null }), AGENT_SECRET).status).toBe(401);
+  });
+
+  test("refusals are counted per client, and the right key still opens: a stale key does not shut out another agent", () => {
+    const audit = memoryAudit();
+    const r = withAgents([agent()], { audit });
+    for (let i = 0; i < 4; i++) expect(call(r, "sak_wrong").status).toBe(401);
+    const waiting = call(r, "sak_wrong");
+    expect(waiting.status).toBe(429);
+    expect(Number(waiting.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(call(r, AGENT_SECRET).status).toBe(200);
+    // Each counted refusal is recorded, never the key; the waiting one is not.
+    expect(audit.events.map((e) => e.action)).toEqual(Array(4).fill("portal.key_refused"));
+    expect(JSON.stringify(audit.events)).not.toContain("sak_");
+  });
+
+  test("a key's refusals do not slow down the site's password sign-in", async () => {
+    const r = withAgents();
+    for (let i = 0; i < 5; i++) call(r, "sak_wrong", { "X-Forwarded-For": "unknown" });
+    const owner = await r.signIn(signIn({ motdepasse: PASSWORD, retour: "/" }));
+    expect(owner.status).toBe(303);
+  });
+
+  test("a projection the portal cannot believe opens no key", () => {
+    const access = accessFolder("routes-agents-broken");
+    access.write("{ not json");
+    expect(call(routes({ access: access.reader() }), AGENT_SECRET).status).toBe(401);
   });
 });
 

@@ -76,10 +76,12 @@ sitesolide status               what the server actually runs
 sitesolide logs [--follow]      journalctl for this project
    --lines <n>                  how many lines back, 50 by default
 sitesolide backups              this project's data snapshots, read only
-sitesolide share                this project's general access and guests
+sitesolide share                this project's general access, guests and agent keys
    <name|email>...              give them password access to the site, nothing more
    --expires <24h|7d|30d|never> how long it lasts, 7d by default
-   --remove <name|email>...     take it away; a guest of before by the name it is listed under
+   --remove <name|email>...     take a guest's access away; a guest of before by the name it is listed under
+   --agent <name>...            an agent key for each, shown once: a script sends it in Sitesolide-Key
+   --remove --agent <name>...   take an agent key away
 sitesolide passkey              the owner's passkeys for the dashboard and protected sites
    link                         a one-time link that registers one, the way in without a passkey
    remove <id>                  remove one; the last one gives the dashboard's password back
@@ -537,8 +539,9 @@ and have no store: for them, `sitesolide secrets` points to the dashboard's
 ## Access to a project
 
 Who may open a project's site is its general access, Public, Restricted or
-Anyone with the code, and its guests: people given **password access** by the
-owner, who open the site and nothing more, no dashboard and no token. The
+Anyone with the code, its guests and its agent keys. Guests are people given
+**password access** by the owner, who open the site and nothing more, no
+dashboard and no token; agent keys are for scripts and AI agents, below. The
 steward keeps the list. `sitesolide share`, in the project's folder, reads it
 and changes it; the dashboard's *Access* section is the other way.
 [access.md](access.md#who-may-open-a-site) says who opens what.
@@ -574,6 +577,41 @@ of before, listed under a name with spaces or capitals, is removed by that name.
 Several guests are handled one by one: a refusal stops before the next, and
 says who was already done.
 
+**Agent keys.** `--agent <name>...` draws an **agent key** for each name, for
+a script or an AI agent that calls the site without a browser. It sends the
+key in the `Sitesolide-Key` header of every request, and the site reads
+`X-Sitesolide-Role: agent` and `X-Sitesolide-Agent: <name>`. A name is 1 to 40
+letters, digits, dots, dashes and underscores, starting with a letter or a
+digit, and keeps its case. The key is printed once, the machine keeps only its
+SHA-256, and it lasts what `--expires` says, 7 days by default. A name that
+already has a key gets a new one, and the old key stops at once: this is the
+way out of a lost key. A project takes 20 agent keys at most. Like guests,
+agent keys only matter while the site is Restricted.
+
+`--remove <name>` is about guests alone; `--remove --agent <name>` takes an
+agent key away.
+
+The key is printed once, on a line of its own, and never inside a command:
+give it to the agent as the environment variable `SITESOLIDE_KEY`, which the
+example the command prints reads. A restricted site whose block was
+deployed before agent keys refuses every key: the command warns of it after
+giving one, and `sitesolide deploy` fixes it.
+
+```console
+$ sitesolide share --agent claude --expires 30d
+-> access to notes, https://notes.example.com/, over SSH, as the owner
+-> claude: agent key until 2026-12-07 09:00 UTC on notes
+   key for claude: sak_...
+   shown once, the machine keeps only its hash: give it to your agent as the environment variable SITESOLIDE_KEY
+   curl -H "Sitesolide-Key: $SITESOLIDE_KEY" https://notes.example.com/
+   ...
+
+$ sitesolide share --remove --agent claude
+-> access to notes, https://notes.example.com/, over SSH, as the owner
+-> the agent key claude no longer opens notes: refused from its next request
+   ...
+```
+
 Nothing is sent to anyone: the owner sends the password. General access is
 never changed here: it is the dashboard's *Access* section, or
 `sitesolide lock` and `unlock` for the code. A whole domain, `@acme.com`, is
@@ -582,9 +620,12 @@ pointer.
 
 With `--json`, the `result` carries `slug`, `url`, `general` (`public`,
 `restricted`, `code`, or null for a project not deployed), `entries` (each
-`who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), `changed`, and
+`who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), `agents`
+(each `name`, `by`, `createdAt`, `expiresAt`, `expired`), `changed`, and
 after a change `changes`, each `{ who, change }`, `change` being `add`, `none`
-or `remove`, with `password` for password access just given:
+or `remove`, with `password` for password access just given. An agent key's
+change carries `agent: true`, `who` its name, `change` `add`, `replace` or
+`remove`, and `key` for a key just drawn:
 
 ```console
 $ sitesolide share dana@example.net --json

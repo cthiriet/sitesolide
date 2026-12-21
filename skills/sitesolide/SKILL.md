@@ -137,7 +137,7 @@ or in a file, never read `~/.config/sitesolide/secrets/`, never point
    their own terminal. Then restart: `sitesolide restart --json`, the
    dashboard, or a new deployment.
 6. **Give access to the people who need it.** A restricted site opens to the
-   owner and its guests alone. Over the owner's SSH, read
+   owner, its guests and its agent keys alone. Over the owner's SSH, read
    `sitesolide share --json` first, ask the user who should get in, then give
    password access to exactly those addresses and nobody else
    (`sitesolide share alice@example.com --json`, `--expires 24h|7d|30d|never`,
@@ -147,6 +147,14 @@ or in a file, never read `~/.config/sitesolide/secrets/`, never point
    for the user to send; never store or repeat it. `--remove <name|email>` takes
    access away. With a token, `share` is refused `needs-ssh`: a token never
    gives anyone access; the owner gives it from the dashboard.
+   An agent key is the same for a script or an AI agent: `sitesolide share
+   --agent <name> --json`, only when the user asks, for the agent they name.
+   The key comes back once in `changes`: the user keeps it in their secret
+   manager. To call a restricted site with a key the user gave you, send it
+   as `Sitesolide-Key: $SITESOLIDE_KEY`, the variable filled from their
+   secret manager, never on a command line, never printed; the site learns
+   `X-Sitesolide-Role: agent` and the key's name, never the key. A `401` with
+   `X-Portal: key` is a refused key: tell the user, never retry in a loop.
 
 ## When it fails
 

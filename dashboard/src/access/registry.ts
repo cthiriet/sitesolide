@@ -1,5 +1,6 @@
 /**
- * The access registry: per project, its guests, each a password access.
+ * The access registry: per project, its guests, each a password access,
+ * and its agent keys, each a key a script or an AI agent sends.
  * Held by the steward in `/var/lib/sitesolide-steward/access.json`, root
  * 0600, written atomically.
  *
@@ -17,10 +18,10 @@
  * Pure: the registry comes in as a value, a new one goes out; the clock is a
  * parameter. Reading and writing the file are system.ts's.
  */
-import { encodeProjection, isAccessId, PROJECTION_MAX_BYTES, PROJECTION_VERSION, readProjection, WHO_MAX, type PasswordGrant, type Projection, type SiteAccess } from "../../borrowed/access";
+import { encodeProjection, isAccessId, isAgentName, PROJECTION_MAX_BYTES, PROJECTION_VERSION, readProjection, WHO_MAX, type AgentKey, type PasswordGrant, type Projection, type SiteAccess } from "../../borrowed/access";
 import { cleanGuest } from "../../borrowed/email";
 import { isValidSlug } from "../../borrowed/manifest";
-import { MAX_ENTRIES, REGISTRY_MAX_BYTES, type EntryView } from "./protocol";
+import { MAX_AGENTS, MAX_ENTRIES, REGISTRY_MAX_BYTES, type AgentView, type EntryView } from "./protocol";
 
 /** A password access as the registry keeps it: the identifier its cookie carries, the hash, the expiry. */
 export type PasswordRecord = { id: string; hash: string; expiresAt: number | null };
@@ -34,10 +35,32 @@ export type Entry = {
   password: PasswordRecord;
 };
 
+/**
+ * An agent key as the registry keeps it: the SHA-256 of the key alone, never
+ * the key. Its name is unique on its project.
+ */
+export type AgentRecord = {
+  /** 16 characters of base64url, like a password access's identifier. */
+  id: string;
+  /** The name the owner gave it (isAgentName), sent to the site. */
+  name: string;
+  /** SHA-256 of the key, in hexadecimal. */
+  hash: string;
+  expiresAt: number | null;
+  by: string;
+  /** When this key was drawn: a key given again under the same name is a new key. */
+  createdAt: number;
+};
+
 export type Registry = {
   version: 1;
   /** By slug, each project's entries, sorted by `who`. */
   projects: Record<string, Entry[]>;
+  /**
+   * By slug, each project's agent keys, sorted by name. Absent when there
+   * are none, so that a registry without agent keys is written as before.
+   */
+  agents?: Record<string, AgentRecord[]>;
 };
 
 export const EMPTY_REGISTRY: Registry = { version: 1, projects: {} };
@@ -84,6 +107,37 @@ function readPassword(value: unknown): PasswordRecord | null {
   if (!isAccessId(id) || typeof hash !== "string" || !HASH.test(hash)) return null;
   if (expiresAt !== null && !isDate(expiresAt)) return null;
   return { id, hash, expiresAt };
+}
+
+/** An agent key, or null when it does not read. */
+function readAgent(value: unknown): AgentRecord | null {
+  if (!isObject(value)) return null;
+  const { id, name, hash, expiresAt, by, createdAt } = value;
+  if (!isAccessId(id) || !isAgentName(name) || typeof hash !== "string" || !HASH.test(hash)) return null;
+  if (expiresAt !== null && !isDate(expiresAt)) return null;
+  if (typeof by !== "string" || !BY.test(by) || !isDate(createdAt)) return null;
+  return { id, name, hash, expiresAt, by, createdAt };
+}
+
+/** The agent keys of every project, or why they do not read. A registry of before has none. */
+function readAgents(value: unknown): Record<string, AgentRecord[]> | { unreadable: string } {
+  if (value === undefined) return {};
+  if (!isObject(value)) return { unreadable: "access.json: its agent keys do not have the expected shape" };
+  const agents: Record<string, AgentRecord[]> = {};
+  for (const [slug, keys] of Object.entries(value)) {
+    if (!isValidSlug(slug) || !Array.isArray(keys)) return { unreadable: `access.json: the agent keys of ${JSON.stringify(slug).slice(0, 70)} do not have the expected shape` };
+    const read: AgentRecord[] = [];
+    const seen = new Set<string>();
+    for (const one of keys) {
+      const agent = readAgent(one);
+      if (agent === null) return { unreadable: `access.json: an agent key of ${slug} does not have the expected shape` };
+      if (seen.has(agent.name)) return { unreadable: `access.json names the agent ${agent.name} twice on ${slug}` };
+      seen.add(agent.name);
+      read.push(agent);
+    }
+    if (read.length > 0) agents[slug] = sortAgents(read);
+  }
+  return agents;
 }
 
 /** An entry, `left-out` for a person or a domain of before, with a role and no password; null when it does not read. */
@@ -133,7 +187,9 @@ export function readRegistry(text: string): Read | { unreadable: string } {
     }
     if (read.length > 0) projects[slug] = sortEntries(read);
   }
-  return { registry: { version: 1, projects }, leftOut };
+  const agents = readAgents(object.agents);
+  if ("unreadable" in agents) return { unreadable: agents.unreadable as string };
+  return { registry: withAgentTable({ version: 1, projects }, agents), leftOut };
 }
 
 export function encodeRegistry(registry: Registry): string {
@@ -145,6 +201,19 @@ export function sortEntries(entries: Entry[]): Entry[] {
   return [...entries].sort((a, b) => (a.who < b.who ? -1 : a.who > b.who ? 1 : 0));
 }
 
+/** Sorted by name, the order the file and the projection keep. */
+export function sortAgents(agents: AgentRecord[]): AgentRecord[] {
+  return [...agents].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/** The agent keys in slug order, the table left out when it is empty. */
+function withAgentTable(registry: Registry, agents: Record<string, AgentRecord[]>): Registry {
+  const rest: Registry = { version: registry.version, projects: registry.projects };
+  const slugs = Object.keys(agents).filter((slug) => agents[slug]!.length > 0).sort();
+  if (slugs.length === 0) return rest;
+  return { ...rest, agents: Object.fromEntries(slugs.map((slug) => [slug, agents[slug]!])) };
+}
+
 // --- reading -----------------------------------------------------------------------
 
 export function entriesOf(registry: Registry, slug: string): Entry[] {
@@ -153,6 +222,29 @@ export function entriesOf(registry: Registry, slug: string): Entry[] {
 
 export function findEntry(registry: Registry, slug: string, who: string): Entry | null {
   return entriesOf(registry, slug).find((entry) => entry.who === who) ?? null;
+}
+
+export function agentsOf(registry: Registry, slug: string): AgentRecord[] {
+  return registry.agents !== undefined && Object.hasOwn(registry.agents, slug) ? registry.agents[slug]! : [];
+}
+
+export function findAgent(registry: Registry, slug: string, name: string): AgentRecord | null {
+  return agentsOf(registry, slug).find((agent) => agent.name === name) ?? null;
+}
+
+/** An agent key as it is shown: never the key, its hash nor its identifier. */
+export function agentView(agent: AgentRecord, now: number): AgentView {
+  return { name: agent.name, by: agent.by, createdAt: agent.createdAt, expiresAt: agent.expiresAt, expired: agent.expiresAt !== null && agent.expiresAt <= now };
+}
+
+/** By name: the order a list shows. */
+export function agentViews(agents: AgentRecord[], now: number): AgentView[] {
+  return sortAgents(agents).map((agent) => agentView(agent, now));
+}
+
+/** Does the project hold anyone at all, a guest or an agent key? */
+export function holdsAny(registry: Registry, slug: string): boolean {
+  return entriesOf(registry, slug).length > 0 || agentsOf(registry, slug).length > 0;
 }
 
 /** An entry as it is shown, never its password's hash nor its identifier. */
@@ -194,6 +286,35 @@ export function putEntry(registry: Registry, slug: string, who: string, by: stri
   return { registry: withEntries(registry, slug, [...entries, entry]), entry, change: "add" };
 }
 
+/** A project's agent keys set, the table kept in slug order. */
+function withAgents(registry: Registry, slug: string, agents: AgentRecord[]): Registry {
+  return withAgentTable(registry, { ...(registry.agents ?? {}), [slug]: sortAgents(agents) });
+}
+
+export type AgentPut = { registry: Registry; agent: AgentRecord; change: "add" | "replace" };
+
+/**
+ * An agent key given. Unlike a password access, asked again for the same
+ * name it replaces the key: a key is shown once and nobody can read it
+ * back, so the one way to a key that is lost is a new one, and the old one
+ * stops at once. `agent` is drawn by the caller, the key with it.
+ */
+export function putAgent(registry: Registry, slug: string, name: string, by: string, now: number, agent: () => Omit<AgentRecord, "name" | "by" | "createdAt">): AgentPut | Refusal {
+  const agents = agentsOf(registry, slug);
+  const found = agents.find((one) => one.name === name) ?? null;
+  if (found === null && agents.length >= MAX_AGENTS) return { refusal: `${MAX_AGENTS} agent keys at most on one project: remove one first`, code: "invalid" };
+  const record: AgentRecord = { ...agent(), name, by, createdAt: now };
+  const others = agents.filter((one) => one.name !== name);
+  return { registry: withAgents(registry, slug, [...others, record]), agent: record, change: found === null ? "add" : "replace" };
+}
+
+export function removeAgent(registry: Registry, slug: string, name: string): { registry: Registry; agent: AgentRecord } | Refusal {
+  const agents = agentsOf(registry, slug);
+  const found = agents.find((one) => one.name === name);
+  if (found === undefined) return { refusal: `${slug} has no agent key named ${name}`, code: "not-found" };
+  return { registry: withAgents(registry, slug, agents.filter((one) => one.name !== name)), agent: found };
+}
+
 export function removeEntry(registry: Registry, slug: string, who: string): { registry: Registry; entry: Entry } | Refusal {
   const entries = entriesOf(registry, slug);
   const found = entries.find((entry) => entry.who === who);
@@ -206,9 +327,11 @@ export function removeEntry(registry: Registry, slug: string, who: string): { re
  * project created later under the same name starts from nobody. Returns
  * what was dropped; the registry unchanged when there was nothing.
  */
-export function forgetProject(registry: Registry, slug: string): { registry: Registry; dropped: Entry[] } {
+export function forgetProject(registry: Registry, slug: string): { registry: Registry; dropped: Entry[]; droppedAgents: AgentRecord[] } {
   const dropped = entriesOf(registry, slug);
-  return dropped.length === 0 ? { registry, dropped } : { registry: withEntries(registry, slug, []), dropped };
+  const droppedAgents = agentsOf(registry, slug);
+  if (dropped.length === 0 && droppedAgents.length === 0) return { registry, dropped, droppedAgents };
+  return { registry: withAgents(withEntries(registry, slug, []), slug, []), dropped, droppedAgents };
 }
 
 /**
@@ -219,8 +342,10 @@ export function forgetProject(registry: Registry, slug: string): { registry: Reg
  */
 export function renameProject(registry: Registry, from: string, to: string): { registry: Registry; moved: number } {
   const entries = entriesOf(registry, from);
-  if (entries.length === 0 && entriesOf(registry, to).length === 0) return { registry, moved: 0 };
-  return { registry: withEntries(withEntries(registry, from, []), to, entries), moved: entries.length };
+  const agents = agentsOf(registry, from);
+  if (!holdsAny(registry, from) && !holdsAny(registry, to)) return { registry, moved: 0 };
+  const entriesMoved = withEntries(withEntries(registry, from, []), to, entries);
+  return { registry: withAgents(withAgents(entriesMoved, from, []), to, agents), moved: entries.length + agents.length };
 }
 
 // --- the portal's projection ---------------------------------------------------------
@@ -247,18 +372,21 @@ export function readsBack(registry: Registry, projection: Projection): string | 
 }
 
 /**
- * What the portal reads: every project's password accesses by host, the
- * address Caddy announces for it, each with its hash and expiry. Projects
+ * What the portal reads: every project's password accesses and agent keys
+ * by host, the address Caddy announces for it, each with its hash and
+ * expiry. Projects
  * not deployed are carried too: the portal is asked only for a site it
  * guards, and a site deployed later finds its guests already there.
  */
 export function projectionOf(registry: Registry, hostOf: (slug: string) => string | null, now: number): Projection {
   const sites: Record<string, SiteAccess> = {};
-  for (const [slug, entries] of Object.entries(registry.projects)) {
+  const slugs = [...new Set([...Object.keys(registry.projects), ...Object.keys(registry.agents ?? {})])].sort();
+  for (const slug of slugs) {
     const host = hostOf(slug);
     if (host === null) continue;
-    const passwords: PasswordGrant[] = entries.map((entry) => ({ id: entry.password.id, who: entry.who, hash: entry.password.hash, expiresAt: entry.password.expiresAt }));
-    sites[host] = { slug, passwords };
+    const passwords: PasswordGrant[] = entriesOf(registry, slug).map((entry) => ({ id: entry.password.id, who: entry.who, hash: entry.password.hash, expiresAt: entry.password.expiresAt }));
+    const agents: AgentKey[] = agentsOf(registry, slug).map((agent) => ({ id: agent.id, name: agent.name, hash: agent.hash, expiresAt: agent.expiresAt }));
+    sites[host] = { slug, passwords, agents };
   }
   return { version: PROJECTION_VERSION, writtenAt: now, sites };
 }

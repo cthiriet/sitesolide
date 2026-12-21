@@ -246,6 +246,7 @@ const server = Bun.serve({
     // A project's general access and guests, the owner's: the steward judges.
     "/api/access": { GET: accessRoutes.list },
     "/api/access/entry": { PUT: accessRoutes.put, DELETE: accessRoutes.remove },
+    "/api/access/agent": { PUT: accessRoutes.putAgent, DELETE: accessRoutes.removeAgent },
     "/api/access/general": { PUT: (req, server) => long(req, server, accessRoutes.general) },
     "/api/audit": { GET: audit.list },
     "/api/secrets": { GET: secrets.dashboard },

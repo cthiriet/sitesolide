@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { generateFragment } from "../borrowed/fragment";
 import { buildFragment } from "../borrowed/locks";
 import type { Manifest } from "../borrowed/manifest";
 import { generateUnits } from "../borrowed/unit";
@@ -1959,6 +1960,28 @@ describe("POST /general", () => {
     expect(response.status).toBe(400);
     expect((await errorOf(response)).message).toBe("cms does not open with a code: choose Anyone with the code first");
     expect(starts(bench)).toEqual([]);
+  });
+
+  test("a restricted site says whether its running block lets agent keys in; one not restricted says nothing", async () => {
+    const bench = await mount();
+    // A block of the generation before agent keys, as the simulated gatekeeper writes it.
+    bench.simulatedGatekeeper.current = gatekeeperThatDoes(bench);
+    const old = await bench.call("POST", "/general", { slug: "cms", access: "restricted", confirmation: "" });
+    expect(((await old.json()) as { general: Record<string, unknown> }).general).toMatchObject({ access: "restricted", passesAgents: false });
+    // The current generation, as a deployment writes it.
+    const does = gatekeeperThatDoes(bench);
+    bench.simulatedGatekeeper.current = (unit) => {
+      const code = does(unit);
+      if (unit.startsWith("sitesolide-gatekeeper-on@")) {
+        writeFileSync(join(bench.caddy, "cms.caddy"), generateFragment({ slug: "cms", port: 3048, start: "/usr/local/bin/bun run server.ts", publicDir: "public", portal: true })!);
+      }
+      return code;
+    };
+    const token = await unlock(bench);
+    const opened = await bench.call("POST", "/general", { token, slug: "cms", access: "public", confirmation: "cms" });
+    expect(((await opened.json()) as { general: Record<string, unknown> }).general).not.toHaveProperty("passesAgents");
+    const current = await bench.call("POST", "/general", { slug: "cms", access: "restricted", confirmation: "" });
+    expect(((await current.json()) as { general: Record<string, unknown> }).general).toMatchObject({ access: "restricted", passesAgents: true });
   });
 
   test("from the code to Restricted with no unlock, and to Public with it and the slug retyped", async () => {

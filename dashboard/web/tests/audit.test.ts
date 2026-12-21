@@ -222,6 +222,10 @@ describe("a row in words", () => {
     // Local time with its zone, as the rest of the dashboard says it; what is not a date, as written.
     expect(auditWords(row({ source: "steward", actor: "owner", action: "access.add", target: "kanban", site: "kanban", detail: { result: "ok", note: "eve@elsewhere.test: Can open, password access until 2026-10-14 10:00 UTC" } }), "Europe/Paris").note).toBe("Until Oct 14, 12:00 GMT+2")
     expect(steward("access.add", { result: "ok", note: "eve@elsewhere.test: Can open, password access no expiry" }).note).toBe("No expiry")
+    // An agent key: its name, never the key.
+    expect(steward("access.add", { result: "ok", note: "claude: agent key until 2026-10-14 10:00 UTC" })).toEqual({ summary: "Gave the agent key claude on kanban", note: "Until Oct 14, 10:00 UTC", tone: "neutral" })
+    expect(steward("access.add", { result: "ok", note: "claude: agent key replaced, no expiry" })).toEqual({ summary: "Replaced the agent key claude on kanban", note: "No expiry", tone: "neutral" })
+    expect(steward("access.remove", { result: "ok", note: "claude: agent key" })).toEqual({ summary: "Removed the agent key claude from kanban", note: null, tone: "neutral" })
     expect(steward("access.add", { result: "rejects", note: "bob@acme.test may give at most Developer on kanban", member: "eve@acme.test" }, "bob@acme.test")).toEqual({
       summary: "Tried to give eve@acme.test access to kanban",
       note: "bob@acme.test may give at most Developer on kanban",

@@ -93,7 +93,7 @@ import {
 import { MARKER_ABSENT, MARKER_PRESENT, unitFileName } from "../../cli/unit";
 import { GENERATOR_MARK, listUnitsCommand, loopbackStateCommand, MARKER_DONE, secondBlockStateCommand, stabilityCommand, unitOriginsCommand } from "../../cli/services";
 import { loopbackRule } from "../../cli/loopback";
-import { ownerGeneralCommand, ownerReadCommand, ownerWriteCommand, type EntryView } from "../../cli/access";
+import { ownerGeneralCommand, ownerReadCommand, ownerWriteCommand, type AgentView, type EntryView } from "../../cli/access";
 import { ownershipReleaseCommand } from "../../cli/removal";
 import { STORE_READY, STORE_REFUSED, storePaths, storePrepareCommand } from "../../cli/store";
 import { TLS_ZONE_STATE_COMMAND, TLS_ZONE_STATES } from "../../cli/tls";
@@ -200,12 +200,14 @@ export type AccessRegistry = {
   state: "current" | "old" | "down";
   zone: string;
   portal: { reading: "steward" | "unreadable" | "unknown"; writtenAt: number | null };
-  projects: Record<string, { general: "public" | "restricted" | "code" | null; entries: EntryView[] }>;
+  projects: Record<string, { general: "public" | "restricted" | "code" | null; entries: EntryView[]; agents?: AgentView[] }>;
 };
 
 /** What every change is dated, and the password a password access is given: the tests read both back. */
 export const FAKE_NOW = 1_791_000_000_000;
 export const FAKE_PASSWORD = "fake-password-for-tests-only";
+/** The agent key an agent is given: `sak_` and 43 characters, clearly fake. */
+export const FAKE_AGENT_KEY = "sak_bench-fake-agent-key-for-tests-only-xxxxxxx";
 /** The codes the simulated gatekeeper draws: the first, then a new one. */
 export const FAKE_CODE = "K7M2PQ";
 export const FAKE_NEW_CODE = "W4XN8R";
@@ -228,6 +230,7 @@ function accessAnswer(registry: AccessRegistry, slug: string): object {
     url: `https://${host}/`,
     general: project.general === null ? null : { access: project.general, modifiable: project.general !== "code", reason: null },
     entries: project.entries,
+    ...(project.agents === undefined ? {} : { agents: project.agents }),
     portal: registry.portal,
   };
 }
@@ -651,6 +654,33 @@ if (import.meta.main) {
     project!.entries = [...project!.entries, entry];
     save();
     answer(201, { slug: asked.slug, entry, change: "add", password: FAKE_PASSWORD });
+  }
+  // Agent keys, the same way: a change is a write, judged and applied as the
+  // steward would, a name given again replacing its key.
+  if (command === ownerWriteCommand("PUT", "/access/agent") || command === ownerWriteCommand("DELETE", "/access/agent")) {
+    if (!existsSync(join(vm, SWITCHES.accept))) refuse("command refused by the simulated server");
+    const method = command === ownerWriteCommand("PUT", "/access/agent") ? "PUT" : "DELETE";
+    const body = await Bun.stdin.text();
+    record(`AGENT ${method} ${body}`);
+    const current = registry();
+    answerOwner(current.state);
+    const asked = JSON.parse(body) as { slug: string; name: string; expiresInS?: number | null };
+    const project = current.projects[asked.slug];
+    if (project === undefined) refusal(404, "not-found", `${asked.slug} is not deployed on this machine`);
+    const agents = project!.agents ?? [];
+    const existing = agents.find((agent) => agent.name === asked.name) ?? null;
+    const save = (): void => writeFileSync(accessFile, JSON.stringify(current));
+    if (method === "DELETE") {
+      if (existing === null) refusal(404, "not-found", `${asked.slug} has no agent key named ${asked.name}`);
+      project!.agents = agents.filter((agent) => agent.name !== asked.name);
+      save();
+      answer(200, { slug: asked.slug, agent: existing!, change: "remove" });
+    }
+    const expiresInS = asked.expiresInS === undefined ? 7 * 24 * 3600 : asked.expiresInS;
+    const agent: AgentView = { name: asked.name, by: "owner", createdAt: FAKE_NOW, expiresAt: expiresInS === null ? null : FAKE_NOW + expiresInS * 1000, expired: false };
+    project!.agents = [...agents.filter((one) => one.name !== asked.name), agent];
+    save();
+    answer(201, { slug: asked.slug, agent, change: existing === null ? "add" : "replace", key: FAKE_AGENT_KEY });
   }
   // The steward's owner socket again: a site's general access, the
   // gatekeeper's work simulated on the VM's own manifest, the body recorded as

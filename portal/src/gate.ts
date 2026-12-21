@@ -422,14 +422,41 @@ export const IDENTITY_HEADERS = {
   user: "X-Sitesolide-User",
   name: "X-Sitesolide-User-Name",
   role: "X-Sitesolide-Role",
+  agent: "X-Sitesolide-Agent",
 } as const;
 
-/** Who came in, as `X-Sitesolide-Role` says it: the owner, or a password access. */
-export type Role = "admin" | "visitor";
+/** Who came in, as `X-Sitesolide-Role` says it: the owner, a password access, or an agent key. */
+export type Role = "admin" | "visitor" | "agent";
 
-/** What a 200 from `/verifier` carries: the role, `admin` for the owner, `visitor` for a password access. */
-export function identityHeaders(role: Role): Record<string, string> {
-  return { [IDENTITY_HEADERS.role]: role };
+/**
+ * What a 200 from `/verifier` carries: the role, `admin` for the owner,
+ * `visitor` for a password access, `agent` for an agent key, and then the
+ * name the owner gave the key.
+ */
+export function identityHeaders(role: Role, agent: string | null = null): Record<string, string> {
+  return role === "agent" && agent !== null ? { [IDENTITY_HEADERS.role]: role, [IDENTITY_HEADERS.agent]: agent } : { [IDENTITY_HEADERS.role]: role };
+}
+
+/**
+ * The request header an agent sends its key in. Not `X-Sitesolide-*`, which
+ * every block takes off before the portal sees the request, and not
+ * `Authorization`, which stays the site's own. Every block takes it off after
+ * the portal's answer, so the site never reads it: see portalStanza in
+ * bin/cli/portal.ts.
+ */
+export const AGENT_KEY_HEADER = "Sitesolide-Key";
+
+/**
+ * Set by the `agent` generation of a protected block on every check: that
+ * block takes the key off after the portal's answer. Without it, the block
+ * is older, would hand the key on to the site, and no key opens. See
+ * AGENT_BLOCK_HEADER in bin/cli/portal.ts.
+ */
+export const AGENT_BLOCK_HEADER = "X-Portal-Agent-Keys";
+
+/** The SHA-256 of an agent key, as the projection carries it. */
+export function agentKeyHash(key: string): string {
+  return new Bun.CryptoHasher("sha256").update(key).digest("hex");
 }
 
 /** The door's headers on the portal's own host, which is no protected site: no `X-Portal`. */

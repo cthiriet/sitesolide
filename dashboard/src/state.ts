@@ -32,7 +32,7 @@ import {
   type ServiceKind,
   type ServiceView,
 } from "../borrowed/manifest";
-import { fragmentIsProtected, fragmentPassesIdentity } from "../borrowed/portal";
+import { fragmentIsProtected, fragmentPassesAgents, fragmentPassesIdentity } from "../borrowed/portal";
 import { isValidCode, previewHost } from "../borrowed/locks";
 import { PLATFORM_PORTS } from "../borrowed/services";
 import { timerUnit } from "../borrowed/unit";
@@ -295,6 +295,13 @@ export type Portal = {
    * collector from before them: unknown, not false.
    */
   identity?: boolean;
+  /**
+   * Does that stanza let an agent key in, the key taken off before the site?
+   * False for a block deployed before agent keys, whose site the portal
+   * refuses every key for until it is deployed again. Absent from a snapshot
+   * written by a collector from before them: unknown, not false.
+   */
+  passesAgents?: boolean;
   /** The paths the door lets through, public and under the site's sole guard. */
   exemptions: string[];
 };
@@ -852,6 +859,7 @@ function readPortal(manifest: Manifest | null, fragment: string | undefined): Po
     wanted: manifest !== null && isProtected(manifest),
     installed: fragment !== undefined && fragmentIsProtected(fragment),
     identity: fragment !== undefined && fragmentPassesIdentity(fragment),
+    passesAgents: fragment !== undefined && fragmentPassesAgents(fragment),
     exemptions: (manifest?.portalExempt ?? []).filter((path): path is string => typeof path === "string"),
   };
 }

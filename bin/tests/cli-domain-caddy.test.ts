@@ -86,7 +86,7 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
     const projection: Projection = {
       version: PROJECTION_VERSION,
       writtenAt,
-      sites: Object.fromEntries(Object.entries(sites).map(([host, site]) => [host, { slug: host.split(".")[0]!, people: {}, domains: [], passwords: [], ...site }])),
+      sites: Object.fromEntries(Object.entries(sites).map(([host, site]) => [host, { slug: host.split(".")[0]!, people: {}, domains: [], passwords: [], agents: [], ...site }])),
     };
     writeFileSync(`${accessFile}.new`, encodeProjection(projection));
     renameSync(`${accessFile}.new`, accessFile);

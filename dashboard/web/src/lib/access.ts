@@ -10,11 +10,12 @@
  * `modifiable` and `reason` for general access come from the steward too:
  * only it knows which site may change.
  */
+import { AGENT_NAME_MAX, isAgentName } from "../../../borrowed/access"
 import { cleanGuest } from "../../../borrowed/email"
 import { ago, dateTime, duration } from "./format"
 import { siteAccess } from "./sites"
 import type { Tone } from "./tones"
-import type { AccessPageResponse, EntryView, GeneralAccess, GeneralView, Site } from "./types"
+import type { AccessPageResponse, AgentView, EntryView, GeneralAccess, GeneralView, Portal, Site } from "./types"
 
 // --- General access ------------------------------------------------------------------
 
@@ -23,7 +24,7 @@ export type GeneralChoice = { access: GeneralAccess; title: string; sentence: st
 /** The three ways a site opens, in the order shown. */
 export const GENERAL_CHOICES: readonly GeneralChoice[] = [
   { access: "public", title: "Public", sentence: "Anyone with the address can open the site." },
-  { access: "restricted", title: "Restricted", sentence: "Only you and the guests you give a password can open it." },
+  { access: "restricted", title: "Restricted", sentence: "Only you, your guests and your agent keys can open it." },
   { access: "code", title: "Anyone with the code", sentence: "Anyone who has the preview code can open it." },
 ]
 
@@ -455,6 +456,71 @@ export function inertNote(slug: string, current: GeneralAccess): string | null {
   if (current === "restricted") return null
   const how = current === "public" ? "is public" : "opens with its preview code"
   return `${slug} ${how}: guests' passwords only matter once it's restricted.`
+}
+
+// --- Agent keys ----------------------------------------------------------------------
+
+/** What the name field holds, read the way the steward will read it (`isAgentName`, borrowed/access.ts). */
+export type AgentPlan = {
+  state: "empty" | "invalid" | "existing" | "ready"
+  /** The name as the steward keeps it, as typed. */
+  name: string | null
+  hint: string
+}
+
+const AGENT_HINT = "A name for the script or agent, like claude or ci-bot. The site reads it in X-Sitesolide-Agent."
+
+/** What is wrong with a name that is not an agent's, said as a fix when one is plain. */
+function agentNameFault(name: string): string {
+  const rule = `Up to ${AGENT_NAME_MAX} letters, digits, dots, dashes and underscores, starting with a letter or a digit.`
+  if (/\s/.test(name)) return `No spaces: try ${name.split(/\s+/).join("-").replace(/[^A-Za-z0-9._-]/g, "").slice(0, AGENT_NAME_MAX) || "my-agent"}.`
+  if (name.length > AGENT_NAME_MAX) return `Too long: ${AGENT_NAME_MAX} characters at most.`
+  if (!/^[A-Za-z0-9]/.test(name)) return `Start with a letter or a digit. ${rule}`
+  const other = /[^A-Za-z0-9._-]/.exec(name)?.[0]
+  if (other !== undefined) return `No "${other}": ${rule.charAt(0).toLowerCase()}${rule.slice(1)}`
+  return rule
+}
+
+/** What creating a key under this name will do, said before it is sent: a name that has one gets a new key, and the old one stops. */
+export function planAgent(text: string, agents: readonly Pick<AgentView, "name">[]): AgentPlan {
+  const name = text.trim()
+  if (name === "") return { state: "empty", name: null, hint: AGENT_HINT }
+  if (!isAgentName(name)) return { state: "invalid", name: null, hint: agentNameFault(name) }
+  if (agents.some((agent) => agent.name === name)) return { state: "existing", name, hint: `${name} already has a key: a new key replaces it, and the old one stops working at once.` }
+  return { state: "ready", name, hint: AGENT_HINT }
+}
+
+/** The list in reading order: the keys that still open the site first, then by name. */
+export function sortAgents(agents: readonly AgentView[], now: number): AgentView[] {
+  const ended = (agent: AgentView) => (isExpired(agent, now) ? 1 : 0)
+  return [...agents].sort((a, b) => ended(a) - ended(b) || a.name.localeCompare(b.name, "en"))
+}
+
+/** The environment variable an agent is given its key in: every example reads it, never the key itself. */
+export const AGENT_KEY_VARIABLE = "SITESOLIDE_KEY"
+
+/** A ready-to-copy request, the key read from SITESOLIDE_KEY: the key never goes on a command line. */
+export function agentExample(url: string): string {
+  return `curl -H "Sitesolide-Key: $${AGENT_KEY_VARIABLE}" ${url}`
+}
+
+/** What the key's dialog says under it. */
+export const AGENT_KEY_NOTE = `Give it to your agent as the environment variable ${AGENT_KEY_VARIABLE}. It can't be shown again.`
+
+/**
+ * A restricted site whose running block predates agent keys: the portal
+ * refuses every key until it is deployed again. Null when its block lets
+ * keys in, when the site is not restricted, or when the snapshot does not say.
+ */
+export function agentBlockWarning(portal: Pick<Portal, "installed" | "passesAgents">): string | null {
+  return portal.installed && portal.passesAgents === false ? "This site was deployed before agent keys: deploy it again, or its keys are refused." : null
+}
+
+/** What agent keys change while the site is not restricted: nothing yet. Null when it is restricted. */
+export function agentInertNote(slug: string, current: GeneralAccess): string | null {
+  if (current === "restricted") return null
+  const how = current === "public" ? "is public" : "opens with its preview code"
+  return `${slug} ${how}: agent keys only matter once it's restricted.`
 }
 
 /** The access service on the server did not answer: what the page says, and what to do. */

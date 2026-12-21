@@ -36,7 +36,7 @@ import type {
   StoreView,
 } from "../../borrowed/store-protocol";
 import { storeMissing } from "../../borrowed/store-protocol";
-import { fragmentIsProtected } from "../../borrowed/portal";
+import { fragmentIsProtected, fragmentPassesAgents } from "../../borrowed/portal";
 import { createClientLimiter, isPasswordValid, isAcceptableSubmission } from "../auth";
 import { addressOf, codeAddress, unitOf } from "../state";
 import { reservedReason } from "../control/policy";
@@ -934,6 +934,16 @@ export function createSteward(system: System, options: StewardOptions): StewardH
    * from here: the gatekeeper's rule (src/gatekeeper/rules.ts), and a
    * gatekeeper in flight or interrupted, which stops all three.
    */
+  /** Does the site's running block let agent keys in? Unreadable reads as yes: no warning is made up. */
+  async function passesAgents(site: Site): Promise<boolean> {
+    try {
+      const fragment = await system.readFragment(site.folder);
+      return fragment === null || fragmentPassesAgents(fragment);
+    } catch {
+      return true;
+    }
+  }
+
   async function generalState(site: Site): Promise<GeneralState> {
     const blocker = await blockerOf(site);
     const portal = await portalView(site, blocker);
@@ -951,7 +961,9 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     const others = GENERAL_ACCESSES.filter((one) => one !== access);
     const open = others.some((one) => choices[one] === null);
     const reason = open ? null : (blocker ?? choices[others[0]!] ?? null);
-    return { view: { access, modifiable: open, reason, choices }, choices, portal, code, applied };
+    // Said for a restricted site alone: elsewhere no key is asked for.
+    const agents = access === "restricted" ? { passesAgents: await passesAgents(site) } : {};
+    return { view: { access, modifiable: open, reason, choices, ...agents }, choices, portal, code, applied };
   }
 
   /** The code and the link that carries it, for whoever may see them. */

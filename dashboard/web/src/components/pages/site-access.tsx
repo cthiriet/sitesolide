@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { GeneralAccessLine, GeneralAccessPanel } from "@/components/access-general"
+import { Agents } from "@/components/access-agents"
 import { Guests } from "@/components/access-guests"
 import { useData } from "@/components/data"
 import { Banner, ErrorState, Panel, PanelSkeleton } from "@/components/page"
@@ -121,7 +122,10 @@ function Content({ site }: { site: Site }) {
           </ErrorState>
         </Panel>
       ) : (
-        <Guests page={page} general={state.current} now={serverNow} onChanged={() => void reload()} />
+        <>
+          <Guests page={page} general={state.current} now={serverNow} onChanged={() => void reload()} />
+          <Agents page={page} general={state.current} portal={site.portal} now={serverNow} onChanged={() => void reload()} />
+        </>
       )}
     </>
   )
@@ -130,7 +134,8 @@ function Content({ site }: { site: Site }) {
 /**
  * A site's Access, under `/site/access/?s=<slug>`: its general access, how
  * anyone may open it; then its guests, each with a password of their own,
- * and the field that gives one. What lets more in waits for the unlock,
+ * and the field that gives one; then its agent keys, for scripts and AI
+ * agents. What lets more in waits for the unlock,
  * asked for when pressed. Its changes are in Activity, behind the header's
  * History.
  */
@@ -141,7 +146,7 @@ export function AccessSection({ slug }: { slug: string }) {
     <SitePage
       slug={slug}
       section="access"
-      intro={<p>Who can open {slug}: everyone, whoever has its preview code, or only you and the guests you give a password.</p>}
+      intro={<p>Who can open {slug}: everyone, whoever has its preview code, or only you, the guests you give a password and your agent keys.</p>}
       history={platform ? undefined : { target: slug, type: "access" }}
       skeleton={<PanelSkeleton lines={5} />}
     >

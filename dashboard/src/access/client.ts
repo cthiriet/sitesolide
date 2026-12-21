@@ -10,6 +10,8 @@ export type AccessSteward = {
   list: (slug: string) => Promise<Response>;
   put: (requested: { token?: string; slug: unknown; who: unknown; expiresInS?: unknown }) => Promise<Response>;
   remove: (requested: { slug: unknown; who: unknown }) => Promise<Response>;
+  putAgent: (requested: { token?: string; slug: unknown; name: unknown; expiresInS?: unknown }) => Promise<Response>;
+  removeAgent: (requested: { slug: unknown; name: unknown }) => Promise<Response>;
   /**
    * The site's general access, any of the three, or a new code, the
    * steward's `/general`: the unlock for all but Restricted.
@@ -29,6 +31,8 @@ export function localAccessSteward(socket: string): AccessSteward {
     list: (slug) => call("GET", `/access?${new URLSearchParams({ slug })}`),
     put: (requested) => call("PUT", "/access/entry", requested),
     remove: (requested) => call("DELETE", "/access/entry", requested),
+    putAgent: (requested) => call("PUT", "/access/agent", requested),
+    removeAgent: (requested) => call("DELETE", "/access/agent", requested),
     general: (requested) => call("POST", "/general", requested, PORTAL_TIMEOUT_MS),
   };
 }

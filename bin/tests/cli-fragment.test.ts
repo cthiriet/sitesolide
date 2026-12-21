@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { decideBlock, DOMAIN_GENERATIONS, DOMAIN_TABLE, domainLeftOpen, FILE_GENERATIONS, FORWARD_GENERATIONS, gatesDomain, generateFragment, HEADLESS_ANSWER, INACTIVE_ANSWER, INACTIVE_HEADER, INACTIVE_VALUE, isEarlierGeneration, isSwitchedOff, ZONE_HOST, IMPORT_LOCKS, matcher, SITE_VARIABLE, zoneTls } from "../cli/fragment";
 import { buildFragment, SITE_VARIABLE as LOCKS_SITE_VARIABLE, stanzaClosesEveryAddress } from "../../api/src/locks";
 import { PLATFORM_COMPONENTS, validate, type Manifest } from "../cli/manifest";
-import { fragmentPassesIdentity, IDENTITY_STRIP, PORTAL_GENERATIONS, PORTAL_PORT, portalStanza } from "../cli/portal";
+import { fragmentPassesAgents, fragmentPassesIdentity, IDENTITY_STRIP, PORTAL_GENERATIONS, PORTAL_PORT, portalStanza } from "../cli/portal";
 import { block } from "./caddy-lab";
 
 const MIXED: Manifest = {
@@ -78,8 +78,13 @@ describe("a project that serves no page", () => {
     expect(routes).toInclude("file_server");
     expect(routes).not.toInclude("respond");
     expect(routes).not.toInclude("reverse_proxy");
-    // The fingerprint of that block before projects without a page existed.
-    expect(new Bun.CryptoHasher("sha256").update(fragment).digest("hex")).toBe("1a0e4ac82814d105fbe4906617aa14649af87f8a3c2e4812f479cc4604d2f640");
+    // The fingerprint of that block before projects without a page existed,
+    // in the portal generation of then; the current one only adds the line
+    // that takes an agent key off.
+    const manifest = { slug: "lab", publicDir: "public", services: { jobs: { start: "/y", port: 3051, internal: true } } } as const;
+    const before = generateFragment(manifest, "identity")!;
+    expect(new Bun.CryptoHasher("sha256").update(before).digest("hex")).toBe("1a0e4ac82814d105fbe4906617aa14649af87f8a3c2e4812f479cc4604d2f640");
+    expect(fragment).toBe(before.replace("\trequest_header -X_sitesolide*\n", "\trequest_header -X_sitesolide*\n\trequest_header -Sitesolide-Key\n"));
   });
 });
 
@@ -317,7 +322,11 @@ describe("portal", () => {
       "request_header -X_sitesolide*",
       `forward_auth @portal_guard 127.0.0.1:${PORTAL_PORT} {`,
     ]);
-    expect(stanza).toContain("copy_headers X-Sitesolide-User X-Sitesolide-User-Name X-Sitesolide-Role");
+    expect(stanza).toContain("copy_headers X-Sitesolide-User X-Sitesolide-User-Name X-Sitesolide-Role X-Sitesolide-Agent");
+    // The agent key goes after the portal's answer, inside the same route: the portal reads it, the site never does.
+    const keyStrip = stanza.indexOf("request_header -Sitesolide-Key");
+    expect(keyStrip).toBeGreaterThan(stanza.indexOf("copy_headers X-Sitesolide-User X-Sitesolide-User-Name X-Sitesolide-Role X-Sitesolide-Agent"));
+    expect(stanza.slice(keyStrip + 1)).toEqual(["}"]);
     expect(stanza.slice(start)).toEqual([
       "route {",
       "request_header -X-Sitesolide*",
@@ -326,10 +335,38 @@ describe("portal", () => {
       "uri /verifier",
       "header_up X-Portal-Hote {host}",
       "lb_try_duration 5s",
-      "copy_headers X-Sitesolide-User X-Sitesolide-User-Name X-Sitesolide-Role",
+      "header_up X-Portal-Agent-Keys 1",
+      "copy_headers X-Sitesolide-User X-Sitesolide-User-Name X-Sitesolide-Role X-Sitesolide-Agent",
       "}",
+      "request_header -Sitesolide-Key",
       "}",
     ]);
+  });
+
+  test("the identity generation is the stanza from before agent keys: no agent name, the key handed on", () => {
+    const earlier = portalStanza(PROTECTED, "identity").map((line) => line.trim());
+    expect(earlier).toContain("copy_headers X-Sitesolide-User X-Sitesolide-User-Name X-Sitesolide-Role");
+    expect(earlier.join("\n")).not.toContain("Sitesolide-Key");
+    expect(earlier.join("\n")).not.toContain("X-Sitesolide-Agent");
+  });
+
+  test("a protected block from before agent keys upgrades without --force; only the current one passes agents", () => {
+    const before = generateFragment(PROTECTED, "identity")!;
+    expect(before).not.toBe(generateFragment(PROTECTED));
+    expect(isEarlierGeneration(before, PROTECTED)).toBe(true);
+    expect(decideBlock({ manifest: PROTECTED, inService: before, replace: false, doorConfirmed: false })).toBe("upgrades");
+    expect(fragmentPassesIdentity(before)).toBe(true);
+    expect(fragmentPassesAgents(before)).toBe(false);
+    expect(fragmentPassesAgents(generateFragment(PROTECTED)!)).toBe(true);
+  });
+
+  test("a block that does not go through the portal takes an agent key off too, and its earlier generation upgrades without --force", () => {
+    const current = generateFragment(MIXED)!;
+    expect(current).toContain("\trequest_header -Sitesolide-Key\n");
+    const before = generateFragment(MIXED, "identity")!;
+    expect(before).not.toContain("Sitesolide-Key");
+    expect(isEarlierGeneration(before, MIXED)).toBe(true);
+    expect(decideBlock({ manifest: MIXED, inService: before, replace: false, doorConfirmed: false })).toBe("upgrades");
   });
 
   test("the earlier generation is the stanza from before identities, line for line", () => {
@@ -514,9 +551,9 @@ describe("the site's own domain", () => {
     for (const manifest of [OWN, withAlias, { ...withAlias, portal: true as const }, { ...withAlias, lock: true as const }]) {
       expect(gatesDomain(generateFragment(manifest), manifest)).toBe(true);
       // Generated before the gate, or with the proxies of before.
-      expect(gatesDomain(generateFragment(manifest, "identity", "hidden", "gated", "peer"), manifest)).toBe(true);
-      expect(gatesDomain(generateFragment(manifest, "identity", "hidden", "closable"), manifest)).toBe(false);
-      expect(gatesDomain(generateFragment(manifest, "identity", "hidden", "open"), manifest)).toBe(false);
+      expect(gatesDomain(generateFragment(manifest, "agent", "hidden", "gated", "peer"), manifest)).toBe(true);
+      expect(gatesDomain(generateFragment(manifest, "agent", "hidden", "closable"), manifest)).toBe(false);
+      expect(gatesDomain(generateFragment(manifest, "agent", "hidden", "open"), manifest)).toBe(false);
     }
     expect(gatesDomain(null, OWN)).toBe(false);
     expect(gatesDomain(generateFragment(OWN), MIXED)).toBe(false);
@@ -567,25 +604,25 @@ describe("the site's own domain", () => {
   });
 
   test("the block the release before wrote, served whether the table carries the domain or not, is upgraded without --force", () => {
-    const before = generateFragment(OWN, "identity", "hidden", "closable")!;
+    const before = generateFragment(OWN, "agent", "hidden", "closable")!;
     expect(before).not.toInclude(DOMAIN_TABLE);
     expect(isEarlierGeneration(before, OWN)).toBe(true);
     expect(decideBlock({ manifest: OWN, inService: before, replace: false, doorConfirmed: false })).toBe("upgrades");
     // Before the visitor's address too, and behind the portal.
     const closed = { ...OWN, portal: true as const };
-    expect(decideBlock({ manifest: closed, inService: generateFragment(closed, "identity", "hidden", "closable", "peer"), replace: false, doorConfirmed: false })).toBe("upgrades");
+    expect(decideBlock({ manifest: closed, inService: generateFragment(closed, "agent", "hidden", "closable", "peer"), replace: false, doorConfirmed: false })).toBe("upgrades");
     // Its door changed since by the dashboard: followed.
     expect(decideBlock({ manifest: closed, inService: before, replace: false, doorConfirmed: true })).toBe("follows-door");
     // Hand-edited: still a hand edit.
     expect(decideBlock({ manifest: OWN, inService: `${before}\n\theader X-Extra yes`, replace: false, doorConfirmed: false })).toBe("diverged");
     expect(isEarlierGeneration(generateFragment(OWN)!, OWN)).toBe(false);
     // Without a domain, the three generations are one block.
-    expect(generateFragment(MIXED, "identity", "hidden", "closable")).toBe(generateFragment(MIXED));
+    expect(generateFragment(MIXED, "agent", "hidden", "closable")).toBe(generateFragment(MIXED));
   });
 
   test("the block from before the sites fell back to X25519 is upgraded without --force", () => {
     // A site with its own domain: its on-demand blocks named the hybrid alone.
-    const before = generateFragment(OWN, "identity", "hidden", "gated", "visitor", "hybrid")!;
+    const before = generateFragment(OWN, "agent", "hidden", "gated", "visitor", "hybrid")!;
     expect(before).toInclude("\t\tcurves x25519mlkem768\n");
     expect(generateFragment(OWN)!).toInclude("\t\tcurves x25519mlkem768 x25519\n");
     expect(isEarlierGeneration(before, OWN)).toBe(true);
@@ -594,16 +631,16 @@ describe("the site's own domain", () => {
     // A platform component: its preview block imported the zone's snippet.
     for (const slug of PLATFORM_COMPONENTS) {
       const component = { ...MIXED, slug };
-      const earlier = generateFragment(component, "identity", "hidden", "gated", "visitor", "hybrid")!;
+      const earlier = generateFragment(component, "agent", "hidden", "gated", "visitor", "hybrid")!;
       expect(earlier).toInclude("\timport tls-zone\n");
       expect(isEarlierGeneration(earlier, component)).toBe(true);
     }
     // A site without a domain: the two generations are one block.
-    expect(generateFragment(MIXED, "identity", "hidden", "gated", "visitor", "hybrid")).toBe(generateFragment(MIXED));
+    expect(generateFragment(MIXED, "agent", "hidden", "gated", "visitor", "hybrid")).toBe(generateFragment(MIXED));
   });
 
   test("the block an earlier release wrote, its domain alone and open, is upgraded without --force", () => {
-    const earlier = generateFragment(OWN, "identity", "hidden", "open")!;
+    const earlier = generateFragment(OWN, "agent", "hidden", "open")!;
     expect(earlier).not.toInclude(SITE_VARIABLE);
     expect(isEarlierGeneration(earlier, OWN)).toBe(true);
     expect(decideBlock({ manifest: OWN, inService: earlier, replace: false, doorConfirmed: false })).toBe("upgrades");
@@ -612,7 +649,7 @@ describe("the site's own domain", () => {
     // Closed since by the dashboard: the door is followed.
     expect(decideBlock({ manifest: { ...OWN, portal: true }, inService: earlier, replace: false, doorConfirmed: true })).toBe("follows-door");
     // Without a domain, the two generations are one block.
-    expect(generateFragment(MIXED, "identity", "hidden", "open")).toBe(generateFragment(MIXED));
+    expect(generateFragment(MIXED, "agent", "hidden", "open")).toBe(generateFragment(MIXED));
   });
 });
 
@@ -632,9 +669,9 @@ describe("a closed site's domain switched on: what Caddy serves must close it", 
       ["closable", "visitor"],
       ["closable", "peer"],
     ] as const) {
-      expect(domainLeftOpen(OWN, { block: generateFragment(OWN, "identity", "hidden", domains, forwarded), caddyfile: null, locks: null })).toBeNull();
+      expect(domainLeftOpen(OWN, { block: generateFragment(OWN, "agent", "hidden", domains, forwarded), caddyfile: null, locks: null })).toBeNull();
     }
-    for (const block of [null, generateFragment(OWN, "identity", "hidden", "open"), generateFragment({ ...OWN, domain: { ...OWN.domain!, aliases: ["shop.sample-agency.example"] } })]) {
+    for (const block of [null, generateFragment(OWN, "agent", "hidden", "open"), generateFragment({ ...OWN, domain: { ...OWN.domain!, aliases: ["shop.sample-agency.example"] } })]) {
       expect(domainLeftOpen(OWN, { block, caddyfile: null, locks: null })).toBe("the Caddy block in service is not the one this sitesolide.json generates");
     }
   });
@@ -745,7 +782,7 @@ describe("the block against the one in service", () => {
   test("the file server hides .git and .env; a block from before it did is upgraded without --force", () => {
     const SERVED: Manifest = { ...OPEN, publicDir: "public" };
     expect(block(SERVED)).toInclude("\tfile_server {\n\t\thide .git .env*\n\t}");
-    const before = generateFragment(SERVED, "identity", "plain")!;
+    const before = generateFragment(SERVED, "agent", "plain")!;
     expect(before).toInclude("\tfile_server\n");
     expect(isEarlierGeneration(before, SERVED)).toBe(true);
     expect(decide(SERVED, before)).toBe("upgrades");
@@ -768,7 +805,7 @@ describe("the block against the one in service", () => {
     const forwarded = "{\n\t\theader_up X-Forwarded-For {client_ip}\n\t}\n";
     expect(block(OPEN)).toInclude(`\treverse_proxy 127.0.0.1:${OPEN.port} ${forwarded}`);
     expect(block(SERVED)).toInclude(`\treverse_proxy @dynamic 127.0.0.1:${OPEN.port} ${forwarded}`);
-    const before = generateFragment(SERVED, "identity", "hidden", "closable", "peer")!;
+    const before = generateFragment(SERVED, "agent", "hidden", "closable", "peer")!;
     expect(before).toInclude(`\treverse_proxy @dynamic 127.0.0.1:${OPEN.port}\n`);
     expect(before).not.toInclude("X-Forwarded-For");
     expect(isEarlierGeneration(before, SERVED)).toBe(true);

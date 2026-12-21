@@ -37,7 +37,30 @@ const AMBIGUOUS_GUARD = [
  * onto the request the site receives. `portal/src/gate.ts` carries the same
  * names, and `bin/tests/cli-portal.test.ts` checks that the two agree.
  */
-export const IDENTITY_HEADERS = ["X-Sitesolide-User", "X-Sitesolide-User-Name", "X-Sitesolide-Role"] as const;
+export const IDENTITY_HEADERS = ["X-Sitesolide-User", "X-Sitesolide-User-Name", "X-Sitesolide-Role", "X-Sitesolide-Agent"] as const;
+
+/** The same, as the `identity` generation copied them, before agent keys. */
+const IDENTITY_HEADERS_BEFORE_AGENTS = ["X-Sitesolide-User", "X-Sitesolide-User-Name", "X-Sitesolide-Role"] as const;
+
+/**
+ * The header an agent sends its key in, `portal/src/gate.ts`'s
+ * `AGENT_KEY_HEADER`. Not under `X-Sitesolide*`, which the block takes off
+ * before the portal sees the request: the portal must read it. The block
+ * takes it off after the portal's answer instead, so the site never reads a
+ * key. A block that does not go through the portal takes it off too: an
+ * agent of a site made Public keeps sending its key, still valid, and the
+ * app must not log it.
+ */
+export const AGENT_KEY_HEADER = "Sitesolide-Key";
+
+/**
+ * What the `agent` stanza tells the portal on every check: this block takes
+ * the key off after the portal's answer. The portal refuses a key without
+ * it, so a block of an earlier generation, which would hand the key on to
+ * the site, never lets one in. A client can send it too, on an old block:
+ * that only hands the client's own key to the site, and opens nothing.
+ */
+export const AGENT_BLOCK_HEADER = "X-Portal-Agent-Keys";
 
 /**
  * What `request_header` takes off before anything reaches an app, one line
@@ -70,6 +93,9 @@ function stripLines(indent: string): string[] {
 /**
  * The stanzas this generator writes, the current one first.
  *
+ * - `agent`: the `identity` stanza, with the agent's name among the headers
+ *   copied from the portal, and the agent key taken off once the portal has
+ *   read it;
  * - `identity`: the visitor's `X-Sitesolide-*` taken off every request of every
  *   block, then, behind the portal, the portal's copied on after its 200;
  * - `cookie`: the blocks from before identities, which still run on the
@@ -82,7 +108,7 @@ function stripLines(indent: string): string[] {
  * with the current one without asking for `--force`. See `isEarlierGeneration`
  * in fragment.ts.
  */
-export const PORTAL_GENERATIONS = ["identity", "cookie"] as const;
+export const PORTAL_GENERATIONS = ["agent", "identity", "cookie"] as const;
 
 export type PortalGeneration = (typeof PORTAL_GENERATIONS)[number];
 
@@ -154,7 +180,7 @@ export function announcedFor(slug: string, zoneHost: string): string {
  * `file_server`, still sorts after the `route`. The exempted paths go through
  * it too: they are taken off the visitor's headers and skip the portal.
  */
-export function portalStanza(manifest: Manifest, generation: PortalGeneration = "identity", announced = ANNOUNCED_HOST): string[] {
+export function portalStanza(manifest: Manifest, generation: PortalGeneration = "agent", announced = ANNOUNCED_HOST): string[] {
   if (!isProtected(manifest)) return [];
 
   const upstream = `127.0.0.1:${PORTAL_PORT}`;
@@ -169,11 +195,12 @@ export function portalStanza(manifest: Manifest, generation: PortalGeneration = 
     "\turi /verifier",
     `\theader_up X-Portal-Hote ${announced}`,
     "\tlb_try_duration 5s",
-    ...(generation === "identity" ? [`\tcopy_headers ${IDENTITY_HEADERS.join(" ")}`] : []),
+    ...(generation === "agent" ? [`\theader_up ${AGENT_BLOCK_HEADER} 1`, `\tcopy_headers ${IDENTITY_HEADERS.join(" ")}`] : []),
+    ...(generation === "identity" ? [`\tcopy_headers ${IDENTITY_HEADERS_BEFORE_AGENTS.join(" ")}`] : []),
     "}",
   ];
   const check =
-    generation === "identity"
+    generation !== "cookie"
       ? [
           "\t# Who is in: the visitor's own X-Sitesolide-* headers, and their",
           "\t# underscore spellings, are taken off every request, then the portal's",
@@ -183,6 +210,14 @@ export function portalStanza(manifest: Manifest, generation: PortalGeneration = 
           "\troute {",
           ...stripLines("\t\t"),
           ...guard.map((line) => `\t\t${line}`),
+          ...(generation === "agent"
+            ? [
+                "\t\t# The agent key is the portal's alone: read by it above, taken off",
+                "\t\t# here, so the site never sees it. Not with the X-Sitesolide-*",
+                "\t\t# headers, which go before the portal reads the request.",
+                `\t\trequest_header -${AGENT_KEY_HEADER}`,
+              ]
+            : []),
           "\t}",
         ]
       : guard.map((line) => `\t${line}`);
@@ -226,13 +261,14 @@ export function portalStanza(manifest: Manifest, generation: PortalGeneration = 
  * Nothing in the earlier generation: those blocks took nothing off, and are
  * recognised as the generator's own, see `PORTAL_GENERATIONS`.
  */
-export function openStanza(generation: PortalGeneration = "identity"): string[] {
-  if (generation !== "identity") return [];
+export function openStanza(generation: PortalGeneration = "agent"): string[] {
+  if (generation === "cookie") return [];
   return [
     "\t# Not behind the portal: nobody signed in, and the X-Sitesolide-* headers",
     "\t# a visitor sends, in any spelling, are taken off before the app reads",
     "\t# them. See openStanza in bin/cli/portal.ts.",
     ...stripLines("\t"),
+    ...(generation === "agent" ? [`\trequest_header -${AGENT_KEY_HEADER}`] : []),
     "",
   ];
 }
@@ -248,8 +284,8 @@ export function openStanza(generation: PortalGeneration = "identity"): string[] 
  * the admin route, stopped only by its `X-Forwarded-For` check. The same 400
  * as a protected block's, for the same reason.
  */
-export function portalHostStanza(manifest: Manifest, generation: PortalGeneration = "identity"): string[] {
-  if (manifest.slug !== PORTAL_SLUG || isProtected(manifest) || generation !== "identity") return [];
+export function portalHostStanza(manifest: Manifest, generation: PortalGeneration = "agent"): string[] {
+  if (manifest.slug !== PORTAL_SLUG || isProtected(manifest) || generation === "cookie") return [];
   return [
     "\t# The portal's own host: its routes are an allow list, and a path Caddy",
     "\t# and the service would read differently is refused. Caddy decodes %2f",
@@ -283,6 +319,15 @@ export function fragmentPassesIdentity(fragment: string): boolean {
   return (
     fragmentIsProtected(fragment) &&
     stripLines("").every((line) => fragment.includes(line)) &&
-    fragment.includes(`copy_headers ${IDENTITY_HEADERS.join(" ")}`)
+    (fragment.includes(`copy_headers ${IDENTITY_HEADERS.join(" ")}`) || fragment.includes(`copy_headers ${IDENTITY_HEADERS_BEFORE_AGENTS.join(" ")}\n`))
   );
+}
+
+/**
+ * Does the running fragment let an agent key in, and take it off before the
+ * site? A protected block of an earlier generation lets the portal judge the
+ * key, but hands it on to the site and names no agent: deploy it again.
+ */
+export function fragmentPassesAgents(fragment: string): boolean {
+  return fragmentPassesIdentity(fragment) && fragment.includes(`copy_headers ${IDENTITY_HEADERS.join(" ")}`) && fragment.includes(`request_header -${AGENT_KEY_HEADER}`);
 }

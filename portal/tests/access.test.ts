@@ -6,13 +6,15 @@ import {
   grantActor,
   grantExpiration,
   grantOpens,
+  agentIndex,
   isAccessId,
+  isAgentName,
   passwordIndex,
   readProjection,
   WHO_MAX,
   type Projection,
 } from "../src/access";
-import { grant, projection, site } from "./access-file";
+import { agent, grant, projection, site } from "./access-file";
 
 const HOST = "kanban.test-zone.invalid";
 const OTHER = "roster.test-zone.invalid";
@@ -22,6 +24,7 @@ const NOW = 1_800_000_000_000;
 const FULL: Projection = projection({
   [HOST]: site("kanban", {
     passwords: [grant(), grant({ id: "PaSsWoRdAcCeSs02", who: "Bob from the agency", hash: "b".repeat(64), expiresAt: NOW + 3_600_000 })],
+    agents: [agent(), agent({ id: "AgEnTkEyAcCeSs02", name: "ci.deploy-bot_2", hash: "c".repeat(64), expiresAt: NOW + 3_600_000 })],
   }),
   [OTHER]: site("roster"),
 });
@@ -186,5 +189,41 @@ describe("a password access", () => {
     // Not quite an email: never recorded as one.
     expect(grantActor(grant({ who: "Alice@elsewhere.test" }))).toBe("password:PaSsWoRdAcCeSs01");
     expect(grantActor(grant({ who: "alice@elsewhere" }))).toBe("password:PaSsWoRdAcCeSs01");
+  });
+});
+
+describe("agent keys in the projection", () => {
+  test("a site written before agent keys reads as having none", () => {
+    const object = JSON.parse(encodeProjection(FULL));
+    delete object.sites[HOST].agents;
+    delete object.sites[OTHER].agents;
+    const read = readProjection(JSON.stringify(object));
+    expect("unreadable" in read).toBe(false);
+    if (!("unreadable" in read)) expect(read.sites[HOST]!.agents).toEqual([]);
+  });
+
+  test("a malformed agent key makes the whole file unreadable", () => {
+    for (const change of [{ id: "short" }, { name: "" }, { name: "has space" }, { name: "-dash-first" }, { name: "x".repeat(41) }, { name: "bad\nline" }, { hash: "A".repeat(64) }, { hash: "a".repeat(63) }, { expiresAt: -1 }, { expiresAt: "never" }]) {
+      refused(withSite({ agents: [{ ...agent(), ...change }] }));
+    }
+    refused(withSite({ agents: {} }));
+    refused(withSite({ agents: ["sak_x"] }));
+  });
+
+  test("an agent name stays within what a header carries", () => {
+    for (const name of ["claude", "Claude-2", "ci.bot_1", "a", "x".repeat(40)]) expect(isAgentName(name)).toBe(true);
+    for (const name of ["", " claude", "claude bot", "é", "_x", ".x", "x".repeat(41), "a:b", null]) expect(isAgentName(name)).toBe(false);
+  });
+
+  test("the index finds a key by its hash, with its host", () => {
+    const index = agentIndex(FULL);
+    expect(index.get(agent().hash)).toEqual({ host: HOST, key: agent() });
+    expect(index.get("d".repeat(64))).toBeUndefined();
+  });
+
+  test("an expired key closes as a removed one does", () => {
+    expect(grantOpens(agent({ expiresAt: NOW + 1 }), NOW)).toBe(true);
+    expect(grantOpens(agent({ expiresAt: NOW }), NOW)).toBe(false);
+    expect(grantOpens(agent(), NOW)).toBe(true);
   });
 });

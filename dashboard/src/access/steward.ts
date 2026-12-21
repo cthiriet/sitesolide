@@ -1,7 +1,7 @@
 /**
- * The steward's access routes: the one registry of the guests of each
- * project (registry.ts), and the portal's projection, written after every
- * change.
+ * The steward's access routes: the one registry of the guests and agent
+ * keys of each project (registry.ts), and the portal's projection, written
+ * after every change.
  *
  * **One queue, the registry's.** Every change reads the registry, judges,
  * writes the portal's projection, then the registry, one at a time: two
@@ -27,8 +27,12 @@
  *
  * **Who asks: the owner alone.** Over SSH on the owner's socket, root, or in
  * the dashboard on its own, with the live unlock to give access, since a
- * password lets someone in. Removing someone never waits for an unlock. A
- * token never reaches these routes.
+ * password lets someone in; an agent key the same way. Removing someone,
+ * or a key, never waits for an unlock. A token never reaches these routes.
+ *
+ * **An agent key is shown once.** The steward draws it, answers it once,
+ * and keeps its SHA-256 alone, in the registry and in the projection; the
+ * journal names the key's name, never the key.
  *
  * **Bounded.** Every accepted change is kept 180 days in the access log
  * (src/secrets/log.ts), whose rows are never pushed out before that. A change
@@ -38,20 +42,27 @@
  * it. Removing someone is never refused for either: the rows it writes are
  * bounded by the ones that gave access before it.
  */
-import { encodeProjection } from "../../borrowed/access";
+import { AGENT_KEY, encodeProjection, isAgentName } from "../../borrowed/access";
 import { isValidSlug } from "../../borrowed/manifest";
 import { cleanEmail } from "../../borrowed/email";
 import { generatePassword } from "../password";
 import { createQueue, errorName, type Body, type Handler, type Routes } from "../secrets/requests";
-import { OWNER, type AccessResponse, type EntryResponse, type GeneralView } from "./protocol";
+import { OWNER, type AccessResponse, type AgentResponse, type EntryResponse, type GeneralView } from "./protocol";
 import {
+  agentsOf,
+  agentView,
+  agentViews,
   EMPTY_REGISTRY,
   encodeRegistry,
   entryView,
   entryViews,
   entriesOf,
   findEntry,
+  findAgent,
   forgetProject as dropProject,
+  holdsAny,
+  putAgent,
+  removeAgent as dropAgent,
   renameProject as moveProject,
   projectionOf,
   putEntry,
@@ -92,6 +103,9 @@ function fail(code: string, message: string): Response {
 
 /** The steward's refusal of password access without the unlock: the dashboard turns it into the page's 423. */
 export const PASSWORD_LOCKED = "locked: giving password access needs the unlock, since it lets someone in";
+
+/** The same refusal for an agent key, which lets a script in as a password lets a person in. */
+export const AGENT_LOCKED = "locked: drawing an agent key needs the unlock, since it lets a script or an agent in";
 
 /** The answer while the registry does not read: no path, the steward's log says which file and why. */
 const REGISTRY_UNREADABLE = "the access registry does not read on the machine: the owner must read the steward's log, journalctl -u sitesolide-steward";
@@ -342,6 +356,8 @@ export type AccessRoutesDependencies = {
   journal: (event: AccessEvent) => Promise<void>;
   /** Draws a password access's password; the tests hand their own. */
   drawPassword?: () => string;
+  /** Draws an agent key, `sak_` and 43 characters; the tests hand their own. */
+  drawKey?: () => string;
   drawId?: () => string;
   /** Accepted changes per hour, in the dashboard and over SSH; the tests hand smaller ones. */
   changesPerHour?: number;
@@ -380,6 +396,11 @@ export function passwordHash(password: string): string {
   return new Bun.CryptoHasher("sha256").update(password).digest("hex");
 }
 
+/** An agent key: `sak_` and 32 random bytes in base64url, 43 characters, the shape the portal reads (AGENT_KEY). */
+export function drawAgentKey(): string {
+  return `sak_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")}`;
+}
+
 function drawAccessId(): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString("base64url");
 }
@@ -395,6 +416,7 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
   const { store, readBody, journal } = dependencies;
   const drawPassword = dependencies.drawPassword ?? (() => generatePassword(undefined, 4));
   const drawId = dependencies.drawId ?? drawAccessId;
+  const drawKey = dependencies.drawKey ?? drawAgentKey;
   const machine: Machine = { zone: dependencies.zone, exists: dependencies.projectExists };
   const now = () => store.now();
   const perHour = dependencies.changesPerHour ?? CHANGES_PER_HOUR;
@@ -449,11 +471,11 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
     const slug = wanted[0]!;
     const registry = await store.read();
     if (registry instanceof Response) return registry;
-    const refusal = projectRefusal(slug, machine, entriesOf(registry, slug).length > 0);
+    const refusal = projectRefusal(slug, machine, holdsAny(registry, slug));
     if (refusal !== null) return fail(refusal.code ?? "invalid", refusal.refusal);
     // Independent: the portal's word, up to its three seconds when it is down, is not waited for after the machine's.
     const [general, portal] = await Promise.all([dependencies.general(slug), dependencies.portalReading()]);
-    const body: AccessResponse = { slug, ...hostAndUrl(slug), general, entries: entryViews(entriesOf(registry, slug), now()), portal };
+    const body: AccessResponse = { slug, ...hostAndUrl(slug), general, entries: entryViews(entriesOf(registry, slug), now()), agents: agentViews(agentsOf(registry, slug), now()), portal };
     return Response.json(body);
   }
 
@@ -517,6 +539,71 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
     });
   }
 
+  const refuseAgent = async (slug: string, code: string, message: string): Promise<Response> => {
+    await journal({ operation: "access.add", result: "rejects", actor: OWNER, member: null, slug, detail: `agent key: ${message}`.slice(0, 150) });
+    return fail(code, message);
+  };
+
+  /**
+   * An agent key given, drawn and shown once. Asked again for a name that
+   * holds one, it draws a new key and the old one stops: a key cannot be
+   * read back, so a new one is the way out of a lost one. Every key drawn
+   * needs the unlock, a replacement too.
+   */
+  async function grantAgent(channel: Channel, slugValue: unknown, nameValue: unknown, expiresValue: unknown, unlocked: () => Promise<boolean>): Promise<Response> {
+    if (typeof slugValue !== "string" || !isValidSlug(slugValue)) return fail("invalid", "slug: a project's slug, lowercase letters, digits and dashes");
+    const slug = slugValue;
+    if (!isAgentName(nameValue)) return fail("invalid", "name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit, like claude or ci-bot");
+    const name = nameValue;
+    const duration = readDuration(expiresValue);
+    if (typeof duration === "object" && duration !== null) return fail("invalid", duration.refusal);
+    return store.change<Response>(async (registry) => {
+      const existing = findAgent(registry, slug, name);
+      const project = projectRefusal(slug, machine, existing !== null);
+      if (project !== null) return refuseAgent(slug, project.code ?? "invalid", project.refusal);
+      if (!(await unlocked())) return fail("locked", AGENT_LOCKED);
+      const refused = await widen(channel);
+      if (refused !== null) return refused;
+      const at = now();
+      const key = drawKey();
+      if (!AGENT_KEY.test(key)) return fail("failure", "the agent key drawn does not have the expected shape: nothing was changed");
+      const put = putAgent(registry, slug, name, OWNER, at, () => ({ id: drawId(), hash: passwordHash(key), expiresAt: duration === null ? null : at + (duration as number) * 1000 }));
+      if ("refusal" in put) return refuseAgent(slug, put.code ?? "invalid", put.refusal);
+      const until = untilText(put.agent.expiresAt);
+      await journal({ operation: "access.add", result: "ok", actor: OWNER, member: null, slug, detail: `${name}: agent key ${put.change === "replace" ? `replaced, ${until}` : until}` });
+      console.log(`access: agent key ${put.change === "replace" ? "replaced" : "given"} for ${name} on ${slug}`);
+      const body: AgentResponse = { slug, agent: agentView(put.agent, at), change: put.change, key };
+      return { registry: put.registry, value: Response.json(body, { status: 201 }) };
+    });
+  }
+
+  /** An agent key taken away: never counted nor refused for the log's room. */
+  async function removeAgentKey(req: Request): Promise<Response> {
+    const body = await readBody(req, ["slug", "name"]);
+    if (body instanceof Response) return body;
+    if (typeof body.slug !== "string" || !isValidSlug(body.slug)) return fail("invalid", "slug: a project's slug, lowercase letters, digits and dashes");
+    const slug = body.slug;
+    if (!isAgentName(body.name)) return fail("invalid", "name: the name of an agent key, like claude or ci-bot");
+    const name = body.name;
+    return store.change<Response>(async (registry) => {
+      const removed = dropAgent(registry, slug, name);
+      if ("refusal" in removed) return fail("not-found", removed.refusal);
+      await journal({ operation: "access.remove", result: "ok", actor: OWNER, member: null, slug, detail: `${name}: agent key` });
+      console.log(`access: agent key of ${name} removed from ${slug}`);
+      const answer: AgentResponse = { slug, agent: agentView(removed.agent, now()), change: "remove" };
+      return { registry: removed.registry, value: Response.json(answer) };
+    });
+  }
+
+  /** `asRoot`: the owner's socket, which only root opens, needs no unlock token. */
+  function ownerAgent(asRoot: boolean): Handler {
+    return async (req) => {
+      const body = await readBody(req, asRoot ? ["slug", "name", "expiresInS"] : ["token", "slug", "name", "expiresInS"]);
+      if (body instanceof Response) return body;
+      return grantAgent(asRoot ? "ssh" : "dashboard", body.slug, body.name, body.expiresInS, async () => asRoot || (await dependencies.isUnlocked(body.token)));
+    };
+  }
+
   /** `asRoot`: the owner's socket, which only root opens, needs no unlock token. */
   function ownerGrant(asRoot: boolean): Handler {
     return async (req) => {
@@ -532,17 +619,18 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
     if (!isValidSlug(slug)) return fail("invalid", "slug: a project's slug, lowercase letters, digits and dashes");
     return store.change<number>(async (registry) => {
       const result = dropProject(registry, slug);
-      if (result.dropped.length === 0) return { registry, value: 0 };
+      const gone = [...result.dropped.map((entry) => entry.who), ...result.droppedAgents.map((agent) => `agent key ${agent.name}`)];
+      if (gone.length === 0) return { registry, value: 0 };
       await journal({
         operation: "project.remove",
         result: "ok",
         actor,
         member: null,
         slug,
-        detail: `removed from the machine, its guests dropped: ${result.dropped.map((entry) => entry.who).join(", ")}`,
+        detail: `removed from the machine, its guests dropped: ${gone.join(", ")}`,
       });
-      console.log(`access: ${slug} removed, ${result.dropped.length} entr${result.dropped.length === 1 ? "y" : "ies"} dropped`);
-      return { registry: result.registry, value: result.dropped.length };
+      console.log(`access: ${slug} removed, ${gone.length} entr${gone.length === 1 ? "y" : "ies"} dropped`);
+      return { registry: result.registry, value: gone.length };
     });
   }
 
@@ -565,10 +653,12 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
     owner: {
       "/access": { GET: list },
       "/access/entry": { PUT: ownerGrant(true), DELETE: remove },
+      "/access/agent": { PUT: ownerAgent(true), DELETE: removeAgentKey },
     },
     dashboard: {
       "/access": { GET: list },
       "/access/entry": { PUT: ownerGrant(false), DELETE: remove },
+      "/access/agent": { PUT: ownerAgent(false), DELETE: removeAgentKey },
     },
     widen,
     forgetProject,

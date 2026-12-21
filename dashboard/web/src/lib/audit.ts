@@ -462,6 +462,14 @@ function accessWords(row: AuditRow, timeZone?: string): AuditWords {
     if (roles.length === 2) return { summary: `Changed ${who} from ${roles[0]} to ${roles[1]} on ${site}`, note: null, tone: "neutral" }
     return { summary: `Changed the role of ${who} on ${site}`, note: rest, tone: "neutral" }
   }
+  // An agent key: "claude: agent key until ...", "claude: agent key replaced, until ...", "claude: agent key".
+  if (rest?.startsWith("agent key") === true) {
+    if (row.action === "access.remove") return { summary: `Removed the agent key ${who} from ${site}`, note: null, tone: "neutral" }
+    const after = rest.slice("agent key".length).trim()
+    const replaced = after.startsWith("replaced, ")
+    const until = replaced ? after.slice("replaced, ".length) : after
+    return { summary: `${replaced ? "Replaced" : "Gave"} the agent key ${who} on ${site}`, note: expiryNote(until, timeZone), tone: "neutral" }
+  }
   if (row.action === "access.remove") {
     if (rest?.startsWith("taken off everywhere") === true) {
       const was = rest.slice("taken off everywhere".length).replace(/^, /, "")

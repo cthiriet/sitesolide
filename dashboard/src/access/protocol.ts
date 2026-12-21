@@ -15,6 +15,11 @@
  * - **Guests**, each a password access: an email, the password the steward
  *   draws for them and shows once, and an expiry chosen when it is given.
  *   A guest opens the site and nothing more: no dashboard, no token.
+ * - **Agent keys**, each a key a script or an AI agent sends in the
+ *   `Sitesolide-Key` header, under a name the owner gives it: drawn by the
+ *   steward and shown once, like a password, with the same expiries. The
+ *   site reads `X-Sitesolide-Role: agent` and the name. A key given again
+ *   under the same name replaces the one before.
  *
  * Only the owner gives or takes away a guest's access: over SSH, root on the
  * owner's socket, or in the dashboard with the live unlock to give one.
@@ -35,10 +40,12 @@
  *   GET    /access?slug=<slug>                     -> AccessResponse
  *   PUT    /access/entry   { slug, who, expiresInS? } -> EntryResponse, the password once when one is drawn
  *   DELETE /access/entry   { slug, who }            -> EntryResponse
+ *   PUT    /access/agent   { slug, name, expiresInS? } -> AgentResponse, the key once
+ *   DELETE /access/agent   { slug, name }           -> AgentResponse
  *   POST   /general        { slug, access, renew? } -> GeneralResponse, for `sitesolide lock` and `unlock`
  *
  * On the dashboard's socket, the same for the owner's session, `token` the
- * live unlock, which giving access needs.
+ * live unlock, which giving access and drawing an agent key need.
  *
  * General access, through the gatekeeper (src/secrets/steward.ts): the
  * owner's `POST /general { token?, slug, access, renew?, confirmation }`,
@@ -57,6 +64,9 @@ export const REGISTRY_MAX_BYTES = 8 * 1024 * 1024;
 
 /** Guests on one project: a few hundred at most. */
 export const MAX_ENTRIES = 600;
+
+/** Agent keys on one project: a handful of scripts and agents, not a population. */
+export const MAX_AGENTS = 20;
 
 /**
  * How long a password access lasts, chosen when it is given: the same four
@@ -95,6 +105,13 @@ export type GeneralView = {
    * steward that predates the code being chosen here.
    */
   choices?: Record<GeneralAccess, string | null>;
+  /**
+   * A restricted site: does its running block let agent keys in? False for
+   * a block deployed before them, whose keys the portal refuses until the
+   * site is deployed again. Absent for a site not restricted, and from a
+   * steward older than agent keys.
+   */
+  passesAgents?: boolean;
 };
 
 /**
@@ -122,6 +139,19 @@ export type EntryView = {
   expired: boolean;
 };
 
+/** An agent key, as it is shown: never the key, its hash or its identifier. */
+export type AgentView = {
+  /** The name the owner gave it, which the site reads in `X-Sitesolide-Agent`. */
+  name: string;
+  /** `owner`. */
+  by: string;
+  /** When this key was drawn. */
+  createdAt: number;
+  /** Until when, null for no expiry, and whether that time has passed. */
+  expiresAt: number | null;
+  expired: boolean;
+};
+
 export type AccessResponse = {
   slug: string;
   host: string;
@@ -129,6 +159,8 @@ export type AccessResponse = {
   /** Null when the project is not deployed: its guests are kept, its site serves nothing. */
   general: GeneralView | null;
   entries: EntryView[];
+  /** Absent from a steward older than agent keys: read as none. */
+  agents?: AgentView[];
   /**
    * What the portal on the machine reads who may open a site from: `steward`,
    * this registry's projection; `unreadable`, the projection does not read
@@ -147,11 +179,24 @@ export type EntryResponse = {
   password?: string;
 };
 
+/** `replace`: the name had a key, which stops now. */
+export type AgentChange = "add" | "replace" | "remove";
+
+export type AgentResponse = {
+  slug: string;
+  agent: AgentView;
+  change: AgentChange;
+  /** Drawn when it is given, shown this once: the registry keeps its hash alone. */
+  key?: string;
+};
+
 // --- The dashboard's routes, for the page ------------------------------------------
 //
 //   GET    /api/access?slug=<slug>                               -> AccessPageResponse
 //   PUT    /api/access/entry    { slug, who, expiresInS? }       -> EntryResponse        423 when locked
 //   DELETE /api/access/entry    { slug, who }                    -> EntryResponse        never an unlock
+//   PUT    /api/access/agent    { slug, name, expiresInS? }      -> AgentResponse        423 when locked
+//   DELETE /api/access/agent    { slug, name }                   -> AgentResponse        never an unlock
 //   PUT    /api/access/general  { slug, access, renew?, confirmation } -> GeneralResponse; `public` and `code` retype the slug, all but `restricted` need the unlock
 
 export type AccessPageResponse = AccessResponse & {

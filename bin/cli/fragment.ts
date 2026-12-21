@@ -417,7 +417,7 @@ function gate(name: string, slug: string, served: string[]): string[] {
  */
 export function generateFragment(
   manifest: Manifest,
-  generation: PortalGeneration = "identity",
+  generation: PortalGeneration = "agent",
   files: FileGeneration = "hidden",
   domains: DomainGeneration = "gated",
   forwarded: ForwardGeneration = "visitor",
@@ -587,12 +587,14 @@ export type Served = { block: string | null; caddyfile: string | null; locks: st
 export function domainLeftOpen(manifest: Manifest, served: Served): string | null {
   const generated = generateFragment(manifest);
   // The same block with the proxies of before, which hand the service the
-  // peer's address rather than the visitor's, or from before the gate, which
-  // decides whether the domain is served at all: nothing of what closes a
-  // domain differs, and a site deployed before either closes its domain as
-  // well once switched on.
-  const closing = DOMAIN_GENERATIONS.filter((domains) => domains !== "open").flatMap((domains) =>
-    FORWARD_GENERATIONS.flatMap((forwarded) => TLS_GENERATIONS.map((tls) => generateFragment(manifest, "identity", "hidden", domains, forwarded, tls))),
+  // peer's address rather than the visitor's, from before the gate, which
+  // decides whether the domain is served at all, or from before agent keys:
+  // nothing of what closes a domain differs, and a site deployed before
+  // any of them closes its domain as well once switched on.
+  const closing = PORTAL_GENERATIONS.filter((portal) => portal !== "cookie").flatMap((portal) =>
+    DOMAIN_GENERATIONS.filter((domains) => domains !== "open").flatMap((domains) =>
+      FORWARD_GENERATIONS.flatMap((forwarded) => TLS_GENERATIONS.map((tls) => generateFragment(manifest, portal, "hidden", domains, forwarded, tls))),
+    ),
   );
   const current = (block: string) => closing.some((one) => one !== null && sameDirectives(block, one));
   if (generated !== null && (served.block === null || !current(served.block))) {

@@ -6,6 +6,8 @@ import {
   readAccess,
   readTokens,
   removeAccess,
+  putAgentKey,
+  removeAgentKey,
   removeStoreFile,
   removeStoreVariables,
   restartService,
@@ -48,12 +50,16 @@ describe("the access routes", () => {
     await putAccess("kanban", "zoe@elsewhere.test", null)
     await removeAccess("kanban", "eve@elsewhere.test")
     await setGeneralAccess("kanban", "public", "kanban")
+    await putAgentKey("kanban", "claude", 604_800)
+    await removeAgentKey("kanban", "claude")
     expect(requests).toEqual([
       "GET /api/access?slug=kanban same-origin",
       'PUT /api/access/entry {"slug":"kanban","who":"eve@elsewhere.test","expiresInS":86400} same-origin',
       'PUT /api/access/entry {"slug":"kanban","who":"zoe@elsewhere.test","expiresInS":null} same-origin',
       'DELETE /api/access/entry {"slug":"kanban","who":"eve@elsewhere.test"} same-origin',
       'PUT /api/access/general {"slug":"kanban","access":"public","confirmation":"kanban"} same-origin',
+      'PUT /api/access/agent {"slug":"kanban","name":"claude","expiresInS":604800} same-origin',
+      'DELETE /api/access/agent {"slug":"kanban","name":"claude"} same-origin',
     ])
   })
 

@@ -57,6 +57,8 @@ function setup(who: "owner" | "none", answers: { status?: number; body?: Record<
     list: (slug) => answer("GET", `/access?slug=${slug}`, null),
     put: (body) => answer("PUT", "/access/entry", body as Record<string, unknown>),
     remove: (body) => answer("DELETE", "/access/entry", body as Record<string, unknown>),
+    putAgent: (body) => answer("PUT", "/access/agent", body as Record<string, unknown>),
+    removeAgent: (body) => answer("DELETE", "/access/agent", body as Record<string, unknown>),
     general: (body) => answer("POST", "/general", body as Record<string, unknown>),
   };
   const tokens = createTokens(() => NOW);
@@ -143,6 +145,35 @@ describe("changing it", () => {
     expect(response.status).toBe(423);
     expect(await response.json()).toEqual({ error: "locked", message: ACCESS_LOCKED });
     expect(tokens.read("h1")).toBeNull();
+  });
+
+  test("an agent key: from another origin refused, the unlock added when held, the steward's `locked` the page's 423", async () => {
+    const { routes, calls, tokens, request } = setup("owner", { status: 401, body: { error: "locked", message: "locked" } });
+    expect((await routes.putAgent(request("PUT", "/api/access/agent", { slug: "blog", name: "claude" }, "https://evil.test"))).status).toBe(403);
+    expect((await routes.removeAgent(request("DELETE", "/api/access/agent", { slug: "blog", name: "claude" }, null))).status).toBe(403);
+    expect(calls).toEqual([]);
+    const locked = await routes.putAgent(request("PUT", "/api/access/agent", { slug: "blog", name: "claude", token: "from-the-page" }));
+    expect(locked.status).toBe(423);
+    expect(await locked.json()).toEqual({ error: "locked", message: ACCESS_LOCKED });
+    tokens.set("h1", { token: "unlock-1234567890ab", expiresAt: NOW + 1000 });
+    await routes.putAgent(request("PUT", "/api/access/agent", { slug: "blog", name: "claude", expiresInS: null }));
+    await routes.removeAgent(request("DELETE", "/api/access/agent", { slug: "blog", name: "claude" }));
+    expect(calls).toEqual([
+      { method: "PUT", path: "/access/agent", body: { slug: "blog", name: "claude" } },
+      { method: "PUT", path: "/access/agent", body: { token: "unlock-1234567890ab", slug: "blog", name: "claude", expiresInS: null } },
+      { method: "DELETE", path: "/access/agent", body: { slug: "blog", name: "claude" } },
+    ]);
+    // The second answer was `locked` too: the stale unlock is forgotten.
+    expect(tokens.read("h1")).toBeNull();
+  });
+
+  test("the key in the steward's answer goes back to the page as it stands", async () => {
+    const answer = { slug: "blog", agent: { name: "claude", by: "owner", createdAt: 1, expiresAt: null, expired: false }, change: "add", key: "sak_bench-fake-agent-key-0001-xxxxxxxxxxxxxxxxx" };
+    const { routes, tokens, request } = setup("owner", { status: 201, body: answer });
+    tokens.set("h1", { token: "unlock-1234567890ab", expiresAt: NOW + 1000 });
+    const response = await routes.putAgent(request("PUT", "/api/access/agent", { slug: "blog", name: "claude" }));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual(answer);
   });
 
   test("general access: public and the code with the unlock and the slug retyped, a new code with the unlock, restricted with neither", async () => {

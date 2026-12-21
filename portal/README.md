@@ -163,6 +163,64 @@ default), 30 days or none. A token never gives it.
   working. One given under a name rather than an email
   keeps that name ("Client Bob"), and signs in as `password:<id>` in the audit.
 
+## Agent keys
+
+For a script or an AI agent: one site, and a key for it, sent on every
+request. No cookie, no sign-in page. The owner gives it from the site's
+*Access* section in the dashboard or with `sitesolide share --agent <name>`
+over SSH, with the same expiries as a password access. A token never gives
+it.
+
+```bash
+curl -H "Sitesolide-Key: $SITESOLIDE_KEY" https://<site>/api/...
+```
+
+The agent reads the key from its environment, `SITESOLIDE_KEY`, filled from
+the owner's secret manager: never on a command line, where the shell's
+history would keep it.
+
+- **The steward draws the key at random**, `sak_` and 43 characters of
+  base64url (256 bits), and **shows it once**. Lost, it is given again, which
+  draws another and stops the old one.
+- **The registry and the projection keep only its SHA-256**, as for a
+  password access, for the same reasons: nothing to guess, found by index.
+- **`Sitesolide-Key`, not `X-Sitesolide-Key` nor `Authorization`.** The block
+  takes every `X-Sitesolide*` header off before the portal is asked, so the
+  portal would never see it there. `Authorization` stays the site's own: an
+  app with its own tokens receives them untouched. The block takes
+  `Sitesolide-Key` off after the portal's answer, inside the same `route`, so
+  the site never reads a key. Measured in a real Caddy by
+  `bin/tests/cli-portal-identity-caddy.test.ts`.
+- **A key decides alone.** Present, it is the whole answer: a right key opens
+  the site, a wrong one is refused even with the owner's cookie beside it.
+- **The answer is JSON**, never the sign-in page: `401 {"error":"agent key
+  refused"}` with `X-Portal: key`, the same for an unknown, removed, expired,
+  malformed or foreign key.
+- **A valid key always opens.** Refusals are counted per site and per
+  client, and past three a client's wrong keys get `429` with `Retry-After`,
+  up to an hour, but its right key still opens: a stale key one agent keeps
+  retrying must not shut out another agent on the same machine, and a key
+  drawn over 256 bits leaves nothing to guess. Each counted refusal is
+  audited as `portal.key_refused`, never with the key. A success is not
+  recorded: an agent makes a request per action, and the site keeps its own
+  log.
+- **No Origin or frame check.** Those protect a cookie the browser sends by
+  itself. A browser never sends this header by itself, and a page of another
+  origin that set it would first send a preflight, which carries no key.
+- **The site learns `X-Sitesolide-Role: agent` and `X-Sitesolide-Agent: <name>`**,
+  the name the owner gave the key: letters, digits, `.`, `-` and `_`, 40 at
+  most, so that it fits a header.
+- **Only through a block of the current generation.** That block tells the
+  portal so on every check, `X-Portal-Agent-Keys: 1`, and takes the key off
+  after the answer. A block deployed before agent keys would hand the key on
+  to the site: through it, every key is refused, `401 {"error":"this site's
+  block predates agent keys: deploy the site again"}`. A client can send the
+  marker itself on such a block: that only hands its own key to the site,
+  and opens nothing.
+- **A block that does not go through the portal takes the key off too**: an
+  agent of a site made Public keeps sending a key that is still valid, and
+  the app must not log it.
+
 ## The owner's passkey
 
 The sign-in page leads with **Sign in with a passkey** once the owner has
@@ -222,6 +280,7 @@ The steward decides, the portal reads. A restricted site opens to:
 |---|---|---|
 | the owner | a passkey, or the owner's password | `admin`, on every site |
 | a guest of the site | the password drawn for them | `visitor` |
+| an agent of the site | the key drawn for it, in `Sitesolide-Key` | `agent` |
 
 **Public is not an entry.** It is the portal turned off, general access
 *Public*, from the site's *Access* section through the steward and the
@@ -280,14 +339,15 @@ it onto the request the site receives:
 
 | Header | Value |
 |---|---|
-| `X-Sitesolide-Role` | `admin` for the owner, `visitor` for a guest with password access |
+| `X-Sitesolide-Role` | `admin` for the owner, `visitor` for a guest with password access, `agent` for an agent key |
+| `X-Sitesolide-Agent` | the agent key's name, with `agent` alone |
 
 **It changed twice.** Before the access registry the role read `member` or
 `guest`; while people signed in with a company account, it could also read
 `viewer` or `developer`, and `X-Sitesolide-User` and `X-Sitesolide-User-Name`
 carried their verified email and name. The portal sets neither of those two
-any more. An app that compared the role with anything but `admin` and
-`visitor`, or read either header, must be updated.
+any more. An app that compared the role with anything but `admin`,
+`visitor` and `agent`, or read either header, must be updated.
 
 **The visitor cannot forge them.** The block takes every `X-Sitesolide-*` header
 the visitor sent off every request, the service's paths, the files and the

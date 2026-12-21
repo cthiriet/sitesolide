@@ -78,7 +78,7 @@ export type AuditEvent = {
    * the registry, or `anonymous` before anyone is known.
    */
   actor: string;
-  /** Dotted: `portal.signin`, `portal.signin_failed`, `portal.signout`; `sharing.update`, `guest.create`, `guest.revoke` in older rows. */
+  /** Dotted: `portal.signin`, `portal.signin_failed`, `portal.key_refused`, `portal.signout`; `sharing.update`, `guest.create`, `guest.revoke` in older rows. */
   action: string;
   /** The host concerned, or null. */
   target: string | null;
