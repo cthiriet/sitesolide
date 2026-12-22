@@ -189,6 +189,14 @@ describe("what is offered for a file", () => {
     expect(variableOffer(portal, "PASSWORD_HASH")).toBe("password")
     expect(variableOffer(portal, "OIDC_CLIENT_SECRET")).toBe("read-write")
   })
+
+  test("the bucket's secret key and passphrase can be changed, never shown", () => {
+    const backup = secretFile({ name: "dashboard-backup.env" })
+    expect(variableOffer(backup, "BACKUP_S3_SECRET_ACCESS_KEY")).toBe("write-only")
+    expect(variableOffer(backup, "BACKUP_ENCRYPTION_PASSPHRASE")).toBe("write-only")
+    expect(variableOffer(backup, "BACKUP_S3_ACCESS_KEY_ID")).toBe("read-write")
+    expect(variableOffer(secretFile({ name: "dashboard-monitor.env" }), "BACKUP_ENCRYPTION_PASSPHRASE")).toBe("read-write")
+  })
 })
 
 describe("service", () => {

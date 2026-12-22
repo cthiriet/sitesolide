@@ -30,6 +30,7 @@ import { ceremonyMessage, unlockWithPasskey } from "@/lib/webauthn"
 import { appliesOnRestart, unrestartedSentence } from "@/lib/machine-settings"
 import { waitMessage } from "@/lib/signin"
 import { restartProgress, generateToken, refusalOf, readVerdict, succeeded, type Refusal } from "@/lib/secrets"
+import { PASSPHRASE_VARIABLE } from "@/lib/server-setup"
 import { TONE_TEXT } from "@/lib/tones"
 import type { FileView, RestartVerdict } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -439,6 +440,7 @@ function VariableForm({
   const valueField = useRef<HTMLInputElement>(null)
   const nameId = useId()
   const valueId = useId()
+  const warningId = useId()
   const helpId = useId()
   const errorId = useId()
 
@@ -496,6 +498,13 @@ function VariableForm({
         </div>
       )}
 
+      {target.variable === PASSPHRASE_VARIABLE && (
+        <p id={warningId} className={cn("text-sm text-pretty", TONE_TEXT.attention)}>
+          Copies already in the bucket keep their current passphrase. Add the new one there first, with{" "}
+          <code className="font-mono text-xs">restic key add</code>, or every copy to the bucket fails.
+        </p>
+      )}
+
       <div className="grid gap-2">
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor={valueId}>{editing ? "New value" : "Value"}</Label>
@@ -517,7 +526,7 @@ function VariableForm({
             // When editing, the name is fixed: a refusal can only concern the value. On an addition, the page
             // does not know which of the two fields the steward refuses, so it marks neither.
             aria-invalid={(editing && error !== "") || undefined}
-            aria-describedby={describedBy(helpId, error !== "" && errorId)}
+            aria-describedby={describedBy(target.variable === PASSPHRASE_VARIABLE && warningId, helpId, error !== "" && errorId)}
             className="h-10 pr-11 font-mono sm:h-9"
           />
           <ShowToggle visible={visible} onToggle={() => setVisible((before) => !before)} what="value" />

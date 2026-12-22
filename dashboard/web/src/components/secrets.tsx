@@ -4,13 +4,13 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import { Command } from "@/components/copy"
 import { CellText, DataTable, RowMenu, gutterFor, type Column } from "@/components/data-table"
-import { Banner, Panel, StateLabel, Status } from "@/components/page"
+import { Banner, InfoButton, Panel, StateLabel, Status } from "@/components/page"
 import { fileKey, useSecretsActions, type FileTarget } from "@/components/secrets-actions"
 import { LockGlyph } from "@/components/unlock"
 import { ON_HOVER, RevealButtons, RevealMenuItems, ValueCell, useValueTable, type ValueTable } from "@/components/secrets-variables"
 import { ago } from "@/lib/format"
 import { BREAK_GLASS, offersPasswordChange } from "@/lib/password"
-import { PENDING_LABEL, splitReason, fileOffer, variableOffer, projectProblems, fileSummary, type Problem } from "@/lib/secrets"
+import { PENDING_LABEL, splitReason, fileOffer, variableOffer, projectProblems, fileSummary, readOnServer, type Problem } from "@/lib/secrets"
 import type { FileView, ProjectView } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import type { Severity } from "@/lib/verdict"
@@ -208,6 +208,18 @@ export function FilesPanel({ project }: { project: ProjectView }) {
             </span>
           )
         }
+        if (variableOffer(line.file, line.name) === "write-only") {
+          return (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              Never shown here
+              <InfoButton label={`Why ${line.name} is never shown`}>
+                <p>The bucket's secret key and the passphrase together open every backup in it. This page changes them, but never shows them.</p>
+                <p>To read this one, run this on the server:</p>
+                <Command text={readOnServer(line.file.name, line.name)} />
+              </InfoButton>
+            </span>
+          )
+        }
         return <ValueCell table={values} rowKey={lineKey(line)} />
       },
     },
@@ -263,7 +275,7 @@ export function FilesPanel({ project }: { project: ProjectView }) {
         }
         return (
           <span className={cn("flex items-center gap-0.5", WIDE_ONLY)}>
-            <RevealButtons table={values} rowKey={lineKey(line)} name={line.name} />
+            {variableOffer(line.file, line.name) === "read-write" && <RevealButtons table={values} rowKey={lineKey(line)} name={line.name} />}
             <Button
               variant="ghost"
               size="sm"
@@ -322,8 +334,12 @@ export function FilesPanel({ project }: { project: ProjectView }) {
     }
     return (
       <RowMenu label={`Actions for ${line.name}`}>
-        <RevealMenuItems table={values} rowKey={lineKey(line)} name={line.name} />
-        <DropdownMenuSeparator />
+        {variableOffer(line.file, line.name) === "read-write" && (
+          <>
+            <RevealMenuItems table={values} rowKey={lineKey(line)} name={line.name} />
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem onClick={() => actions.edit(variable)} className="h-9">
           <Pencil />
           Change value

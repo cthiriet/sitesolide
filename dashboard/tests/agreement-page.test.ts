@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { INACTIVE_FILE, LANDING_FOLDER, buildSnapshot, type Raw, type Discrepancy, type Site } from "../src/state";
 import { MAX_RESTART_MS } from "../src/secrets/protocol";
-import { LEFTOVER_SETTINGS, PASSWORD_VARIABLE, PLATFORM_FILES, outsideHashRefusal } from "../src/secrets/scope";
+import { LEFTOVER_SETTINGS, PASSWORD_VARIABLE, PLATFORM_FILES, outsideHashRefusal, readBackRefusal } from "../src/secrets/scope";
 import { OFFSITE_VARIABLES, offsiteFrom } from "../src/backup/offsite";
 import { readManifest } from "../borrowed/manifest";
 import { unitEnvironment } from "../borrowed/envfile";
@@ -22,7 +22,7 @@ import {
   settingState,
   unrestartedSentence,
 } from "../web/src/lib/machine-settings";
-import { RESTART_SCALE_MS } from "../web/src/lib/secrets";
+import { RESTART_SCALE_MS, variableOffer } from "../web/src/lib/secrets";
 import { serviceRows, siteAddresses } from "../web/src/lib/site-card";
 import { siteAccess, siteAddress, serviceState, type Mismatch } from "../web/src/lib/sites";
 
@@ -418,6 +418,20 @@ describe("the server's settings and the services that read them", () => {
     expect(read("infra/monitor/sitesolide-monitor.service")).toContain(file(settingById("heartbeat").file));
     expect(read("infra/backup/sitesolide-backup.service")).toContain(file(settingById("offsite").file));
     expect(read("infra/backup/sitesolide-restore@.service")).toContain(file(settingById("offsite").file));
+  });
+
+  test("the page offers to show a variable exactly when the steward reads it back", () => {
+    const files = [...new Set(Object.values(PLATFORM_FILES).flat())];
+    const names = [...new Set([...OFFSITE_VARIABLES, ...SETTINGS.flatMap((setting) => setting.variables.map((one) => one.name))])];
+    let sealed = 0;
+    for (const name of files) {
+      for (const variable of names) {
+        const refused = readBackRefusal(name, variable) !== null;
+        if (refused) sealed += 1;
+        expect([name, variable, variableOffer({ name, passwords: [] }, variable) === "write-only"]).toEqual([name, variable, refused]);
+      }
+    }
+    expect(sealed).toBe(2);
   });
 
   test("every setting's file is one the steward lists for its project, and the passwords are its hash", () => {

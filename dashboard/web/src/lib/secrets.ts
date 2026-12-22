@@ -205,13 +205,29 @@ export function fileOffer(file: FileView): FileOffer {
 }
 
 /**
- * What a variable offers. `password`: no value, no reveal, no change, only
- * *Change password*. `read-write`: everything.
+ * The variables the steward sets and never reads back, by file: a copy of
+ * `NEVER_READ_BACK` in src/secrets/scope.ts, confronted with it in
+ * dashboard/tests/agreement-page.test.ts.
  */
-export type VariableOffer = "password" | "read-write"
+export const WRITE_ONLY: Readonly<Record<string, readonly string[]>> = {
+  "dashboard-backup.env": ["BACKUP_S3_SECRET_ACCESS_KEY", "BACKUP_ENCRYPTION_PASSPHRASE"],
+}
 
-export function variableOffer(file: Pick<FileView, "passwords">, variable: string): VariableOffer {
-  return file.passwords.includes(variable) ? "password" : "read-write"
+/**
+ * What a variable offers. `password`: no value, no reveal, no change, only
+ * *Change password*. `write-only`: a change and a removal, never the value.
+ * `read-write`: everything.
+ */
+export type VariableOffer = "password" | "write-only" | "read-write"
+
+export function variableOffer(file: Pick<FileView, "name" | "passwords">, variable: string): VariableOffer {
+  if (file.passwords.includes(variable)) return "password"
+  return (WRITE_ONLY[file.name] ?? []).includes(variable) ? "write-only" : "read-write"
+}
+
+/** The command that prints a write-only variable, on the server. */
+export function readOnServer(file: string, variable: string): string {
+  return `sudo grep '^${variable}=' /etc/sitesolide/${file}`
 }
 
 /**
