@@ -29,6 +29,7 @@ import {
   type SettingState,
 } from "./machine-settings"
 import { plural } from "./format"
+import { WRITE_ONLY } from "./secrets"
 import type { Tone } from "./tones"
 import type { Alerting } from "./types"
 
@@ -746,9 +747,17 @@ export function drawPassphrase(random: (bytes: Uint32Array) => Uint32Array = (by
 
 // --- Reveal and remove ---------------------------------------------------------------
 
-/** What Reveal shows under a row, in the order the guides ask for them: the setting's variables the file holds. */
-export function revealedOf(id: SettingId, states: Readonly<Record<SettingId, SettingState>>): { variable: string; label: string }[] {
-  return states[id].present.map((variable) => ({ variable, label: labelOf(id, variable) }))
+/**
+ * What Reveal shows under a row, in the order the guides ask for them: the
+ * setting's variables the file holds. `writeOnly`: the steward refuses to read
+ * it back, so the page does not ask and says so in its place.
+ */
+export function revealedOf(
+  id: SettingId,
+  states: Readonly<Record<SettingId, SettingState>>,
+): { variable: string; label: string; writeOnly: boolean }[] {
+  const writeOnly = WRITE_ONLY[settingById(id).file] ?? []
+  return states[id].present.map((variable) => ({ variable, label: labelOf(id, variable), writeOnly: writeOnly.includes(variable) }))
 }
 
 /** What Remove takes away: every variable of the setting the file holds. */

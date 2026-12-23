@@ -3,10 +3,11 @@ import { flushSync } from "react-dom"
 import { Check, Copy, Eye, EyeOff, LoaderCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
-import { CopyFallback, useAnnounce } from "@/components/copy"
+import { Command, CopyFallback, useAnnounce } from "@/components/copy"
+import { InfoButton } from "@/components/page"
 import { LockGlyph } from "@/components/unlock"
 import { copyShortcut } from "@/lib/signin"
-import { REVEAL_MS, hideCountdown } from "@/lib/secrets"
+import { REVEAL_MS, hideCountdown, readOnServer } from "@/lib/secrets"
 import { cn } from "@/lib/utils"
 
 /*
@@ -239,6 +240,20 @@ export function ValueCell({ table, rowKey, idle = null }: { table: ValueTable; r
   }
   if (error !== "") return <span className="text-xs text-pretty text-destructive">{error}</span>
   return <>{idle}</>
+}
+
+/** In place of a value the steward never reads back: why, and the command that prints it on the server. */
+export function NeverShown({ file, variable }: { file: string; variable: string }) {
+  return (
+    <span className="flex items-center gap-1 text-xs text-muted-foreground">
+      Never shown here
+      <InfoButton label={`Why ${variable} is never shown`}>
+        <p>The bucket's secret key and the passphrase together open every backup in it. This page changes them, but never shows them.</p>
+        <p>To read this one, run this on the server:</p>
+        <Command text={readOnServer(file, variable)} />
+      </InfoButton>
+    </span>
+  )
 }
 
 /** A row's actions that appear under the pointer and on focus, and stay while they are in use. */

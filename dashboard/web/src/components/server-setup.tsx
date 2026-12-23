@@ -10,6 +10,7 @@ import { InternalLink } from "@/components/navigation"
 import { InfoButton, SeverityIcon } from "@/components/page"
 import { useSecretsActions } from "@/components/secrets-actions"
 import { ConfirmDialog, returnTo, type FocusReturn } from "@/components/secrets-dialogs"
+import { NeverShown } from "@/components/secrets-variables"
 import { SetupGuide, type GuideOpening } from "@/components/setup-guide"
 import { LockGlyph, WriteMenuItem } from "@/components/unlock"
 import { readBackups, removeVariable } from "@/lib/api"
@@ -133,7 +134,7 @@ function Toast({ toast, onClose }: { toast: ToastSpec & { key: number }; onClose
 
 // --- The provider ------------------------------------------------------------------
 
-type Revealed = { id: SettingId; values: { label: string; value: string }[]; at: number }
+type Revealed = { id: SettingId; values: { variable: string; label: string; value: string | null }[]; at: number }
 
 export type ServerSetup = {
   /** The steward's listing read: the rows can be drawn. */
@@ -319,14 +320,18 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
     setRevealError(null)
     try {
       const values: Revealed["values"] = []
-      for (const { variable, label } of revealedOf(id, states)) {
+      for (const { variable, label, writeOnly } of revealedOf(id, states)) {
+        if (writeOnly) {
+          values.push({ variable, label, value: null })
+          continue
+        }
         const result = await actions.read({ slug: setting.slug, file: setting.file, variable })
         if (mine !== revealSequence.current) return
         if (!("value" in result)) {
           if (result.message !== null) setRevealError({ id, message: result.message })
           return
         }
-        values.push({ label, value: result.value })
+        values.push({ variable, label, value: result.value })
       }
       // A value that arrives after a lock or a tab change is not displayed.
       if (!unlockedNow.current || document.visibilityState === "hidden") return
@@ -617,7 +622,7 @@ function RowState({ view }: { view: RowView }) {
   )
 }
 
-/** What Reveal shows under its row: each value by its plain label, for thirty seconds, then masked again. */
+/** What Reveal shows under its row: each value by its plain label, or why it is never shown, for thirty seconds, then masked again. */
 function RevealedValues({ id }: { id: SettingId }) {
   const setup = useServerSetup()
   const shown = setup.revealed
@@ -628,10 +633,14 @@ function RevealedValues({ id }: { id: SettingId }) {
   if (shown === null || shown.id !== id) return null
   return (
     <div role="group" aria-label="Revealed values" className="grid gap-1.5 pr-4 pb-3 pl-13">
-      {shown.values.map(({ label, value }) => (
+      {shown.values.map(({ variable, label, value }) => (
         <div key={label} className="grid min-w-0 gap-0.5 @xl/settings:grid-cols-[8.5rem_minmax(0,1fr)] @xl/settings:items-baseline @xl/settings:gap-3">
           <span className="text-xs text-muted-foreground">{label}</span>
-          <code className="min-w-0 rounded-md bg-sunk px-2 py-0.5 font-mono text-xs break-all text-foreground shadow-well select-all">{value}</code>
+          {value === null ? (
+            <NeverShown file={settingById(id).file} variable={variable} />
+          ) : (
+            <code className="min-w-0 rounded-md bg-sunk px-2 py-0.5 font-mono text-xs break-all text-foreground shadow-well select-all">{value}</code>
+          )}
         </div>
       ))}
       <p className="text-xs text-muted-foreground tabular-nums">

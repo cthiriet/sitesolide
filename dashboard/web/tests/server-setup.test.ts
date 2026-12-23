@@ -447,8 +447,11 @@ describe("reveal, remove and the sidebar", () => {
   test("Reveal shows the setting's values by their plain labels, and Remove takes them, nothing else of the file", () => {
     // The alert webhook's variables an older release left in the file are neither shown nor removed with the heartbeat.
     const states = settingState(server({ monitor: ["HEARTBEAT_URL", "ALERT_WEBHOOK_URL", "ALERT_WEBHOOK_FORMAT"], backup: OFFSITE_FIVE }), [], alerting())
-    expect(revealedOf("heartbeat", states)).toEqual([{ variable: "HEARTBEAT_URL", label: "Ping URL" }])
+    expect(revealedOf("heartbeat", states)).toEqual([{ variable: "HEARTBEAT_URL", label: "Ping URL", writeOnly: false }])
     expect(revealedOf("offsite", states).map((one) => one.label)).toEqual(["Endpoint", "Bucket", "Access key", "Secret key", "Encryption passphrase"])
+    // The steward refuses these two: asked for, they would fail the whole reveal.
+    expect(revealedOf("offsite", states).filter((one) => one.writeOnly).map((one) => one.label)).toEqual(["Secret key", "Encryption passphrase"])
+    expect(removalOf("offsite", states)).toHaveLength(5)
     expect(removalOf("heartbeat", states)).toEqual([{ variable: "HEARTBEAT_URL", remove: true }])
   })
 
