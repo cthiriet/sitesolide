@@ -50,7 +50,7 @@ import { lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { snapshotName, type SnapshotKind } from "../../borrowed/backups";
 import type { BackupConfig } from "./config";
-import { liveArgument } from "./child";
+import { leaveOutArgument, liveArgument } from "./child";
 import { MAX_ENTRIES, type CopySummary } from "./copy";
 import { entryPlace, readDescription } from "./extract";
 import { discardHooks, hooksFolder, liveFolders, projectHooks, runHooks, type Hook } from "./hooks";
@@ -287,6 +287,7 @@ async function copySnapshot(config: BackupConfig, project: Project, plan: CopyPl
       ...(raw || machine ? ["raw"] : []),
       ...(stopped ? ["stopped"] : []),
       ...plan.live.map(liveArgument),
+      ...(project.leaveOut ?? []).map(leaveOutArgument),
     ],
     readWrite: machine ? [] : [project.dataDir],
     bind: machine ? [] : [project.dataDir],

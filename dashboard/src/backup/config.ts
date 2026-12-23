@@ -18,6 +18,7 @@
  * never under systemd (pathsFrom).
  */
 import { RESTIC_BINARY, RESTIC_KEY, RESTIC_REPOSITORY } from "../../borrowed/backups";
+import { CODE_VIEW } from "./code";
 import { MACHINE_SOURCES, MACHINE_VIEW, type MachineSource } from "./machine";
 import { offsiteFrom, type OffsiteSetting } from "./offsite";
 import { policyFrom, type RetentionPolicy } from "./retention";
@@ -79,6 +80,12 @@ export type BackupConfig = {
    * the dashboard's Secrets page writes the unit's environment.
    */
   machine: { dataDir: string; sources: readonly MachineSource[] } | null;
+  /**
+   * Where the copy sees the deployed code (code.ts), as for `machine`: under
+   * systemd, always; with no isolation, the folder BACKUP_CODE_DIR names, laid
+   * out as the view is, or none.
+   */
+  code: { dataDir: string } | null;
   zone: string;
   /** The contact address, for a `{contact}` in the env a backup command is handed: /etc/caddy/sitesolide.env sets it. */
   contact: string;
@@ -187,6 +194,7 @@ export function configFrom(env: Environment, entry: { bun: string; script: strin
     offsite: offsiteFrom(env),
     offsiteFile: own.BACKUP_OFFSITE_FILE ?? OFFSITE_FILE,
     machine: isolation === "systemd" ? { dataDir: MACHINE_VIEW, sources: MACHINE_SOURCES } : testMachine(env.BACKUP_MACHINE_DIR ?? null),
+    code: isolation === "systemd" ? { dataDir: CODE_VIEW } : env.BACKUP_CODE_DIR === undefined ? null : { dataDir: env.BACKUP_CODE_DIR },
     // No default: the landing's folder bears the zone's name, and an invented
     // zone would leave the landing's data out of every snapshot.
     zone: env.SITESOLIDE_ZONE ?? "",

@@ -2,13 +2,13 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MACHINE_FOLDER, snapshotName } from "../borrowed/backups";
+import { CODE_FOLDER, MACHINE_FOLDER, snapshotName } from "../borrowed/backups";
 import { generateUnit } from "../borrowed/unit";
 import { PRAGMAS, openDatabase, openForReading, recordAudit, readAudit } from "../src/backup/database";
 import { HOLDER_NAME, LOCK_NAME, takeLock } from "../src/backup/lock";
 import { projectFolders, readProject } from "../src/backup/projects";
 import { recoveryPlan, INTERRUPTED_REASON } from "../src/backup/recovery";
-import { excludedFromRestore, isActor, judgeResult, MACHINE_REFUSAL, readRequest, readRestoreLaunch, restoreUnit, encodeRequest } from "../src/backup/request";
+import { excludedFromRestore, isActor, judgeResult, CODE_REFUSAL, MACHINE_REFUSAL, readRequest, readRestoreLaunch, restoreUnit, encodeRequest } from "../src/backup/request";
 import { descriptionMismatch } from "../src/backup/extract";
 import { childCommand, confinement, readReport, unitName, type Job } from "../src/backup/runner";
 import { configFrom } from "../src/backup/config";
@@ -46,6 +46,8 @@ describe("the restore's unit and request", () => {
     expect(excludedFromRestore(MACHINE_FOLDER)).toBe(MACHINE_REFUSAL);
     expect(excludedFromRestore("cms")).toBeNull();
     expect(isSiteFolder(MACHINE_FOLDER)).toBe(false);
+    expect(isSiteFolder(CODE_FOLDER)).toBe(false);
+    expect(excludedFromRestore(CODE_FOLDER)).toBe(CODE_REFUSAL);
     expect(readProject(FOLDER, MACHINE_FOLDER, join(FOLDER, "passwd"), false)).toEqual({ folder: MACHINE_FOLDER, error: "not a project folder" });
   });
 

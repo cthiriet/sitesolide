@@ -312,9 +312,9 @@ export function measureData(dataDir: string, maxEntries: number = MAX_ENTRIES, s
  * stops past it, as for any data (copyBudget). The staging folders are
  * already on the disk when root measures its room, after the commands ran.
  */
-export function measureCopy(dataDir: string, live: readonly LiveFolder[], maxEntries: number = MAX_ENTRIES): { bytes: number; entries: number } {
+export function measureCopy(dataDir: string, live: readonly LiveFolder[], maxEntries: number = MAX_ENTRIES, leaveOut: ReadonlySet<string> = new Set()): { bytes: number; entries: number } {
   const substituted = live.filter((entry): entry is { folder: string; source: string } => entry.source !== null);
-  const measured = measureData(dataDir, maxEntries, new Set(substituted.map((entry) => entry.folder)));
+  const measured = measureData(dataDir, maxEntries, new Set([...substituted.map((entry) => entry.folder), ...leaveOut]));
   let { bytes, entries } = measured;
   for (const { folder, source } of substituted) {
     let copy: { bytes: number; entries: number };
@@ -400,6 +400,8 @@ export type CopyOptions = {
    * archived as files, and named in the description; none is refused.
    */
   stopped?: boolean;
+  /** Paths of the data neither archived nor walked, each named among the skipped: see code.ts. */
+  leaveOut?: ReadonlySet<string>;
 };
 
 /**
@@ -525,6 +527,10 @@ export async function copyData(dataDir: string, stagingDir: string, sink: Sink, 
 
     for (const { name, path, rel, stat } of entries) {
       const archived = `${DATA_ROOT}/${rel}`;
+      if (below && options.leaveOut?.has(rel) === true) {
+        list("skipped", { path: rel, reason: "left out, made again by the project's install" });
+        continue;
+      }
       if (below && live.has(rel)) {
         const source = live.get(rel)!;
         if (source !== null) {

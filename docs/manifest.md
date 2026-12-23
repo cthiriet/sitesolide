@@ -865,7 +865,7 @@ the machine's value from the manifest.
 The machine saves the `data/` folder of each app every hour. You restore it
 from the dashboard's *Backups* section. See [backups.md](backups.md).
 
-`false` leaves the folder out. Use it for a cache, or for data that you keep
+`false` leaves the folder out, not the deployed code. Use it for a cache, or for data that you keep
 elsewhere. `true` is refused: without the key, the data is saved. A static
 site refuses this key.
 

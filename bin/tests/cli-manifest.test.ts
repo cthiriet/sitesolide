@@ -121,6 +121,7 @@ describe("validation", () => {
   test("refuses the name the machine's own state is backed up under", () => {
     // Its snapshots would mix with those of the secrets, which no page restores.
     expect(validate({ ...APP, slug: "machine" })).toEqual([expect.stringContaining("reserved for the backups of the machine's own state")]);
+    expect(validate({ ...APP, slug: "machine-code" })).toEqual([expect.stringContaining("reserved for the backups of the deployed code")]);
     expect(validate({ ...APP, slug: "machines" })).toEqual([]);
   });
 

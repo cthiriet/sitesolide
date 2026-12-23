@@ -89,8 +89,19 @@ export function liveArgument(live: LiveFolder): string {
   return live.source === null ? `live:${live.folder}` : `live:${live.folder}=${live.source}`;
 }
 
+/** A folder the copy leaves out: only ever root's own words, for the deployed code (code.ts). */
+export function leaveOutArgument(folder: string): string {
+  return `leave-out:${folder}`;
+}
+
+/** The folder one `leave-out:<folder>` names, or null: a relative path that climbs nowhere. */
+function readLeaveOutArgument(argument: string): string | null {
+  const folder = argument.slice("leave-out:".length);
+  return folder !== "" && folder.split("/").every((part) => part !== "" && part !== "." && part !== "..") ? folder : null;
+}
+
 /**
- * `copy <data> <staging> <folder> <taken at, ms> <room, bytes> [raw] [stopped] [live:<folder>[=<source>]]...`.
+ * `copy <data> <staging> <folder> <taken at, ms> <room, bytes> [raw] [stopped] [live:<folder>[=<source>]]... [leave-out:<folder>]...`.
  *
  * `room` is what the disk of the repository has above its reserve, measured by
  * root, which cannot see the data; the data, measured here, which cannot see
@@ -103,6 +114,9 @@ export function liveArgument(live: LiveFolder): string {
  * `raw` and `stopped`: a restore's own snapshot, see copyData. `live:`, a
  * folder a service keeps live, with the folder its backup command filled.
  *
+ * `leave-out:`, a folder neither measured nor archived, named in the
+ * description: what the deployed code's `install` makes again (code.ts).
+ *
  * Its standard output goes to restic, which runs this command line and keeps
  * a snapshot only if it exits 0; its standard error reaches the parent
  * through restic, line by line, each line of 64 KiB at most (restic.ts). The
@@ -113,6 +127,7 @@ export async function copyMain(args: string[], env: ChildEnvironment): Promise<n
   if (wrongIdentity(env)) return 2;
   const [dataDir, stagingDir, folder, takenAt, room, ...options] = args;
   const live = options.filter((option) => option.startsWith("live:")).map(readLiveArgument);
+  const leaveOut = options.filter((option) => option.startsWith("leave-out:")).map(readLeaveOutArgument);
   const raw = options.includes("raw");
   const stopped = options.includes("stopped");
   if (
@@ -122,15 +137,17 @@ export async function copyMain(args: string[], env: ChildEnvironment): Promise<n
     !isCount(takenAt) ||
     !isCount(room) ||
     live.includes(null) ||
-    options.some((option) => option !== "raw" && option !== "stopped" && !option.startsWith("live:"))
+    leaveOut.includes(null) ||
+    options.some((option) => option !== "raw" && option !== "stopped" && !option.startsWith("live:") && !option.startsWith("leave-out:"))
   ) {
-    emit({ event: "error", message: "usage: backup.js copy <data folder> <staging folder> <folder> <taken at> <room> [raw] [stopped] [live:<folder>[=<source>]]..." });
+    emit({ event: "error", message: "usage: backup.js copy <data folder> <staging folder> <folder> <taken at> <room> [raw] [stopped] [live:<folder>[=<source>]]... [leave-out:<folder>]..." });
     return 2;
   }
   const declared = live as LiveFolder[];
+  const without = new Set(leaveOut as string[]);
   process.umask(0o077);
   try {
-    const measured = measureCopy(dataDir, declared);
+    const measured = measureCopy(dataDir, declared, MAX_ENTRIES, without);
     if (2 * measured.bytes > Number(room)) {
       emit({
         event: "error",
@@ -147,6 +164,7 @@ export async function copyMain(args: string[], env: ChildEnvironment): Promise<n
       raw,
       stopped,
       live: declared,
+      leaveOut: without,
     });
     emit({ event: "summary", files: summary.files, directories: summary.directories, bytes: summary.bytes, counts: summary.counts, measured: measured.bytes, raw, stopped });
     return 0;

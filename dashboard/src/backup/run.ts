@@ -31,7 +31,8 @@
 import { lstatSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
-import { MACHINE_FOLDER } from "../../borrowed/backups";
+import { RESERVED_BACKUP_FOLDERS } from "../../borrowed/backups";
+import { CODE_MAX_AGE_MS, codeProject } from "./code";
 import type { BackupConfig } from "./config";
 import {
   clearDoomed,
@@ -39,6 +40,7 @@ import {
   openDatabase,
   PRUNE_WANTED,
   readDoomed,
+  readIndexedNames,
   readSetting,
   recordAudit,
   recordDoomed,
@@ -46,6 +48,7 @@ import {
   writeSetting,
   type IndexedSnapshot,
 } from "./database";
+import { inherit, INHERITED, protectedIds, readInherited } from "./inherited";
 import { waitForLock } from "./lock";
 import { machineProject } from "./machine";
 import { checksOf, maintain, MAINTENANCE_NOW, readMaintenance } from "./maintenance";
@@ -102,7 +105,12 @@ export const OFFSITE_STOP_MS = 45 * 60 * 1000;
  */
 export const SNAPSHOT_DEADLINE_MS = 25 * 60 * 1000;
 
-export const RESERVED_FOLDER_ERROR = `a project is deployed as ${MACHINE_FOLDER}, a name now reserved for the machine's own state: its data is not saved, deploy it under another slug`;
+export function reservedFolderError(folder: string): string {
+  return `a project is deployed as ${folder}, a name now reserved for the machine's own snapshots: its data is not saved, deploy it under another slug`;
+}
+
+/** The setting that says what the last snapshot of the deployed code held (code.ts). */
+const CODE_TAKEN = "code-taken";
 
 /** The least a project is given, whatever its share: a small folder's copy takes seconds, a stuck one never ends. */
 export const MIN_PROJECT_MS = 60 * 1000;
@@ -243,13 +251,14 @@ export async function runBackups(dependencies: RunDependencies): Promise<RunStat
 
         // A project deployed under the name before it was reserved is no
         // site any more, so no longer saved: said, never left out in silence.
-        if (isFolder(join(config.sitesDir, MACHINE_FOLDER))) {
-          runError = RESERVED_FOLDER_ERROR;
-          log(`backup: ${RESERVED_FOLDER_ERROR}`);
+        for (const reserved of RESERVED_BACKUP_FOLDERS) {
+          if (!isFolder(join(config.sitesDir, reserved))) continue;
+          runError = reservedFolderError(reserved);
+          log(`backup: ${runError}`);
         }
 
         // --- The snapshots
-        const taken = await snapshotStep(dependencies, startedAt, projects, fail, listing);
+        const taken = await snapshotStep(dependencies, db, startedAt, projects, fail, listing);
         audit.snapshots = taken.count;
         if (taken.dirty) dirty = true;
         if (db !== null) for (const id of taken.orphans) recordDoomed(db, "local", id, now());
@@ -345,6 +354,7 @@ export async function runBackups(dependencies: RunDependencies): Promise<RunStat
  */
 async function snapshotStep(
   dependencies: RunDependencies,
+  db: Database | null,
   startedAt: number,
   projects: Record<string, ProjectStatus>,
   fail: (folder: string, error: string) => void,
@@ -416,6 +426,22 @@ async function snapshotStep(
     await attempt(found.project, folders.length - index, false, "skipped: the run ran out of time before reaching it");
   }
   for (const [index, project] of again.entries()) await attempt(project, again.length - index, true, TIMEOUT_ERROR);
+
+  // The deployed code last, when it changed or a day has passed: whatever it
+  // takes, every project's data has had its turn (code.ts).
+  const code = codeProject(config);
+  if (code !== null) {
+    const { folder } = code.project;
+    const last = listing.filter((stored) => stored.folder === folder).sort((a, b) => b.takenAt - a.takenAt)[0];
+    const known = db === null ? null : (readSetting(db, CODE_TAKEN) as { fingerprint?: unknown; snapshot?: unknown } | null);
+    if (last !== undefined && known?.snapshot === last.name && known.fingerprint === code.fingerprint && now() - last.takenAt < CODE_MAX_AGE_MS) {
+      projects[folder] = { ok: true, snapshot: last.name, error: null };
+    } else {
+      await attempt(code.project, 1, true, "skipped: the run ran out of time before reaching it");
+      const status = projects[folder];
+      if (db !== null && status?.ok === true) writeSetting(db, CODE_TAKEN, { fingerprint: code.fingerprint, snapshot: status.snapshot });
+    }
+  }
   return { count: taken, dirty, orphans };
 }
 
@@ -436,7 +462,8 @@ const byFolder = (stored: readonly Stored[], folder: string) => stored.filter((s
  * until the deadline: the snapshots the server's retention keeps and that the
  * bucket's would keep too, by id, never "everything" (restic copies again a
  * snapshot the bucket forgot, which would fight the bucket's retention every
- * hour). Every call is stopped at OFFSITE_STOP_MS, and nothing more is asked
+ * hour). What the bucket held before this server first wrote there is neither
+ * counted nor forgotten for a while: see inherited.ts. Every call is stopped at OFFSITE_STOP_MS, and nothing more is asked
  * of the bucket after. The bucket's stale locks go first: one left by a prune
  * or a check killed outright would otherwise refuse every later run, and every
  * restore from the bucket. Everything restic says of the bucket reaches the
@@ -489,13 +516,30 @@ async function offsiteStep(
   }
   let remote = listed.snapshots;
 
+  // Another server's snapshots, found at the first run that lists this bucket.
+  // Without the database nothing says whose they are, so nothing is forgotten.
+  let kept: ReadonlySet<string> = new Set();
+  if (db !== null) {
+    let inherited = readInherited(readSetting(db, INHERITED), setting.repository);
+    if (inherited === null) {
+      inherited = inherit(setting.repository, remote, new Set([...readIndexedNames(db, "offsite"), ...local.map((snapshot) => snapshot.name)]), now());
+      writeSetting(db, INHERITED, inherited);
+      if (inherited.ids.length > 0) {
+        audit.inherited = inherited.ids.length;
+        log(`backup: the bucket already held ${inherited.ids.length} snapshots of another server: kept as they are for 30 days`);
+      }
+    }
+    kept = protectedIds(inherited, now());
+  }
+  const judged = () => remote.filter((snapshot) => !kept.has(snapshot.id));
+
   // What to copy: kept here, missing there, and kept there once added.
   const plan = new Map<string, Stored[]>();
   for (const folder of folders) {
-    const kept = retain(byFolder(local, folder), config.retention).keep;
+    const wanted = retain(byFolder(local, folder), config.retention).keep;
     const present = new Set(byFolder(remote, folder).map((snapshot) => snapshot.name));
-    const missing = byFolder(local, folder).filter((snapshot) => kept.includes(snapshot.name) && !present.has(snapshot.name));
-    const wouldKeep = new Set(retain([...byFolder(remote, folder), ...missing], config.retention).keep);
+    const missing = byFolder(local, folder).filter((snapshot) => wanted.includes(snapshot.name) && !present.has(snapshot.name));
+    const wouldKeep = new Set(retain([...byFolder(judged(), folder), ...missing], config.retention).keep);
     const copies = missing.filter((snapshot) => wouldKeep.has(snapshot.name)).sort((a, b) => b.takenAt - a.takenAt);
     if (copies.length > 0) plan.set(folder, copies);
   }
@@ -540,13 +584,14 @@ async function offsiteStep(
 
   // Retention in the bucket: the same policy, over what the bucket holds.
   let pruned = 0;
-  if (!abandoned) {
-    const decided = forgotten(remote, config.retention);
+  if (!abandoned && db !== null) {
+    const decided = forgotten(judged(), config.retention);
     if (decided.forget.length > 0) {
       const result = await forgetSnapshots(config, bucket, decided.forget.map((snapshot) => snapshot.id), stopAt, log);
       if (result !== null && result.code === 0) {
         pruned = decided.forget.length;
-        remote = decided.keep;
+        const gone = new Set(decided.forget.map((snapshot) => snapshot.id));
+        remote = remote.filter((snapshot) => !gone.has(snapshot.id));
       } else if (result !== null) {
         log(resticJournal("backup: restic forget on the bucket's repository", result));
       }

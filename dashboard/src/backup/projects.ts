@@ -29,11 +29,14 @@ export type Project = {
   dataDir: string;
   manifest: Manifest | null;
   /**
-   * The machine's own state alone (machine.ts): the folders its copy's unit
+   * The machine's own state and the deployed code alone (machine.ts,
+   * code.ts): the folders their copy's unit
    * binds read-only under `dataDir`, its view, the copy reading as root.
    * Absent for a project, whose data folder is bound as it is.
    */
   sources?: readonly MachineSource[];
+  /** The deployed code alone: the folders of `dataDir` its copy leaves out, `install` making them again. */
+  leaveOut?: readonly string[];
 };
 
 /** Why a project has no snapshot this time, on purpose. */

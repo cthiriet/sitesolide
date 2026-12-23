@@ -14,7 +14,7 @@
  * This whole file is pure: nothing in it touches the disk or the network, so
  * that every refusal from `validate()` is checkable without a server.
  */
-import { MACHINE_FOLDER } from "./backups";
+import { CODE_FOLDER, MACHINE_FOLDER } from "./backups";
 import { EGRESS_PROXY_PORT, EGRESS_STATUS_PORT, egressErrors, privateNetworksErrors } from "./egress";
 import {
   buildNameRefusal,
@@ -1146,6 +1146,7 @@ export function slugRefusal(slug: unknown): string | null {
   if (slug === "landing") return "landing is reserved for the site on the bare domain, which deploy does not handle";
   // Its snapshots would mix with those of the machine's own state.
   if (slug === MACHINE_FOLDER) return `${MACHINE_FOLDER} is reserved for the backups of the machine's own state: pick another`;
+  if (slug === CODE_FOLDER) return `${CODE_FOLDER} is reserved for the backups of the deployed code: pick another`;
   if (isSystemName(slug)) return `${slug} is a name the machine already uses, a system service, the landing's www or the folder name public: pick another`;
   return null;
 }

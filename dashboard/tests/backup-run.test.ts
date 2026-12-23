@@ -2,14 +2,16 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MACHINE_FOLDER, snapshotName, type SnapshotKind } from "../borrowed/backups";
+import { CODE_FOLDER, MACHINE_FOLDER, snapshotName, type SnapshotKind } from "../borrowed/backups";
+import { codeProject } from "../src/backup/code";
 import { configFrom, isolationRefusal, pathsFrom, type BackupConfig } from "../src/backup/config";
-import { openDatabase, readAudit, readDoomed, readSetting, readSnapshots } from "../src/backup/database";
+import { openDatabase, readAudit, readDoomed, readSetting, readSnapshots, writeSetting } from "../src/backup/database";
+import { INHERITED } from "../src/backup/inherited";
 import { takeLock } from "../src/backup/lock";
 import { listing } from "../src/backup/main";
 import { redact } from "../src/backup/offsite";
 import { MAINTENANCE_NOW, nextPart } from "../src/backup/maintenance";
-import { forgotten, RESERVED_FOLDER_ERROR, runBackups } from "../src/backup/run";
+import { forgotten, reservedFolderError, runBackups } from "../src/backup/run";
 import type { Stored } from "../src/backup/restic";
 import { DEFAULT_RETENTION } from "../src/backup/retention";
 import { COPY_STOPPED_ERROR } from "../src/backup/snapshot";
@@ -58,6 +60,13 @@ function seed(config: BackupConfig, folder: string, takenAt: number, kind: Snaps
   const time = new Date(takenAt).toISOString().replace("T", " ").replace(/\.\d{3}Z$/, "");
   const made = restic(config, ["backup", "-q", "--host", host, "--tag", kind, "--time", time, "--stdin-filename", `${folder}.tar`, "--stdin-from-command", "--", "printf", "an older snapshot"], repository);
   if (made.code !== 0) throw new Error(made.stderr);
+}
+
+/** The bucket recorded as this server's own, as after its first run there. */
+function knownBucket(root: string, repository: string): void {
+  const db = state(root);
+  writeSetting(db, INHERITED, { repository, since: T - 365 * 24 * HOUR, ids: [] });
+  db.close();
 }
 
 /**
@@ -339,6 +348,8 @@ describe.concurrent.skipIf(NO_RESTIC)("the offsite copy, to the bucket's reposit
     seed(config, "ledger", T - 2 * HOUR);
     seed(config, "ledger", T - 90 * 60_000, "scheduled", bucket);
     seed(config, "ledger", T - 90 * 24 * HOUR, "scheduled", bucket);
+    // This server's own bucket, already recorded: nothing in it is another's.
+    knownBucket(root, bucket);
     const status = await runBackups({ config, now: () => T, log: silent });
     expect(status.ok).toBe(true);
     // 13:00 copied; 11:00 not, the bucket keeping 11:30 for that hour; the old one forgotten.
@@ -352,6 +363,30 @@ describe.concurrent.skipIf(NO_RESTIC)("the offsite copy, to the bucket's reposit
     expect(readAudit(again, null, 1)[0]!.detail).toMatchObject({ offsite: { copied: 2 } });
     again.close();
     expect(names(config, "ledger", bucket)).toEqual([snapshotName("ledger", T + HOUR, "scheduled"), snapshotName("ledger", T, "scheduled")]);
+  });
+
+  test("a rebuilt server never pushes out what the lost one left in the bucket, until 30 days have passed", async () => {
+    const { root, config, bucket } = bucketMachine({ BACKUP_KEEP_HOURLY: "2", BACKUP_KEEP_DAILY: "0", BACKUP_KEEP_WEEKLY: "0" });
+    // The lost server's last snapshot, in the very hour of the new one's first run, and older ones.
+    const lost = [T, T - HOUR, T - 2 * HOUR].map((at) => at + 5 * 60_000 - HOUR);
+    for (const at of lost) seed(config, "ledger", at, "scheduled", bucket);
+    const first = T - 10 * 60_000;
+    const lines: string[] = [];
+    expect((await runBackups({ config, now: () => first, log: (line) => lines.push(line) })).ok).toBe(true);
+    const left = lost.map((at) => snapshotName("ledger", at, "scheduled"));
+    expect(names(config, "ledger", bucket)).toEqual([snapshotName("ledger", first, "scheduled"), ...left]);
+    expect(lines.join("\n")).toContain("already held 3 snapshots of another server");
+    // The page lists them: they are what one restores.
+    const db = state(root);
+    expect(readSnapshots(db, "offsite", "ledger").map((snapshot) => snapshot.name)).toEqual([snapshotName("ledger", first, "scheduled"), ...left]);
+    db.close();
+    // Its own snapshots go by the policy meanwhile, the others stay.
+    for (const hour of [1, 2, 3]) expect((await runBackups({ config, now: () => first + hour * HOUR, log: silent })).ok).toBe(true);
+    expect(names(config, "ledger", bucket)).toEqual([...[3, 2].map((hour) => snapshotName("ledger", first + hour * HOUR, "scheduled")), ...left]);
+    // Thirty days on, they are judged with the rest.
+    const later = first + 30 * 24 * HOUR;
+    expect((await runBackups({ config, now: () => later, log: silent })).ok).toBe(true);
+    expect(names(config, "ledger", bucket)).toEqual([snapshotName("ledger", later, "scheduled"), snapshotName("ledger", first + 3 * HOUR, "scheduled")]);
   });
 
   test("a bucket whose repository does not open costs the offsite copy, never the local snapshots, and says why in a fixed sentence", async () => {
@@ -618,7 +653,7 @@ describe.skipIf(NO_RESTIC)("the machine's own state", () => {
     expect(status.projects[MACHINE_FOLDER]).toBeUndefined();
     expect(status.projects.ledger).toMatchObject({ ok: true });
     const db = state(made.root);
-    expect(readAudit(db, null, 1)[0]!.detail).toMatchObject({ ok: false, error: RESERVED_FOLDER_ERROR });
+    expect(readAudit(db, null, 1)[0]!.detail).toMatchObject({ ok: false, error: reservedFolderError(MACHINE_FOLDER) });
     db.close();
   });
 
@@ -647,6 +682,73 @@ describe.skipIf(NO_RESTIC)("the machine's own state", () => {
     });
     expect(machineOf({ BACKUP_ISOLATION: "none" })).toBeNull();
     expect(machineOf({ BACKUP_ISOLATION: "none", BACKUP_MACHINE_DIR: "/tmp/view" })).toEqual({ dataDir: "/tmp/view", sources: [] });
+  });
+});
+
+describe.skipIf(NO_RESTIC)("the deployed code", () => {
+  /** Two sites as deployed, and the view their copy would have of them. */
+  function deployed() {
+    const holder = mkdtempSync(join(tmpdir(), "backup-code-"));
+    roots.push(holder);
+    const view = join(holder, "view");
+    const made = machine({ BACKUP_CODE_DIR: view });
+    const shop = join(made.sites, "shop");
+    mkdirSync(join(shop, "app", "node_modules", "left"), { recursive: true });
+    writeFileSync(join(shop, "app", "node_modules", "left", "index.js"), "made by install");
+    writeFileSync(join(shop, "app", "server.ts"), "serve()");
+    mkdirSync(join(shop, "data"));
+    writeFileSync(join(shop, "sitesolide.json"), JSON.stringify({ slug: "shop", start: "/usr/local/bin/bun run server.ts", port: 3050, install: "bun install", portal: true }));
+    const lay = () => {
+      rmSync(view, { recursive: true, force: true });
+      for (const { source, place } of codeProject(made.config)!.project.sources!) cpSync(source, join(view, place), { recursive: true });
+    };
+    lay();
+    return { ...made, holder, shop, lay };
+  }
+
+  test("what was sent and the manifest in force, never the data nor what install makes", async () => {
+    const { config, holder } = deployed();
+    const status = await runBackups({ config, now: () => T, log: silent });
+    expect(status.projects[CODE_FOLDER]).toEqual({ ok: true, snapshot: snapshotName(CODE_FOLDER, T, "scheduled"), error: null });
+    // Last: every project's data had its turn.
+    expect(Object.keys(status.projects).at(-1)).toBe(CODE_FOLDER);
+    const out = join(holder, "out");
+    mkdirSync(out);
+    expect(Bun.spawnSync(["tar", "-xf", dumped(config, CODE_FOLDER, snapshotName(CODE_FOLDER, T, "scheduled")), "-C", out]).exitCode).toBe(0);
+    expect(readFileSync(join(out, "data", "shop", "app", "server.ts"), "utf8")).toBe("serve()");
+    expect(JSON.parse(readFileSync(join(out, "data", "shop", "sitesolide.json"), "utf8")).portal).toBe(true);
+    expect(existsSync(join(out, "data", "notes", "public"))).toBe(true);
+    expect(existsSync(join(out, "data", "shop", "app", "node_modules"))).toBe(false);
+    expect(existsSync(join(out, "data", "shop", "data"))).toBe(false);
+  });
+
+  test("taken again when a site changes, or after a day, and not otherwise", async () => {
+    const { config, shop, lay } = deployed();
+    const run = async (now: number) => (await runBackups({ config, now: () => now, log: silent })).projects[CODE_FOLDER]?.snapshot;
+    const first = snapshotName(CODE_FOLDER, T, "scheduled");
+    expect(await run(T)).toBe(first);
+    expect(await run(T + HOUR)).toBe(first);
+    expect(names(config, CODE_FOLDER)).toEqual([first]);
+    // A change of access rewrites the manifest alone.
+    writeFileSync(join(shop, "sitesolide.json"), JSON.stringify({ slug: "shop", start: "/usr/local/bin/bun run server.ts", port: 3050, install: "bun install" }));
+    lay();
+    const second = snapshotName(CODE_FOLDER, T + 2 * HOUR, "scheduled");
+    expect(await run(T + 2 * HOUR)).toBe(second);
+    expect(await run(T + 3 * HOUR)).toBe(second);
+    expect(await run(T + 26 * HOUR)).toBe(snapshotName(CODE_FOLDER, T + 26 * HOUR, "scheduled"));
+  });
+
+  test("each part bound on its own, no data, no platform site; node_modules kept when no install makes it", () => {
+    const { config, sites, shop } = deployed();
+    for (const platform of ["dashboard", "portal"]) mkdirSync(join(sites, platform, "app"), { recursive: true });
+    mkdirSync(join(sites, "sent", "app", "node_modules"), { recursive: true });
+    writeFileSync(join(sites, "sent", "sitesolide.json"), JSON.stringify({ slug: "sent", start: "/usr/bin/node server.js", port: 3051 }));
+    const { project: code } = codeProject(config)!;
+    const places = code.sources!.map((source) => source.place);
+    expect(places).toContain("shop/app");
+    expect(places.some((place) => place.includes("/data") || place.startsWith("dashboard") || place.startsWith("portal"))).toBe(false);
+    expect(code.sources!.find((source) => source.place === "shop/app")!.source).toBe(join(shop, "app"));
+    expect(code.leaveOut).toEqual(["shop/app/node_modules", "shop/app/.venv", "shop/app/venv"]);
   });
 });
 

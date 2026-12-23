@@ -62,6 +62,17 @@ const PRE_RESTORE_SUFFIX = "-pre-restore";
 export const MACHINE_FOLDER = "machine";
 
 /**
+ * The folder the deployed code of every project is snapshotted under: what
+ * was sent, `app/` and `public/`, and the manifest in force, which holds the
+ * project's general access (dashboard/src/backup/code.ts). Never a site
+ * either, for the same reasons.
+ */
+export const CODE_FOLDER = "machine-code";
+
+/** The folders of the component's own snapshots: no project may bear one of these names. */
+export const RESERVED_BACKUP_FOLDERS: readonly string[] = [MACHINE_FOLDER, CODE_FOLDER];
+
+/**
  * A project's folder as it can appear in a snapshot's path and name: a slug,
  * or the landing's folder, which bears the zone's name and therefore dots.
  * Never `..`, never a slash, never a leading or trailing dot or dash: the name

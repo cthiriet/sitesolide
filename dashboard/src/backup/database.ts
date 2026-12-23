@@ -186,6 +186,11 @@ export function readSnapshots(db: Database, store: Store, folder: string): Index
     .filter((row): row is IndexedSnapshot => row !== null);
 }
 
+/** Every name recorded of one repository, whatever the folder: a name starts with its folder. */
+export function readIndexedNames(db: Database, store: Store): string[] {
+  return db.query<{ name: string }, { store: string }>("SELECT name FROM snapshots WHERE store = $store").all({ store }).map((row) => row.name);
+}
+
 /** A setting: a restore whose own snapshot failed once restic had started asks the next run to prune what it left. */
 export const PRUNE_WANTED = "prune-wanted";
 

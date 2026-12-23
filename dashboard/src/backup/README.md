@@ -71,6 +71,20 @@ line of the status file, which the monitor names when it fails. No page lists
 or restores it: `machine` is no site, `deploy` refuses it as a slug, and its
 files are put back by hand ([below](#the-machines-own-state)).
 
+**The deployed code**, under the name `machine-code`, last in the run: for each
+project, the `app/` and `public/` a deployment sent, and the `sitesolide.json`
+in force. That manifest holds the project's general access, which the dashboard
+sets on the machine alone: a site deployed again from its repository, on a new
+machine, would come back Public ([code.ts](code.ts)). Its copy is the same as
+the one above: a dynamic user, no network, each part bound read-only, never a
+project's `data/`. A snapshot is taken when a deployment or a change of access
+altered a project, or once a day; an hour without one keeps the last. With an
+`install` in the manifest, `app/node_modules`, `app/.venv` and `app/venv` are
+left out: the next deployment makes them again. Symbolic links are left out, as
+everywhere. The dashboard and the portal are not in it: `setup` lays them. No
+page lists or restores it, and `deploy` refuses `machine-code` as a slug
+([below](#the-deployed-code)).
+
 **Left out on purpose**, and said so on the page and in the status file: a
 static site (no data folder), an app whose data folder is missing or empty, and
 an app whose manifest says `"backup": false` (see
@@ -534,11 +548,36 @@ systemctl start sitesolide-steward
 rm -rf /root/machine
 ```
 
-On a new machine, `sitesolide init` and `sitesolide setup` first, then a
-deploy of each project, which creates its account; its store then
-follows, and the domains and preview codes come back as each project is
-deployed and its access set again. `/etc/caddy/cloudflare.env` holds the DNS
-token, as the copy found it.
+On a new machine, follow [Rebuild a lost server](../../../docs/backups.md#rebuild-a-lost-server),
+which puts these files back in their order. `/etc/caddy/cloudflare.env` holds
+the DNS token, as the copy found it.
+
+### The deployed code
+
+One archive for every project, `data/<slug>/` holding `app/`, `public/` and the
+manifest in force:
+
+```bash
+mkdir -m 700 code && restic dump latest --path /machine-code.tar /machine-code.tar | tar -xf - -C code --no-same-owner
+ls code/data
+```
+
+A folder that `sitesolide deploy` takes is made of `app/`, of `public/` under the
+name the manifest gives it, and of the manifest without its `build`, which has
+already run:
+
+```bash
+(
+  cd code/data/cms && mkdir -p ~/restored/cms
+  [ -d app ] && cp -a app/. ~/restored/cms/
+  folder=$(jq -r '.publicDir // "public"' sitesolide.json)
+  mkdir -p ~/restored/cms/"$folder" && cp -a public/. ~/restored/cms/"$folder"/
+  jq 'del(.build)' sitesolide.json > ~/restored/cms/sitesolide.json
+)
+```
+
+The sources that `build` read are not in it: this puts the site back online, its
+repository remains where one changes it.
 
 ## The offsite copy
 
@@ -564,6 +603,14 @@ nothing without the passphrase. restic authenticates every file it reads:
 someone who may write to the bucket cannot forge a snapshot, nor give one
 another project's path or another time, and the restore checks the
 description against the name all the same.
+
+**Another server's snapshots are left alone for 30 days.** The first run that
+lists a bucket records what it holds that this server did not put there: the
+snapshots of the lost machine this one replaces ([inherited.ts](inherited.ts)).
+Retention neither counts nor forgets them for 30 days. Before, a rebuilt machine
+that snapshotted its empty databases in the hour of the lost one's last run
+pushed that last good snapshot out of the bucket. After 30 days both are judged
+together. The page lists them meanwhile, and restores them.
 
 **The passphrase is the only way back.** `BACKUP_ENCRYPTION_PASSPHRASE` is the
 bucket repository's password: lose it, and every offsite copy is noise. Put it

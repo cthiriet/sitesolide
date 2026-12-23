@@ -21,7 +21,7 @@
  * through the steward, since a restore can take longer than any request should
  * stay open.
  */
-import { isBackupFolder, MACHINE_FOLDER, readSnapshotName } from "../../borrowed/backups";
+import { CODE_FOLDER, isBackupFolder, MACHINE_FOLDER, readSnapshotName } from "../../borrowed/backups";
 import { PORTAL_SLUG } from "../../borrowed/manifest";
 import { DASHBOARD_SLUG } from "../gatekeeper/rules";
 
@@ -39,6 +39,7 @@ const MESSAGE_MAX = 400;
 
 export const DASHBOARD_REFUSAL = "the dashboard's own data is not restored from the dashboard: see the Backups README to do it by hand";
 export const MACHINE_REFUSAL = "the machine's own state is not restored from the dashboard: see the Backups README to put its files back by hand";
+export const CODE_REFUSAL = "the deployed code is not restored from the dashboard: see the Backups README to deploy it again by hand";
 export const PORTAL_REFUSAL =
   "the portal's data is not restored from the dashboard: an old copy would bring back its old audit and the tables it kept before the access registry; see the Backups README to do it by hand";
 
@@ -54,6 +55,7 @@ export const PORTAL_REFUSAL =
 export function excludedFromRestore(folder: string): string | null {
   if (folder === DASHBOARD_SLUG) return DASHBOARD_REFUSAL;
   if (folder === MACHINE_FOLDER) return MACHINE_REFUSAL;
+  if (folder === CODE_FOLDER) return CODE_REFUSAL;
   if (folder === PORTAL_SLUG) return PORTAL_REFUSAL;
   return null;
 }

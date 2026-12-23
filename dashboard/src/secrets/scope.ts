@@ -30,7 +30,7 @@
  * would become a mute 500, a refusal is read and displayed.
  */
 import { relative, resolve } from "node:path";
-import { MACHINE_FOLDER } from "../../borrowed/backups";
+import { RESERVED_BACKUP_FOLDERS } from "../../borrowed/backups";
 import { isApp, readManifest, isValidSlug, type Manifest } from "../../borrowed/manifest";
 import { PASSWORD_VARIABLE } from "../../borrowed/variables";
 import { PASSWORD_MAX } from "../auth";
@@ -174,8 +174,9 @@ const octal = (mode: number) => mode.toString(8).padStart(3, "0");
  * Is a directory of /srv/sites a site? A slug, or the landing's directory.
  * `landing` itself is not one: the CLI refuses that slug, and a directory of
  * that name would fight the landing over its account. Nor is
- * `machine`, the CLI refuses it too: it names the snapshots of the machine's
- * own state, its secrets among them, which no page lists or restores.
+ * `machine` or `machine-code`, the CLI refuses them too: they name the snapshots
+ * of the machine's own state, its secrets among them, and of the deployed
+ * code, which no page lists or restores.
  */
 export function isSiteFolder(folder: string): boolean {
   // The guard on the empty string is not decorative: with no declared zone,
@@ -183,7 +184,7 @@ export function isSiteFolder(folder: string): boolean {
   // landing. That is exactly the name a malformed directory entry carries.
   if (folder === "") return false;
   if (folder === LANDING_FOLDER) return true;
-  return isValidSlug(folder) && folder !== LANDING_LABEL && folder !== MACHINE_FOLDER;
+  return isValidSlug(folder) && folder !== LANDING_LABEL && !RESERVED_BACKUP_FOLDERS.includes(folder);
 }
 
 /** The label that names a site's account. */

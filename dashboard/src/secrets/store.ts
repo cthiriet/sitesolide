@@ -18,7 +18,7 @@
  * a name only when it has a variable name's shape, and never a value. The
  * rules are numbered as in dashboard/README.md, "A project's store".
  */
-import { MACHINE_FOLDER } from "../../borrowed/backups";
+import { RESERVED_BACKUP_FOLDERS } from "../../borrowed/backups";
 import { isSystemName, isValidFileName, isValidSlug, platformFileReader, secretsOf, STORELESS_SLUGS, type Manifest } from "../../borrowed/manifest";
 import {
   credentialBudgetRefusal,
@@ -81,7 +81,7 @@ export type StoreSlugContext = {
 export function storeSlugRefusal(slug: unknown, context: StoreSlugContext): Refusal | null {
   if (typeof slug !== "string" || !isValidSlug(slug)) return invalid("slug: a project's slug, lowercase letters, digits and dashes");
   if (slug === LANDING_LABEL) return outOfScope("landing names the landing's account, never a project's store");
-  if (slug === MACHINE_FOLDER) return outOfScope("machine names the machine's own snapshots, never a project");
+  if (RESERVED_BACKUP_FOLDERS.includes(slug)) return outOfScope(`${slug} names the machine's own snapshots, never a project`);
   if (context.zone !== "" && slug === context.zone) return outOfScope(`${slug} is the landing's folder, which has no store`);
   if (STORELESS_SLUGS.includes(slug)) {
     return outOfScope(`${slug} keeps its password hash in ${slug}.env, which ${platformFileReader(slug)} reads: it has no store`);
