@@ -100,8 +100,8 @@ export type GeneralView = {
   reason: string | null;
   /**
    * Each of the three, null when the site may take it from here, otherwise
-   * why not: a static site cannot be restricted, a site on its own domain
-   * takes no code, a gatekeeper in flight stops all three. Absent from a
+   * why not: a static site cannot be restricted, a gatekeeper in flight
+   * stops all three. Absent from a
    * steward that predates the code being chosen here.
    */
   choices?: Record<GeneralAccess, string | null>;

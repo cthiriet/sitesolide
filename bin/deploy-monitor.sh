@@ -6,8 +6,8 @@
 #   bin/deploy-monitor.sh
 #   bin/deploy-monitor.sh --fingerprint   what it would install, nothing sent
 #
-# Nothing watches the machine until this script has run once: the monitor is
-# opt-in, and placing it changes nothing else. It touches neither Caddy, nor
+# Nothing watches the machine until this script has run once: `sitesolide
+# setup` runs it, and placing the monitor changes nothing else. It touches neither Caddy, nor
 # the dashboard, nor any site, and restarts nothing but itself.
 #
 # Like the steward, its code does not travel with the dashboard: it is built on

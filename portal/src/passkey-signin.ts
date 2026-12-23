@@ -41,8 +41,8 @@
  *   announced when it began; the code is redeemed once, within a minute, on
  *   that host, by the browser that holds the binding.
  * - **Bounded per client**: challenges and verifications per minute for each
- *   address Caddy saw, with a far higher ceiling for everyone together, so
- *   that one stranger's flood never keeps the owner out; the challenges in
+ *   address Caddy saw, with no ceiling for everyone together, so that one
+ *   stranger's flood never keeps the owner out; the challenges in
  *   flight bounded, the failures recorded at most thirty a minute, and the
  *   codes in flight by the handoff store's own bounds.
  *

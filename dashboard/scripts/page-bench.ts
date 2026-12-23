@@ -774,8 +774,8 @@ const BACKUPS_FILE = "dashboard-backup.env";
 /**
  * The platform's own files, as the real steward lists them (PLATFORM_FILES);
  * every other site has none. The monitoring file and the backups' are listed
- * once they exist: the owner creates each by hand (monitor/README.md), the
- * dashboard never does.
+ * once they exist: the deployment of the monitor and of the backups lays
+ * each, the dashboard never does.
  */
 const FILES: Record<string, FakeFile[]> = {
   dashboard: [

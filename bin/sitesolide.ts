@@ -2671,7 +2671,7 @@ async function switchDomain(
   if (!executor.simulated) await showDomain(reread, config, executor);
   sayGate(gate, project.manifest.slug, domain.name, active);
   say("");
-  say(`   commit ${MANIFEST_NAME}: a deployment would otherwise put back the state in git.`);
+  say(`   commit ${MANIFEST_NAME}: it now says what the server does.`);
 }
 
 /**
