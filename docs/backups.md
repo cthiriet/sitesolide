@@ -96,8 +96,9 @@ you lose the machine, you lose its backups.
 
 ### Create the bucket
 
-Use any S3-compatible storage. Create a private bucket and a key that may
-read, write, list and delete in it.
+Use any S3-compatible storage. Create a private bucket and a key limited to
+that bucket. The key must read, write, list and delete. On Backblaze B2, do not
+give it the right to delete: see [below](#a-backblaze-b2-key-that-cannot-delete).
 
 | Provider | Endpoint | Region |
 |---|---|---|
@@ -106,6 +107,23 @@ read, write, list and delete in it.
 | Backblaze B2 | `https://s3.<region>.backblazeb2.com` | the region |
 
 The endpoint must start with `https://`.
+
+#### A Backblaze B2 key that cannot delete
+
+On B2, restic only hides the files that it removes. It does not need the
+capability `deleteFiles`. Without this capability, a person who steals the key
+from the machine cannot erase the hidden versions.
+
+The B2 console always adds `deleteFiles` to a *Read and Write* key. Create the
+key with the [B2 command-line tool](https://www.backblaze.com/docs/cloud-storage-command-line-tools):
+
+```bash
+b2 key create --bucket <bucket> sitesolide-backup listBuckets,listFiles,readFiles,writeFiles
+```
+
+Then set the lifecycle rule of the bucket, which erases the hidden versions
+after 30 days. See
+[Versions and deletions](../dashboard/src/backup/README.md#the-offsite-copy).
 
 ### Set the values
 

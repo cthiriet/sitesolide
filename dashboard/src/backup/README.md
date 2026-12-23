@@ -590,10 +590,12 @@ a passphrase you write down and keep outside the password manager. Either
 opens the repository.
 
 **Versions and deletions.** A compromised machine holds credentials that can
-delete in the bucket. If the provider offers object versioning or object
-lock, turn it on: versions survive a deletion, and a lock refuses it. On
-Backblaze B2, restic's documentation advises the lifecycle rule "keep only the
-last version of the file", because its S3 backend only hides the files it
+delete in the bucket, except on Backblaze B2 with a key that has no
+`deleteFiles`: that key can hide a file, but not erase its versions. If the
+provider offers object versioning or object lock, turn it on: versions survive
+a deletion, and a lock refuses it. On Backblaze B2, restic's
+documentation advises the lifecycle rule "keep only the last version of the
+file", because its S3 backend only hides the files it
 deletes; that would also throw away what versions are for. Keep prior
 versions 30 days instead (B2's custom lifecycle rule, "days till hide" left
 empty, "days till delete" 30): the bucket holds up to a month of what restic
@@ -602,7 +604,8 @@ is stronger still, where the provider has it.
 
 ### Setting it up
 
-1. **A bucket**, and credentials that may read, write, list and delete in it:
+1. **A bucket**, and credentials limited to it that may read, write, list
+   and delete (on Backblaze B2, not delete):
    - Hetzner Object Storage: *Cloud Console > Object Storage*, a bucket in
      `fsn1`, `nbg1` or `hel1`, then *Security > S3 credentials*. The endpoint is
      `https://<location>.your-objectstorage.com`, the region the location.
@@ -610,7 +613,11 @@ is stronger still, where the provider has it.
      that bucket only. The endpoint is
      `https://<account-id>.r2.cloudflarestorage.com`, the region `auto`.
    - Backblaze B2, through its S3 API, which restic recommends over its B2
-     backend: a bucket, an application key on it. The endpoint is
+     backend: a bucket, an application key on it with `listBuckets`, `listFiles`,
+     `readFiles` and `writeFiles`, without `deleteFiles`. The console cannot
+     create this key: see
+     [docs/backups.md](../../../docs/backups.md#a-backblaze-b2-key-that-cannot-delete).
+     The endpoint is
      `https://s3.<region>.backblazeb2.com`, the region `<region>`, as the
      bucket's page shows it. The lifecycle rule above.
    - Any S3: its endpoint, `https://` only, and its region.
