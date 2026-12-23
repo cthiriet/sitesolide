@@ -48,6 +48,14 @@ const CREDENTIALS_FAILED =
 const LOCK_BUSY = "someone else is changing Caddy right now: wait a minute, then run the same command again";
 
 export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
+  // --- restore, bin/cli/restore.ts
+  [/^usage: sitesolide restore/, "run sitesolide restore --dry-run first: it needs no machine and changes nothing; then the owner gives the new machine as user@host"],
+  [/^the bucket's settings are (missing|not valid)|^nothing was typed$/, "the owner types them at a terminal, or exports the variables `details` names from their password manager: never ask for a key or the passphrase in a conversation, never put one on a command line"],
+  [/^the passphrase does not open these backups/, "the owner looks for the passphrase in their password manager: nothing else opens the backups, and nobody can reset it"],
+  [/^the bucket (holds no backups at this address|could not be read)/, "check the endpoint, the bucket, the region and the prefix with the owner, and that the key may read; nothing was changed"],
+  [/^a restore is confirmed at a terminal/, "show the owner the plan of --dry-run: they decide, and run it themselves, or say to add --yes; it moves the zone's DNS records to the new machine"],
+  [/^the restore stopped on the server: /, "read the message: it says what to do, and what was left as it was; never delete anything on the server to get past it"],
+  [/project\(s\) could not be put back$/, "read each reason in `details` and the project's logs on the server, then run the same command again: it tries those alone"],
   // --- setup: first, since a step's failure may quote a message of the
   // patterns below, a domain that does not resolve for one
   [/^the former names of .* differ on the server: /, "run `sitesolide deploy` in the project's folder first, which writes the server's former names into sitesolide.json, commit it, then run the same command again; never edit formerSlugs by hand"],

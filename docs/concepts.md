@@ -278,7 +278,8 @@ a week and weekly ones for a month. The owner restores one project at a time,
 in the dashboard's *Backups* section. A restore saves the current data first,
 and puts it back if the service does not start.
 
-The dashboard and the portal can be restored by hand only.
+On a server in service, the dashboard and the portal can be restored by hand
+only. `sitesolide restore` puts back a whole lost server.
 
 **The copy to a bucket is off until you configure it.** Without it, you lose
 the snapshots if you lose the machine. You need a bucket, an access key and a

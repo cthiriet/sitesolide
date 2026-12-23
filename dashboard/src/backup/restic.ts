@@ -35,18 +35,10 @@ import { join } from "node:path";
 import type { Subprocess } from "bun";
 import { isBackupFolder, snapshotName, type SnapshotKind } from "../../borrowed/backups";
 import type { BackupConfig } from "./config";
+import type { Repository } from "./offsite";
 import { boundedText, within } from "./runner";
 
-export type Repository = {
-  /** What restic is told: a folder, or `s3:https://<endpoint>/<bucket>/<path>`. */
-  url: string;
-  /** Read from a file, the local repository's; handed in the environment, the bucket's. */
-  password: { file: string } | { value: string };
-  /** The variables of its backend: the bucket's credentials, nothing for a folder. */
-  backend: Record<string, string>;
-  /** `local` or `offsite`: which sentences a failure gets. */
-  store: "local" | "offsite";
-};
+export type { Repository };
 
 /** The host every snapshot records: a constant, so that no machine's name enters a repository, and nothing filters on it. */
 export const SNAPSHOT_HOST = "sitesolide";
@@ -226,6 +218,19 @@ export function resticFailure(result: Pick<ResticResult, "code">, repository: Pi
     default:
       return `restic failed (exit code ${result.code}), see the journal of sitesolide-backup`;
   }
+}
+
+/**
+ * What a failure on the bucket means to whoever typed its settings, `sitesolide
+ * restore`: no journal holds more, and restic's own last words are repeated,
+ * which never quote a key.
+ */
+export function bucketFailure(result: Pick<ResticResult, "code" | "stderr">): string {
+  if (result.code === null) return "it did not answer in time";
+  if (result.code === 10) return "there are no backups there: check the endpoint, the bucket and the prefix";
+  if (result.code === 12) return "the passphrase is not the one these backups were made with";
+  const said = result.stderr.split("\n").map((line) => line.trim()).filter((line) => line !== "").at(-1) ?? "";
+  return `restic failed (exit code ${result.code})${said === "" ? "" : `: ${said.replace(/\?[^\s"']*/g, "?[redacted]").slice(0, 300)}`}`;
 }
 
 /** The journal's line for a call that failed: its words, the last of them, for root's eyes only. */

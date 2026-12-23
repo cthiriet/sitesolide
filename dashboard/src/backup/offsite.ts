@@ -16,7 +16,18 @@
  * dashboard shows, not a silent fallback: someone who set three variables out
  * of five believes they have offsite copies.
  */
-import type { Repository } from "./restic";
+
+/** A restic repository, the server's or the bucket's. Here, for the CLI imports this file and none of the borrowed modules. */
+export type Repository = {
+  /** What restic is told: a folder, or `s3:https://<endpoint>/<bucket>/<path>`. */
+  url: string;
+  /** Read from a file, the local repository's; handed in the environment, the bucket's. */
+  password: { file: string } | { value: string };
+  /** The variables of its backend: the bucket's credentials, nothing for a folder. */
+  backend: Record<string, string>;
+  /** `local` or `offsite`: which sentences a failure gets. */
+  store: "local" | "offsite";
+};
 
 export type Offsite = {
   endpoint: string;

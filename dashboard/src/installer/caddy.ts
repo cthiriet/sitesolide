@@ -39,6 +39,8 @@ export type BlockStep = {
   text: string;
   /** Behind the portal: the target must answer the portal's 401. */
   protected: boolean;
+  /** A project turned off: the target must answer the 503 that says so. */
+  off?: boolean;
   /** Where the gatekeeper keeps its backups, /run/sitesolide-gatekeeper. */
   runFolder: string;
 };
@@ -56,7 +58,8 @@ async function probeAfter(machine: Machine, step: BlockStep, target: string, bef
     const remaining = Math.max(500, Math.min(TIMEOUTS.probeConfig, deadline - machine.now()));
     const responses = await Promise.all(pending.map((host) => machine.probe(host, "/", remaining)));
     pending.forEach((host, i) => seen.set(host, responses[i]!));
-    const problem = judgeTarget(step.protected, target, seen.get(target)!);
+    const got = seen.get(target)!;
+    const problem = step.off !== true ? judgeTarget(step.protected, target, got) : "code" in got && got.code === 503 ? null : `${target} should answer that it is off, got ${describe(got)}`;
     const lost = regressions(before, seen, [target]);
     if (problem === null && lost.length === 0) return null;
     if (machine.now() + TIMEOUTS.pause >= deadline) {
@@ -174,5 +177,5 @@ export async function installBlock(machine: Machine, step: BlockStep): Promise<B
   await machine.clearBackup(slug).catch((error) => machine.log(`installer ${slug}: backup not removed: ${errorMessage(error)}`));
   await machine.restartCollector(TIMEOUTS.collector).catch(() => undefined);
   const others = [...before].filter(([host, response]) => host !== target && answers(response)).length;
-  return { ok: true, changed: true, detail: `validated, reloaded, ${target} answers${step.protected ? " the portal's 401" : ""}, ${others} other site(s) still answer` };
+  return { ok: true, changed: true, detail: `validated, reloaded, ${target} answers${step.off === true ? " that it is off" : step.protected ? " the portal's 401" : ""}, ${others} other site(s) still answer` };
 }

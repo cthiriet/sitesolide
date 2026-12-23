@@ -108,6 +108,12 @@ export type Host = {
   stage: (slug: string) => Promise<string>;
   /** The deployment's archive, extracted into the staging directory as the project's account. */
   extract: (slug: string, deployment: string, staging: string) => Promise<ExtractOutcome>;
+  /**
+   * The saved code of a restore (InstallRequest.restored), moved from
+   * RESTORED_NAME into the staging directory, `app/` handed to the project's
+   * account for its `install`. The parts found there.
+   */
+  restored: (slug: string, staging: string) => Promise<Part[]>;
   /** Does the staged tree hold at least one file? */
   hasFiles: (staging: string, part: Part) => Promise<boolean>;
   /**

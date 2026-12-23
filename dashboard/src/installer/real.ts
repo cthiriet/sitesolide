@@ -62,10 +62,10 @@ import { MAX_STORE_ENV_BYTES, STORE_FOLDER_MODE, STORE_PREVIOUS_ROOT, storePaths
 import { COMPONENTS_FOLDER, GENERATOR_MARK, MARKER_DONE, readAccounts, readCurrentPairs, readListeners, readStability, type ComponentState, type Listener } from "../../borrowed/services";
 import { BIND_LINES_FEATURE, BIND_PROPERTIES, isTimerUnit, readBindStates, systemdRunArguments, systemUser, unitArgument, unitFileName, type BindState, type ProjectRun } from "../../borrowed/unit";
 import { INSTALL_MARKER, INSTALL_MARKER_MAX_MS, installMarkerText, unreachableResolvers } from "../../borrowed/egress";
-import { BUNDLE_NAME, DEPLOYMENT_ID_SHAPE, MAX_BUNDLE_BYTES } from "../control/protocol";
+import { BUNDLE_NAME, DEPLOYMENT_ID_SHAPE, MAX_BUNDLE_BYTES, RESTORED_NAME } from "../control/protocol";
 import type { ExtractOutcome } from "./extract";
 import type { FingerprintOutcome } from "./fingerprint";
-import type { Execution, Host, InstallNetwork, Standing, StorageOutcome } from "./host";
+import type { Execution, Host, InstallNetwork, Part, Standing, StorageOutcome } from "./host";
 
 /**
  * One program run as the project's account, and the `systemd-run` line that
@@ -749,6 +749,23 @@ export function createHost(config: HostConfig): Host {
       } finally {
         closeSync(fd);
       }
+    },
+
+    async restored(slug, staging) {
+      // Root's from the restore that laid it, and the staging directory root's
+      // again before anything enters it: no name in either is the project's to swap.
+      lchownSync(staging, process.getuid!(), process.getgid!());
+      chmodSync(staging, 0o755);
+      const source = join(config.sitesDir, RESTORED_NAME, slug);
+      const found: Part[] = [];
+      for (const part of ["app", "public"] as const) {
+        if (!isPlainDirectory(join(source, part))) continue;
+        renameSync(join(source, part), join(staging, part));
+        found.push(part);
+      }
+      const owner = projectIds(slug);
+      if (owner !== null && found.includes("app")) handOver(join(staging, "app"), owner.uid, owner.gid);
+      return found;
     },
 
     async hasFiles(staging, part) {

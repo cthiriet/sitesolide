@@ -81,7 +81,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 **The `--json` contract.** All commands but `init` and `run` take `--json`. Standard output then has one JSON object on each line. The last line is one `result` (`ok: true`, `command` and the data of the command) or one `error` (`message`, `details`, `hint`). If a command fails, its exit code is not zero.
 
 - The `error` event does not contain the codes in these pages, such as `out-of-scope`: they are those of the dashboard's API. Read `message` and obey `hint`. `deploy.sh` prints the code in parentheses.
-- The other events are `step`, `info` and `planned` (`message`); `warning` (`message`, `details`), which you tell the user; `output` (`stream`, `line`), a line of the build, of rsync or of a script; `file` (`name`, `content`); `inferred`; `log`; and `check` (`step`, `status`: `done`, `ok`, `skip`, `todo`, `fail`, `title`, `detail`), a line of setup or upgrade.
+- The other events are `step`, `info` and `planned` (`message`); `warning` (`message`, `details`), which you tell the user; `output` (`stream`, `line`), a line of the build, of rsync or of a script; `file` (`name`, `content`); `inferred`; `log`; and `check` (`step`, `status`: `done`, `ok`, `skip`, `todo`, `fail`, `title`, `detail`), a line of setup or upgrade, or of the setup that restore runs.
 - Under `--json`, no command asks a question. SSH does not ask either: first load the key with `ssh-add`, and make sure that the host key is known.
 - The fields of each `result` are in docs/agents.md.
 
@@ -137,6 +137,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 - Setup stops if the entry of that zone names another server or account: that machine can be in service. For a second installation, use its own `--zone`, then `--on <zone>` on every command.
 - `sitesolide upgrade --dry-run --json` lists each component: `up-to-date`, `out-of-date` or `missing`. `sitesolide upgrade --json` deploys only the components that are out of date, on the machine in service. It reads no secret. If it stops, run it again: it continues at the component that failed. It does not install a missing one: `next` in the `result` has the `setup` command.
 - `sitesolide refresh --all --dry-run --json` lists the units that this release would write again. Each project is `outdated`, `current`, `kept` (edited by hand, never replaced), `refused` or `static`. `sitesolide refresh --all --json` writes them, sends no code, and restarts one project at a time. It stops at the first that does not hold. Run it only after an upgrade whose notes say that the units changed. `refresh <slug>` does one project.
+- `sitesolide restore` puts a lost server back on a new machine from the offsite copy. Only the user runs it: it asks for the passphrase of the backups, which you must not see (docs/backups.md).
 
 **Rules.**
 

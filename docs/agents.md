@@ -358,7 +358,7 @@ $ sitesolide deploy --dry-run --json
 | `file` | `name`, `content` | a generated systemd unit or Caddy block |
 | `inferred` | `kind`, `manifest`, `reasons`, `notes` | the manifest inferred for a folder without one |
 | `log` | `at`, `unit`, `priority`, `message` | one entry of `logs`. With a token, `at`, `unit` and `priority` are null and `message` is the whole line. Over SSH, priority 3 or below is an error |
-| `check` | `step`, `status` (`done`, `ok`, `skip`, `todo`, `fail`), `title`, `detail` | one line of `setup` or `upgrade` |
+| `check` | `step`, `status` (`done`, `ok`, `skip`, `todo`, `fail`), `title`, `detail` | one line of `setup` or `upgrade`, or of the setup that `restore` runs |
 | `result` | `ok`, `command`, and the data of the command | the end of a command that succeeded |
 | `error` | `message`, `details`, `hint` | the end of a command that failed |
 
@@ -390,7 +390,12 @@ The fields of `result`:
 | `passkey` | the list and `remove`: `action`, `passkeys` (each `id`, `name`, `createdAt`, `lastUsedAt`), `readable`, `changed`; `link`: `action`, `url`, `expiresAt`. An agent never runs `link` or `remove` |
 | `setup` | `dryRun`, `server`, `zone`, `steps` (each `step`, `status`, `detail`); after a real run also `dashboard`, `portal`, `configuration`, `ran`, `already`, `skipped`, `passwords`, `next` |
 | `upgrade` | `dryRun`, `server`, `zone`, `release`, `components` (each `component`, `title`, `state`: `up-to-date`, `out-of-date`, `missing`, `upgraded`, `failed`, `detail`, `run`), `upgraded`, `upToDate`, `outOfDate`, `missing`, `next` (the `setup` command that installs what is missing) |
+| `restore` | `dryRun`; in a dry run `zone`, `settingsOf`, `codeOf` (null with `--data-only`), `sites` (each `slug`, `access`, `data`), `warnings`; after a real run `server`, `zone`, `dataOnly`, `sites` (each `slug`, `ok`, `access`, `detail`), `notes` |
 | `refresh` | `dryRun`, `all`, `projects` (each `slug`, `state`: `refreshed`, `outdated` in a dry run, `current`, `kept`, `refused`, `static`; `write`, `current`, `kept`, the unit files by what was done with them; `reasons`, why it was refused; `url`, `status`), and the slugs by state: `refreshed`, `outdated`, `current`, `kept`, `refused`, `static` |
+
+**`restore` replaces a whole server.** Only the user runs it: it asks for the
+passphrase of the backups, which an agent never sees. An agent can explain
+[Rebuild a lost server](backups.md#rebuild-a-lost-server).
 
 **`upgrade` changes the machine in service.** Only the user decides to run it.
 `--dry-run` only reads. The command deploys the components that are out of date,

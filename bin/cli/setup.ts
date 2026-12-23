@@ -452,7 +452,10 @@ export type Guard =
  * environment's over the file's, as every other command reads them.
  *
  * - none: a fresh workstation, or one with a token only: setup writes it.
- * - another zone, another machine, another account: refused, untouched.
+ * - another zone, another machine, another account: refused, untouched;
+ *   what a restore replaces (`replaces`): fresh. The same address may be a new
+ *   machine too, reinstalled in place: setup's own, whose steps say what is
+ *   there, never one it only reads.
  * - this machine, and setup's marker for it: setup's own install, resumed.
  * - this machine, no marker: installed some other way, read only.
  */
@@ -462,6 +465,7 @@ export async function configGuard(
   marker: Marker | null,
   wanted: { host: string; user: string; zone: string },
   sameMachine: SameMachine,
+  replaces = false,
 ): Promise<Guard> {
   const wantedServer = `${wanted.user}@${wanted.host}`;
   if (configured.zone !== undefined && configured.zone !== "" && configured.zone !== wanted.zone) {
@@ -469,9 +473,11 @@ export async function configGuard(
   }
   if (configured.server === undefined || configured.server === "") return { kind: "fresh" };
   if (!(await sameMachine(hostOf(configured.server), wanted.host))) {
+    if (replaces) return { kind: "fresh" };
     return { kind: "refuse", ...REFUSALS.otherServer(path, configured.server, wantedServer) };
   }
   const account = configured.server.includes("@") ? configured.server.slice(0, configured.server.lastIndexOf("@")) : "";
+  if (replaces) return account === wanted.user ? { kind: "ours", server: configured.server } : { kind: "fresh" };
   if (account !== wanted.user) return { kind: "refuse", ...REFUSALS.otherAccount(path, configured.server, wantedServer) };
   const ours = marker !== null && marker.zone === wanted.zone && (await sameMachine(hostOf(marker.server), wanted.host));
   return ours ? { kind: "ours", server: configured.server } : { kind: "installed", server: configured.server };
@@ -540,9 +546,10 @@ function noteRootClosed(folder: string, zone: string): void {
  * first was refused by the machine itself, and only one that exists: the
  * deploy account of setup's own install, or the one the configuration names.
  */
-export function preflightAccounts(login: string, user: string, guard: Guard, marker: Marker | null): { first: string; then: string | null } {
+export function preflightAccounts(login: string, user: string, guard: Guard, marker: Marker | null, replaces = false): { first: string; then: string | null } {
   if (guard.kind === "fresh" || guard.kind === "refuse") return { first: login, then: null };
-  if (guard.kind === "ours" && login === "root" && marker?.rootClosed === true) return { first: user, then: null };
+  // For a restore, what the marker says may be of the machine lost: the login given first.
+  if (!replaces && guard.kind === "ours" && login === "root" && marker?.rootClosed === true) return { first: user, then: null };
   const configured = guard.server.slice(0, Math.max(0, guard.server.lastIndexOf("@")));
   const then = guard.kind === "ours" ? user : configured;
   return { first: login, then: then === "" || then === login ? null : then };
@@ -790,7 +797,17 @@ export type SetupDependencies = {
   environment: Record<string, string | undefined>;
   output: SetupOutput;
   secrets: Secrets;
+  /** `sitesolide restore` alone: this machine takes the place of a lost one. */
+  restoring?: Restoring;
 };
+
+/**
+ * What setup does differently for `sitesolide restore`: the configuration may
+ * name the lost server, which this one replaces, and the two passwords are
+ * the lost server's, whose hashes come from its backup. A hash that is null
+ * is drawn as on any new machine.
+ */
+export type Restoring = { dashboardHash: string | null; portalHash: string | null };
 
 // --- the context the steps share --------------------------------------------------
 
@@ -1191,6 +1208,21 @@ echo "portal-password: written"
   );
 }
 
+const DASHBOARD_ENV = "/etc/sitesolide/dashboard.env";
+
+/** The dashboard's hash laid as bin/dashboard-password.sh lays the one it draws, for a restore. */
+export function dashboardHashRun(hash: string): string {
+  return runScript(
+    "setup:dashboard-password:run",
+    `
+[ -d /etc/sitesolide ] || install -d -m 755 -o root -g root /etc/sitesolide
+install -m 600 -o root -g root /dev/stdin ${DASHBOARD_ENV} <<'HASH'
+PASSWORD_HASH=${hash}
+HASH
+`,
+  );
+}
+
 /** Whether the workstation resolves a name to the machine, and nothing else. */
 function resolvesToMachine(observed: Observed, addresses: { ipv4: string; ipv6: string | null }): boolean {
   if (observed.ipv4.length === 0 || observed.ipv4.some((address) => address !== addresses.ipv4)) return false;
@@ -1418,8 +1450,14 @@ function installSteps(): Step<SetupContext>[] {
     {
       id: "dashboard-password",
       title: "dashboard password",
-      check: installCheck("setup:dashboard-password:check", [present("dashboard-password", "/etc/sitesolide/dashboard.env")]),
+      check: installCheck("setup:dashboard-password:check", [present("dashboard-password", DASHBOARD_ENV)]),
       run: async (context) => {
+        const kept = context.deps.restoring?.dashboardHash ?? null;
+        if (kept !== null) {
+          const execution = await asRoot(context.machine, context.operator, "setup:dashboard-password:run", dashboardHashRun(kept));
+          if (execution.code !== 0) throw new StepFailure(`${DASHBOARD_ENV} could not be written (exit code ${execution.code})`, [execution.error.trim()].filter(Boolean));
+          return "the lost server's, unchanged";
+        }
         context.deps.output.say("-> the dashboard's password is drawn now and shown ONCE, on standard error: store it in a password manager");
         const { code } = await context.deps.kit({ kind: "script", name: "dashboard-password.sh", args: [], passwordOnStderr: true }, context.childEnvironment);
         if (code !== 0) throw new StepFailure(`bin/dashboard-password.sh failed (exit code ${code})`, ["its own message is just above"]);
@@ -1454,10 +1492,12 @@ function installSteps(): Step<SetupContext>[] {
       title: "portal password",
       check: installCheck("setup:portal-password:check", [present("portal-password", PORTAL_ENV)]),
       run: async (context) => {
-        const { password, hash } = await context.deps.drawPassword();
+        const kept = context.deps.restoring?.portalHash ?? null;
+        const { password, hash } = kept === null ? await context.deps.drawPassword() : { password: null, hash: kept };
         const execution = await asRoot(context.machine, context.operator, "setup:portal-password:run", portalPasswordRun(hash));
         if (execution.code !== 0) throw new StepFailure(`${PORTAL_ENV} could not be written (exit code ${execution.code})`, [execution.error.trim()].filter(Boolean));
         if (/portal-password: written/.test(execution.output)) {
+          if (password === null) return "the lost server's, unchanged";
           context.deps.secrets.portal = password;
           return "drawn here, its hash on the machine; the password is shown at the end, once";
         }
@@ -1778,7 +1818,7 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     server: deps.environment.SITESOLIDE_SERVER ?? file.server,
     zone: deps.environment.SITESOLIDE_ZONE,
   };
-  const guard = await configGuard(configPath, configured, readMarker(folder, options.zone), { host: options.host, user: options.user, zone: options.zone }, deps.sameMachine);
+  const guard = await configGuard(configPath, configured, readMarker(folder, options.zone), { host: options.host, user: options.user, zone: options.zone }, deps.sameMachine, deps.restoring !== undefined);
   if (guard.kind === "refuse") return refuse(guard);
   const server = guard.kind === "fresh" ? `${options.user}@${options.host}` : guard.server;
   const contact = options.contact ?? (typeof file.contact === "string" && file.contact !== "" ? file.contact : null);
@@ -1793,13 +1833,13 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
     if (pinned !== null) return refuse(pinned);
   }
   if (guard.kind === "installed") out.say(`   ${configPath} names this machine, which setup did not install: it is only read`);
-  if (guard.kind === "ours") out.say(`   resuming the install ${configPath} records`);
+  if (guard.kind === "ours" && deps.restoring === undefined) out.say(`   resuming the install ${configPath} records`);
 
   // 2. The preflight, read only, as the account given; as the deploy account
   // when setup's own install has closed root. Never as an account that may not
   // exist: a refused login is a line fail2ban counts. See preflightAccounts.
   const marker = readMarker(folder, options.zone);
-  const accounts = preflightAccounts(options.login, options.user, guard, marker);
+  const accounts = preflightAccounts(options.login, options.user, guard, marker, deps.restoring !== undefined);
   const read = async (account: string): Promise<{ facts: Facts } | { refusal: Refusal; refused: boolean }> => {
     const execution = await deps.machine.exec(account, "sh -s setup:preflight:read", { input: preflightScript() });
     const said = execution.error.trim().split("\n").filter((line) => line !== "").at(-1) ?? `exit code ${execution.code}`;
@@ -1916,6 +1956,11 @@ export async function runSetup(given: SetupOptions, deps: SetupDependencies): Pr
   // With several installations in the file, every command names this one.
   const several = Object.keys(readConfigDocument(deps.home, deps.environment).installations).length > 1;
   const on = several ? ` ${INSTALLATION_OPTION} ${options.zone}` : "";
+  if (deps.restoring !== undefined) {
+    out.say(ran.length === 0 ? `-> ${server} was already installed` : `-> sitesolide is installed on ${server}`);
+    showSecrets(deps);
+    return 0;
+  }
   // The owner's token last: every deployment goes through the API with one,
   // the owner's included. Minted on the dashboard, under its unlock, and
   // kept in a password manager: the configuration names its 1Password
@@ -2227,7 +2272,7 @@ export async function setupCommand(arguments_: readonly string[]): Promise<numbe
 }
 
 /** Setup with this workstation's ssh, kit, resolver and Cloudflare: the exit code. */
-async function setupFromWorkstation(options: SetupOptions): Promise<number> {
+export async function setupFromWorkstation(options: SetupOptions, restoring?: Restoring): Promise<number> {
   const json = options.json;
   const output = setupOutput(json);
   if (options.configDir !== null) process.env[CONFIG_DIR_VARIABLE] = resolve(options.configDir.replace(/^~(?=\/|$)/, homedir()));
@@ -2282,6 +2327,7 @@ async function setupFromWorkstation(options: SetupOptions): Promise<number> {
     environment,
     output,
     secrets,
+    ...(restoring === undefined ? {} : { restoring }),
   };
 
   // An interruption still shows the password whose hash is already on the machine.

@@ -12,6 +12,7 @@
  *   backup.js hook <dir> <ms> <cmd>   as a project, a service's backup command
  *   backup.js discard <dir>           as a project, what the backup commands left, removed
  *   backup.js list <folder>           what `sitesolide backups` prints, read-only
+ *   backup.js rebuild                 `sitesolide restore` on the machine, as root: its request on stdin, its events on stdout
  *   backup.js features                what this build does that an older one did not
  *
  * `dashboard/backup.ts` does nothing but call `main`: the body lives here, so
@@ -28,8 +29,10 @@ import { copyMain, discardMain, downloadMain, extractMain, hookMain, measureMain
 import { configFrom, pathsFrom, STATE_FOLDER, type Environment } from "./config";
 import { DATABASE_NAME, openForReading, readSnapshots } from "./database";
 import { readRestoreLaunch } from "./request";
+import { MAX_REBUILD_REQUEST_BYTES, PLACES, readRebuildRequest, rebuild, type RebuildEvent } from "./rebuild";
 import { afterRestore, restore, type Command } from "./restore";
 import { runBackups } from "./run";
+import { readGroup } from "../secrets/system";
 import { STATUS_NAME, readStatus, writeStatus } from "./status";
 
 /** systemctl as an array of arguments, never a shell line, and bounded in time. */
@@ -79,6 +82,79 @@ export function listing(env: Environment, folder: string): Listing {
   const mine = status?.projects[folder];
   const lastRun = status === null || mine === undefined ? null : { startedAt: status.startedAt, finishedAt: status.finishedAt, ...mine };
   return { folder, snapshots: [...byName.values()].sort((a, b) => b.takenAt - a.takenAt), lastRun };
+}
+
+/** The variables of a file `KEY=value`, one a line, as the installer's and Caddy's are written. */
+function settingsOf(path: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const line of (readOptional(path) ?? "").split("\n")) {
+    const parts = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
+    if (parts !== null) found[parts[1]!] = parts[2]!.replace(/^(['"])(.*)\1$/, "$2");
+  }
+  return found;
+}
+
+/**
+ * Run over the owner's SSH, with sudo, not by a unit: it installs accounts,
+ * secrets and services, which no unit of the backups may. The ssh connection
+ * may drop: it goes on, and the same command takes over from what it did.
+ */
+async function rebuildMain(env: Environment): Promise<number> {
+  const emit = (event: RebuildEvent) => {
+    try {
+      process.stdout.write(`${JSON.stringify(event)}\n`);
+    } catch {
+      // Nobody listens any more.
+    }
+  };
+  process.on("SIGHUP", () => undefined);
+  process.stdout.on("error", () => undefined);
+  if (process.getuid?.() !== 0) {
+    emit({ type: "refused", message: "it needs root: sudo" });
+    return 2;
+  }
+  const text = await Bun.stdin.text();
+  const request = text.length > MAX_REBUILD_REQUEST_BYTES ? null : readRebuildRequest(text);
+  if (request === null) {
+    emit({ type: "refused", message: "the request does not read: the CLI and this server are not of the same release, run sitesolide upgrade" });
+    return 2;
+  }
+  const machine = { ...settingsOf("/etc/caddy/sitesolide.env"), ...settingsOf("/etc/sitesolide-installer.env") };
+  // Neither the machine's own bucket nor any variable of the caller's: root's paths are the production ones.
+  const config = configFrom({ SITESOLIDE_ZONE: machine.SITESOLIDE_ZONE, SITESOLIDE_CONTACT: machine.SITESOLIDE_CONTACT }, { bun: process.execPath, script: Bun.main });
+  const deployAccount = machine.DEPLOY_ACCOUNT ?? "";
+  if (deployAccount === "") {
+    emit({ type: "refused", message: "/etc/sitesolide-installer.env names no deployment account: run sitesolide setup first" });
+    return 2;
+  }
+  const caddyGroup = readGroup(readFileSync("/etc/group", "utf8"), "caddy");
+  if (caddyGroup === null) {
+    emit({ type: "refused", message: "the group caddy is missing: run sitesolide setup first" });
+    return 2;
+  }
+  process.umask(0o077);
+  const run = async (command: string[]): Promise<Command> => {
+    const child = Bun.spawn(command, { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 120_000 });
+    const [out, error, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
+    return { code, output: `${out}${error}` };
+  };
+  const ok = await rebuild(
+    {
+      config,
+      places: PLACES,
+      deployAccount,
+      caddyGroup,
+      now: Date.now,
+      // Said on standard error, for whoever looks into a failure: the events are for the CLI.
+      log: (line) => console.error(line),
+      emit,
+      systemctl: realSystemctl(config.systemctl),
+      sync: () => run(["/usr/bin/sync"]),
+      useradd: (account) => run(["/usr/sbin/useradd", "--system", "--no-create-home", "--shell", "/usr/sbin/nologin", account]),
+    },
+    request,
+  );
+  return ok ? 0 : 1;
 }
 
 export async function main(argv: string[], env: Environment): Promise<number> {
@@ -143,6 +219,8 @@ export async function main(argv: string[], env: Environment): Promise<number> {
       await restore({ config, now: Date.now, log, systemctl: realSystemctl(config.systemctl) }, launch.folder);
       return 0;
     }
+    case "rebuild":
+      return rebuildMain(env);
     case "after-restore": {
       const launch = readRestoreLaunch(args);
       if (!launch.ok) {
@@ -154,7 +232,7 @@ export async function main(argv: string[], env: Environment): Promise<number> {
       return 0;
     }
     default:
-      console.error("usage: backup.js run | restore <unit> | after-restore <unit> | list <folder> | features | copy | extract | measure | download | hook | discard");
+      console.error("usage: backup.js run | restore <unit> | after-restore <unit> | rebuild | list <folder> | features | copy | extract | measure | download | hook | discard");
       return 2;
   }
 }

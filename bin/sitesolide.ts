@@ -3410,6 +3410,12 @@ function usage(zone: string | null): string {
     "     --tailscale-key-stdin        read the Tailscale auth key from standard input",
     "     --dashboard-tailnet          the dashboard answers the tailnet alone: docs/ssh.md",
     "     --dashboard-public           the dashboard answers everyone again",
+    "  sitesolide restore <user@host>  put a lost server back on a new one, from the bucket: sites, data, secrets, access; resumable",
+    "     --dry-run                    read the bucket and show what would come back, no machine needed",
+    "     --at <date>                  as it was then, UTC: 2026-12-20 or 2026-12-20T14:00",
+    "     --data-only                  the projects' data alone, on the configured server, whose code and secrets stay",
+    "     --yes                        do not ask to confirm",
+    "     --zone, --user, --ssh-from, --tailscale and the like go to setup",
     "  sitesolide refresh <slug>       its units generated again from the manifest on the server, no code sent",
     "     --all                        every project, one at a time, stopping at the first that fails",
     "     --dry-run                    show the units it would write, change nothing",
@@ -3604,6 +3610,13 @@ if (import.meta.main) {
   // bin/cli/upgrade.ts.
   if (command === "upgrade") {
     process.exit(await (await import("./cli/upgrade")).upgradeCommand(arguments_.slice(1)));
+  }
+
+  // `restore` puts a lost server back on a new machine, through setup, or
+  // the data alone on the configured one: it reads the configuration itself.
+  // See bin/cli/restore.ts.
+  if (command === "restore") {
+    process.exit(await (await import("./cli/restore")).restoreCommand(arguments_.slice(1)));
   }
 
   // Every command below aims at one installation of the configuration: the

@@ -1,6 +1,7 @@
 /**
  * One act on the backups at a time: a run, which writes and prunes snapshots,
- * and a restore, which reads one and writes another, never overlap. Retention
+ * a restore, which reads one and writes another, and a rebuild
+ * (rebuild.ts), never overlap. Retention
  * therefore never deletes the archive a restore is extracting, and two restores
  * never swap the same folder.
  *
@@ -42,8 +43,8 @@ function readHolder(text: string): Holder | null {
  */
 const UNREADABLE_STALE_MS = 60_000;
 
-export function takeLock(runFolder: string, who: string, alive: (pid: number) => boolean = isAlive, now: () => number = Date.now): Taken {
-  const path = join(runFolder, LOCK_NAME);
+export function takeLock(runFolder: string, who: string, alive: (pid: number) => boolean = isAlive, now: () => number = Date.now, name = LOCK_NAME): Taken {
+  const path = join(runFolder, name);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       mkdirSync(path, { mode: 0o700 });

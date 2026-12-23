@@ -287,6 +287,8 @@ is not here, read
   `disable`, `enable`, `lock`, `unlock`, a change of `domain`, `upgrade`,
   `refresh`, `setup --dns-replace`. For `upgrade` and `refresh`, `--dry-run` only
   reads.
+- Never run `restore`: it asks for the passphrase of the backups. The user runs
+  it.
 
 **Access:**
 

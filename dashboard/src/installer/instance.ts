@@ -75,6 +75,6 @@ export function readRequest(text: string | null, slug: string, now: number): Req
     ok: true,
     // `force` from a steward that knows it, true alone: absent or anything
     // else, the hand-edited file stops the deployment, as it always did.
-    request: { deployment, slug, requestedAt, token: { id: token.id, email: token.email }, scope, creating, manifest, ...(object.force === true ? { force: true } : {}) },
+    request: { deployment, slug, requestedAt, token: { id: token.id, email: token.email }, scope, creating, manifest, ...(object.force === true ? { force: true } : {}), ...(object.restored === true ? { restored: true } : {}) },
   };
 }

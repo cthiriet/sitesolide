@@ -3,7 +3,8 @@
 Every project's data folder, and the machine's own state, snapshotted every
 hour into a restic repository on the server, kept by a retention policy,
 copied to a second restic repository in a bucket if you configure one, and
-restored one project at a time from the dashboard's *Backups* section.
+restored one project at a time from the dashboard's *Backups* section, or all at
+once on a new server by `sitesolide restore`.
 
 Most small software keeps its state in its data folder, usually in SQLite. With
 these backups, you can restore one project and not change the others.
@@ -69,7 +70,8 @@ a snapshot like a project's: read back, kept by the same retention, copied to
 the bucket encrypted by restic before it leaves the machine, checked, and a
 line of the status file, which the monitor names when it fails. No page lists
 or restores it: `machine` is no site, `deploy` refuses it as a slug, and its
-files are put back by hand ([below](#the-machines-own-state)).
+files are put back by hand ([below](#the-machines-own-state)), or by
+`sitesolide restore` on a new machine.
 
 **The deployed code**, under the name `machine-code`, last in the run: for each
 project, the `app/` and `public/` a deployment sent, and the `sitesolide.json`
@@ -287,7 +289,21 @@ sitesolide-restore@<slug>            root, one-shot, writes only into /srv/sites
 backup.js after-restore              its ExecStopPost: a mark left behind, the restore was
                                      cut short with the services stopped; it repairs what is
                                      certain and starts them again
+
+sitesolide restore, on the owner's workstation: reads the bucket, shows the plan, runs `setup`
+   v
+backup.js rebuild                    root, over the owner's SSH and sudo, the bucket's settings on standard
+   |                                 input alone; refuses a server that has projects of its own
+   |-- the code, from `machine-code`, into /srv/sites/.restored, root's alone, and every manifest
+   |     in its place, before the steward starts
+   |-- the registries, the passwords, the preview codes, the projects' secrets, from `machine`
+   |-- each project: its account, its data, extracted AS THE PROJECT, then the installer, as for
+   |     a deployment: the door comes from the manifest, before the files
+   `-- the bucket's settings and the heartbeats last, then a backup
 ```
+
+`rebuild` keeps its progress in `/var/lib/sitesolide-backup/rebuild.json`: the
+same command goes on where it stopped ([rebuild.ts](rebuild.ts)).
 
 **Root never opens a project's file.** The copy and the extraction run as the
 project's own account, through `systemd-run`, in a transient unit with the
@@ -548,9 +564,9 @@ systemctl start sitesolide-steward
 rm -rf /root/machine
 ```
 
-On a new machine, follow [Rebuild a lost server](../../../docs/backups.md#rebuild-a-lost-server),
-which puts these files back in their order. `/etc/caddy/cloudflare.env` holds
-the DNS token, as the copy found it.
+On a new machine, `sitesolide restore` puts these files back in their order, see
+[Rebuild a lost server](../../../docs/backups.md#rebuild-a-lost-server).
+`/etc/caddy/cloudflare.env` holds the DNS token, as the copy found it.
 
 ### The deployed code
 

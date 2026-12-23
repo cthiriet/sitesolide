@@ -16,6 +16,7 @@ export const COMMANDS: ReadonlySet<string> = new Set([
   "--version",
   "setup",
   "upgrade",
+  "restore",
   "init",
   "login",
   "detect",

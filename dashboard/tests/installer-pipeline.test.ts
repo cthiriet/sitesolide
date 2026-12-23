@@ -1430,3 +1430,66 @@ describe("finalManifest and replaceable, pure", () => {
     expect(replaceable("x 1\ny 2\n", "y 2\nx 1\n", null)).toBe(true);
   });
 });
+
+describe("a project of a lost machine, put back by sitesolide restore", () => {
+  /** Its manifest deposited and its saved code aside, as src/backup/rebuild.ts leaves them. */
+  function restored(manifest: Record<string, unknown>, parts: Record<string, Record<string, string>>, options: BenchOptions = {}) {
+    const bench = createBench({
+      probe: (host, _path, { served }) => (host.startsWith("shop.") && (served.get("shop") ?? "").includes("503") && manifest.disabled === true ? { code: 503, door: false, body: "" } : null),
+      ...options,
+    });
+    const text = `${JSON.stringify(manifest, null, 2)}\n`;
+    mkdirSync(join(bench.sites, "shop"));
+    writeFileSync(join(bench.sites, "shop", "sitesolide.json"), text);
+    for (const [part, files] of Object.entries(parts)) {
+      const folder = join(bench.sites, ".restored", "shop", part);
+      mkdirSync(folder, { recursive: true });
+      for (const [name, content] of Object.entries(files)) writeFileSync(join(folder, name), content);
+    }
+    const asked: InstallRequest = { ...request({}, { ...PUBLIC, outbound: true, domain: true, all: true }), manifest: text, creating: false, restored: true };
+    return { bench, run: () => runPipeline(hostOf(bench), asked, { zone: ZONE, runFolder: bench.run }), text };
+  }
+  const SAVED = { app: { "server.ts": "Bun.serve({})" }, public: { "index.html": "<h1>shop</h1>", ".sitesolide-storage.json": "{}" } };
+
+  test("Restricted: closed before its files, served as it was, with no archive nor fingerprint", async () => {
+    const { bench, run: go, text } = restored({ ...APP, port: 3050, portal: true, fingerprint: true }, SAVED);
+    expect((await go()).ok).toBe(true);
+    expect(order(bench, "block protected", "log -> app and public, put in place")).toBe(true);
+    expect(bench.events.filter((event) => event.startsWith("as shop"))).toEqual([]);
+    expect(bench.events).not.toContain("block open");
+    expect(readdirSync(join(bench.sites, "shop", "public")).sort()).toEqual([".sitesolide-storage.json", "index.html"]);
+    expect(readFileSync(join(bench.sites, "shop", "app", "server.ts"), "utf8")).toBe("Bun.serve({})");
+    expect(JSON.parse(readFileSync(join(bench.sites, "shop", "sitesolide.json"), "utf8"))).toEqual(JSON.parse(text));
+    expect(readdirSync(join(bench.sites, ".restored", "shop"))).toEqual([]);
+  });
+
+  test("turned off: laid, never enabled nor started, its address says it is off", async () => {
+    const { bench, run: go } = restored({ ...APP, port: 3050, portal: true, disabled: true }, SAVED);
+    expect(await go()).toMatchObject({ ok: true });
+    expect(existsSync(join(bench.units, "shop.service"))).toBe(true);
+    expect(bench.events.filter((event) => /systemctl (enable|restart|start)/.test(event))).toEqual([]);
+    expect(readFileSync(join(bench.blocks, "shop.caddy"), "utf8")).toContain("503");
+    expect(deposited(bench).disabled).toBe(true);
+    expect(existsSync(join(bench.sites, "shop", "app", "server.ts"))).toBe(true);
+  });
+
+  test("a static site turned off is not served meanwhile", async () => {
+    const { bench, run: go } = restored({ slug: "shop", publicDir: "public", disabled: true }, { public: SAVED.public });
+    expect(await go()).toMatchObject({ ok: true });
+    expect(bench.events.findIndex((event) => event.startsWith("block "))).toBeLessThan(bench.events.indexOf("log -> public, put in place"));
+    expect(bench.events.findIndex((event) => event.startsWith("block "))).toBeGreaterThan(-1);
+  });
+
+  test("an app whose code is not in the backup changes nothing served", async () => {
+    const { bench, run: go } = restored({ ...APP, port: 3050 }, { public: SAVED.public });
+    expect(await go()).toMatchObject({ ok: false, code: "bundle-refused" });
+    expect(bench.events).not.toContain("reload");
+  });
+
+  test("any other deployment of a project turned off is still refused", async () => {
+    const bench = createBench();
+    deposit(bench, { ...APP, port: 3050, disabled: true } as Manifest);
+    stageBundle(bench, APP_FILES);
+    expect(await run(bench, request(APP, PUBLIC))).toMatchObject({ ok: false, code: "disabled" });
+  });
+});

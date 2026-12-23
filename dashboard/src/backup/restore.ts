@@ -64,7 +64,7 @@ import {
   type RestoreRequest,
   type RestoreResult,
 } from "./request";
-import { clearStaleLocks, listSnapshots, localRepository, resticFailure, resticJournal, snapshotPath, startRestic, type Stored } from "./restic";
+import { bucketFailure, clearStaleLocks, listSnapshots, localRepository, resticFailure, resticJournal, snapshotPath, startRestic, type Repository, type Stored } from "./restic";
 import { startChild, within, type Job } from "./runner";
 import { takeSnapshot, type SnapshotOutcome } from "./snapshot";
 import { syncFolder, writeFileAtomically } from "./status";
@@ -85,7 +85,16 @@ export type RestoreDependencies = {
   unitTimeoutMs?: number;
   /** The longest a download from the bucket may take: DOWNLOAD_TIMEOUT_MS. */
   downloadTimeoutMs?: number;
+  /**
+   * `sitesolide restore --data-only` alone (rebuild.ts): the snapshot of this
+   * repository, whatever the server's own holds or its settings name. Read by
+   * this process: it runs as root outside the restore's unit, with the network.
+   */
+  from?: SnapshotSource;
 };
+
+/** A snapshot, and the repository it is read from. */
+export type SnapshotSource = { repository: Repository; stored: Stored };
 
 /** A run takes minutes; a restore waits that long for it, the page showing why. */
 export const RESTORE_LOCK_WAIT_MS = 10 * 60 * 1000;
@@ -99,6 +108,11 @@ export const RESTORE_TIMEOUT_MS = 90 * 60 * 1000;
 export const AFTER_STOP_MS = 10 * 60 * 1000;
 /** A bucket's copy of several gigabytes takes minutes; beyond this, the line or the bucket is the problem. */
 export const DOWNLOAD_TIMEOUT_MS = 20 * 60 * 1000;
+
+/** The same, for a rebuild, which no unit bounds and has no other way: a large snapshot gets the time a slow line takes, 1 MB/s. */
+export function downloadTimeout(bytes: number | null): number {
+  return Math.max(DOWNLOAD_TIMEOUT_MS, (bytes ?? 0) / 1000);
+}
 /** Measuring a data folder is `lstat` alone. */
 export const MEASURE_TIMEOUT_MS = 10 * 60 * 1000;
 /** The least a raw copy of the current data is given, should the consistent one fail. */
@@ -272,7 +286,7 @@ export async function restore(dependencies: RestoreDependencies, folder: string)
     const doomed = new Set(withDoomed(config));
     const stored = listed.snapshots.find((snapshot) => snapshot.folder === folder && snapshot.name === asked.name && !doomed.has(snapshot.id)) ?? null;
     const setting = config.offsite;
-    if (stored === null && (setting === null || "error" in setting)) throw new Refused("this snapshot is no longer on the server, and no bucket is configured");
+    if (dependencies.from === undefined && stored === null && (setting === null || "error" in setting)) throw new Refused("this snapshot is no longer on the server, and no bucket is configured");
     const existing = new Set(listed.snapshots.filter((snapshot) => snapshot.folder === folder).map((snapshot) => snapshot.name));
 
     // --- Extraction beside the data, as the project. The room keeps what the
@@ -499,15 +513,26 @@ type Source = {
  * other a moment: an extraction that refuses an entry stops reading, and the
  * source then fails for want of a reader, which is not the reason to show.
  */
-async function extract(
-  dependencies: RestoreDependencies,
+export async function extract(
+  dependencies: Pick<RestoreDependencies, "config" | "log" | "downloadTimeoutMs" | "from">,
   project: Project,
   plan: { incoming: string; room: number; takenAt: number; name: string; stored: Stored | null },
 ): Promise<void> {
   const { config, log } = dependencies;
   const folder = project.folder;
   let source: Source;
-  if (plan.stored !== null) {
+  if (dependencies.from !== undefined) {
+    const { repository, stored } = dependencies.from;
+    const timeoutMs = dependencies.downloadTimeoutMs ?? downloadTimeout(stored.bytes);
+    const dump = startRestic(config, repository, ["--no-lock", "dump", stored.id, snapshotPath(folder)], { stdout: "stream" });
+    source = {
+      stream: dump.stdout!,
+      done: dump.result.then((ended) => (ended.code === 0 ? null : `the snapshot could not be read from the bucket: ${bucketFailure(ended)}`)),
+      stop: dump.stop,
+      deadline: Date.now() + timeoutMs,
+      late: "the snapshot could not be fetched from the bucket in time",
+    };
+  } else if (plan.stored !== null) {
     const local = localRepository(config);
     const dump = startRestic(config, local, ["dump", plan.stored.id, snapshotPath(folder)], { stdout: "stream" });
     source = {
@@ -555,7 +580,7 @@ async function extract(
     };
   }
 
-  const extractionMs = config.childTimeoutMs + (plan.stored === null ? source.deadline - Date.now() : 0);
+  const extractionMs = config.childTimeoutMs + (plan.stored === null || dependencies.from !== undefined ? source.deadline - Date.now() : 0);
   const extraction = startChild(
     {
       mode: "extract",
@@ -601,6 +626,8 @@ async function extract(
   }
 
   const refusal = extracted !== null && extracted.code !== 0 && extracted.report.error !== null ? extracted.report.error : null;
+  // An archive cut short is the source's failure, and its reason the one to show.
+  if (refusal !== null && refusal.startsWith("the archive is truncated") && sourceEnded !== null && sourceEnded.value !== null) throw new Refused(sourceEnded.value);
   if (refusal !== null) throw new Refused(`the snapshot could not be extracted, nothing was changed: ${refusal}`);
   if (sourceEnded !== null && sourceEnded.value !== null) throw new Refused(sourceEnded.value);
   if (extracted === null || extracted.code !== 0 || extracted.report.summary === null) {

@@ -2,14 +2,14 @@
 
 Run a command from the folder of the project, the one that holds its
 `sitesolide.json`. These commands run from any folder: `setup`, `upgrade`,
-`refresh`, `init`, `status`, `login`, `passkey`, `help` and `--version`.
+`restore`, `refresh`, `init`, `status`, `login`, `passkey`, `help` and `--version`.
 `detect` and `deploy --yes` also run in a folder that has no `sitesolide.json`
 yet.
 
 `sitesolide deploy` builds on your workstation, then uploads to
 `https://dashboard.<zone>` with a token. No deployment of a project goes over
 SSH, the owner's included. The owner's SSH access is for `setup`, `upgrade`,
-`refresh` and the commands that act on the machine. If you have no token, see
+`restore`, `refresh` and the commands that act on the machine. If you have no token, see
 [Deploying with a token](#deploying-with-a-token).
 
 This is what `sitesolide --help` prints. `share`, `passkey` and `secrets` have
@@ -46,6 +46,12 @@ sitesolide upgrade              bring every installed component to this release'
    --tailscale-key-stdin        read the Tailscale auth key from standard input
    --dashboard-tailnet          the dashboard answers the tailnet alone: docs/ssh.md
    --dashboard-public           the dashboard answers everyone again
+sitesolide restore <user@host>  put a lost server back on a new one, from the bucket: sites, data, secrets, access; resumable
+   --dry-run                    read the bucket and show what would come back, no machine needed
+   --at <date>                  as it was then, UTC: 2026-12-20 or 2026-12-20T14:00
+   --data-only                  the projects' data alone, on the configured server, whose code and secrets stay
+   --yes                        do not ask to confirm
+   --zone, --user, --ssh-from, --tailscale and the like go to setup
 sitesolide refresh <slug>       its units generated again from the manifest on the server, no code sent
    --all                        every project, one at a time, stopping at the first that fails
    --dry-run                    show the units it would write, change nothing
@@ -119,6 +125,8 @@ SSH. It sends nothing and changes nothing.
 - `setup` installs a machine, see [setup.md](setup.md).
 - `upgrade` brings the installed components to this release, see
   [Upgrading the machine](#upgrading-the-machine).
+- `restore` puts a lost server back on a new one, from the offsite copy, see
+  [Rebuild a lost server](backups.md#rebuild-a-lost-server).
 - `refresh` gives new units to the apps, without their code, see
   [Refreshing the apps' units](#refreshing-the-apps-units).
 
@@ -183,8 +191,8 @@ SSH, and 1 to 500 with a token.
 
 **`backups`** lists the snapshots of the project's data, on the server and in
 the bucket, with their sizes and the last run. It changes nothing. To restore a
-snapshot, use the *Backups* section of the dashboard, which saves the current
-data first. See [backups.md](backups.md).
+snapshot of one project, use the *Backups* section of the dashboard, which saves
+the current data first. See [backups.md](backups.md).
 
 ## The configuration, and several installations
 

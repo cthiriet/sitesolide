@@ -195,7 +195,17 @@ export type InstallRequest = {
    * `all` alone, and applied by the installer only then. Absent: false.
    */
   force?: boolean;
+  /**
+   * The project of a lost machine, put back by `sitesolide restore`
+   * (src/backup/rebuild.ts), which writes the request itself, as root: no
+   * archive, its trees wait in `RESTORED_NAME`, as the machine served them,
+   * and a project turned off is laid turned off. The steward never sets it.
+   */
+  restored?: boolean;
 };
+
+/** Under /srv/sites, root's alone: `<slug>/app` and `<slug>/public`, the saved code a restore hands the installer. */
+export const RESTORED_NAME = ".restored";
 
 /** The installer's unit template, one instance per project. */
 export const INSTALLER_PREFIX = "sitesolide-installer";

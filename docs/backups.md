@@ -91,7 +91,7 @@ The machine then does this:
 4. It swaps the data and starts the services.
 5. If a service does not come back, it puts the previous data back.
 
-The dashboard and the portal are restored by hand only. See
+On a server in service, the dashboard and the portal are restored by hand only. See
 [Restoring by hand](../dashboard/src/backup/README.md#restoring-by-hand-when-the-dashboard-does-not-answer).
 
 ## Get an alert when a backup fails
@@ -201,93 +201,140 @@ They need stock restic and the passphrase only.
 
 ## Rebuild a lost server
 
-You need the offsite copy, the values that you keep in your password manager
-(the endpoint, the bucket, the region, the prefix, the passphrase), a key that
-reads the bucket, and the DNS token. The rest comes from the bucket. This
-procedure was rehearsed on virtual machines on 23 December 2026.
+One command puts everything back on a new server: the sites and their code,
+their data, their secrets, the access lists, the passwords, the passkeys and
+the preview codes. It needs the offsite copy.
 
-**If the server was compromised, not lost**, do not put its secrets or its code
-back. Take a snapshot from before the attack for the data only, deploy from your
-repositories, and change every secret.
+**If the server was compromised, not lost**, do not use its code or its secrets:
+see [After an attack](#after-an-attack).
 
-Do the steps in this order.
+Have these ready, from your password manager:
 
-1. **Read the bucket**, from your workstation. `--no-lock` writes nothing in it.
-   Install `restic` and `jq` first.
+- the bucket's endpoint, name, region and prefix;
+- a key that reads the bucket: its id and its secret;
+- the encryption passphrase. Without it, nobody can read the backups.
 
-   ```bash
-   umask 077 && mkdir restore && cd restore
-   export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_DEFAULT_REGION=<region>
-   export RESTIC_REPOSITORY=s3:<endpoint>/<bucket>/<prefix>-restic
-   restic --no-lock snapshots                 # asks for the passphrase
-   mkdir machine code
-   restic --no-lock dump latest --path /machine.tar /machine.tar | tar -xf - -C machine --no-same-owner
-   restic --no-lock dump latest --path /machine-code.tar /machine-code.tar | tar -xf - -C code --no-same-owner
-   ```
+On your workstation you need the [`sitesolide` CLI](setup.md), an SSH key that
+opens the new server, and `restic` 0.17 or later: `brew install restic`, or a
+release from [restic.net](https://restic.net). The one of an older Debian or
+Ubuntu can be too old.
 
-   The folder now holds every secret of the server. Delete it at the end.
-
-2. **Install the new server.** Its address changes, so the DNS records must
-   follow at this step. The sites are offline until step 4.
+1. **Look at the plan.** This reads the bucket and changes nothing. It needs no
+   server. Run it once now, to know that your passphrase is the right one.
 
    ```bash
-   sitesolide setup root@<address> --zone <zone> --email <you> --dns-replace
+   sitesolide restore --dry-run
    ```
 
-3. **Put back who may enter**: the tokens, the guests, the passkeys, the two
-   passwords and the preview codes. The passwords that `setup` showed no longer
-   work after this step: the old ones do.
+   The command asks for the values above. To give them without the questions,
+   export the variables of [Set the values](#set-the-values).
+
+   Read the lines that start with `!!`: they say what comes back otherwise than
+   it was.
+
+2. **Make sure that the old server is off.** Two servers must not write the same
+   backups.
+
+3. **Restore** on a new Debian 13 server:
 
    ```bash
-   S=deploy@<address>; M=machine/data
-   ssh $S 'sudo systemctl stop sitesolide-steward'
-   for f in access.json team.json claims.json passkeys.json; do
-     [ -f $M/var/lib/sitesolide-steward/$f ] && ssh $S "sudo install -m 600 -o root -g root /dev/stdin /var/lib/sitesolide-steward/$f" < $M/var/lib/sitesolide-steward/$f
-   done
-   for f in etc/sitesolide/dashboard.env etc/sitesolide/portal.env etc/caddy/locks-codes.json; do
-     ssh $S "sudo tee /$f > /dev/null" < $M/$f
-   done
-   ssh $S 'sudo systemctl start sitesolide-steward; sudo systemctl restart portal dashboard'
+   sitesolide restore root@<address>
    ```
 
-4. **Deploy each project**, from its folder made of
-   [the deployed code](../dashboard/src/backup/README.md#the-deployed-code). Do
-   not deploy from its repository first: a general access set from the dashboard
-   may be missing there, and the site would be Public. An app that needs its
-   secrets to start fails here: go on, and deploy it again after step 5. For a
-   project that opened with a code, run `sitesolide lock` at once: the code is
-   the same as before.
+   The new server can have the address of the old one. The command sends the
+   passphrase to this server: if your provider shows the fingerprint of its host
+   key, give it with `--host-key`.
 
-5. **Put back the secrets**, project by project. Not before step 4: a deployment
-   refuses a store that it did not make.
+   The command shows the plan again and asks you to type the address of the
+   server. Then it
+   installs sitesolide, moves the DNS records to the new server, puts back the
+   access, and then each project: its data first, then its code, then its start.
+   A Restricted site stays closed the whole time. A project that you turned off
+   stays off.
+
+4. **Read the result.** The command lists each project and says what is left for
+   you. If a project failed, or if the command stopped, run the same command
+   again: it continues where it stopped, from the same snapshots. It does not
+   touch what you changed in between: a project that you deployed or removed, a
+   setting. If you deployed a project whose data had not come back, restore its
+   data from the dashboard's *Backups*.
+
+The command gives the options `--user`, `--email`, `--ssh-from`, `--tailscale`,
+`--host-key` and `--skip-dns` to [`setup`](setup.md). It takes Cloudflare's
+token from the backup. To use another token, set `CLOUDFLARE_API_TOKEN`.
+
+To come back to an earlier moment, use `--at`, in UTC. The command takes the
+last snapshots at or before that time. A day alone means the end of that day:
+
+```bash
+sitesolide restore root@<address> --at 2026-12-20
+sitesolide restore root@<address> --at 2026-12-20T14:00
+```
+
+### What does not come back
+
+- The changes made after the last snapshot, one hour at most in normal
+  operation.
+- The data of a project with `"backup": false`: the project starts empty. The
+  same for the `unsaved/` folder of a project.
+- What you installed on the server by hand, for example PostgreSQL. A project that
+  needs it does not start. Install it, then run the same command again.
+- The limits of SSH, `--ssh-from` or `--ssh-interface`. They are in the
+  configuration of your workstation. From a new workstation, give them again: if
+  not, port 22 answers everyone.
+- A Caddy block that you edited by hand.
+- The DNS records other than the zone's own and `*.<zone>`: the domain of a
+  project, or a name of the zone with a record of its own. Point them at the new
+  server yourself.
+- The firewall ports that you opened by hand for `publicPorts`.
+- The server's place in a tailnet. Give a new key: `TS_AUTHKEY=... sitesolide
+  restore root@<address> --tailscale`. If only the tailnet could open the
+  dashboard, run `sitesolide upgrade --dashboard-tailnet` after the restore.
+- A site on the bare zone that you installed by hand.
+- The server's own copies of the snapshots. The ones in the bucket stay, and the
+  new server keeps them for 30 days.
+
+### After an attack
+
+The code and the secrets of a compromised server are not safe. The attacker also
+has the server's Cloudflare token, the key of the bucket and the passphrase. Take
+only the data from the backups:
+
+1. Turn the old server off.
+2. Revoke its Cloudflare token and the key of its bucket. Make a new token, and a
+   key that only reads the bucket.
+3. Remove the zone's entry from `~/.config/sitesolide/config.json`, which names
+   the old server. Keep its `ssh` lines: give them again to `setup`.
+4. Install a new server: `sitesolide setup root@<address> --zone <zone> --email
+   <you> --dns-replace`.
+5. Create new secrets for each project, then deploy each project from its
+   repository. Set its general access again before you go to step 6: a new
+   deployment can be Public.
+6. Put back the data from before the attack. Give the time, not only the day:
 
    ```bash
-   for p in $(ls $M/etc/sitesolide/projects); do
-     tar -cf - -C $M/etc/sitesolide/projects $p | ssh $S "sudo tar -xf - -C /etc/sitesolide/projects --no-same-owner; sudo chown -R root:root /etc/sitesolide/projects/$p; sudo systemctl restart $p"
-   done
+   sitesolide restore --data-only --at 2026-12-20T09:00
    ```
 
-   For a project with several services, restart them all from the dashboard.
+7. Configure the offsite copy again, with **a new bucket, a new key and a new
+   passphrase**. Until then, nothing leaves the new server. Change the addresses
+   of the heartbeats.
 
-6. **Connect the bucket again, and restore the data.** The server's first run
-   finds the snapshots of the lost one, and keeps them for 30 days.
+The time of a snapshot is what the server wrote: an attacker who had the key can
+write a false one. In your provider's console, make sure that the files of the
+bucket's `snapshots/` folder are not newer than the date that you trust.
 
-   ```bash
-   ssh $S "sudo tee /etc/sitesolide/dashboard-backup.env > /dev/null" < $M/etc/sitesolide/dashboard-backup.env
-   ssh $S 'sudo systemctl start sitesolide-backup.service'
-   ```
+`--data-only` works on the server that your configuration names, and on the
+projects that this server has. It saves the current data first, as a
+*before-restore* snapshot. If a project does not start on the restored data, its
+current data comes back. If a project fails, run the same command again within a
+day: it leaves alone the projects that it put back.
 
-   Then restore each project from its **Backups** section, with the newest
-   snapshot marked *offsite* that is older than the new server.
+### By hand
 
-7. **Finish.** Activate the projects' own domains with
-   `sitesolide domain --activate`. Put the heartbeats back:
-
-   ```bash
-   ssh $S "sudo tee /etc/sitesolide/dashboard-monitor.env > /dev/null" < $M/etc/sitesolide/dashboard-monitor.env
-   ```
-
-   Check each site, then delete the `restore` folder.
+To take one file out of the backups, or to rebuild without this command, see
+[The machine's own state](../dashboard/src/backup/README.md#the-machines-own-state)
+and [The deployed code](../dashboard/src/backup/README.md#the-deployed-code).
 
 ## When a backup fails
 

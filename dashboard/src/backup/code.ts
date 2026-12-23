@@ -28,7 +28,8 @@
  * comes last, after every project's data, which it can therefore not delay.
  *
  * The dashboard and the portal are left out: `setup` lays them, from the
- * release. **Never restored by a page**, like `machine` (request.ts).
+ * release. **Never restored by a page**, like `machine` (request.ts):
+ * `sitesolide restore` alone puts it back, on a new machine (rebuild.ts).
  */
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";

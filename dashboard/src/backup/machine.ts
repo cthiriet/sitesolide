@@ -36,9 +36,10 @@
  *
  * **Never restored by a page.** `machine` is no site (scope.ts): the steward
  * lists none of its snapshots and refuses its restore, and so does the
- * restore's one-shot (request.ts). It is put back by hand, file by file, by
- * someone who knows what an old secret brings back (README, "The machine's
- * own state").
+ * restore's one-shot (request.ts). On the machine that wrote it, it is put
+ * back by hand, file by file, by someone who knows what an old secret brings
+ * back (README, "The machine's own state"). On a new machine that replaces a
+ * lost one, `sitesolide restore` puts it back (rebuild.ts).
  */
 import { join } from "node:path";
 import { MACHINE_FOLDER } from "../../borrowed/backups";

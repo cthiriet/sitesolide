@@ -85,7 +85,7 @@
  * token for every project alone may ask (`InstallRequest.force`); any other
  * token has no `--force`.
  */
-import { generateFragment, decideBlock } from "../../borrowed/fragment";
+import { decideBlock, disabledFragment, generateFragment } from "../../borrowed/fragment";
 import { PROJECT_PORTS_FILE, projectPortPairs, projectPortsFile, reachesOwnPorts, type ProjectAccount } from "../../borrowed/loopback";
 import {
   domainHosts,
@@ -240,7 +240,7 @@ export function finalManifest(
     }
     throw new Stop("renamed", `${slug} is the former name of a project renamed since, and stays reserved to it: deploy under its new name, which its owner can tell you; nothing was changed`);
   }
-  if (raw !== undefined && previousManifest(raw)?.disabled === true) {
+  if (raw !== undefined && previousManifest(raw)?.disabled === true && request.restored !== true) {
     throw new Stop("disabled", `${disabledRefusal(slug)}; nothing was changed`);
   }
   const onMachine = depositedDoor(raw, slug);
@@ -384,14 +384,17 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     const { manifest, text } = final;
     const previous = previousManifest(deposited.get(slug));
     const application = isApp(manifest);
-    const behindPortal = final.portal;
+    // Turned off: only a restore gets here (finalManifest). Laid as it was, its
+    // units neither enabled nor started, its block the one that says so.
+    const off = manifest.disabled === true;
+    const behindPortal = final.portal && !off;
     for (const { service, port } of allocated) host.log(`   port ${port} chosen for ${service === null ? "the service" : `service ${service}`}`);
-    host.log(`   project ${slug}, ${application ? `${servicesOf(manifest).length > 1 ? `${servicesOf(manifest).length} services` : "service"}` : "static"}, ${behindPortal ? "restricted" : "public"}`);
+    host.log(`   project ${slug}, ${application ? `${servicesOf(manifest).length > 1 ? `${servicesOf(manifest).length} services` : "service"}` : "static"}, ${off ? "turned off" : behindPortal ? "restricted" : "public"}`);
 
     // --- 2. the machine, read before anything is written -----------------------
     host.log("-> the machine");
     // An application's block, as `deploy` writes one for applications alone.
-    const block = application ? generateFragment(manifest) : null;
+    const block = off ? disabledFragment(manifest) : application ? generateFragment(manifest) : null;
     if (block !== null) {
       const inService = await host.machine.readBlock(slug);
       const before = previous === null ? null : attempt(() => generateFragment(previous), null);
@@ -480,14 +483,24 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
       if (request.creating && !created.store) await judgeStoreOwn(host, slug, request.token.id);
     }
 
-    host.log("-> archive, extracted as the project's own account");
-    const staging = await host.stage(slug);
-    const extraction = await host.extract(slug, request.deployment, staging);
-    if (!extraction.ok) throw new Stop("bundle-refused", `the archive is refused: ${extraction.reason}`);
-    host.log(`   ${extraction.summary.files} file(s), ${extraction.summary.bytes} bytes`);
     const parts: Part[] = [];
     if (application) parts.push("app");
-    if (manifest.publicDir !== undefined) {
+    const staging = await host.stage(slug);
+    if (request.restored === true) {
+      // The trees a machine served: judged, fingerprinted and completed by the
+      // deployment that laid them there.
+      host.log("-> the saved code, put back as it was served");
+      const found = await host.restored(slug, staging);
+      if (manifest.publicDir !== undefined) parts.push("public");
+      const lacking = parts.filter((part) => !found.includes(part));
+      if (lacking.length > 0) throw new Stop("bundle-refused", `the saved code holds no ${lacking.join(" nor ")}/: deploy the project from its own folder`);
+    } else {
+      host.log("-> archive, extracted as the project's own account");
+      const extraction = await host.extract(slug, request.deployment, staging);
+      if (!extraction.ok) throw new Stop("bundle-refused", `the archive is refused: ${extraction.reason}`);
+      host.log(`   ${extraction.summary.files} file(s), ${extraction.summary.bytes} bytes`);
+    }
+    if (request.restored !== true && manifest.publicDir !== undefined) {
       // A project whose publicDir is its storage folder alone sends no file
       // when nothing changed: what the listing keeps is judged below.
       const arrived = await host.hasFiles(staging, "public");
@@ -578,7 +591,7 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
         await host.removeUnits(stale);
         for (const unit of stale) host.log(`   removed    ${unitFileName(unit)}, no longer declared`);
       }
-      if (changed) await host.enable(slug);
+      if (changed && !off) await host.enable(slug);
     }
 
     // --- 6. the Caddy lock, the door again, a protected site's block ------------
@@ -599,7 +612,7 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     // The portal and the code both: a code set from the dashboard while this
     // deployment was being prepared would be dropped by its manifest, the code
     // left in force for a manifest that no longer asks for it.
-    const agreement = confirmDoorUnderLock(slug, { portal: behindPortal, lock: manifest.lock === true }, underLock);
+    const agreement = confirmDoorUnderLock(slug, { portal: final.portal, lock: manifest.lock === true }, underLock);
     if (agreement.kind === "rejects") throw new Stop("access-changed", `${agreement.message}; nothing served was changed`);
     // The ports again, under the lock every deposit takes: two deployments
     // running side by side chose theirs from the same reading, and the first
@@ -611,7 +624,7 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     // The owner's rename or turn-off, run meanwhile under this same lock: the
     // first reading predates it, and going on would serve a project turned
     // off again, or lay its former name back beside its new one.
-    if (current !== null && previousManifest(current.get(slug))?.disabled === true) {
+    if (current !== null && !off && previousManifest(current.get(slug))?.disabled === true) {
       throw new Stop("disabled", `${disabledRefusal(slug)}, since this deployment started; nothing served was changed`);
     }
     if (current !== null && !current.has(slug) && renamedTo(current, slug) !== null) {
@@ -628,9 +641,9 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     // apart from here: everything stays from this point on.
     served = true;
 
-    if (block !== null && behindPortal) {
-      host.log("-> Caddy block, before the files: the restriction goes up first");
-      const outcome = await installBlock(host.machine, { slug, zone, text: block, protected: true, runFolder: options.runFolder });
+    if (block !== null && (behindPortal || off)) {
+      host.log(`-> Caddy block, before the files: ${off ? "the site is turned off" : "the restriction goes up first"}`);
+      const outcome = await installBlock(host.machine, { slug, zone, text: block, protected: behindPortal, off, runFolder: options.runFolder });
       if (!outcome.ok) throw new Stop("caddy-refused", outcome.message);
       host.log(`   ${outcome.detail}`);
     }
@@ -643,10 +656,10 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     host.log("-> manifest");
     await host.depositManifest(slug, text);
     if (application) await rebuildProjectPorts(host, reachesOwnPorts(manifest));
-    if (!application || behindPortal) unlock();
+    if (!application || behindPortal || off) unlock();
 
     // --- 9. secrets, restart ----------------------------------------------------------
-    if (application) {
+    if (application && !off) {
       missing = { missingSecrets: hasStore(manifest) ? await missingFromStore(host, slug, manifest) : null };
       // Every unit but the scheduled services, which their timers start:
       // restarted, one would run at once, outside its schedule, and an idle
@@ -678,6 +691,12 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     host.log("-> verify");
     const url = `https://${slug}.${zone}/`;
     let answer = await host.machine.probe(`${slug}.${zone}`, "/", TIMEOUTS.probeConfig);
+    if (off) {
+      if (!("code" in answer) || answer.code !== 503) throw new Stop("verify-failed", `${url} should answer that it is off, got ${describe(answer)}`);
+      host.log(`   ${url} answers that it is off`);
+      succeeded = true;
+      return { ok: true, url, allocated };
+    }
     // An app that warms up before it listens: Caddy answers 502, 503 or 504
     // until it does, the app healthy all along. Asked again, bounded; any
     // other answer is judged at once.
@@ -704,6 +723,11 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
             ? `${url} answered 404: nothing is served at the site's root; make it answer 200, from the app, which receives / unless the manifest has routes, or from an index.html in publicDir (docs/manifest.md, under start)`
             : `${url} answered ${describe(answer)}, expected 200${warmedUp ? `; still after ${VERIFY_WARM_UP_MS / 1000} s of asking again: the app does not answer behind Caddy` : ""}`,
         );
+      }
+      // Never met by a deployment, whose lock the gatekeeper alone changes; a
+      // restore lays both, and must not call closed a site that answers all.
+      if (request.restored === true && manifest.lock === true && !("code" in answer && answer.code === 401)) {
+        throw new Stop("verify-failed", `${url} should ask for its code, got ${describe(answer)}: the site answers anyone; turn it off, then set its code in the dashboard`);
       }
       host.log(`   ${url} ${"code" in answer ? answer.code : ""}`);
     }
