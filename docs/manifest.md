@@ -799,7 +799,9 @@ Do not write this key by hand. It says that the site's general access is
 *Anyone with the code*, on its preview and on its domain. Set it in the site's
 *Access* section, or run `sitesolide lock` in the project's folder. The next
 `sitesolide deploy` writes the key here: commit it. The code stays on the
-machine. `lock` and `portal` cannot be used together.
+machine. On a machine that does not have the project yet, a deployment cannot
+set a code: the site is Public, `deploy` removes the key and warns you. Run
+`sitesolide lock` then. `lock` and `portal` cannot be used together.
 
 ### `disabled`
 

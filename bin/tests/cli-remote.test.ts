@@ -419,6 +419,25 @@ describe("what a token's run refuses, and --json", () => {
     }
   });
 
+  test("a new project whose manifest says Anyone with the code comes out Public, and the deployment says so", async () => {
+    scenario = "succeeds";
+    planOverrides = { lock: undefined };
+    try {
+      const env = { HOME: folder("remote-home-"), SITESOLIDE_API: api, SITESOLIDE_TOKEN: TOKEN };
+      const created = await cli(project({ ...APP, portal: undefined, port: 3002, lock: true }, APP_FILES), ["deploy"], env);
+      expect(created.code).toBe(0);
+      expect(created.error).toContain("the site is Public");
+      expect(created.error).toContain("sitesolide lock");
+      // A project already there follows what its owner set on the machine: nothing to warn of.
+      planExisting = true;
+      const again = await cli(project({ ...APP, portal: undefined, port: 3002, lock: true }, APP_FILES), ["deploy"], env);
+      expect(again.error).not.toContain("the site is Public");
+    } finally {
+      planOverrides = {};
+      planExisting = false;
+    }
+  });
+
   test("the door and the former names the machine keeps are written back before the deployment", async () => {
     scenario = "succeeds";
     planOverrides = { portal: true, formerSlugs: ["boutique"] };

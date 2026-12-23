@@ -1008,6 +1008,9 @@ async function deploy(remote: Remote, dependencies: RemoteDependencies, options:
   };
   if (inferred !== null) write(inferred, "the inferred manifest");
 
+  // A new project whose manifest says Anyone with the code, from a machine
+  // that is gone for one: no deployment sets a code, so it comes out Public.
+  const opened = plan !== null && plan.creating && project.manifest.lock === true && !project.manifest.portal;
   // The door and the former names, as the machine keeps them.
   const followed = plan === null ? null : followedManifest(project.raw, plan.manifest);
   if (followed !== null) {
@@ -1018,6 +1021,14 @@ async function deploy(remote: Remote, dependencies: RemoteDependencies, options:
     project = { ...project, manifest: checked.manifest, raw: followed.raw };
   }
 
+  const sayOpened = () => {
+    if (!opened) return;
+    warnOn(output, `${slug} is new on this machine, and its manifest says Anyone with the code, which no deployment sets: the site is Public`, [
+      "close it again, from its folder: sitesolide lock",
+    ]);
+  };
+
+  if (dryRun && plan !== null) sayOpened();
   if (dryRun && plan !== null) return dryRunReport(remote, dependencies, project, plan, resolved, { json, build: options.build, inferred: inferredKind });
 
   // The runtime secrets the store lacks, before anything is sent: asked for
@@ -1167,6 +1178,7 @@ async function deploy(remote: Remote, dependencies: RemoteDependencies, options:
   const main = view.allocated.find((entry) => entry.service === null) ?? view.allocated[0];
   const status = await (dependencies.probe ?? ((url: string | null) => probe(url, dependencies.fetcher ?? fetch)))(view.url);
   if (status !== null) output.say(`   ${view.url} ${status}, as this workstation sees it`);
+  sayOpened();
   output.succeeded("deploy", {
     slug,
     kind: isApp(manifest) ? (hasServices(manifest) ? "services" : "service") : "static",
