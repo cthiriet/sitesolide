@@ -422,14 +422,8 @@ done < <(ssh "$SITESOLIDE_SERVER" '
     fi
   done')
 for address in ${ADDRESSES[@]+"${ADDRESSES[@]}"}; do
-  # curl already writes 000 when nothing answers; an `|| echo 000` doubled it.
-  # A test installation's staging certificates are accepted unverified, as
-  # bin/deploy-caddy.sh's probe does.
-  if [ "${SITESOLIDE_ACME:-}" = staging ]; then
-    code="$(curl -sS -k -o /dev/null --max-time 15 -w '%{http_code}' "$address" 2>/dev/null || true)"
-  else
-    code="$(curl -sS -o /dev/null --max-time 15 -w '%{http_code}' "$address" 2>/dev/null || true)"
-  fi
+  # As bin/deploy-caddy.sh's probe: see bin/probe.ts.
+  code="$(SITESOLIDE_ACME="${SITESOLIDE_ACME:-}" bun "$REPO_ROOT/bin/probe.ts" "$address")" || true
   case "$code" in
     200|401) printf "   %-44s %s\n" "$address" "$code" ;;
     *) printf "   %-44s %s  FAILED\n" "$address" "$code"; FAILURES=$((FAILURES + 1)) ;;

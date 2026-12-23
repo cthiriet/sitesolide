@@ -458,6 +458,7 @@ describe("what the kit carries", () => {
       "bin/deploy-caddy.sh",
       "bin/deploy-api.sh",
       "bin/portal-guard.ts",
+      "bin/probe.ts",
       "bin/cli/settings.ts",
       "bin/cli/manifest.ts",
       "api/server.ts",
