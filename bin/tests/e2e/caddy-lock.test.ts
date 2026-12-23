@@ -93,7 +93,7 @@ function testRepo(blocks: Manifest[]): string {
   const repo = tempDir("repo-lock-");
   mkdirSync(join(repo, "bin"));
   copyFileSync(join(REPO, "bin", "sitesolide.ts"), join(repo, "bin", "sitesolide.ts"));
-  for (const name of ["cli", "config.sh", "deploy-caddy.sh", "portal-guard.ts", "generate-domains.sh", "deploy-gatekeeper.sh"]) {
+  for (const name of ["cli", "config.sh", "deploy-caddy.sh", "portal-guard.ts", "probe.ts", "generate-domains.sh", "deploy-gatekeeper.sh"]) {
     symlinkSync(join(REPO, "bin", name), join(repo, "bin", name));
   }
   // The copied sitesolide.ts imports the providers' package from beside bin/, as the
@@ -745,13 +745,13 @@ describe("bin/deploy-caddy.sh checks every site but the one whose block it remov
     expect(r.error).toContain("1 address(es) no longer answer");
   });
 
-  /** A curl that answers each address with the code given, 000 for any other. */
-  function fakeCurl(codes: Record<string, string>): string {
-    const folder = tempDir("curl-lock-");
+  /** A bun whose probe.ts answers each address with the code given, 000 for any other. */
+  function fakeProbe(codes: Record<string, string>): string {
+    const folder = tempDir("probe-lock-");
     const cases = Object.entries(codes).map(([address, code]) => `    "${address}") printf ${code} ;;`);
     writeFileSync(
-      join(folder, "curl"),
-      ["#!/bin/sh", 'for last; do :; done', 'case "$last" in', ...cases, "    *) printf 000 ;;", "esac", ""].join("\n"),
+      join(folder, "bun"),
+      ["#!/bin/sh", `case "$1" in */bin/probe.ts) ;; *) exec "${process.execPath}" "$@" ;; esac`, 'for last; do :; done', 'case "$last" in', ...cases, "    *) printf 000 ;;", "esac", ""].join("\n"),
       { mode: 0o755 },
     );
     return `${folder}:${vm.env.PATH ?? process.env.PATH}`;
@@ -761,7 +761,7 @@ describe("bin/deploy-caddy.sh checks every site but the one whose block it remov
     vmWithOpenApp();
     writeFileSync(join(vm.root, SWITCHES.bareServed), "");
     vm.answer(SERVED, `${TOOL.slug}\n`);
-    const PATH = fakeCurl({ [`https://${TEST_ZONE}/`]: "301", [`https://www.${TEST_ZONE}/`]: "308" });
+    const PATH = fakeProbe({ [`https://${TEST_ZONE}/`]: "301", [`https://www.${TEST_ZONE}/`]: "308" });
     const r = await waitFor(script(testRepo([]), "deploy-caddy.sh", [], { SITESOLIDE_REMOVE: `${TOOL.slug}.caddy`, PATH }));
     expect(r.code).toBe(0);
     expect(r.output).toContain(`https://${TEST_ZONE}/`);
@@ -772,7 +772,7 @@ describe("bin/deploy-caddy.sh checks every site but the one whose block it remov
   test("a project's own address that redirects is still a failure", async () => {
     vmWithOpenApp();
     vm.answer(SERVED, `${TOOL.slug}\n${CMS.slug}\n`);
-    const PATH = fakeCurl({ [`https://${CMS.slug}.${TEST_ZONE}/`]: "301" });
+    const PATH = fakeProbe({ [`https://${CMS.slug}.${TEST_ZONE}/`]: "301" });
     const r = await waitFor(script(testRepo([]), "deploy-caddy.sh", [], { SITESOLIDE_REMOVE: `${TOOL.slug}.caddy`, PATH }));
     expect(r.code).toBe(1);
     expect(r.output).toContain(`https://${CMS.slug}.${TEST_ZONE}/`);

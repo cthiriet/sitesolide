@@ -670,7 +670,9 @@ done < <(ssh "$SITESOLIDE_SERVER" '
 # The status, 000 when nothing answers. Not the workstation's curl, which may
 # not speak the key exchange the dashboard asks for: see bin/probe.ts.
 probe() {
-  SITESOLIDE_ACME="${SITESOLIDE_ACME:-}" bun "$REPO_ROOT/bin/probe.ts" "$1"
+  # A probe that cannot run reads as no answer: the script then restores
+  # rather than stopping halfway under `set -e`.
+  SITESOLIDE_ACME="${SITESOLIDE_ACME:-}" bun "$REPO_ROOT/bin/probe.ts" "$1" || printf 000
 }
 
 # A name certified on demand may have no certificate yet: the probe's

@@ -34,7 +34,7 @@ function temporary(prefix: string): string {
 function testRepo(): string {
   const repo = temporary("repo-tailnet-");
   mkdirSync(join(repo, "bin"));
-  for (const name of ["cli", "config.sh", "deploy-caddy.sh", "portal-guard.ts"]) symlinkSync(join(REPO, "bin", name), join(repo, "bin", name));
+  for (const name of ["cli", "config.sh", "deploy-caddy.sh", "portal-guard.ts", "probe.ts"]) symlinkSync(join(REPO, "bin", name), join(repo, "bin", name));
   // settings.ts reads the value the zone file writes from the shared service's module.
   mkdirSync(join(repo, "api"));
   symlinkSync(join(REPO, "api", "src"), join(repo, "api", "src"));
