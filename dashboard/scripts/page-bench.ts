@@ -580,6 +580,7 @@ function monitorStatus(generatedAt: number): string {
     checks: 41,
     down,
     heartbeat: !set("HEARTBEAT_URL") ? "unconfigured" : failing ? "failed" : "ok",
+    backupHeartbeat: !set("BACKUP_HEARTBEAT_URL") ? "unconfigured" : failing ? "failed" : "ok",
   });
 }
 

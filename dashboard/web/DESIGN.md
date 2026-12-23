@@ -590,7 +590,7 @@ with one meaning everywhere and its words in its tooltip (`lib/legend.ts`):
 | `Lock`, 12 px, after a label | a write that asks for the unlock first | the label's |
 | `Server`, `Cloud` | where a snapshot lives: on this server, in the offsite copy | muted |
 | `Layers`, `History`, `KeySquare`, `SlidersHorizontal` | the machine's pages in the sidebar, the tabs and the Sites row menu: Sites, Activity, Tokens, Server | `secondary-foreground` |
-| `HeartPulse`, `Cloud`, `UserKey`, `Asterisk` | the server's own settings, on the Server page and in the setup guide: the heartbeat, the offsite copy (the same `Cloud` as a snapshot's), the dashboard password, the portal password | muted |
+| `HeartPulse`, `BellRing`, `Cloud`, `UserKey`, `Asterisk` | the server's own settings, on the Server page and in the setup guide: the heartbeat, the backup alert, the offsite copy (the same `Cloud` as a snapshot's), the dashboard password, the portal password | muted |
 | `Gauge`, `Workflow`, `SquareAsterisk`, `ShieldCheck`, `DatabaseBackup` | a site's sections, there and in the Sites row menu: Overview, Services, Secrets, Access, Backups | `secondary-foreground` |
 | `AppWindow`, `Cog`, `CalendarClock`, `Database` | a service on the Services canvas and in its table: a server, a worker, a scheduled service, one that keeps a database live by its backup command | muted, on a tile |
 | `MousePointer2`, `Files`, `Waypoints`, `CircleDashed` | the canvas's other cards: visitors through Caddy, a site's static files, the egress proxy or any host, another process | muted, on a tile |
@@ -698,7 +698,7 @@ or a value never passes. Under the sign-in of an expired session, the page is
 | Object | Word | Do not write |
 |---|---|---|
 | Machine pages | Sites (the home page), Activity, Tokens, Server | Dashboard, Home, Overview, Members, People, Team, Settings, Machine |
-| The server's own settings | Alerts, Passkeys, Passwords, Backups (the Server page's panels; Sign-in in the setup guide); Remove "Phone"?, Remove passkey, This device already holds one of your passkeys.; Heartbeat, Dashboard password, Portal password, Offsite copy; Not set, Set, Set, changed 12 days ago, Incomplete, 3 of 5 needed settings are set, Delivered, Failed, last ping did not go through, Off, On, Misconfigured, Unmanaged, See why, Restart pending, skipped; Set up, Change, Change the URL, See progress, Change password, Reveal for 30 s, Hide value, Hides in 24s, Hide now, Restart portal, Restart dashboard, Skip, Unskip, Remove; Set up this server, Why these are here, Open the Server page, Hide the setup guide, Show it again, Passwords, Change the dashboard password, Change the portal password; Advanced: the server's files, in the Secrets of the dashboard site | a file or a variable name, Configure, Enable, Disable, Settings, Wizard, Onboarding |
+| The server's own settings | Alerts, Passkeys, Passwords, Backups (the Server page's panels; Sign-in in the setup guide); Remove "Phone"?, Remove passkey, This device already holds one of your passkeys.; Heartbeat, Backup alert, Dashboard password, Portal password, Offsite copy; Not set, Set, Set, changed 12 days ago, Incomplete, 3 of 5 needed settings are set, Delivered, Failed, last ping did not go through, Off, On, Misconfigured, Unmanaged, See why, Restart pending, skipped; Set up, Change, Change the URL, See progress, Change password, Reveal for 30 s, Hide value, Hides in 24s, Hide now, Restart portal, Restart dashboard, Skip, Unskip, Remove; Set up this server, Why these are here, Open the Server page, Hide the setup guide, Show it again, Passwords, Change the dashboard password, Change the portal password; Advanced: the server's files, in the Secrets of the dashboard site | a file or a variable name, Configure, Enable, Disable, Settings, Wizard, Onboarding |
 | The guides | Step 2 of 3, Before you start, One command to run first, Check again, Next, Back, Save and continue, Save, Done; Create a check, Paste its ping URL, Ping URL, Wait for the first ping, Waiting for the monitor's next pass, Last pass 26s ago, Next pass; Create a bucket, Enter its details, Change its details, Endpoint, Bucket, Access key, Secret key, Region, Folder, Optional, Leave empty to keep it, Encryption passphrase, New passphrase, Generate, Copy, I saved it | Submit, Finish, Wizard, Prefix, Access key ID |
 | Toasts | Setup guide hidden. Every setting stays on the Server page., Undo, Offsite copy skipped. You can set it up on the Server page., The setup guide is back on Sites., The server is set up. The setup guide is gone., Heartbeat removed., Dismiss | Success, Done! |
 | The Services canvas | Visitors, Through Caddy, over HTTPS, Static files, Egress proxy, These hosts, and no other, Any host, Another process; Server, Internal server, Database, Background, Scheduled, main service; All other paths, Every path; Open now, Seen before, Routed by Caddy, Declared; 2 open, 19h ago (a lit line's badge); 3 connections open, Last seen 2h ago, Declared in API_URL, Every service gets INFERENCE_URL, Declared on its command line; Loopback only, Loopback, out through the proxy, Outbound network; Zoom in, Zoom out, Fit to view, Actual size, Reset layout; See how they connect; Connections, From, To | Graph, Node, Edge, Topology, Upstream, Downstream, Dependency |
@@ -782,11 +782,11 @@ LOAD [##--------] 22% 1.3 on 6 cores   MEMORY [#####-----] 49% 5.7 of 12 GB used
   banners: a panel, its count the rows it holds, its (i) saying why these
   are here, its "..." with *Open the Server page* and *Hide the setup
   guide*. Its rows are the Server page's (7, *Server*), only what the
-  server still lacks, in the guide's order: the heartbeat and the offsite
+  server still lacks, in the guide's order: the heartbeat, the backup alert and the offsite
   copy, each with why it is
   missing, "Nothing outside the server notices if it goes down.", *Set up*
   on the first one the panel's one primary button, *Skip* in the menu of
-  the optional one; the heartbeat in trouble comes back to it, *Failed*
+  the optional ones; the heartbeat in trouble comes back to it, *Failed*
   with *Change the URL*. A row whose guide is open stays, *Set, changed just
   now*, until the guide closes; the heartbeat's stays while its first ping
   is awaited, "Waiting for the monitor's next pass… 34s" with *See
@@ -1045,6 +1045,7 @@ the right.
   page can't confirm it, never the ok tone. A heartbeat the monitor refuses
   outside a guide, a pass after its change finding no address to ping, is
   *Failed* and the sidebar's dot red.
+- *Backup alert*: the same steps with a second check, the backups' own.
 - *Offsite copy*: create a bucket; its endpoint, bucket, access key, secret
   key, region and folder; the encryption passphrase, typed or *Generate*d
   in the browser, *Copy*, a note that without it the copy can't be read,

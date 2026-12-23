@@ -110,6 +110,13 @@ describe("the monitor among the Issues", () => {
     ]);
   });
 
+  test("the backups' heartbeat that does not go through is said as its own", () => {
+    expect(monitorDiscrepancies(status({}, { backupHeartbeat: "failed" }), NOW).map((d) => [d.severity, d.label])).toEqual([["warning", "Backup alert failed"]]);
+    expect(monitorAlerting(status({}, { backupHeartbeat: "failed" }), NOW)).toEqual({ heartbeat: "ok", backupHeartbeat: "failed", at: NOW - 30_000 });
+    // A monitor from before it says nothing of it: unknown, never "not set".
+    expect(monitorAlerting(status({}, { backupHeartbeat: undefined }), NOW)).toEqual({ heartbeat: "ok", at: NOW - 30_000 });
+  });
+
   test("the alert webhook an older monitor reports on is ignored", () => {
     expect(monitorDiscrepancies(older(), NOW)).toEqual([]);
     expect(monitorDiscrepancies(older({ heartbeat: "failed" }), NOW).map((d) => d.label)).toEqual(["Heartbeat failed"]);
@@ -183,13 +190,13 @@ describe("how the heartbeat fared, among the snapshot's fields", () => {
   });
 
   test("the heartbeat and when the pass began, as the monitor writes them", () => {
-    expect(monitorAlerting(status({}, { heartbeat: "failed" }), NOW)).toEqual({ heartbeat: "failed", at: NOW - 30_000 });
-    expect(monitorAlerting(status({}, { heartbeat: "unconfigured" }), NOW)).toEqual({ heartbeat: "unconfigured", at: NOW - 30_000 });
+    expect(monitorAlerting(status({}, { heartbeat: "failed" }), NOW)).toEqual({ heartbeat: "failed", backupHeartbeat: "unconfigured", at: NOW - 30_000 });
+    expect(monitorAlerting(status({}, { heartbeat: "unconfigured" }), NOW)).toEqual({ heartbeat: "unconfigured", backupHeartbeat: "unconfigured", at: NOW - 30_000 });
   });
 
   test("a status an older monitor wrote, with its alert webhook, reads the same, the webhook left out", () => {
-    expect(monitorAlerting(older({ heartbeat: "ok" }), NOW)).toEqual({ heartbeat: "ok", at: NOW - 30_000 });
-    expect(monitorAlerting(older({ webhook: "paused", undelivered: "many" }), NOW)).toEqual({ heartbeat: "ok", at: NOW - 30_000 });
+    expect(monitorAlerting(older({ heartbeat: "ok" }), NOW)).toEqual({ heartbeat: "ok", backupHeartbeat: "unconfigured", at: NOW - 30_000 });
+    expect(monitorAlerting(older({ webhook: "paused", undelivered: "many" }), NOW)).toEqual({ heartbeat: "ok", backupHeartbeat: "unconfigured", at: NOW - 30_000 });
     const copied = JSON.parse(copyMonitorStatus(older())) as Record<string, unknown>;
     expect(Object.keys(copied)).not.toContain("webhook");
     expect(Object.keys(copied)).not.toContain("undelivered");
@@ -217,10 +224,10 @@ describe("how the heartbeat fared, among the snapshot's fields", () => {
     expect(monitorAlerting(content, NOW - 30_000 + MONITOR_STALE_MS + 1)).toBeNull();
   });
 
-  test("never an address: only the two fields leave", () => {
+  test("never an address: only the states and the date leave", () => {
     const original = JSON.parse(status({}, { heartbeat: "ok" })) as Record<string, unknown>;
     const alerting = monitorAlerting(JSON.stringify({ ...original, heartbeatUrl: "https://hc.test-zone.invalid/secret" }), NOW);
-    expect(Object.keys(alerting ?? {}).sort()).toEqual(["at", "heartbeat"]);
+    expect(Object.keys(alerting ?? {}).sort()).toEqual(["at", "backupHeartbeat", "heartbeat"]);
   });
 
   test("the snapshot carries it, null without a status", () => {
@@ -237,7 +244,7 @@ describe("how the heartbeat fared, among the snapshot's fields", () => {
     };
     expect(buildSnapshot(raw).alerting).toBeNull();
     expect(buildSnapshot({ ...raw, monitor: null }).alerting).toBeNull();
-    expect(buildSnapshot({ ...raw, monitor: status({}, { heartbeat: "unconfigured" }) }).alerting).toEqual({ heartbeat: "unconfigured", at: NOW - 30_000 });
+    expect(buildSnapshot({ ...raw, monitor: status({}, { heartbeat: "unconfigured" }) }).alerting).toEqual({ heartbeat: "unconfigured", backupHeartbeat: "unconfigured", at: NOW - 30_000 });
   });
 });
 

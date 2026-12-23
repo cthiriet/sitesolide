@@ -363,7 +363,7 @@ the dashboard, in the *Secrets* of the `dashboard` and `portal` sites:
 |---|---|---|
 | `dashboard.env` | the hash of the dashboard's password | the steward only |
 | `portal.env` | the hash of the owner's password for the portal | the portal |
-| `dashboard-monitor.env` | the heartbeat address of the monitor | the monitor, from systemd |
+| `dashboard-monitor.env` | the addresses that the monitor pings: the heartbeat and the backup alert | the monitor, from systemd |
 | `dashboard-backup.env` | the settings, keys and passphrase of the bucket | the backup run, from systemd |
 
 All four have mode `0600`. `portal.env` belongs to `site-portal`, and the others

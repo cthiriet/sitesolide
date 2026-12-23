@@ -54,6 +54,7 @@ describe.skipIf(CADDY === null || OPENSSL === null)("the probes in front of a re
       concurrency: 4,
       probeBudgetMs: 15_000,
       heartbeatUrl: null,
+      backupHeartbeatUrl: null,
       problems: [],
       ...overrides,
     };

@@ -533,6 +533,7 @@ export function judgeMemory(text: string | null, wasBad: boolean): Result {
  * Beyond this, the last backup is too old. A daily run plus two hours of
  * slack: a run that starts late or takes long is not news, a missed day is.
  */
+export const BACKUP_CHECK_ID = "backup";
 export const BACKUP_MAX_AGE_MS = 26 * HOUR;
 
 /**
@@ -583,7 +584,7 @@ function named(names: readonly string[]): string {
  */
 export function judgeBackup(reading: BackupReading, now: number): Result | null {
   if ("missing" in reading) return null;
-  const base = { id: "backup", kind: "backup", label: "backups", severity: BACKUP_SEVERITY, slug: null } as const;
+  const base = { id: BACKUP_CHECK_ID, kind: "backup", label: "backups", severity: BACKUP_SEVERITY, slug: null } as const;
   if ("error" in reading) {
     return { ...base, verdict: "fail", summary: `The backup status could not be read: ${reading.error}` };
   }

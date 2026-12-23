@@ -16,7 +16,7 @@
  *      notice to the journal;
  *   5. write the memory BEFORE pinging anything: a run killed while the
  *      heartbeat hangs loses no transition;
- *   6. ping the heartbeat;
+ *   6. ping the heartbeat, and the backups' own if it is set;
  *   7. write the status the dashboard is handed.
  *
  * With no heartbeat address set, the journal is the only output, which is
@@ -42,7 +42,7 @@ import {
 import type { Config } from "./config";
 import { certificateTargets, projectUnits, readDomainTable, servedTargets, siteFolders } from "./hosts";
 import type { Machine } from "./machine";
-import { heartbeatRequest } from "./notify";
+import { backupHeartbeatRequest, heartbeatRequest } from "./notify";
 import { buildStatus, type HeartbeatState, type MonitorStatus } from "./status";
 import { parseState, type State } from "./store";
 
@@ -207,21 +207,26 @@ export async function run(config: Config, machine: Machine, now: number, clock: 
   const written: State = { version: state.version, checks, restarts: restarts.memory };
   machine.writeState(`${JSON.stringify(written)}\n`);
 
-  const heartbeat = await (async (): Promise<HeartbeatState> => {
-    if (config.heartbeatUrl === null) return "unconfigured";
-    const delivery = await machine.send(heartbeatRequest(config.heartbeatUrl, checks, config.zone), SEND_TIMEOUT_MS);
+  const beat = async (name: string, url: string | null, request: (url: string) => ReturnType<typeof heartbeatRequest>): Promise<HeartbeatState> => {
+    if (url === null) return "unconfigured";
+    const delivery = await machine.send(request(url), SEND_TIMEOUT_MS);
     if (delivery.ok) return "ok";
-    machine.log(`monitor: heartbeat not delivered (${delivery.reason})`);
+    machine.log(`monitor: ${name} not delivered (${delivery.reason})`);
     return "failed";
-  })();
+  };
+  // Together: one after the other, two that hang would outlast the unit's TimeoutStartSec.
+  const [heartbeat, backupHeartbeat] = await Promise.all([
+    beat("heartbeat", config.heartbeatUrl, (url) => heartbeatRequest(url, checks, config.zone)),
+    beat("backup heartbeat", config.backupHeartbeatUrl, (url) => backupHeartbeatRequest(url, checks)),
+  ]);
 
-  const status = buildStatus({ now, zone: config.zone, checks, heartbeat, unchecked });
+  const status = buildStatus({ now, zone: config.zone, checks, heartbeat, backupHeartbeat, unchecked });
   machine.writeStatus(`${JSON.stringify(status)}\n`);
 
   const tracked = Object.values(checks);
   const down = tracked.filter(isDown).length;
   const failing = tracked.filter((check) => check.status === "failing").length;
   const skipped = unchecked > 0 ? `, ${unchecked} not checked` : "";
-  machine.log(`${tracked.length} checks, ${down} down, ${failing} failing${skipped}; heartbeat ${heartbeat}`);
+  machine.log(`${tracked.length} checks, ${down} down, ${failing} failing${skipped}; heartbeat ${heartbeat}${backupHeartbeat === "unconfigured" ? "" : `; backup heartbeat ${backupHeartbeat}`}`);
   return { status, notices, state: written };
 }

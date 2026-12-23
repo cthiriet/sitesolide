@@ -69,6 +69,7 @@ const SIGN_IN_CADENCE: Cadence = { reader: "the steward", when: "at the next sig
 
 export type SettingId =
   | "heartbeat"
+  | "backup-heartbeat"
   | "dashboard-password"
   | "portal-password"
   | "offsite"
@@ -135,6 +136,18 @@ export const SETTINGS: readonly MachineSetting[] = [
     applies: noRestart(MONITOR_CADENCE, "add"),
     hint: "applies within a minute",
     expected: true,
+  },
+  {
+    id: "backup-heartbeat",
+    group: "monitoring",
+    label: "Backup alert",
+    slug: "dashboard",
+    file: "dashboard-monitor.env",
+    variables: [{ name: "BACKUP_HEARTBEAT_URL", label: "Ping URL", required: true }],
+    reader: MONITOR_CADENCE.reader,
+    applies: noRestart(MONITOR_CADENCE, "add"),
+    hint: "applies within a minute",
+    expected: false,
   },
   {
     id: "dashboard-password",
@@ -309,13 +322,15 @@ export type SettingState = {
   /** The required ones it lacks, for `incomplete`. */
   missing: string[]
   /**
-   * When the file last changed. The steward keeps one date per file, and no
-   * two settings share a file: it is the setting's date.
+   * When the file last changed. The steward keeps one date per file: it is the
+   * setting's own, unless `sharedDate`.
    */
   changedAt: number | null
+  /** Another setting is in the same file: the date may be that one's. */
+  sharedDate: boolean
   /** A change waits for a restart of the project's service: only ever for `<slug>.env`. */
   restartPending: boolean
-  /** The monitor's word on the heartbeat, once its address is set; null for every other setting. */
+  /** The monitor's word on a heartbeat, once its address is set; null for every other setting. */
   channel: Channel | null
   /** A tone and a word that say it in one place, the same on every page. Empty for `unknown`. */
   tone: Tone
@@ -325,13 +340,28 @@ export type SettingState = {
 /** The label the server gives the heartbeat in the Issues (`monitorDiscrepancies` in src/monitor.ts). */
 export const HEARTBEAT_FAILED_LABEL = "Heartbeat failed"
 
+/** The settings that are an address the monitor pings: the platform's heartbeat and the backups' own. */
+export type BeatId = "heartbeat" | "backup-heartbeat"
+
+export function isBeat(id: SettingId): id is BeatId {
+  return id === "heartbeat" || id === "backup-heartbeat"
+}
+
+/** What the monitor said of a heartbeat at its last pass; undefined from a monitor that does not know it. */
+export function beatState(id: BeatId, alerting: Alerting): Alerting["heartbeat"] | undefined {
+  return id === "heartbeat" ? alerting.heartbeat : alerting.backupHeartbeat
+}
+
 function channelOf(id: SettingId, set: boolean, discrepancies: readonly Discrepancy[], alerting: Alerting | null | undefined): Channel | null {
-  if (id !== "heartbeat" || !set) return null
+  if (!isBeat(id) || !set) return null
   if (alerting === null || alerting === undefined) {
+    if (id !== "heartbeat") return "unknown"
     // A server from before the field, or a monitor that says nothing now: only its Issues can say the heartbeat failed.
     return discrepancies.some((one) => one.slug === null && one.label === HEARTBEAT_FAILED_LABEL) ? "failed" : "unknown"
   }
-  return alerting.heartbeat === "unconfigured" ? "waiting" : alerting.heartbeat
+  const state = beatState(id, alerting)
+  if (state === undefined) return "unknown"
+  return state === "unconfigured" ? "waiting" : state
 }
 
 function presenceOf(setting: MachineSetting, project: ProjectView | null | undefined): { presence: Presence; present: string[]; missing: string[]; changedAt: number | null; restartPending: boolean } {
@@ -386,7 +416,12 @@ export function settingState(
     const project = projects === null ? null : (projects.find((one) => one.slug === setting.slug) ?? null)
     const found = presenceOf(setting, project)
     const channel = channelOf(setting.id, found.presence === "set", discrepancies, alerting)
-    states[setting.id] = { id: setting.id, ...found, channel, ...wordsOf(setting, found.presence, found.restartPending, channel) }
+    states[setting.id] = { id: setting.id, ...found, sharedDate: false, channel, ...wordsOf(setting, found.presence, found.restartPending, channel) }
+  }
+  for (const setting of SETTINGS) {
+    states[setting.id].sharedDate = SETTINGS.some(
+      (other) => other !== setting && other.slug === setting.slug && other.file === setting.file && states[other.id].present.length > 0,
+    )
   }
   return states
 }

@@ -50,6 +50,8 @@ export type MonitorStatus = {
   /** What is down, an alert having left: critical first. */
   down: StatusProblem[];
   heartbeat: HeartbeatState;
+  /** The same for the backups' own heartbeat. */
+  backupHeartbeat: HeartbeatState;
   /**
    * Probes and certificate readings the run had no time left to make: their
    * checks kept their last state, and the next run starts with them.
@@ -62,6 +64,8 @@ export function buildStatus(options: {
   zone: string;
   checks: Readonly<Record<string, Tracked>>;
   heartbeat: HeartbeatState;
+  /** Absent: unconfigured. */
+  backupHeartbeat?: HeartbeatState;
   unchecked: number;
 }): MonitorStatus {
   const down = Object.entries(options.checks)
@@ -83,6 +87,7 @@ export function buildStatus(options: {
     checks: Object.keys(options.checks).length,
     down,
     heartbeat: options.heartbeat,
+    backupHeartbeat: options.backupHeartbeat ?? "unconfigured",
     unchecked: options.unchecked,
   };
 }

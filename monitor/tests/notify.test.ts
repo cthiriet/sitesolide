@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import type { Tracked } from "../src/alerts";
-import { alertUrl, crashRequest, deliver, heartbeatFails, heartbeatRequest } from "../src/notify";
+import { alertUrl, backupHeartbeatRequest, crashRequest, deliver, heartbeatFails, heartbeatRequest } from "../src/notify";
 
 const ZONE = "test-zone.invalid";
 const T0 = Date.UTC(2026, 9, 4, 12, 0, 0);
@@ -34,6 +34,23 @@ describe("the heartbeat's address", () => {
       expect(alertUrl("HEARTBEAT_URL", loopback).url).toBeNull();
     }
     expect(alertUrl("HEARTBEAT_URL", "http://hc.test-zone.invalid/ping", true).url).toBeNull();
+  });
+});
+
+describe("the backups' heartbeat", () => {
+  const url = "https://hc-ping.test-zone.invalid/b4c0";
+  const backup = (status: Tracked["status"], summary: string): Tracked => ({ ...tracked(status, "warning", summary), kind: "backup" });
+
+  test("follows the backup check alone, and says why", () => {
+    const caddy = { ...tracked("down", "critical", "Caddy is inactive"), kind: "caddy" as const };
+    const ok = backupHeartbeatRequest(url, { caddy, backup: backup("ok", "The last backup run finished 5 min ago, 3 projects") });
+    expect([ok.url, ok.init.body]).toEqual([url, "ok: The last backup run finished 5 min ago, 3 projects"]);
+    const down = backupHeartbeatRequest(url, { backup: backup("down", "The last backup run failed for shop, 2 min ago") });
+    expect([down.url, down.init.body]).toEqual([`${url}/fail`, "down: The last backup run failed for shop, 2 min ago"]);
+  });
+
+  test("no backup status is a failure: the address was set to hear of the backups", () => {
+    expect(backupHeartbeatRequest(url, {}).url).toBe(`${url}/fail`);
   });
 });
 

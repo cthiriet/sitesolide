@@ -405,6 +405,9 @@ describe("the server's settings and the services that read them", () => {
     const read = readConfig(env);
     if (!("config" in read)) throw new Error(read.error);
     expect(read.config).toMatchObject({ heartbeatUrl: "https://hc-ping.test-zone.invalid/0b7c", problems: [] });
+    const backups = readConfig({ ...env, [variable("backup-heartbeat")]: "https://hc-ping.test-zone.invalid/b4c0" });
+    if (!("config" in backups)) throw new Error(backups.error);
+    expect(backups.config).toMatchObject({ backupHeartbeatUrl: "https://hc-ping.test-zone.invalid/b4c0", problems: [] });
     // A name the page did not write is none of the monitor's.
     const typo = readConfig({ SITESOLIDE_ZONE: ZONE, HEARTBEAT_ULR: env[variable("heartbeat")] });
     if (!("config" in typo)) throw new Error(typo.error);

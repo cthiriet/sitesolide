@@ -81,12 +81,13 @@ while it is down, the monitor writes `CLEARED` once.
 **A reading that fails is not a failure of the thing.** If `systemctl` does not
 answer, no check changes state. The monitor reports one warning about itself.
 
-The heartbeat is the only channel that leaves the machine. Its address is in
+Only the heartbeats leave the machine. Their addresses are in
 `/etc/sitesolide/dashboard-monitor.env`, which the dashboard edits:
 
 | Variable | What it does |
 |---|---|
 | `HEARTBEAT_URL` | the ping URL of a service such as [healthchecks.io](https://healthchecks.io). Each run pings the URL if the platform works, or `<url>/fail` if it does not. The body lists what is down. The service alerts you when the pings stop |
+| `BACKUP_HEARTBEAT_URL` | the ping URL of a second check, for the backups only. Each run pings the URL if the backup check holds, or `<url>/fail` if it does not, or if the server has no backup status |
 
 **Only the platform fails the heartbeat.** The platform is: Caddy, a disk, the
 memory, the monitor's own readings, the bare domain and the dashboard's site. The
@@ -99,11 +100,16 @@ again until the check recovers. If one broken project held the heartbeat on
 `/fail`, you would not know that the machine died. These faults are in the
 dashboard, in the journal and in the body of each ping.
 
+**The backups have a heartbeat of their own for this reason.** It can stay on
+`/fail` for days and hide nothing. The monitor refuses the address of the
+platform's heartbeat there and reports a warning about itself: the backups' ping
+would turn the shared check green while the platform is down.
+
 **The address is a secret.** The monitor never writes it in the journal, in the
 status or in an error. It must be `https`. The monitor refuses `http` and reports
 a warning about itself.
 
-**The monitor reads only `HEARTBEAT_URL` from that file.** It ignores each other
+**The monitor reads only these two variables from that file.** It ignores each other
 variable, because a web page edits the file. The unit reads
 `/etc/caddy/sitesolide.env` after it, and the last file wins. Thus the zone and
 the tailnet-only mode always come from Caddy's file.
@@ -218,6 +224,7 @@ systemd reads it before it starts the monitor as its account.
       "slug": "shop", "summary": "https://shop.example.com/ answered 502", "since": 1791130200000 }
   ],
   "heartbeat": "ok",
+  "backupHeartbeat": "unconfigured",
   "unchecked": 0
 }
 ```

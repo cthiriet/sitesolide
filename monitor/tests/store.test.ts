@@ -120,6 +120,18 @@ describe("the configuration", () => {
     }
   });
 
+  test("the backups' heartbeat needs a check of its own: the platform's address is refused, never quoted", () => {
+    const platform = "https://hc.test-zone.invalid/ping/secret";
+    const base = { SITESOLIDE_ZONE: "test-zone.invalid", HEARTBEAT_URL: platform };
+    const apart = readConfig({ ...base, BACKUP_HEARTBEAT_URL: "https://hc.test-zone.invalid/ping/other" });
+    if (!("config" in apart)) throw new Error(apart.error);
+    expect(apart.config).toMatchObject({ heartbeatUrl: platform, backupHeartbeatUrl: "https://hc.test-zone.invalid/ping/other", problems: [] });
+    const same = readConfig({ ...base, BACKUP_HEARTBEAT_URL: ` ${platform} ` });
+    if (!("config" in same)) throw new Error(same.error);
+    expect(same.config).toMatchObject({ heartbeatUrl: platform, backupHeartbeatUrl: null });
+    expect(same.config.problems).toEqual(["BACKUP_HEARTBEAT_URL is the same address as HEARTBEAT_URL: give each its own check"]);
+  });
+
   test("a heartbeat address in plain http is refused, the loopback of a test tree aside", () => {
     const production = readConfig({ SITESOLIDE_ZONE: "test-zone.invalid", HEARTBEAT_URL: "http://hc.test-zone.invalid/ping/secret" });
     if (!("config" in production)) throw new Error("expected a configuration");

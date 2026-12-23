@@ -21,11 +21,14 @@
  * heartbeat on `/fail` all that time would disarm the one thing that notices
  * the machine dying. They go to the dashboard and the journal; the
  * heartbeat's body lists them all the same, where the outside service keeps
- * it.
+ * it. The backups have a heartbeat of their own for that reason,
+ * BACKUP_HEARTBEAT_URL, a second check at the outside service: it can stay on
+ * `/fail` for days and disarm nothing.
  *
  * Pure, `deliver` aside, which only carries a request built here.
  */
 import { isDown, type Tracked } from "./alerts";
+import { BACKUP_CHECK_ID } from "./checks";
 
 /** What the outside service keeps of a ping is plenty with that. */
 const MAX_HEARTBEAT_BODY = 2000;
@@ -115,6 +118,18 @@ export function heartbeatRequest(url: string, checks: Readonly<Record<string, Tr
     body += line;
   }
   return ping(url, failing, body);
+}
+
+/**
+ * The backups' heartbeat: the URL itself while the backup check holds,
+ * `<url>/fail` once it is down. No backup check at all is a failure too: the
+ * address was set to hear of the backups, and there is nothing to hear.
+ */
+export function backupHeartbeatRequest(url: string, checks: Readonly<Record<string, Tracked>>): { url: string; init: RequestInit } {
+  const backup = checks[BACKUP_CHECK_ID];
+  if (backup === undefined) return ping(url, true, "down: this server has no backup status");
+  const down = isDown(backup);
+  return ping(url, down, `${down ? "down" : "ok"}: ${backup.summary}`.slice(0, MAX_HEARTBEAT_BODY));
 }
 
 /**

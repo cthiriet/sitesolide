@@ -20,9 +20,12 @@ import {
   GROUP_LABELS,
   SETTINGS,
   alertAddressProblem,
+  beatState,
   heartbeatPageHint,
+  isBeat,
   settingById,
   settingsOf,
+  type BeatId,
   type Presence,
   type SettingGroup,
   type SettingId,
@@ -36,9 +39,13 @@ import type { Alerting } from "./types"
 // --- The rows ------------------------------------------------------------------
 
 /** The rows a guide sets up, in the order the Sites panel lists them. */
-export type GuideId = "heartbeat" | "offsite"
+export type GuideId = BeatId | "offsite"
 
-const GUIDE_ROWS: readonly GuideId[] = ["heartbeat", "offsite"]
+const GUIDE_ROWS: readonly GuideId[] = ["heartbeat", "backup-heartbeat", "offsite"]
+
+export function isGuide(id: SettingId): id is GuideId {
+  return isBeat(id) || id === "offsite"
+}
 
 export type RowSpec = {
   id: SettingId
@@ -60,6 +67,12 @@ const SPECS: Readonly<Record<SettingId, Omit<RowSpec, "id" | "name">>> = {
     serverLine: "Pings an outside service so you hear if the server dies.",
     sitesLine: "Nothing outside the server notices if it goes down.",
     skippable: false,
+  },
+  "backup-heartbeat": {
+    noun: "backup alert",
+    serverLine: "Pings a second check so you hear when backups fail.",
+    sitesLine: "Nothing tells you when a backup fails.",
+    skippable: true,
   },
   "dashboard-password": {
     noun: "dashboard password",
@@ -122,11 +135,11 @@ export function changedWords(ms: number): string {
 // --- The heartbeat's first ping ----------------------------------------------------
 
 /**
- * What the page waits for after saving a heartbeat: the monitor's first pass
+ * What the page waits for after saving a heartbeat, `id` saying which: the monitor's first pass
  * that read the new address. `savedAt` and `deliveredAt` are on the server's
  * clock; `seen`, the guide closed on the result.
  */
-export type Proof = { savedAt: number; deliveredAt: number | null; seen: boolean }
+export type Proof = { id: BeatId; savedAt: number; deliveredAt: number | null; seen: boolean }
 
 /**
  * - `waiting`: the monitor has not passed since the save;
@@ -136,11 +149,13 @@ export type Proof = { savedAt: number; deliveredAt: number | null; seen: boolean
  */
 export type ProofPhase = "waiting" | "delivered" | "failed" | "refused" | "unknown"
 
-export function proofPhase(proof: Pick<Proof, "savedAt">, alerting: Alerting | null | undefined): ProofPhase {
+export function proofPhase(proof: Pick<Proof, "id" | "savedAt">, alerting: Alerting | null | undefined): ProofPhase {
   if (alerting === null || alerting === undefined) return "unknown"
   if (alerting.at <= proof.savedAt) return "waiting"
-  if (alerting.heartbeat === "ok") return "delivered"
-  if (alerting.heartbeat === "failed") return "failed"
+  const state = beatState(proof.id, alerting)
+  if (state === undefined) return "unknown"
+  if (state === "ok") return "delivered"
+  if (state === "failed") return "failed"
   return "refused"
 }
 
@@ -250,7 +265,7 @@ const guide = (label: string, start: GuideStart, primary = false): RowAction => 
  */
 function monitorRefusesHeartbeat(state: SettingState, alerting: Alerting | null | undefined): boolean {
   if (alerting === null || alerting === undefined || state.presence !== "set" || state.changedAt === null) return false
-  return alerting.heartbeat === "unconfigured" && alerting.at > state.changedAt
+  return isBeat(state.id) && beatState(state.id, alerting) === "unconfigured" && alerting.at > state.changedAt
 }
 
 /** The heartbeat in trouble: the monitor's word, or what the page saw of the first ping since a save. */
@@ -266,13 +281,19 @@ function deliveredShown(proof: Proof | null, phase: ProofPhase | null, serverNow
   return proof.deliveredAt === null || serverNow - proof.deliveredAt < within
 }
 
+/** The first ping awaited, when it is this setting's. */
+function proofOf(id: SettingId, proof: Proof | null): Proof | null {
+  return proof !== null && proof.id === id ? proof : null
+}
+
 const RESTART_TIPS: Readonly<Partial<Record<SettingId, string>>> = {
   "portal-password": "The portal uses the new password when it restarts.",
 }
 
 /** A row of the Server page: every setting, done or not, its state, its one action and its menu. */
 export function serverRow(id: SettingId, inputs: RowInputs): RowView {
-  const { states, alerting, serverNow, proof, offsite, skipped } = inputs
+  const { states, alerting, serverNow, offsite, skipped } = inputs
+  const proof = proofOf(id, inputs.proof)
   const state = states[id]
   const spec = rowSpec(id)
   const setting = settingById(id)
@@ -315,7 +336,7 @@ export function serverRow(id: SettingId, inputs: RowInputs): RowView {
       break
   }
 
-  const when = state.changedAt
+  const when = state.sharedDate ? null : state.changedAt
   if (password) {
     if (state.restartPending) {
       return { ...row, word: "Restart pending", tone: "attention", extra: when === null ? null : `changed ${changedWords(serverNow - when)}`, tip: RESTART_TIPS[id] ?? null, action: { kind: "password" }, menu: restart }
@@ -326,7 +347,8 @@ export function serverRow(id: SettingId, inputs: RowInputs): RowView {
   const menu: MenuEntry[] = ["reveal", ...restart, "remove"]
   const change = guide("Change", "value")
   switch (id) {
-    case "heartbeat": {
+    case "heartbeat":
+    case "backup-heartbeat": {
       const phase = proof === null ? null : proofPhase(proof, alerting)
       if (phase === "waiting") {
         return { ...row, word: setWord(proof!.savedAt, serverNow), extra: firstPingWords(alerting, serverNow), action: guide("See progress", "wait"), menu }
@@ -387,13 +409,13 @@ function missing(state: SettingState): boolean {
   return state.presence === "no-file" || state.presence === "not-set" || state.presence === "incomplete"
 }
 
-/** The heartbeat's row stays on Sites while its first ping is awaited, failed, or has just come. */
-function proofKeepsRow(inputs: SitesInputs, phase: ProofPhase | null): boolean {
-  const { proof, guideOpen, serverNow } = inputs
+/** A heartbeat's row stays on Sites while its first ping is awaited, failed, or has just come. */
+function proofKeepsRow(proof: Proof | null, inputs: SitesInputs, phase: ProofPhase | null): boolean {
+  const { guideOpen, serverNow } = inputs
   if (proof === null || phase === null) return false
   if (phase === "waiting" || phase === "failed" || phase === "refused") return true
-  if (phase === "delivered") return !proof.seen && (guideOpen === "heartbeat" || deliveredShown(proof, phase, serverNow, DELIVERED_SITES_MS))
-  return guideOpen === "heartbeat"
+  if (phase === "delivered") return !proof.seen && (guideOpen === proof.id || deliveredShown(proof, phase, serverNow, DELIVERED_SITES_MS))
+  return guideOpen === proof.id
 }
 
 /**
@@ -408,9 +430,10 @@ export function sitesRowIds(inputs: SitesInputs): GuideId[] {
     const state = inputs.states[id]
     if (state.presence === "unknown" || state.presence === "unmanaged") return false
     if (inputs.guideOpen === id) return true
-    if (id === "heartbeat") {
-      const phase = inputs.proof === null ? null : proofPhase(inputs.proof, inputs.alerting)
-      if (proofKeepsRow(inputs, phase) || heartbeatTrouble(state, phase, inputs.alerting) !== null) return true
+    if (isBeat(id)) {
+      const proof = proofOf(id, inputs.proof)
+      const phase = proof === null ? null : proofPhase(proof, inputs.alerting)
+      if (proofKeepsRow(proof, inputs, phase) || heartbeatTrouble(state, phase, inputs.alerting) !== null) return true
     }
     return missing(state) && !inputs.skipped.has(id)
   })
@@ -419,6 +442,7 @@ export function sitesRowIds(inputs: SitesInputs): GuideId[] {
 /** What each guide's row says on Sites once it is set and its guide is still open. */
 const SAVED_LINES: Readonly<Record<GuideId, string>> = {
   heartbeat: "The monitor pings it at its next pass, within a minute.",
+  "backup-heartbeat": "The monitor pings it at its next pass, within a minute.",
   offsite: "The next hourly backup copies the snapshots offsite.",
 }
 
@@ -427,12 +451,13 @@ const SAVED_LINES: Readonly<Record<GuideId, string>> = {
  * primary, which `sitesRows` gives the first row left to do.
  */
 function sitesRow(id: GuideId, inputs: SitesInputs, primary = false): RowView & { todo: boolean } {
-  const { states, alerting, serverNow, proof } = inputs
+  const { states, alerting, serverNow } = inputs
+  const proof = proofOf(id, inputs.proof)
   const state = states[id]
   const spec = rowSpec(id)
   const row: RowView = { id, line: spec.sitesLine ?? spec.serverLine, word: "", tone: "neutral", check: false, extra: null, tip: null, error: false, action: null, menu: [] }
 
-  if (id === "heartbeat" && state.presence === "set") {
+  if (isBeat(id) && state.presence === "set") {
     const phase = proof === null ? null : proofPhase(proof, alerting)
     if (phase === "waiting") {
       return { ...row, todo: false, word: setWord(proof!.savedAt, serverNow), line: waitingWords(alerting, serverNow), action: guide("See progress", "wait") }
@@ -525,12 +550,14 @@ export type StepId =
 
 export const GUIDE_STEPS: Readonly<Record<GuideId, readonly StepId[]>> = {
   heartbeat: ["create-check", "paste-ping", "wait-ping"],
+  "backup-heartbeat": ["create-check", "paste-ping", "wait-ping"],
   offsite: ["create-bucket", "bucket-details", "passphrase", "offsite-saved"],
 }
 
 /** The step that takes the value, where Change opens. */
 export const VALUE_STEP: Readonly<Record<GuideId, StepId>> = {
   heartbeat: "paste-ping",
+  "backup-heartbeat": "paste-ping",
   offsite: "bucket-details",
 }
 

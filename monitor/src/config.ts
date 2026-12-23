@@ -7,8 +7,9 @@
  * /etc/caddy/sitesolide.env, the file Caddy reads, through the unit's
  * EnvironmentFile, so that the two can never disagree on what is served. The
  * heartbeat's address comes from /etc/sitesolide/dashboard-monitor.env, set
- * from the dashboard. An address that is not one is reported as a problem of
- * the monitor itself, never quoted, and the heartbeat stays silent. Any other
+ * from the dashboard, and so does the backups' own, BACKUP_HEARTBEAT_URL. An
+ * address that is not one is reported as a problem of the monitor itself,
+ * never quoted, and its heartbeat stays silent. Any other
  * variable that file holds is ignored, ALERT_WEBHOOK_URL and
  * ALERT_WEBHOOK_FORMAT among them, left there by a release that had an alert
  * webhook.
@@ -69,6 +70,8 @@ export type Config = {
   /** All the probes of a run together, at most: past it, the rest are unknown. */
   probeBudgetMs: number;
   heartbeatUrl: string | null;
+  /** A second heartbeat, on the backups alone. */
+  backupHeartbeatUrl: string | null;
   /** What is wrong with the configuration itself, reported as a check. */
   problems: string[];
 };
@@ -105,6 +108,12 @@ export function readConfig(
   // reaches only a test tree's loopback receivers.
   const heartbeat = alertUrl("HEARTBEAT_URL", env.HEARTBEAT_URL ?? null, testTree);
   if (heartbeat.problem !== null) problems.push(heartbeat.problem);
+  const backupHeartbeat = alertUrl("BACKUP_HEARTBEAT_URL", env.BACKUP_HEARTBEAT_URL ?? null, testTree);
+  if (backupHeartbeat.problem !== null) problems.push(backupHeartbeat.problem);
+  // One check for both would hide a platform that is down: the backups' ping
+  // turns it green again in the same minute.
+  const shared = backupHeartbeat.url !== null && backupHeartbeat.url === heartbeat.url;
+  if (shared) problems.push("BACKUP_HEARTBEAT_URL is the same address as HEARTBEAT_URL: give each its own check");
 
   // The paths a test tree moves; in production, nothing but the machine's.
   const tree: Record<string, string | undefined> = testTree ? env : {};
@@ -130,6 +139,7 @@ export function readConfig(
       concurrency: CONCURRENCY,
       probeBudgetMs: PROBE_BUDGET_MS,
       heartbeatUrl: heartbeat.url,
+      backupHeartbeatUrl: shared ? null : backupHeartbeat.url,
       problems,
     },
   };

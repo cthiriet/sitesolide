@@ -89,6 +89,12 @@ The machine then does this:
 The dashboard and the portal are restored by hand only. See
 [Restoring by hand](../dashboard/src/backup/README.md#restoring-by-hand-when-the-dashboard-does-not-answer).
 
+## Get an alert when a backup fails
+
+By default, a failed backup shows on the dashboard and in the machine's journal
+only. To receive an alert, set the **Backup alert** on the dashboard's
+**Server** page. See [The backup alert](monitoring.md#the-backup-alert).
+
 ## Copy snapshots to a bucket
 
 Until you configure a bucket, the snapshots stay on the machine's own disk. If

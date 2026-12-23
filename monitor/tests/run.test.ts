@@ -92,6 +92,7 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
       concurrency: 4,
       probeBudgetMs: 10_000,
       heartbeatUrl: `http://127.0.0.1:${receiver.port}/ping/5a7f`,
+      backupHeartbeatUrl: null,
       problems: [],
       ...overrides,
     };
@@ -532,6 +533,31 @@ describe.skipIf(OPENSSL === null)("the monitor, run after run", () => {
     const kept = JSON.parse(readFileSync(join(state, "state.json"), "utf8")) as Record<string, unknown>;
     expect(Object.keys(kept)).toEqual(["version", "checks", "restarts"]);
     expect(existsSync(join(state, "state.json.tmp"))).toBe(false);
+  });
+
+  test("the backups' own heartbeat fails on a failed run and recovers with the next, the platform's kept armed", async () => {
+    const lastRun = (ok: boolean) =>
+      writeFileSync(backupFile, JSON.stringify({ finishedAt: new Date(T0 + minute * MINUTE).toISOString(), ok, projects: { shop: { ok, snapshot: null, error: ok ? null : "exit 1" } } }));
+    const both = { backupHeartbeatUrl: `http://127.0.0.1:${receiver.port}/ping/b4c0` };
+    const paths = async () => {
+      const outcome = await pass(both);
+      return { ...outcome, heartbeat: outcome.heartbeat.sort() };
+    };
+    // Up again, whatever the tests before left: a check down recovers on its second good pass.
+    lastRun(true);
+    await paths();
+    const good = await paths();
+    expect(good.heartbeat).toEqual(["/ping/5a7f", "/ping/b4c0"]);
+    expect(good.status).toMatchObject({ heartbeat: "ok", backupHeartbeat: "ok" });
+    expect(good.journal.at(-1)).toEndWith("; heartbeat ok; backup heartbeat ok");
+    lastRun(false);
+    expect((await paths()).heartbeat).toEqual(["/ping/5a7f", "/ping/b4c0"]);
+    const failed = await paths();
+    expect(failed.heartbeat).toEqual(["/ping/5a7f", "/ping/b4c0/fail"]);
+    expect(failed.heartbeatBody.some((body) => body.startsWith("down: The last backup run failed for shop, "))).toBe(true);
+    lastRun(true);
+    await paths();
+    expect((await paths()).heartbeat).toEqual(["/ping/5a7f", "/ping/b4c0"]);
   });
 });
 

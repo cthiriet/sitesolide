@@ -200,6 +200,7 @@ export function copyMonitorStatus(text: string): string {
     checks: count(status.checks),
     down,
     heartbeat: HEARTBEAT_STATES.has(status.heartbeat as string) ? status.heartbeat : undefined,
+    backupHeartbeat: HEARTBEAT_STATES.has(status.backupHeartbeat as string) ? status.backupHeartbeat : undefined,
     unchecked: count(status.unchecked),
   });
 }
@@ -217,6 +218,8 @@ export function copyMonitorStatus(text: string): string {
  */
 export type Alerting = {
   heartbeat: "ok" | "failed" | "unconfigured";
+  /** The backups' own heartbeat, in the same words; absent from a monitor that has none. */
+  backupHeartbeat?: "ok" | "failed" | "unconfigured";
   at: number;
 };
 
@@ -243,7 +246,11 @@ export function monitorAlerting(content: string | null | undefined, generated: n
   const at = typeof status.generatedAt === "number" && Number.isFinite(status.generatedAt) ? status.generatedAt : null;
   if (at === null || generated - at > MONITOR_STALE_MS) return null;
   if (!HEARTBEAT_STATES.has(status.heartbeat as string)) return null;
-  return { heartbeat: status.heartbeat as Alerting["heartbeat"], at };
+  return {
+    heartbeat: status.heartbeat as Alerting["heartbeat"],
+    ...(HEARTBEAT_STATES.has(status.backupHeartbeat as string) ? { backupHeartbeat: status.backupHeartbeat as Alerting["heartbeat"] } : {}),
+    at,
+  };
 }
 
 /**
@@ -302,6 +309,14 @@ export function monitorDiscrepancies(content: string | null | undefined, generat
       severity: "warning",
       label: "Heartbeat failed",
       message: "The monitor's heartbeat did not go through: its outside service will report the machine as down",
+    });
+  }
+  if (status.backupHeartbeat === "failed") {
+    discrepancies.push({
+      slug: null,
+      severity: "warning",
+      label: "Backup alert failed",
+      message: "The backups' heartbeat did not go through: its outside service will report the backups as down",
     });
   }
   // A Caddy too slow for the monitor's budget: what it could not reach keeps

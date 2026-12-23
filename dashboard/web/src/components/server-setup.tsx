@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { flushSync } from "react-dom"
-import { Asterisk, Check, Cloud, Eye, EyeOff, HeartPulse, LifeBuoy, RotateCw, UserKey, X, type LucideIcon } from "lucide-react"
+import { Asterisk, BellRing, Check, Cloud, Eye, EyeOff, HeartPulse, LifeBuoy, RotateCw, UserKey, X, type LucideIcon } from "lucide-react"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import { useAnnounce } from "@/components/copy"
@@ -22,6 +22,7 @@ import {
   MONITOR_PASS_MS,
   NO_PREFS,
   RECOVERY_ROW,
+  isGuide,
   proofPhase,
   readSetupPrefs,
   removalOf,
@@ -186,6 +187,7 @@ const PROOF_REFRESH_MS = 10_000
 /** The removal's words, one per setting a guide sets up. */
 const REMOVAL: Readonly<Partial<Record<SettingId, { title: string; description: string }>>> = {
   heartbeat: { title: "Remove the heartbeat?", description: "The monitor stops pinging. Nothing outside the server will notice if it goes down." },
+  "backup-heartbeat": { title: "Remove the backup alert?", description: "The monitor stops pinging its check. Failed backups show on this dashboard only." },
   offsite: {
     title: "Remove the offsite copy?",
     description:
@@ -248,11 +250,11 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
   useEffect(() => {
     if (proof === null) return
     if (phase === "delivered" && proof.deliveredAt === null) proofStore.set({ ...proof, deliveredAt: serverNow })
-    else if (phase === "delivered" && proof.deliveredAt !== null && serverNow - proof.deliveredAt > DELIVERED_SERVER_MS && guide?.id !== "heartbeat") proofStore.set(null)
-    else if (phase === "unknown" && guide?.id !== "heartbeat") proofStore.set(null)
+    else if (phase === "delivered" && proof.deliveredAt !== null && serverNow - proof.deliveredAt > DELIVERED_SERVER_MS && guide?.id !== proof.id) proofStore.set(null)
+    else if (phase === "unknown" && guide?.id !== proof.id) proofStore.set(null)
     // Removed since, elsewhere: let go once the listing has had time to say so, not in the instant after the save.
-    else if (states.heartbeat.presence !== "set" && serverNow - proof.savedAt > MONITOR_PASS_MS) proofStore.set(null)
-  }, [proof, phase, serverNow, guide?.id, states.heartbeat.presence])
+    else if (states[proof.id].presence !== "set" && serverNow - proof.savedAt > MONITOR_PASS_MS) proofStore.set(null)
+  }, [proof, phase, serverNow, guide?.id, states])
 
   // A revealed value: thirty seconds, masked again on locking, the tab hidden, the page left.
   const unlocked = actions.state.open
@@ -305,7 +307,7 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
   }
 
   function closeGuide() {
-    if (guide?.id === "heartbeat" && proof !== null && phase === "delivered") proofStore.set({ ...proof, seen: true })
+    if (proof !== null && guide?.id === proof.id && phase === "delivered") proofStore.set({ ...proof, seen: true })
     setGuide((before) => before && { ...before, open: false })
   }
 
@@ -360,7 +362,7 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
         return actions.changed()
       }
       setRemoval({ id, open: false })
-      if (id === "heartbeat") proofStore.set(null)
+      if (proof?.id === id) proofStore.set(null)
       if (revealed?.id === id) setRevealed(null)
       actions.changed()
       refresh()
@@ -379,7 +381,7 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
       setRemovalError("")
       return setRemoval({ id, open: true })
     }
-    if (id === "offsite") skip(id, entry === "skip")
+    if (isGuide(id)) skip(id, entry === "skip")
   }
 
   function skip(id: GuideId, skipped: boolean) {
@@ -455,7 +457,7 @@ export function ServerSetupProvider({ place, children }: { place: "sites" | "ser
         alerting={alerting}
         proof={proof}
         serverNow={serverNow}
-        onProof={(savedAt) => proofStore.set({ savedAt, deliveredAt: null, seen: false })}
+        onProof={(id, savedAt) => proofStore.set({ id, savedAt, deliveredAt: null, seen: false })}
         onClose={closeGuide}
         focusReturn={focusReturn}
       />
@@ -496,6 +498,7 @@ export function useSettingStates(): Readonly<Record<SettingId, SettingState>> | 
  */
 const ROW_ICONS: Readonly<Record<SettingId, LucideIcon>> = {
   heartbeat: HeartPulse,
+  "backup-heartbeat": BellRing,
   offsite: Cloud,
   "dashboard-password": UserKey,
   "portal-password": Asterisk,
@@ -586,7 +589,7 @@ function RowButton({ view, name }: { view: RowView; name: string }) {
     )
   }
   const id = view.id
-  if (id !== "heartbeat" && id !== "offsite") return null
+  if (!isGuide(id)) return null
   return (
     <Button
       variant={action.primary ? "default" : "outline"}

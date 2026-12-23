@@ -63,7 +63,7 @@ const DASHES = [String.fromCodePoint(0x2014), String.fromCodePoint(0x2013)]
 /** The two platform sites as the steward lists them, every file there unless the test says otherwise. */
 function server({
   dashboard = {},
-  monitor = ["HEARTBEAT_URL"],
+  monitor = ["HEARTBEAT_URL", "BACKUP_HEARTBEAT_URL"],
   backup = [],
   portal = [],
   files = {},
@@ -89,7 +89,7 @@ function server({
   ]
 }
 
-const alerting = (partial: Partial<Alerting> = {}): Alerting => ({ heartbeat: "ok", at: NOW - 20 * SECOND, ...partial })
+const alerting = (partial: Partial<Alerting> = {}): Alerting => ({ heartbeat: "ok", backupHeartbeat: "ok", at: NOW - 20 * SECOND, ...partial })
 
 function inputs(projects: ProjectView[], more: Partial<RowInputs> & { issues?: ReturnType<typeof discrepancy>[] } = {}): RowInputs {
   const found = "alerting" in more ? more.alerting! : alerting()
@@ -110,7 +110,7 @@ const sites = (base: RowInputs, more: Partial<SitesInputs> = {}): SitesInputs =>
 describe("the Server page", () => {
   test("three panels, every setting in the same order, each with when a change applies", () => {
     expect(SERVER_GROUPS.map((group) => group.title)).toEqual(["Alerts", "Sign-in", "Backups"])
-    expect(SERVER_GROUPS.map((group) => group.rows)).toEqual([["heartbeat"], ["dashboard-password", "portal-password"], ["offsite"]])
+    expect(SERVER_GROUPS.map((group) => group.rows)).toEqual([["heartbeat", "backup-heartbeat"], ["dashboard-password", "portal-password"], ["offsite"]])
     expect(SERVER_GROUPS.map((group) => group.note)).toEqual([
       "Changes apply within a minute. Nothing restarts.",
       null,
@@ -130,12 +130,12 @@ describe("the Server page", () => {
     expect(serverRow("offsite", row)).toMatchObject({ word: "Off", action: { label: "Set up" } })
   })
 
-  test("a setting set says when its file changed: no two settings share a file", () => {
-    const row = inputs(server())
+  test("a setting set says when its file changed, unless another setting in the same file may be what changed", () => {
+    expect(serverRow("heartbeat", inputs(server())).word).toBe("Set")
+    expect(serverRow("backup-heartbeat", inputs(server())).word).toBe("Set")
+    const row = inputs(server({ monitor: ["HEARTBEAT_URL"] }))
     expect(serverRow("heartbeat", row)).toMatchObject({ word: "Set, changed 35 minutes ago", tone: "neutral", action: { label: "Change", start: "value" }, menu: ["reveal", "remove"] })
     expect(serverRow("dashboard-password", row)).toMatchObject({ word: "Set, changed 12 days ago", action: { kind: "password" }, menu: [] })
-    const files = SERVER_GROUPS.flatMap((group) => group.rows).map((id) => `${settingById(id).slug}/${settingById(id).file}`)
-    expect(new Set(files).size).toBe(files.length)
   })
 
   test("a heartbeat the monitor fails to ping: red, the severity in the gutter, and its one primary action opens the value", () => {
@@ -206,7 +206,7 @@ describe("the Server page", () => {
 })
 
 describe("the heartbeat's first ping", () => {
-  const proof = (partial: Partial<Proof> = {}): Proof => ({ savedAt: NOW - 30 * SECOND, deliveredAt: null, seen: false, ...partial })
+  const proof = (partial: Partial<Proof> = {}): Proof => ({ id: "heartbeat", savedAt: NOW - 30 * SECOND, deliveredAt: null, seen: false, ...partial })
 
   test("its phase follows the monitor's first pass after the save", () => {
     expect(proofPhase(proof(), alerting({ at: NOW - 40 * SECOND }))).toBe("waiting")
@@ -229,19 +229,45 @@ describe("the heartbeat's first ping", () => {
     expect(serverRow("heartbeat", { ...base, proof: proof() })).toMatchObject({ word: "Set, changed 30 seconds ago", extra: "first ping in 20s", action: { label: "See progress", start: "wait" } })
     const after = inputs(server(), { alerting: alerting({ at: NOW - 5 * SECOND }) })
     expect(serverRow("heartbeat", { ...after, proof: proof() })).toMatchObject({ word: "Delivered", tone: "ok", check: true })
-    expect(serverRow("heartbeat", { ...after, proof: proof({ deliveredAt: NOW - 2 * MINUTE }) })).toMatchObject({ word: "Set, changed 35 minutes ago", check: false })
+    expect(serverRow("heartbeat", { ...after, proof: proof({ deliveredAt: NOW - 2 * MINUTE }) })).toMatchObject({ word: "Set", check: false })
     const refused = inputs(server(), { alerting: alerting({ at: NOW - 5 * SECOND, heartbeat: "unconfigured" }) })
     expect(serverRow("heartbeat", { ...refused, proof: proof() })).toMatchObject({ word: "Failed", extra: "the monitor didn't take the address" })
+  })
+})
+
+describe("the backups' own heartbeat", () => {
+  test("not set, it is optional: quiet on the Server page, skippable on Sites", () => {
+    const base = inputs(server({ monitor: ["HEARTBEAT_URL"], backup: OFFSITE_FIVE }))
+    expect(serverRow("backup-heartbeat", base)).toMatchObject({ word: "Not set", tone: "neutral", menu: ["skip"] })
+    expect(sitesRowIds(sites(base))).toEqual(["backup-heartbeat"])
+    expect(sitesRowIds(sites({ ...base, skipped: new Set(["backup-heartbeat"]) }))).toEqual([])
+  })
+
+  test("each heartbeat follows the monitor's word on itself, and its own first ping", () => {
+    const failing = inputs(server(), { alerting: alerting({ backupHeartbeat: "failed" }) })
+    expect(serverRow("backup-heartbeat", failing)).toMatchObject({ word: "Failed", tone: "error" })
+    expect(serverRow("heartbeat", failing)).toMatchObject({ word: "Set", error: false })
+    const proof: Proof = { id: "backup-heartbeat", savedAt: NOW - 30 * SECOND, deliveredAt: null, seen: false }
+    const waiting = inputs(server(), { alerting: alerting({ at: NOW - 40 * SECOND }), proof })
+    expect(serverRow("backup-heartbeat", waiting)).toMatchObject({ extra: "first ping in 20s" })
+    expect(serverRow("heartbeat", waiting)).toMatchObject({ word: "Set", extra: null })
+  })
+
+  test("a monitor that does not know it yet: unknown, never refused nor delivered", () => {
+    const old: Alerting = { heartbeat: "ok", at: NOW - 5 * SECOND }
+    expect(proofPhase({ id: "backup-heartbeat", savedAt: NOW - 30 * SECOND }, old)).toBe("unknown")
+    expect(serverRow("backup-heartbeat", inputs(server(), { alerting: old }))).toMatchObject({ word: "Set", error: false })
   })
 })
 
 describe("the setup guide on Sites", () => {
   test("only what is missing, in the guide's order, the optional ones skippable", () => {
     const base = inputs(server({ monitor: [] }), { alerting: alerting({ heartbeat: "unconfigured" }) })
-    expect(sitesRowIds(sites(base))).toEqual(["heartbeat", "offsite"])
+    expect(sitesRowIds(sites(base))).toEqual(["heartbeat", "backup-heartbeat", "offsite"])
     const rows = sitesRows(sites(base))
     expect(rows.map((row) => [row.id, row.line, row.menu])).toEqual([
       ["heartbeat", "Nothing outside the server notices if it goes down.", []],
+      ["backup-heartbeat", "Nothing tells you when a backup fails.", ["skip"]],
       ["offsite", "Snapshots stay on this server only.", ["skip"]],
     ])
   })
@@ -249,7 +275,7 @@ describe("the setup guide on Sites", () => {
   test("the first row left to do carries the panel's one primary button", () => {
     const base = inputs(server({ monitor: [] }), { alerting: alerting({ heartbeat: "unconfigured" }) })
     const primaries = sitesRows(sites(base)).map((row) => row.action?.kind === "guide" && row.action.primary)
-    expect(primaries).toEqual([true, false])
+    expect(primaries).toEqual([true, false, false])
   })
 
   test("everything set or skipped: nothing left, and the panel goes", () => {
@@ -284,7 +310,7 @@ describe("the setup guide on Sites", () => {
   })
 
   test("the heartbeat stays while its first ping is awaited, and goes a moment after it came", () => {
-    const proof: Proof = { savedAt: NOW - 30 * SECOND, deliveredAt: null, seen: false }
+    const proof: Proof = { id: "heartbeat", savedAt: NOW - 30 * SECOND, deliveredAt: null, seen: false }
     const waiting = inputs(server({ backup: OFFSITE_FIVE }), { alerting: alerting({ at: NOW - 40 * SECOND, heartbeat: "unconfigured" }), proof })
     expect(sitesRows(sites(waiting))).toMatchObject([{ id: "heartbeat", word: "Set, changed 30 seconds ago", line: "Waiting for the monitor's next pass… 20s", action: { label: "See progress", start: "wait" } }])
     const came = { ...waiting, alerting: alerting({ at: NOW - 5 * SECOND }) }
@@ -499,7 +525,7 @@ describe("what the review found", () => {
     expect(sitesRows(sites(refused))[0]).toMatchObject({ id: "heartbeat", word: "Failed", line: "The monitor didn't take this address. Check the URL." })
     // Its last pass came before the change: it is waiting, not refusing.
     const waiting = inputs(server(), { alerting: alerting({ heartbeat: "unconfigured", at: NOW - 40 * MINUTE }) })
-    expect(serverRow("heartbeat", waiting)).toMatchObject({ word: "Set, changed 35 minutes ago", extra: "not pinged yet", error: false })
+    expect(serverRow("heartbeat", waiting)).toMatchObject({ word: "Set", extra: "not pinged yet", error: false })
     expect(serverSignal(waiting.states, waiting.alerting)).toBeNull()
   })
 
@@ -512,7 +538,7 @@ describe("what the review found", () => {
   })
 
   test("the words of a ping that came, and of one the page can't confirm, name no service", () => {
-    const proof: Proof = { savedAt: NOW - 30 * SECOND, deliveredAt: null, seen: false }
+    const proof: Proof = { id: "heartbeat", savedAt: NOW - 30 * SECOND, deliveredAt: null, seen: false }
     const unknown = inputs(server(), { alerting: null, proof })
     expect(sitesRows(sites(unknown, { guideOpen: "heartbeat" }))[0]).toMatchObject({ line: "The monitor pings it at its next pass, within a minute." })
   })

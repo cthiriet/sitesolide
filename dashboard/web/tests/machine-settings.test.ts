@@ -133,7 +133,7 @@ describe("the catalogue", () => {
   })
 
   test("the groups hold the settings the page puts under them", () => {
-    expect(settingsOf("monitoring").map((setting) => setting.id)).toEqual(["heartbeat"])
+    expect(settingsOf("monitoring").map((setting) => setting.id)).toEqual(["heartbeat", "backup-heartbeat"])
     expect(settingsOf("sign-in").map((setting) => setting.id)).toEqual(["dashboard-password", "portal-password"])
     expect(settingsOf("offsite").map((setting) => setting.id)).toEqual(["offsite"])
     expect(Object.values(GROUP_LABELS)).toEqual(["Alerts", "Sign-in", "Backups"])
@@ -220,7 +220,7 @@ describe("where a setting stands", () => {
   test("the alert webhook's variables an older release left in the file are no setting of the page's", () => {
     const states = all([dashboard(monitoring(["HEARTBEAT_URL", "ALERT_WEBHOOK_URL", "ALERT_WEBHOOK_FORMAT"]))], alerting())
     expect(states["heartbeat"]).toMatchObject({ presence: "set", present: ["HEARTBEAT_URL"], channel: "ok" })
-    expect(Object.keys(states).sort()).toEqual(["dashboard-password", "heartbeat", "offsite", "portal-password"])
+    expect(Object.keys(states).sort()).toEqual(["backup-heartbeat", "dashboard-password", "heartbeat", "offsite", "portal-password"])
   })
 
   test("set, and the monitor says it fails: red", () => {

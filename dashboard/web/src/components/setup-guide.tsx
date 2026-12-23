@@ -12,7 +12,7 @@ import { useSecretsActions } from "@/components/secrets-actions"
 import { NO_PASSWORD_MANAGER, ShowToggle, UnlockDialog, describedBy, type FocusReturn } from "@/components/secrets-dialogs"
 import { LockGlyph } from "@/components/unlock"
 import { removeVariable, setVariable } from "@/lib/api"
-import { settingById, type SettingId, type SettingState } from "@/lib/machine-settings"
+import { isBeat, settingById, type BeatId, type SettingId, type SettingState } from "@/lib/machine-settings"
 import { refusalOf, succeeded, unlockStatus } from "@/lib/secrets"
 import {
   OFFSITE_FIELDS,
@@ -66,8 +66,8 @@ type GuideProps = {
   alerting: Alerting | null
   proof: Proof | null
   serverNow: number
-  /** The heartbeat was saved: the page waits for its first ping from this time, on the server's clock. */
-  onProof: (savedAt: number) => void
+  /** A heartbeat was saved: the page waits for its first ping from this time, on the server's clock. */
+  onProof: (id: BeatId, savedAt: number) => void
   onClose: () => void
   focusReturn: FocusReturn
 }
@@ -365,21 +365,41 @@ const CHANGE_TITLES: Readonly<Partial<Record<StepId, string>>> = {
 /** What the unlock is asked for, in its title: "Unlock to set the heartbeat URL". */
 const PURPOSES: Readonly<Record<GuideId, string>> = {
   heartbeat: "set the heartbeat URL",
+  "backup-heartbeat": "set the backup alert's URL",
   offsite: "set up the offsite copy",
 }
 
 /** What the file the gate asks for holds, in its help. */
 const HOLDS: Readonly<Record<GuideId, string>> = {
   heartbeat: "the heartbeat URL",
+  "backup-heartbeat": "the backup alert's URL",
   offsite: "the offsite copy's settings",
 }
 
 /** A step as the frame draws it: its title, what Enter and the primary button do, its buttons and its body. */
 type StepFrame = { title: string; label?: string; position?: boolean; onSubmit: () => void; foot: ReactNode; body: ReactNode }
 
-const PING_FIELD = { variable: "HEARTBEAT_URL", label: "Ping URL", secret: true, optional: false, placeholder: "https://hc-ping.com/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" } as const
-const PING_HELP =
-  "From healthchecks.io or a service like it. The monitor pings it every minute; the service tells you when the pings stop. Keep it secret: whoever has it can hide that the server is down."
+/** What the guide of each heartbeat says that the other's does not. */
+const BEATS: Readonly<Record<BeatId, { variable: string; name: string; create: string; why: string; help: string; after: string }>> = {
+  heartbeat: {
+    variable: "HEARTBEAT_URL",
+    name: "Heartbeat",
+    create: "At healthchecks.io, Add Check.",
+    why: "If the server dies, you hear of it within six minutes.",
+    help: "From healthchecks.io or a service like it. The monitor pings it every minute; the service tells you when the pings stop. Keep it secret: whoever has it can hide that the server is down.",
+    after: "The monitor now pings it every minute. If the pings stop, the service tells you after the grace time.",
+  },
+  "backup-heartbeat": {
+    variable: "BACKUP_HEARTBEAT_URL",
+    name: "Backup alert",
+    create: "At healthchecks.io, Add Check. Make a new one: the heartbeat's own check can't serve for both.",
+    why: "You hear of a backup that failed, of a copy that didn't reach the bucket, and of backups that stopped for 26 hours.",
+    help: "From healthchecks.io or a service like it. The monitor pings it every minute, and says when the backups fail. Keep it secret: whoever has it can hide a failed backup.",
+    after: "The monitor now pings it every minute. If a backup fails, the service tells you.",
+  },
+}
+
+const PING_FIELD = { label: "Ping URL", secret: true, optional: false, placeholder: "https://hc-ping.com/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" } as const
 
 function GuideFlow({
   guide,
@@ -565,8 +585,9 @@ function GuideFlow({
   }
 
   function stepFrame(): StepFrame {
+    const beat = BEATS[isBeat(id) ? id : "heartbeat"]
     switch (step) {
-      // --- The heartbeat
+      // --- The heartbeat, and the backups' own
       case "create-check":
         return {
           title: TITLES[step],
@@ -584,23 +605,23 @@ function GuideFlow({
           ),
           body: (
             <>
-              <p>At healthchecks.io, Add Check.</p>
+              <p>{beat.create}</p>
               <Facts rows={[["Schedule", "Simple"], ["Period", "1 minute"], ["Grace", "5 minutes"]]} />
-              <p>If the server dies, you hear of it within six minutes.</p>
+              <p>{beat.why}</p>
             </>
           ),
         }
       case "paste-ping": {
-        const address = value(PING_FIELD.variable)
+        const address = value(beat.variable)
         const check = pingCheck(address)
         return {
           title: TITLES[step],
           onSubmit: () => {
-            if (!check.ready) return
-            save([{ variable: PING_FIELD.variable, value: address.trim() }], () => {
+            if (!check.ready || !isBeat(id)) return
+            save([{ variable: beat.variable, value: address.trim() }], () => {
               setFields({})
-              onProof(Date.now() + offset)
-              announce("Heartbeat URL saved. The monitor uses it within a minute.")
+              onProof(id, Date.now() + offset)
+              announce(`${beat.name} URL saved. The monitor uses it within a minute.`)
               go("wait-ping")
             })
           },
@@ -613,21 +634,21 @@ function GuideFlow({
           ),
           body: (
             <GuideField
-              spec={{ ...PING_FIELD, help: PING_HELP }}
+              spec={{ ...PING_FIELD, variable: beat.variable, help: beat.help }}
               value={address}
-              onChange={set(PING_FIELD.variable)}
+              onChange={set(beat.variable)}
               keep={false}
               hints={check.hints}
               error={error}
               focus
-              visible={visible[PING_FIELD.variable] === true}
-              onToggle={toggle(PING_FIELD.variable)}
+              visible={visible[beat.variable] === true}
+              onToggle={toggle(beat.variable)}
             />
           ),
         }
       }
       case "wait-ping": {
-        const phase = proof === null ? "unknown" : proofPhase(proof, alerting)
+        const phase = proof === null || proof.id !== id ? "unknown" : proofPhase(proof, alerting)
         if (phase === "failed" || phase === "refused") {
           return {
             title: TITLES[step],
@@ -659,7 +680,7 @@ function GuideFlow({
             ),
             body: (
               <>
-                <Saved>Heartbeat saved. The monitor uses it within a minute.</Saved>
+                <Saved>{beat.name} saved. The monitor uses it within a minute.</Saved>
                 <PassTrack alerting={alerting} serverNow={serverNow} />
                 <p className="text-xs text-muted-foreground">The monitor runs every minute. You can close this: the check carries on without it.</p>
               </>
@@ -681,11 +702,11 @@ function GuideFlow({
                 <Result>
                   <span className="font-semibold text-strong">Delivered:</span> the monitor's ping went through.
                 </Result>
-                <p className="text-xs text-muted-foreground">The monitor now pings it every minute. If the pings stop, the service tells you after the grace time.</p>
+                <p className="text-xs text-muted-foreground">{beat.after}</p>
               </>
             ) : (
               <>
-                <Saved>Heartbeat saved. The monitor uses it within a minute.</Saved>
+                <Saved>{beat.name} saved. The monitor uses it within a minute.</Saved>
                 <Unconfirmed>
                   The monitor doesn't report its pings right now, so the page can't confirm this one. Within two minutes, the check should show as
                   up where you created it.

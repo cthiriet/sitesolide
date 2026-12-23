@@ -39,6 +39,18 @@ could not take. When the second port block is open, a failure of the *Service
 ports* check does too. For a failure of one project, the ping still reports
 success, and its body lists the failure.
 
+## The backup alert
+
+`BACKUP_HEARTBEAT_URL` is a second address, for the backups only. It is
+optional. The monitor pings it every minute, and sends the ping to `<url>/fail`
+when the *Backups* check fails: a snapshot or a copy to the bucket failed, the
+last run is over 26 hours old, or a repository check failed. The service then
+alerts you.
+
+Use a second check, not the one of the heartbeat. A failed backup can last for
+days. On one shared check, it would hide a machine that goes down. The monitor
+refuses the same address for both.
+
 ## Create a heartbeat check
 
 1. Sign up at [healthchecks.io](https://healthchecks.io). The free tier is
@@ -46,11 +58,14 @@ success, and its body lists the failure.
 2. Add a check with a period of 1 minute and a grace of 5 minutes.
 3. Copy its ping URL, `https://hc-ping.com/<uuid>`. Keep it secret: whoever
    holds it can hide an outage.
+4. For the backup alert, add a second check with the same schedule, and copy
+   its ping URL too.
 
 ## Set the address
 
 1. Open `https://dashboard.<zone>` and go to **Server**.
-2. Under **Alerts**, open the **Heartbeat** row and follow its guide.
+2. Under **Alerts**, open the **Heartbeat** row and follow its guide. Do the
+   same with the **Backup alert** row.
 3. If the guide shows a command, run it on the machine once, then check again.
    It creates the empty settings file, which belongs to root:
 
@@ -62,9 +77,9 @@ success, and its body lists the failure.
 
 The monitor reads the file at its next pass. Nothing restarts.
 
-The same variable is also in the **dashboard** site's **Secrets**, in the
-file `dashboard-monitor.env`. The monitor reads `HEARTBEAT_URL` alone from
-that file and ignores any other variable there.
+The same variables are also in the **dashboard** site's **Secrets**, in the
+file `dashboard-monitor.env`. The monitor reads only `HEARTBEAT_URL` and
+`BACKUP_HEARTBEAT_URL` from that file, and ignores any other variable there.
 
 ## Check it worked
 
@@ -78,6 +93,7 @@ ssh deploy@203.0.113.10 'sudo journalctl -u sitesolide-monitor -n 20 -o cat | gr
 
 Look for `heartbeat ok`. The check turns green on healthchecks.io within two
 minutes. Without a heartbeat, the line ends with `heartbeat unconfigured`.
+With the backup alert, `; backup heartbeat ok` follows.
 
 To test the heartbeat, stop the monitor's timer. Nothing else stops. After
 about six minutes, healthchecks.io reports the check down. Then start the
