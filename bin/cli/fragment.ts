@@ -148,9 +148,11 @@ export type ForwardGeneration = (typeof FORWARD_GENERATIONS)[number];
  * - `split`: the sites take the post-quantum hybrid first, then X25519, the
  *   platform's components the hybrid alone (`zoneTls`, ON_DEMAND_TLS);
  * - `hybrid`: the blocks deployed before, every one with the hybrid alone,
- *   `import tls-zone` in a platform component's too.
+ *   `import tls-zone` in a platform component's too;
+ * - `classic`: the blocks of 0.21.0 and earlier, which left the protocols and
+ *   the curves of a site's own names to Caddy.
  */
-export const TLS_GENERATIONS = ["split", "hybrid"] as const;
+export const TLS_GENERATIONS = ["split", "hybrid", "classic"] as const;
 
 export type TlsGeneration = (typeof TLS_GENERATIONS)[number];
 
@@ -311,6 +313,15 @@ const ON_DEMAND_TLS = ["\ttls {", "\t\ton_demand", "\t\tprotocols tls1.3", "\t\t
 /** The same lines in the `hybrid` generation, see TLS_GENERATIONS. */
 const ON_DEMAND_TLS_HYBRID = ["\ttls {", "\t\ton_demand", "\t\tprotocols tls1.3", "\t\tcurves x25519mlkem768", "\t}"];
 
+/** The same lines in the `classic` generation, see TLS_GENERATIONS. */
+const ON_DEMAND_TLS_CLASSIC = ["\ttls {", "\t\ton_demand", "\t}"];
+
+const ON_DEMAND_TLS_BY_GENERATION: Record<TlsGeneration, string[]> = {
+  split: ON_DEMAND_TLS,
+  hybrid: ON_DEMAND_TLS_HYBRID,
+  classic: ON_DEMAND_TLS_CLASSIC,
+};
+
 /**
  * The Caddyfile's snippet for a project's address under the zone: the
  * platform's components, the dashboard and the portal, take the hybrid alone,
@@ -426,7 +437,7 @@ export function generateFragment(
   if (!isApp(manifest)) return null;
 
   const slug = manifest.slug;
-  const onDemand = tls === "split" ? ON_DEMAND_TLS : ON_DEMAND_TLS_HYBRID;
+  const onDemand = ON_DEMAND_TLS_BY_GENERATION[tls];
   // The second barrier, as for the routes and the headers below (writableRoute,
   // writableHeader): the slug names this block, its `(<slug>-routes)` snippet
   // and its `<slug>.{zone}` address, and a service name becomes a

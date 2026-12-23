@@ -639,6 +639,15 @@ describe("the site's own domain", () => {
     expect(generateFragment(MIXED, "agent", "hidden", "gated", "visitor", "hybrid")).toBe(generateFragment(MIXED));
   });
 
+  test("the block of 0.21.0, which named neither protocols nor curves, is upgraded without --force", () => {
+    for (const manifest of [OWN, { ...OWN, portal: true as const }]) {
+      const before = generateFragment(manifest, "identity", "hidden", "gated", "visitor", "classic")!;
+      expect(before).toInclude("\ttls {\n\t\ton_demand\n\t}\n");
+      expect(before).not.toInclude("curves");
+      expect(decideBlock({ manifest, inService: before, replace: false, doorConfirmed: false })).toBe("upgrades");
+    }
+  });
+
   test("the block an earlier release wrote, its domain alone and open, is upgraded without --force", () => {
     const earlier = generateFragment(OWN, "agent", "hidden", "open")!;
     expect(earlier).not.toInclude(SITE_VARIABLE);
