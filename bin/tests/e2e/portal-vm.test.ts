@@ -651,6 +651,28 @@ describe("sitesolide remove also removes the block laid from the dashboard", () 
     expect(vm.logs().some((line) => line.startsWith("OWNERSHIP"))).toBe(false);
   });
 
+  test("a static site turned off: its block goes too, after the public files the wildcard would serve again", async () => {
+    vm = createFakeVm();
+    vm.writeManifest(SHOWCASE.slug, text({ ...SHOWCASE, disabled: true }));
+    vm.writeBlock(SHOWCASE.slug, "# the 503 of a site turned off\n");
+    const r = await run(project(SHOWCASE), ["remove", "--confirm", SHOWCASE.slug, "--dry-run"], { vm });
+    expect(r.code).toBe(0);
+    const publicDir = r.output.indexOf(`rm -rf /srv/sites/${SHOWCASE.slug}/public`);
+    const block = r.output.indexOf(`SITESOLIDE_REMOVE=${SHOWCASE.slug}.caddy`);
+    const folder = r.output.indexOf(`rm -rf /srv/sites/${SHOWCASE.slug}\n`);
+    expect(publicDir).toBeGreaterThan(-1);
+    expect(block).toBeGreaterThan(publicDir);
+    expect(folder).toBeGreaterThan(block);
+  });
+
+  test("a block an earlier removal left behind goes, with no manifest left to tell of it", async () => {
+    vm = createFakeVm();
+    vm.writeBlock(SHOWCASE.slug, "# the 503 of a site turned off\n");
+    const r = await run(project(SHOWCASE), ["remove", "--confirm", SHOWCASE.slug, "--dry-run"], { vm });
+    expect(r.code).toBe(0);
+    expect(r.output).toContain(`SITESOLIDE_REMOVE=${SHOWCASE.slug}.caddy`);
+  });
+
   test("an open static site has no block to remove", async () => {
     vm = createFakeVm();
     vm.writeManifest(SHOWCASE.slug, text(SHOWCASE));

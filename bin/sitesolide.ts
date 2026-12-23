@@ -2851,12 +2851,20 @@ async function remove(
   // An application always has a block, a protected site has its door's. A
   // block already gone is reported as such by bin/deploy-caddy.sh, so assuming
   // one costs nothing, where missing one would leave it loaded in front of a
-  // stopped service.
-  const hasBlock = isApplication || behindPortal;
+  // stopped service. An open static site has one too once it is turned off,
+  // and a removal cut short may have left one with no manifest to tell: the
+  // machine is asked for the file itself.
+  const hasBlock =
+    isApplication ||
+    behindPortal ||
+    (await readOrStop(config, executor, blockPath(slug), "a block", "nothing was removed: the block could be left behind, and keep answering for the site")) !== null;
+  // A site turned off is closed as well: without its block, the wildcard would
+  // serve its public files again until the folder is gone.
+  const isClosed = behindPortal || (deposited.kind === "present" && deposited.disabled === true);
 
   for (const removalStep of removalSteps(
     { slug, isApplication, units: unitNames(manifest) },
-    { block: hasBlock, isProtected: behindPortal },
+    { block: hasBlock, isProtected: isClosed },
   )) {
     if (removalStep.kind === "action") {
       step(removalStep.action.title);

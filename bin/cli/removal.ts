@@ -138,6 +138,9 @@ export type RemovalStep =
  * was interrupted before the directory was erased. The service is stopped and
  * `public/` removed first: the block that goes uncovers nothing any more.
  *
+ * A site turned off takes the same order, `isProtected` true for it too: its
+ * block answers 503 in place of the files the wildcard block would serve.
+ *
  * The 502 that the open order avoids is of no consequence here: the door
  * answers 401 to strangers before reaching the service, and deploy-caddy.sh's
  * check only queries a site that still serves something.
