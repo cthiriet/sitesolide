@@ -581,7 +581,10 @@ describe("what a token's run refuses, and --json", () => {
     const result = events(signed.output).at(-1)!;
     expect(result).toMatchObject({ type: "result", command: "login", api, identity: { email: "ada@test-zone.invalid" } });
     expect(JSON.stringify(result)).not.toContain(TOKEN);
-    expect(readdirSync(home).filter((name) => name !== ".bun")).toEqual([]);
+    // Bun's own folder, and Library, which appears under a new HOME on macOS:
+    // neither may hold anything of the CLI's.
+    expect(readdirSync(home).filter((name) => name !== ".bun" && name !== "Library")).toEqual([]);
+    expect(readdirSync(home, { recursive: true }).filter((path) => /sitesolide|token/i.test(String(path)))).toEqual([]);
   });
 });
 
