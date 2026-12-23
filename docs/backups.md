@@ -14,14 +14,19 @@ the component in full.
 ## What is saved
 
 - **Each app's data folder**, `/srv/sites/<slug>/data`, which the app reads as
-  `DATA_DIR`. Code and public files are not saved: the next deploy puts them
-  back.
+  `DATA_DIR`.
 - **SQLite databases**, copied consistently while the app writes.
 - **The machine's own state**: the secrets, the access lists and Caddy's
   settings. Nobody restores it from the dashboard: see
   [The machine's own state](../dashboard/src/backup/README.md#the-machines-own-state).
 
-Not saved:
+- **The deployed code** of every project: its app, its public files and the
+  manifest on the machine, which holds the project's general access. A snapshot
+  is taken when a project changes, or once a day. It leaves out what the
+  manifest's `install` makes, such as `node_modules`. See
+  [The deployed code](../dashboard/src/backup/README.md#the-deployed-code).
+
+No data is saved for:
 
 - a static site, which has no data folder;
 - an app whose data folder is missing or empty;
@@ -193,6 +198,96 @@ The status says `"ok": true`, and `sitesolide backups` lists the snapshots as
 Then recover one snapshot from a workstation, once. The commands are in
 [Restoring by hand](../dashboard/src/backup/README.md#restoring-by-hand-when-the-dashboard-does-not-answer).
 They need stock restic and the passphrase only.
+
+## Rebuild a lost server
+
+You need the offsite copy, the values that you keep in your password manager
+(the endpoint, the bucket, the region, the prefix, the passphrase), a key that
+reads the bucket, and the DNS token. The rest comes from the bucket. This
+procedure was rehearsed on virtual machines on 23 December 2026.
+
+**If the server was compromised, not lost**, do not put its secrets or its code
+back. Take a snapshot from before the attack for the data only, deploy from your
+repositories, and change every secret.
+
+Do the steps in this order.
+
+1. **Read the bucket**, from your workstation. `--no-lock` writes nothing in it.
+   Install `restic` and `jq` first.
+
+   ```bash
+   umask 077 && mkdir restore && cd restore
+   export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_DEFAULT_REGION=<region>
+   export RESTIC_REPOSITORY=s3:<endpoint>/<bucket>/<prefix>-restic
+   restic --no-lock snapshots                 # asks for the passphrase
+   mkdir machine code
+   restic --no-lock dump latest --path /machine.tar /machine.tar | tar -xf - -C machine --no-same-owner
+   restic --no-lock dump latest --path /machine-code.tar /machine-code.tar | tar -xf - -C code --no-same-owner
+   ```
+
+   The folder now holds every secret of the server. Delete it at the end.
+
+2. **Install the new server.** Its address changes, so the DNS records must
+   follow at this step. The sites are offline until step 4.
+
+   ```bash
+   sitesolide setup root@<address> --zone <zone> --email <you> --dns-replace
+   ```
+
+3. **Put back who may enter**: the tokens, the guests, the passkeys, the two
+   passwords and the preview codes. The passwords that `setup` showed no longer
+   work after this step: the old ones do.
+
+   ```bash
+   S=deploy@<address>; M=machine/data
+   ssh $S 'sudo systemctl stop sitesolide-steward'
+   for f in access.json team.json claims.json passkeys.json; do
+     [ -f $M/var/lib/sitesolide-steward/$f ] && ssh $S "sudo install -m 600 -o root -g root /dev/stdin /var/lib/sitesolide-steward/$f" < $M/var/lib/sitesolide-steward/$f
+   done
+   for f in etc/sitesolide/dashboard.env etc/sitesolide/portal.env etc/caddy/locks-codes.json; do
+     ssh $S "sudo tee /$f > /dev/null" < $M/$f
+   done
+   ssh $S 'sudo systemctl start sitesolide-steward; sudo systemctl restart portal dashboard'
+   ```
+
+4. **Deploy each project**, from its folder made of
+   [the deployed code](../dashboard/src/backup/README.md#the-deployed-code). Do
+   not deploy from its repository first: a general access set from the dashboard
+   may be missing there, and the site would be Public. An app that needs its
+   secrets to start fails here: go on, and deploy it again after step 5. For a
+   project that opened with a code, run `sitesolide lock` at once: the code is
+   the same as before.
+
+5. **Put back the secrets**, project by project. Not before step 4: a deployment
+   refuses a store that it did not make.
+
+   ```bash
+   for p in $(ls $M/etc/sitesolide/projects); do
+     tar -cf - -C $M/etc/sitesolide/projects $p | ssh $S "sudo tar -xf - -C /etc/sitesolide/projects --no-same-owner; sudo chown -R root:root /etc/sitesolide/projects/$p; sudo systemctl restart $p"
+   done
+   ```
+
+   For a project with several services, restart them all from the dashboard.
+
+6. **Connect the bucket again, and restore the data.** The server's first run
+   finds the snapshots of the lost one, and keeps them for 30 days.
+
+   ```bash
+   ssh $S "sudo tee /etc/sitesolide/dashboard-backup.env > /dev/null" < $M/etc/sitesolide/dashboard-backup.env
+   ssh $S 'sudo systemctl start sitesolide-backup.service'
+   ```
+
+   Then restore each project from its **Backups** section, with the newest
+   snapshot marked *offsite* that is older than the new server.
+
+7. **Finish.** Activate the projects' own domains with
+   `sitesolide domain --activate`. Put the heartbeats back:
+
+   ```bash
+   ssh $S "sudo tee /etc/sitesolide/dashboard-monitor.env > /dev/null" < $M/etc/sitesolide/dashboard-monitor.env
+   ```
+
+   Check each site, then delete the `restore` folder.
 
 ## When a backup fails
 
