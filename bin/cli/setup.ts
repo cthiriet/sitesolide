@@ -911,7 +911,9 @@ export const COMPONENT_CONDITIONS = {
     // What the units open for writing and cannot create: the preview locks.
     present("locks-codes", "/etc/caddy/locks-codes.json"),
   ],
-  dashboard: [active("dashboard-active", "dashboard")],
+  // The block as well as the service: a deployment whose block Caddy refused,
+  // a certificate late for one, leaves the service running and no address.
+  dashboard: [active("dashboard-active", "dashboard"), present("dashboard-block", "/etc/caddy/sites/dashboard.caddy")],
   steward: [active("steward-active", "sitesolide-steward"), present("steward-code", `${LIB}/steward.js`)],
   collector: [
     enabled("collector-enabled", "sitesolide-collector.timer"),
@@ -919,7 +921,7 @@ export const COMPONENT_CONDITIONS = {
     // Built and installed root's since it stopped running from the dashboard's tree.
     present("collector-code", `${LIB}/collector.js`),
   ],
-  portal: [active("portal-active", "portal")],
+  portal: [active("portal-active", "portal"), present("portal-block", "/etc/caddy/sites/portal.caddy")],
   monitor: [enabled("monitor-enabled", "sitesolide-monitor.timer"), active("monitor-active", "sitesolide-monitor.timer")],
   // restic, which stores the snapshots, the server's repository and its key, which install lays.
   "backups-installed": [

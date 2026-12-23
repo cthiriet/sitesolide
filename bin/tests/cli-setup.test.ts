@@ -259,6 +259,18 @@ describe("a failure, then the same command again", () => {
     expect(b.kit.tasks.filter((task) => task.name === "dashboard-password.sh")).toHaveLength(1);
   });
 
+  test("a service that runs without its Caddy block is not done: deployed again, never reported installed", async () => {
+    const { b } = world();
+    expect((await setup(b)).code).toBe(0);
+    // What a deployment leaves when Caddy refuses its block, the certificate not there yet.
+    b.machine.labels.delete("portal-block");
+    const again = await setup(b);
+    expect(again.code).toBe(0);
+    expect(again.statuses[ORDER.indexOf("portal")]).toBe("portal:ok");
+    expect(again.statuses[ORDER.indexOf("dashboard")]).toBe("dashboard:done");
+    expect(b.kit.tasks.filter((task) => task.name === "deploy portal")).toHaveLength(2);
+  });
+
   test("a run on the machine that fails stops there too, with the end of what it said", async () => {
     const { b } = world();
     b.machine.failing.add("setup:caddy:run");
