@@ -4,227 +4,173 @@
 
 | Path | What it holds |
 |---|---|
-| `bin/` | The CLI and the deployment scripts. Runs from any directory, on any project. |
-| `infra/` | The Caddy configuration and the systemd units of the services that serve the others. |
-| `api/` | The shared service, deliberately tiny: the `ask` endpoint for on-demand TLS, and preview locks. |
-| `dashboard/` | The dashboard, the steward that writes secrets as root, and the gatekeeper that touches Caddy. |
-| `portal/` | The sign-in in front of restricted sites: the owner's passkey or password, and guests' password access. Who may open which site is the steward's, in `dashboard/`. |
-| `monitor/` | Every minute, Caddy, the sites over HTTPS, units, disk, certificates and backups, and the alerts when one goes down. |
-| `egress/` | The egress proxy: the hosts each project may reach. |
-| `docs/` | Install guide, concepts, manifest reference, commands, secrets. |
-| `examples/` | Three projects to deploy as they are: a static site, a Bun app, and a worker with a scheduled run. |
-| `skills/` | The skill an agent loads to deploy a project with a token. |
-| `install.sh`, `deploy.sh` | The one-line install of the CLI, and the deployment with bash and curl alone. |
+| `bin/` | The CLI and the deployment scripts. |
+| `infra/` | The Caddy configuration and the systemd units of the platform. |
+| `api/` | The shared service. It authorises on-demand TLS certificates and generates the preview locks. |
+| `dashboard/` | The dashboard, the steward that writes secrets as root, and the gatekeeper that changes Caddy. |
+| `portal/` | The sign-in page of the restricted sites. |
+| `monitor/` | The checks that run every minute, and the alerts. |
+| `egress/` | The egress proxy, which limits the hosts that each project can reach. |
+| `docs/` | The user documentation. |
+| `examples/` | Three projects that you can deploy without a change. |
+| `skills/` | The skill that an agent loads to deploy a project with a token. |
+| `.agents/skills/` | The skills for work on this repository, such as a release. |
+| `install.sh`, `deploy.sh` | The installer of the CLI, and a deployment with only bash and curl. |
 
-The screenshots in `docs/assets/screenshots/`, the README's among them, come
-from the dashboard's page bench, in its showcase mode, with fictitious sites,
-and the door page's from `portal/src/page.ts`; `docs/assets/README.md` says
-how each is framed:
-
-```bash
-cd dashboard && bun run build
-BENCH_SHOWCASE=1 bun scripts/page-bench.ts   # http://localhost:4322, password: demo
-```
+[docs/assets/README.md](docs/assets/README.md) explains the logo and the
+screenshot.
 
 ## Running the tests
 
-Bun runs them. Each directory carries its own development dependencies, so a
-fresh clone starts with `bun install` in the one you are working in:
+You need [Bun](https://bun.com). Each directory has its own development
+dependencies. Install them in the directory that you change:
 
 ```bash
-bun install      # in the directory you are about to touch
+bun install
 ```
 
-Then:
+Then run the tests:
 
 ```bash
-bin/test.sh      # every service, plus the tools in bin/
+bin/test.sh      # from the root: every service, and the tools in bin/
 bun test         # the current directory only
-bun run check    # tests, then type checking
+bun run check    # the current directory: tests, then type checking
 ```
 
-`bin/test.sh` walks `api/`, `dashboard/`, `portal/`, `monitor/`, `egress/`
-and `bin/`, and installs the dependencies a folder lacks. It adds one check
-`check` does not: `bin/deprecations.ts` reports deprecated APIs. `tsc --noEmit` says nothing about those, a deprecation is a
-suggestion diagnostic that only the language service produces, the one your
-editor consults.
+`bin/test.sh` installs missing dependencies. It also runs
+`bin/deprecations.ts`, which reports deprecated APIs. `tsc --noEmit` does not
+report them.
 
-The dashboard's backup tests run restic itself, on its local backend: install
-it once (`brew install restic`, `apt-get install restic`); without it, those
-tests are skipped and say so.
+The backup tests of the dashboard use restic. Install it with
+`brew install restic` or `apt-get install restic`. Without restic, these tests
+are skipped.
 
-The tests need no machine. Everything that would talk to a server is faked: a
-directory that stands in for `/srv/sites`, an `ssh` that only answers commands
-it recognises and refuses everything else, and a hostname that resolves nowhere.
-Two barriers, on purpose, a forgotten write is refused, and it would have been
-aimed at a name that does not exist.
+The tests need no machine. They use a temporary directory for `/srv/sites`, a
+fake `ssh` that refuses unknown commands, and a hostname that does not resolve.
 
-A project's deployment is tried on both sides of the API: the CLI in front
-of a local fake of the dashboard (`bin/tests/cli-remote.test.ts`), and the
-dashboard's installer in front of a fake host
-(`dashboard/tests/installer-*.test.ts`), which covers the ports it chooses,
-the units, the Caddy block put back when Caddy refuses it, and the secrets a
-store lacks. `deploy` over SSH lays the platform's components alone, and its
-end-to-end tests deploy `bin/tests/e2e/projects/component`, shaped as the
-dashboard: see [bin/tests/e2e/README.md](bin/tests/e2e/README.md).
+Two groups of tests cover the deployment of a project:
+
+- `bin/tests/cli-remote.test.ts` runs the CLI against a fake dashboard.
+- `dashboard/tests/installer-*.test.ts` runs the installer against a fake host.
+
+`deploy` over SSH installs only the platform components. Its end-to-end tests
+are in [bin/tests/e2e/](bin/tests/e2e/README.md).
 
 ## The dashboard's page
 
-Bun alone builds it: `dashboard/web/scripts/build.ts` writes the script, the
-stylesheet and the pages into `dashboard/public/`.
+`dashboard/web/scripts/build.ts` builds the page with Bun and writes it to
+`dashboard/public/`.
 
 ```bash
 cd dashboard
-bun run build        # borrowed modules, web/ dependencies, then the page
-bun run web:dev      # builds again at every change under web/src
-bun run page-bench   # serves the build on http://localhost:4322, password: demo
+bun run build        # the page and its dependencies
+bun run web:dev      # builds again after each change in web/src
+bun run page-bench   # serves the page at http://localhost:4322, password: demo
 ```
 
-`dashboard/scripts/visual/` proves that a change to the build draws the same
-page. It captures every state as a PNG and as its DOM, then compares two sets.
-It drives Chrome, `/usr/bin/google-chrome` or the path in `CHROME`:
+If you change the build, make sure that the page stays the same. The scripts in
+`dashboard/scripts/visual/` capture every state of the page and compare two
+sets. They use `/usr/bin/google-chrome`, or the path in `CHROME`:
 
 ```bash
 cd dashboard
 DASHBOARD_GALLERY=1 SITESOLIDE_BUILD_VERSION=capture bun run build
 bun scripts/visual/capture.ts --out /tmp/captures/before
-# change the build, then build again the same way
+# change the build, then run the same build command again
 bun scripts/visual/capture.ts --out /tmp/captures/after
 bun scripts/visual/compare.ts /tmp/captures/before /tmp/captures/after
 ```
 
 ## Building the binary
 
-`sitesolide` ships as one executable per platform, which needs neither Bun nor
-a clone on the workstation. `bin/build.ts` builds them with
-`bun build --compile`:
+`bin/build.ts` makes one executable for each platform. The executable needs
+neither Bun nor a clone of the repository.
 
 ```bash
 bun bin/build.ts                          # every platform into dist/, version dev
-bun bin/build.ts --version v0.3.0         # what the release workflow runs for a tag
+bun bin/build.ts --version v0.3.0         # the command of the release workflow
 bun bin/build.ts --target bun-darwin-arm64 --out /tmp/out
 ```
 
-The CLI has no dependency at run time: `bun install` in `bin/` only fetches
-what reads its types.
+The build needs the network. On macOS, it also signs the macOS binaries.
 
-Each binary embeds the Bun runtime and the kit: the scripts of `bin/`, the
-sources of the components they build and upload, and `infra/`, packed into one
-archive it unpacks on first use into `~/.cache/sitesolide/<version>-<hash>/`.
-The kit is what git knows in those folders, minus the tests and the
-documentation; `LEFT_OUT` in `bin/build.ts` says why each stays out. A script
-that starts reading a new file only needs that file committed, and
-`bin/tests/cli-kit.test.ts` fails when a path a script names is missing from
-the kit.
+Each binary contains the Bun runtime and the kit. The kit contains the scripts
+of `bin/`, the built components and `infra/`. On first use, the binary unpacks
+the kit into `~/.cache/sitesolide/`.
 
-The CLI never finds a script from its own location, which inside a binary is a
-file system nothing else can read: `kitRoot()` and `kitEnv()` from
-`bin/cli/kit.ts` give the folder and the environment, the repository and
-nothing in a checkout. The scripts keep calling `bun`: in a binary, the kit's
-`.bin/bun` is the binary itself, run with `BUN_BE_BUN=1`.
+- If a script reads a new file, commit that file. The kit contains only files
+  that git tracks.
+- Do not find a script from the location of the CLI. Use `kitRoot()` and
+  `kitEnv()` from `bin/cli/kit.ts`.
+- Do not write into the kit. It is read-only. Use `kitComponent()` or
+  `workingFolder()`, which give a writable copy.
 
-The components arrive built. `bin/build.ts` runs, in a copy of the kit's
-sources, the `build` of every manifest that has one (the dashboard's
-interface and its borrowed modules, the portal's borrowed modules), packs what
-it produced, and drops `build` from the manifests it packs, so that deploying
-them from the kit needs neither the network nor a build. The dashboard's `web/`
-stays out, its output standing in for it.
-
-The unpacked kit is read-only, a cache every run of the release shares. Each
-run checks it, file by file, against the hashes its binary carries before
-running anything from it, and unpacks again a kit that differs. A
-command run in one of its components works on a writable copy
-(`kitComponent()`, `workingFolder()`), a script that uploads from it sends a
-writable copy (rsync carries modes), and the scripts skip the borrow step a
-kit has already done (`sitesolide_borrow` in `bin/config.sh`). To delete the
-cache by hand: `chmod -R u+w ~/.cache/sitesolide`, then `rm -rf` it.
-
-On macOS the build signs the darwin binaries again, ad hoc, which is why the
-release workflow, `.github/workflows/release.yml`, runs there. On every `v*`
-tag a job whose token only reads runs `bin/test.sh` and builds; a second
-job, the only one that may write, runs none of the repository's code nor
-npm's, attests the four binaries, `SHA256SUMS`, `install.sh` and `deploy.sh`
-(`actions/attest-build-provenance`), and publishes them on the tag's release,
-titled by the tag alone. It never overwrites a release that already carries
-files.
-Cross-compiling fetches the Bun runtime of each target once, and the
-dashboard's build its packages, so a build needs the network. Cutting a
-release, its notes' format included, is
-[.agents/skills/release/SKILL.md](.agents/skills/release/SKILL.md).
+The comments in `bin/build.ts` and `bin/cli/kit.ts` give the details. To make a
+release, follow [.agents/skills/release/SKILL.md](.agents/skills/release/SKILL.md).
 
 ## What has to be tested
 
-What decides, what validates, what refuses:
+Test the code that decides, validates or refuses:
 
-- input that came from a visitor, including the cases that are rejected
-- path resolution, where a `..` must never escape the directory
-- authorisation rules, the `ask` endpoint for on-demand TLS above all
-- the cache policy, which must stay identical to the Caddyfile's
+- the input of a visitor, with the cases that the code rejects
+- path resolution: a `..` must never leave the directory
+- authorisation rules, above all the `ask` endpoint for on-demand TLS.
 
-Static HTML and Tailwind layout are not tested.
+Do not test static HTML or the Tailwind layout.
 
 ## Writing testable code
 
-A pure function needs no server. Decisions live in `src/`, and `server.ts` only
-wires them onto routes. Anything that depends on time or on the disk takes its
-clock or its path as a parameter rather than reading it itself.
+Put decisions in `src/`, in pure functions. A pure function needs no server.
+`server.ts` only connects these functions to routes. If a function depends on
+time or on the disk, give it the clock or the path as a parameter.
 
 ## Never write to real data
 
-`src/config.ts` freezes `DATA_DIR` at first import. Setting the variable inside
-a test file is too late if another file already loaded the configuration, and
-the tests would then write into the live database. The redirection belongs in
-`tests/setup.ts`, preloaded by `bunfig.toml`, and the tests concerned check at
-the top of the file that it happened.
+`src/config.ts` reads `DATA_DIR` once, at the first import. Set `DATA_DIR` in
+`tests/setup.ts`, which `bunfig.toml` preloads. If you set it in a test file, the
+tests can write to the live database. At the top of a test file that uses the
+database, check that `DATA_DIR` is the test directory.
 
 ## Bun
 
-The whole repository runs on Bun, with no Node and no third-party bundler.
-Before writing Bun code, read the page that covers it from
-<https://bun.com/llms.txt> rather than trusting memory: the APIs move, and
-yesterday's good practice is often replaced by a built-in primitive.
+The repository uses Bun only, without Node and without another bundler. Prefer
+a Bun API to a dependency or a Node API. Examples are `Bun.file`, `Bun.serve`
+with `routes`, `bun:sqlite`, `Bun.password` and `Bun.$`.
 
-Prefer a native Bun API to a dependency or a Node equivalent, `Bun.file`,
-`Bun.serve` and its `routes` object, `bun:sqlite`, `Bun.password`, `Bun.$`.
-
-**The trap**: the official documentation still uses deprecated APIs, `db.exec`
-first among them. `bin/deprecations.ts` is the judge of last resort.
+Before you write Bun code, read the applicable page from
+<https://bun.com/llms.txt>. The Bun documentation still uses some deprecated
+APIs, such as `db.exec`. `bin/deprecations.ts` finds them.
 
 ## SQLite
 
-SQLite's defaults come from a time when caution beat throughput, and **they do
-not survive the connection closing**: a `PRAGMA` set once applies to that
-connection only. Every database in this repository is opened through an
-`openDatabase` function that applies them, never a bare `new Database`.
+A `PRAGMA` applies to one connection, and most of these settings are lost when
+it closes. Open each database of the platform with an `openDatabase` function,
+which applies them. Do not use `new Database` directly.
 
-| Setting | Value | What it changes |
+| Setting | Value | Effect |
 |---|---|---|
-| `busy_timeout` | `10000` | wait ten seconds for a lock rather than returning `SQLITE_BUSY` |
-| `journal_mode` | `WAL` | readers no longer block writers |
-| `journal_size_limit` | `67108864` | truncates the `-wal` after checkpoint, 64 MB ceiling |
-| `synchronous` | `NORMAL` | no `fsync` per commit, safe under WAL |
-| `foreign_keys` | `ON` | without it, declared foreign keys are never checked |
-| `temp_store` | `MEMORY` | temporary sorts and indexes in memory |
-| `cache_size` | `-16000` | 16 MB cache ceiling, against 2 MB by default |
+| `busy_timeout` | `10000` | Waits ten seconds for a lock before it returns `SQLITE_BUSY`. |
+| `journal_mode` | `WAL` | Readers do not block writers. |
+| `journal_size_limit` | `67108864` | Limits the `-wal` file to 64 MB after a checkpoint. |
+| `synchronous` | `NORMAL` | Does not call `fsync` for each commit. This is safe with WAL. |
+| `foreign_keys` | `ON` | Checks the declared foreign keys. |
+| `temp_store` | `MEMORY` | Keeps temporary sorts and indexes in memory. |
+| `cache_size` | `-16000` | Limits the cache to 16 MB. The default is 2 MB. |
 
-**Order matters: `busy_timeout` first.** The connection has to know how to wait
-for a lock before the journal mode changes, or it fails on the spot if another
-connection switches to WAL at that instant.
+**Set `busy_timeout` first.** Without it, the change to WAL fails if another
+connection holds a lock.
 
-`synchronous = NORMAL` is the one setting that trades something away: a service
-or kernel crash corrupts nothing, but a power cut can lose the last committed
-transactions. That is the right trade for a contact form, not for accounting
-data.
+With `synchronous = NORMAL`, a crash of the service or of the kernel does not
+corrupt the database. A power cut can lose the last transactions. Do not use this
+setting for accounting data.
 
-The tests check that a connection really carries these settings, by reading
-every `PRAGMA` back: `tests/database.test.ts` in `portal/` and `egress/`,
-`tests/backup-rules.test.ts` in `dashboard/`. Without that net, a
-lost setting only shows up the day the database slows down.
+Tests read the settings back for the portal, the egress proxy and the backups.
+No test does this for `dashboard/src/database.ts`.
 
 ## CSS
 
-Tailwind CSS v4, configured from the stylesheet. **Do not create a
-`tailwind.config.js`**, it no longer applies.
+The dashboard uses Tailwind CSS v4, configured in the stylesheet. **Do not
+create a `tailwind.config.js`.** Tailwind v4 does not read it by default.
 
 ```css
 @import "tailwindcss";
@@ -235,36 +181,33 @@ Tailwind CSS v4, configured from the stylesheet. **Do not create a
 }
 ```
 
-Hand-written CSS is allowed only for what utilities cannot express, and only
-inside the stylesheet, `dashboard/web/src/styles/global.css` for the
-dashboard: `@theme` tokens, `@utility` for a repeated pattern,
-`@layer base` for bare elements, and `@keyframes`.
+Write CSS by hand only when a utility cannot do the work. Put it in
+`dashboard/web/src/styles/global.css`:
+
+- `@theme` for tokens
+- `@utility` for a repeated pattern
+- `@layer base` for elements without a class
+- `@keyframes` for animations.
 
 ## Commits
 
-Directly on `main`, no branches: a single author deploying from a workstation,
-and what runs in production has to be what `main` contains.
+The maintainer commits directly on `main`, without branches. Production must
+run what `main` contains.
 
-A short title naming the subject, then a body explaining the reason for the
-change rather than its content, which the diff already shows.
+Write a short title that names the subject. In the body, give the reason for the
+change. The diff already shows its content.
 
 ## Production has no safety net
 
-One VM serves everything. There is no staging, no second machine, no automatic
-recovery. What breaks production breaks every site at once.
+One machine serves every site. There is no staging and no second machine. Do not
+test on that machine. Test each configuration on your workstation first.
 
-**`caddy stop` and `caddy start` are forbidden on that machine.** They post to
-the admin API on `127.0.0.1:2019`, that is to say to the running instance,
-whatever `--config` you pass. A `caddy stop --config /tmp/test.caddy` stops
-production. It happened once: 23 minutes of downtime, and the journal showed
-nothing wrong, since from Caddy's point of view the shutdown was orderly.
+**Never run `caddy stop` or `caddy start` on that machine.** They act on the
+running Caddy, even with another `--config`. They can stop every site.
 
-| What you want | The command |
+| Task | Command |
 |---|---|
 | Apply a configuration | `sudo systemctl reload caddy` |
-| Start, restart, stop | `sudo systemctl <verb> caddy` |
-| Stop a test instance | `pkill -f` on its command line |
-| Check a configuration | `bin/deploy-caddy.sh`, which loads the environment the way systemd does |
-
-Nothing is tried out on the machine that serves the sites. A configuration, a
-port, an image: all of it is checked on the workstation first.
+| Start, restart or stop Caddy | `sudo systemctl <verb> caddy` |
+| Stop a test instance | `pkill -f` with its command line |
+| Check a configuration | `bin/deploy-caddy.sh` |
