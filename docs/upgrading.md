@@ -207,6 +207,48 @@ points to. The notes of every release up to 0.21.0 are in [this file at that
 tag](https://github.com/cthiriet/sitesolide/blob/v0.21.0/docs/upgrading.md);
 this release converts nothing a release before 0.14 left.
 
+## Post-quantum connections, Bun 1.4.5 and restic 0.20.0
+
+**What the release brings.** Caddy serves TLS 1.3 alone. The dashboard, its
+API and the portal accept the hybrid X25519MLKEM768 key exchange alone; the
+sites take it first, then X25519. sshd accepts a hybrid key exchange alone.
+[SECURITY.md](../SECURITY.md) says what this closes. The machine's pinned Bun
+goes from 1.3.14 to 1.4.5, and the backups run restic's own release, 0.20.0,
+in place of Debian's.
+
+**Before the upgrade, check the clients:**
+
+- SSH: the workstation needs OpenSSH 8.5 or later. `sitesolide upgrade`
+  proves a second login and withdraws the drop-in when it fails.
+- The dashboard and the portal refuse a client without the hybrid: an iPhone
+  from before iOS 26, or macOS's own curl. `deploy.sh` needs a curl built on
+  OpenSSL 3.5 or later; the CLI speaks the hybrid itself.
+
+**What to do by hand: bring Bun to 1.4.5 first.** `sitesolide upgrade` does
+not touch Bun. The `fetch` of Bun 1.3.14 does not offer the hybrid, so a
+monitor that runs on it reports the dashboard and the portal down. With the
+new binary, run `sitesolide setup` again for the machine, see
+[Upgrading Bun](#upgrading-bun), then `sitesolide upgrade`.
+
+**What `sitesolide upgrade` brings**: the sshd drop-in, the Caddyfile, the
+platform's components, and restic at `/usr/local/bin/restic`, its download
+checked against the fingerprints of `infra/backup/restic-release.sh`. The
+installer also gains a `tmpfiles.d` file that lays its `/run` folders at boot:
+before it, every deployment by token could fail after a reboot.
+
+**Each site on a domain of its own** keeps its TLS lines until its next
+`sitesolide deploy`, which replaces the older block without `--force`.
+
+**New for the projects**: [`unsaved`](manifest.md#unsaved), a folder no
+snapshot copies, and [agent keys](#agent-keys), which ask for each protected
+site to be deployed again.
+
+**Going back.** The previous release does not know this release's Caddy
+blocks and reads them as edited by hand: its `upgrade` stops at the first
+one, with the differing lines, until `sitesolide deploy --force` replaces it.
+It also reads a flat `config.json` alone, see
+[below](#several-installations-in-one-configuration-and-no-token-on-disk).
+
 ## Options and routes nothing used removed
 
 **What changes**, on the workstation:
