@@ -1,40 +1,25 @@
 # Installing sitesolide
 
-From nothing to a first deployed project in three commands. Budget a quarter of
-an hour, most of it the machine installing packages while you wait.
-
-```bash
-curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh
-```
-
-```bash
-sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
-```
-
-Then mint your token on the dashboard's *Tokens* page, keep it in 1Password,
-and name it by its reference:
-
-```bash
-sitesolide init --zone example.com --token "op://<vault>/<item>/<field>"
-cd your-project && sitesolide deploy
-```
+You need a domain, a machine and a Cloudflare token. The installation takes about
+a quarter of an hour. Most of that time, the machine installs packages.
 
 ## What you need first
 
-- **A domain, at any registrar, its DNS served by Cloudflare.** Every project
-  gets a subdomain of it, and the bare domain is the domain of whichever
-  project declares it, see [the manifest's `domain`](manifest.md#domain).
-  Setup creates the records and Caddy obtains one wildcard certificate, with
-  a token scoped to the zone. See [setup.md](setup.md#dns).
-- **Cloudflare's token**: created at
-  [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)
-  with **Create Custom Token**, restricted to that zone, with `Zone / Zone /
-  Read` and `Zone / DNS / Edit`, see [dns/cloudflare.md](dns/cloudflare.md).
-  Setup uses it from your workstation to create the records, and lays it on
-  the machine, where Caddy uses it for the wildcard certificate.
-- **An SSH key** on your workstation, `~/.ssh/id_ed25519` or another.
-- **A machine**: any fresh Debian 13 VM, from any provider, that you reach as
-  `root` with that key, or as an account with sudo that asks no password.
+- **A domain, at any registrar, with its DNS at Cloudflare.** Each project gets a
+  subdomain of it. The bare domain belongs to the project that declares it, see
+  [the manifest's `domain`](manifest.md#domain). If the DNS is elsewhere, move it
+  to Cloudflare first: change the name servers at the registrar. See
+  [setup.md](setup.md#dns).
+- **A Cloudflare token.** At
+  [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens),
+  choose **Create Custom Token**. Limit it to that zone, with `Zone / Zone / Read`
+  and `Zone / DNS / Edit`, see [dns/cloudflare.md](dns/cloudflare.md). Setup
+  creates the DNS records with it, and installs it on the machine for the
+  certificate.
+- **An SSH key** on your workstation, for example `~/.ssh/id_ed25519`, loaded in
+  the agent.
+- **A machine**: a fresh Debian 13 VM, amd64 or arm64, from any provider. Your key
+  must open it as `root`, or as an account that has sudo without a password.
 
 ## 1. Install the CLI
 
@@ -42,34 +27,35 @@ cd your-project && sitesolide deploy
 curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh
 ```
 
-One executable for your system and processor, macOS or Linux, checked against
-the release's checksums and put in `~/.local/bin`. With
-[gh](https://cli.github.com) installed and signed in, it also checks the
-binary's provenance, which GitHub attests and Sigstore signs when the release
-workflow builds it: only that proves this repository built it, the checksums
-coming from the same release. `SITESOLIDE_ATTESTATION=require` refuses to
-install without that check. To check the script itself before running it:
+This installs one executable for macOS or Linux in `~/.local/bin`, after a check
+of its checksum.
+
+If [gh](https://cli.github.com) is installed and signed in, the script also checks
+the provenance of the binary. Only this check proves that this repository built
+it. With `SITESOLIDE_ATTESTATION=require`, the script refuses to install without
+it. To check the script itself before you run it:
 
 ```bash
 curl -fsSLO https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh
 gh attestation verify install.sh --repo cthiriet/sitesolide && sh install.sh
 ```
 
-It needs neither Bun nor a clone of this repository: everything the CLI runs
-is inside it. Your workstation needs only what it already has, `bash`, `ssh`,
-`rsync` and `curl`.
+The CLI needs neither Bun nor a clone of this repository. The workstation needs:
 
-From a checkout instead, for development: `ln -sf "$PWD/bin/sitesolide.ts"
-~/.local/bin/sitesolide`, with [Bun](https://bun.com) installed.
+- `bash`, `ssh` (OpenSSH 8.5 or later), `rsync`, `curl`, `shasum` and `bunzip2`;
+- `op`, the 1Password CLI, to read your token. Without 1Password, export
+  `SITESOLIDE_TOKEN`.
 
-## 2. A machine
+For development, use a checkout: install [Bun](https://bun.com) 1.4.5 or later,
+then run `ln -sf "$PWD/bin/sitesolide.ts" ~/.local/bin/sitesolide`.
 
-Order a Debian 13 VM at the provider of your choice, with your public key for
-`root`, and note its address. Where the provider puts a firewall in front of
-the machine, open TCP 22, 80 and 443 in its console; [ssh.md](ssh.md) says how
-to narrow port 22 afterwards.
+## 2. Order a machine
 
-## 3. Install it
+1. Order a Debian 13 VM, with your public key for `root`. Note its address.
+2. If the provider has a firewall in front of the machine, open TCP 22, 80 and 443
+   in its console. To limit port 22 later, see [ssh.md](ssh.md).
+
+## 3. Set it up
 
 ```bash
 read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
@@ -79,230 +65,110 @@ read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
 sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
 ```
 
-`--email` is the address the certificate authority warns about expiry;
-`--contact`, optional, is shown to a visitor who lands on a locked preview.
+`--email` is the contact address of the certificate authority's account.
+`--contact` is optional: the page that asks for a preview code shows it.
 
-Setup hardens the machine (a `deploy` account with sudo, ssh by key only and
-closed to root, ufw, fail2ban, automatic security updates), creates the
-zone's DNS records, an A for `<zone>` and `*.<zone>`, and an AAAA for each when
-the machine has an IPv6, installs Caddy with its DNS module and Bun, then
-deploys every service of the platform in the order a fresh machine accepts: the shared API,
-the dashboard and the root daemon behind it, the portal, the rule that isolates
-services on the loopback, the monitor, backups, the installer that deploys
-with a token, and the egress proxy. It writes
-`~/.config/sitesolide/config.json`, which every other command reads.
+Setup does this:
 
-It shows two passwords, once each: the dashboard's, and the portal's, the
-owner's password at the sign-in of restricted sites. Store
-them in a password manager before the terminal scrolls them away; both are
-changed from the dashboard afterwards.
+1. It creates the DNS records: an A for `<zone>` and `*.<zone>`, and an AAAA for
+   each if the machine has an IPv6.
+2. It hardens the machine: a `deploy` account with sudo, ssh by key only and closed
+   to root, ufw, fail2ban, automatic security updates.
+3. It installs Caddy and Bun.
+4. It deploys the platform: the shared service, the dashboard, the portal, the rule
+   that isolates the services, the monitor, the backups, the installer and the
+   egress proxy.
 
-It can be run again at any time. On a machine already installed it reads
-everything and changes nothing; after a failure it resumes at the step that
-failed. Every step, what it checks and what it changes, is in
-[setup.md](setup.md).
+It also writes `~/.config/sitesolide/config.json`, which the other commands read.
 
-The dashboard is then at `https://dashboard.example.com`.
+**Store the two passwords.** Setup shows each of them once: the dashboard's, and
+the portal's, which is the owner's password for the restricted sites. You can
+change both in the dashboard.
 
-## 4. Deploy something of your own
+If setup fails, run the same command again. It continues at the step that failed.
+[setup.md](setup.md) lists each step, its check and what it changes. To see the
+steps without a change, add `--dry-run`.
 
-Every deployment goes through the dashboard's API with a token, yours
-included. Mint it once on the dashboard's *Tokens* page, under the unlock:
-*New token*, *Every project, as you*. It is shown once: keep it in a password
-manager, 1Password, and name its secret reference in the configuration, never
-the token itself:
+The dashboard is now at `https://dashboard.example.com`.
 
-```bash
-sitesolide init --zone example.com --token "op://<vault>/<item>/<field>"   # Enter keeps what setup wrote
-sitesolide login                  # checks that the dashboard accepts it
-cd your-project && sitesolide deploy
-```
+## 4. Deploy a project
 
-The CLI reads the token with the `op` CLI each time a command needs it, or
-from `SITESOLIDE_TOKEN` when that is set. See
-[access.md](access.md#the-owners-own-token).
+Every deployment needs a token, yours also.
 
-A folder without `sitesolide.json` gets one inferred from what it holds:
-`sitesolide detect` shows it, `sitesolide deploy --yes` writes it and deploys.
-The repository's `examples/static-site`, `examples/bun-app` and
-`examples/background` deploy as they are. Each answers at
-`https://<slug>.example.com`.
+1. In the dashboard, open the *Tokens* page and unlock it. Choose *New token*, then
+   *Every project, as you*. The dashboard shows the token once. Keep it in
+   1Password.
+2. Give its reference to the CLI, never the token itself. Press Enter to keep the
+   other values:
 
-To put it on its own domain, add it to the manifest, point its DNS at the
-machine, and:
+   ```bash
+   sitesolide init --zone example.com --token "op://<vault>/<item>/<field>"
+   sitesolide login                  # checks that the dashboard accepts it
+   ```
 
-```bash
-sitesolide domain --activate
-```
+3. Deploy:
 
-That writes `domain.active`, puts the manifest on the machine and rebuilds the
-domain table, the last step being the one that authorises the certificate and
-serves the domain. `sitesolide domain --deactivate` takes it back out: the
-domain stops answering at once, an app's once its block is this release's,
-and its certificate is left to expire, never renewed. An app deployed before
-keeps answering on its certificate until it is deployed again, which the
-command says.
+   ```bash
+   cd your-project && sitesolide deploy
+   ```
+
+The project answers at `https://<slug>.example.com`. See
+[access.md](access.md#the-owners-own-token) for the token.
+
+If the folder has no `sitesolide.json`, `sitesolide detect` shows the one that it
+implies. `sitesolide deploy --yes` writes it and deploys. You can also deploy an
+example of the repository: `examples/static-site`, `examples/bun-app` or
+`examples/background`.
+
+**To use another domain** for the project:
+
+1. Add the domain to the manifest, and run `sitesolide deploy`.
+2. Point its DNS at the machine.
+3. Run `sitesolide domain --activate`.
+
+`sitesolide domain --deactivate` stops the domain. If the command says that an app
+still answers on its domain, deploy that app again. See [domains.md](domains.md).
 
 ## 5. Know when something breaks
 
-One machine serves everything, so its failures are everyone's. The monitor
-setup installed checks every minute that Caddy runs, that every site
-answers over HTTPS, that no service failed, and that disk, memory,
-certificates and backups are fine. Out of the box it only writes to the
-journal. Give it a heartbeat, a free [healthchecks.io](https://healthchecks.io)
-check that alerts when the pings stop, which is the only thing that notices the
-machine itself dying: five minutes, described in
+The monitor checks the machine and every site each minute. Without a heartbeat, it
+writes only to the journal and to the dashboard's Issues.
+
+Give it a heartbeat, a free [healthchecks.io](https://healthchecks.io) check. It
+alerts you when the machine itself stops. It takes five minutes, see
 [monitor/README.md](../monitor/README.md#alerting-healthchecksio-in-five-minutes).
-What the monitor finds down also shows among the dashboard's Issues.
 
 ## 6. Let others in, without SSH
 
-Every deployment goes through a token, yours included: you mint your own,
-for every project, on the dashboard's *Tokens* page once setup is done. An agent or
-a CI deploys with a token you mint on the dashboard's *Tokens* page, scoped to
-some projects or to all of them, instead of root SSH: send its holder to
-[access.md](access.md). A token never gives anyone access to a site. To let a
-guest open a restricted site, give them password access from the site's
-*Access* section in the dashboard, or with `sitesolide share <name|email>` in its
-folder: a password shown once, for that site alone.
-
-## A zone elsewhere than Cloudflare
-
-Setup speaks to one DNS provider, Cloudflare. A zone at any other, a cloud's
-own DNS or a registrar's, moves its DNS to Cloudflare first: the registrar
-stays the same, its name servers alone change. See
-[setup.md](setup.md#dns).
-
-## Installing by hand
-
-What setup runs, from a checkout, for whoever wants every step in front of
-them. The hardening setup does first is described in [setup.md](setup.md);
-on another machine, do its equivalent by hand. These run once, in this order,
-each one idempotent: the order is the one a fresh machine accepts, every step
-leaning on the one before it. `sitesolide
-init --server deploy@203.0.113.10 --zone example.com --email you@example.com`
-first, so that the scripts know the machine.
-
-```bash
-# Caddy from its own repository, then rebuilt on the machine with the
-# Cloudflare DNS module the wildcard certificate needs, which the standard
-# build lacks, from the versions infra/caddy/build.sh pins. gpg has to show
-# the key 65760C51EDEA2017CEA2CA15155B6D79CA56EA34, Caddy's, before apt trusts it
-ssh you@203.0.113.10 'curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg && gpg --show-keys /usr/share/keyrings/caddy-stable-archive-keyring.gpg && echo "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" | sudo tee /etc/apt/sources.list.d/caddy-stable.list && sudo apt-get update && sudo apt-get install -y caddy'
-ssh you@203.0.113.10 'sudo sh -s github.com/caddy-dns/cloudflare dns.providers.cloudflare /var/tmp/caddy.new && sudo install -m 0755 /var/tmp/caddy.new /usr/bin/caddy && sudo rm /var/tmp/caddy.new && sudo apt-mark hold caddy' < infra/caddy/build.sh
-
-# Bun, at /usr/local/bin/bun, where every unit looks for it: the version and
-# the SHA-256 bin/cli/pins.ts pins (bun-linux-aarch64.zip on an ARM machine,
-# bun-linux-x64-baseline.zip on an x86-64 processor without AVX2), checked
-# before it is opened. unzip, which a bare Debian image lacks
-ssh you@203.0.113.10 'sudo apt-get install -y unzip && cd "$(mktemp -d)" && curl -fsSLO https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip && echo "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  bun-linux-x64.zip" | sha256sum -c - && unzip -q bun-linux-x64.zip && sudo install -m 0755 bun-linux-x64/bun /usr/local/bin/bun && sudo ln -sfn bun /usr/local/bin/bunx'
-
-# The Cloudflare token Caddy reads for its certificates
-ssh you@203.0.113.10 'sudo install -m 0640 -o root -g caddy /dev/stdin /etc/caddy/cloudflare.env' <<< 'CLOUDFLARE_API_TOKEN=your-token'
-```
-
-The build replaces the package's binary, and an upgrade of the package would
-put the standard one back, the next reload then refusing the configuration
-for want of the DNS module: hence `apt-mark hold caddy`, and Caddy upgraded
-as [upgrading.md](upgrading.md#upgrading-caddy) says.
-
-Then Caddy's configuration, in three moves:
-
-```bash
-# Lays the zone file and an empty domain table, then stops: Caddy's unit does
-# not load the zone variables yet
-bin/deploy-caddy.sh
-
-# The drop-in that loads them, and restarts Caddy whatever the way it stopped
-ssh you@203.0.113.10 'sudo mkdir -p /etc/systemd/system/caddy.service.d && sudo install -m 644 /dev/stdin /etc/systemd/system/caddy.service.d/override.conf && sudo systemctl daemon-reload && sudo systemctl restart caddy' < infra/caddy/caddy.service.d/override.conf
-
-# The Caddyfile itself; the first certificates take about a minute
-bin/deploy-caddy.sh
-```
-
-That stop is not decorative: the Caddyfile reads `$SITESOLIDE_ZONE`, and
-reloading Caddy without it would serve empty addresses on every site at once.
-On a first install the script waits up to two minutes per address for the
-authority to issue the certificates; on a machine already serving it does not
-wait, since a silent address there is an outage. The drop-in also sets
-`Restart=always`, see
-[infra/README.md](../infra/README.md#caddys-restart-policy).
-
-Then the two services that need nothing else:
-
-```bash
-bin/deploy-api.sh        # the ask endpoint of on-demand TLS, and its account
-bin/deploy-gatekeeper.sh # the only thing that touches Caddy from the machine
-```
-
-### The dashboard and the portal
-
-The dashboard first, with its password: it is the one secret the dashboard
-cannot create for itself, since it is what opens it. The steward and the
-collector come right after, because both need the dashboard's account and
-folders to exist.
-
-```bash
-bin/dashboard-password.sh    # shows the password once, puts its hash on the machine
-cd dashboard && sitesolide deploy
-bin/deploy-steward.sh        # the root daemon that writes secrets
-bin/deploy-collector.sh      # the timer that snapshots the machine for the dashboard
-```
-
-The dashboard is then at `https://dashboard.your-zone.tld`. Every other secret
-is created there. The portal's comes next:
-
-```bash
-cd portal && sitesolide deploy
-```
-
-Without `/etc/sitesolide/portal.env` the portal starts and lets nobody in.
-Create the file in the dashboard: the `portal` site's *Secrets*, `portal.env`,
-then *Change password*, which shows the portal's password once.
-
-Last, the rule that isolates the services from one another, and the monitor.
-The rule checks that the dashboard reaches the portal, so it comes once both
-are deployed:
-
-```bash
-bin/deploy-loopback.sh close   # the nftables rule that isolates the services
-bin/deploy-monitor.sh          # the timer that checks every site each minute, and alerts
-```
-
-Then the rest, in this order. The steward runs again after the backups'
-install, whose folder its unit opens only if it exists at its start.
-
-```bash
-bin/deploy-backup.sh install && bin/deploy-steward.sh && bin/deploy-backup.sh enable
-bin/deploy-installer.sh        # deploys with a token
-bin/deploy-egress.sh           # the egress proxy
-```
+- **An agent or a CI that deploys**: create a token on the dashboard's *Tokens*
+  page, for some projects or for all. Send its holder to [access.md](access.md). A
+  token never gives access to a site.
+- **A guest who opens a restricted site**: give password access in the *Access*
+  section of the site, or with `sitesolide share <name|email>` in its folder. The
+  password appears once, and opens that site only.
 
 ## Troubleshooting
 
-**"Host key verification failed" on a machine you just created.** The provider
-gave it the address of a machine you used before, and ssh remembers the old
-one's key: `ssh-keygen -R 203.0.113.10`, then run the same command again. On a
-machine you did not just create, stop instead: something else answers there.
+**"Host key verification failed" on a machine that you just created.** The provider
+gave it the address of a machine that you used before. Run
+`ssh-keygen -R 203.0.113.10`, then the same command again. If you did not just
+create the machine, stop: another machine can be answering there.
 
-**ssh suddenly answers "connection refused".** fail2ban banned your address
-after failed logins, for ten minutes by default: wait, or from the provider's
-console run `fail2ban-client status sshd` and `fail2ban-client unban <address>`.
+**ssh suddenly answers "connection refused".** fail2ban banned your address after
+failed logins, for ten minutes by default. Wait, or use the provider's console: run
+`fail2ban-client status sshd`, then `fail2ban-client unban <address>`.
 
-**`caddy validate` refuses a configuration that looks fine.** Run by hand it
-does not load `/etc/caddy/cloudflare.env` or `/etc/caddy/sitesolide.env`, so the
-DNS module sees an empty token and the addresses are empty. That refusal is not
-a defect of the file. Use `bin/deploy-caddy.sh`, which loads both the way systemd
-does.
+**`caddy validate` refuses a correct configuration.** Run by hand, it does not load
+`/etc/caddy/cloudflare.env` and `/etc/caddy/sitesolide.env`, so the token and the
+addresses are empty. Use `bin/deploy-caddy.sh`, which loads both.
 
-**Never `caddy stop` or `caddy start`.** They talk to the admin API on
-`127.0.0.1:2019`, that is to say to production, whatever `--config` you pass.
-`sudo systemctl reload caddy` applies a configuration without an interruption.
+**Never run `caddy stop` or `caddy start`.** They act on the Caddy in production,
+whatever `--config` you give. To apply a configuration without an interruption, run
+`sudo systemctl reload caddy`.
 
-**A project answers 404 under the wildcard.** Its directory exists but nothing
-serves it: either `public/` is empty or the service is not running.
-`sitesolide status` says which.
+**A project answers 404 under the wildcard.** Its folder exists, but `public/` is
+empty or the service does not run. Run `sitesolide status` to see which.
 
-**A preview asks for a code you do not have.** The site's *Access* section in
-the dashboard shows it to the owner; `sitesolide lock` in the project's
-folder prints the code in force without changing it.
+**A preview asks for a code that you do not have.** The owner sees it in the
+*Access* section of the site. `sitesolide lock` in the folder of the project also
+prints the current code, and does not change it.

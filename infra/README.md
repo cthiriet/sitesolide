@@ -1,154 +1,123 @@
 # infra
 
-What the machine runs besides the projects: Caddy's configuration and the
-drop-in that restarts it, and the systemd units of the services that serve the
-others. The architecture they carry is described in
-[docs/concepts.md](../docs/concepts.md).
+This folder holds what the machine runs beside the projects: Caddy's
+configuration, and the systemd units of the platform's services.
+[docs/concepts.md](../docs/concepts.md) describes the architecture.
 
-| Folder | What it holds | Placed by |
+| Path | What it holds | Placed by |
 |---|---|---|
-| `caddy/` | the Caddyfile, its snippets, the drop-in `caddy.service.d/override.conf`; `build.sh`, Caddy built with the zone's DNS module from pinned versions | `bin/deploy-caddy.sh`, `sitesolide setup`, an upgrade of Caddy by hand |
-| `gatekeeper/` | the units that alone touch Caddy from the machine | `bin/deploy-gatekeeper.sh` |
-| `steward/` | the root daemon that writes secrets for the dashboard, and its relay to the portal's admin API | `bin/deploy-steward.sh` |
-| `collector/` | the timer that snapshots the machine for the dashboard, its code built and installed root's | `bin/deploy-collector.sh` |
-| `loopback/` | the nftables rule that isolates services on the loopback | `bin/deploy-loopback.sh` |
-| `monitor/` | the monitor's unit and timer | `bin/deploy-monitor.sh` |
-| `backup/` | the hourly snapshot of every project's data | `bin/deploy-backup.sh` |
-| `installer/` | what installs a project for a team token | `bin/deploy-installer.sh` |
-| `egress/` | the proxy that lets a project reach only the hosts it lists | `bin/deploy-egress.sh` |
+| `caddy/` | the Caddyfile and its snippets; the drop-in `caddy.service.d/override.conf`; `build.sh`, which builds Caddy with the DNS module of the zone from pinned versions | `bin/deploy-caddy.sh` for the Caddyfile, `sitesolide setup` for all; run `build.sh` by hand to upgrade Caddy |
+| `gatekeeper/` | the units that change Caddy for the dashboard | `bin/deploy-gatekeeper.sh` |
+| `steward/` | the root service that writes secrets for the dashboard, and its relay to the portal's admin API | `bin/deploy-steward.sh` |
+| `collector/` | the service and the timer that write the machine's snapshot for the dashboard | `bin/deploy-collector.sh` |
+| `loopback/` | the nftables rule that isolates the services on the loopback | `bin/deploy-loopback.sh` |
+| `monitor/` | the monitor's unit and timer, see [monitor/README.md](../monitor/README.md) | `bin/deploy-monitor.sh` |
+| `backup/` | the units of the hourly backup and of a restore; `restic-release.sh`, with the pinned version and fingerprints of restic | `bin/deploy-backup.sh` |
+| `installer/` | the units that install, rename, turn off and delete a project; the `tmpfiles.d` file that makes their folders in `/run` at boot | `bin/deploy-installer.sh` |
+| `egress/` | the proxy that lets a project reach only the hosts that it lists | `bin/deploy-egress.sh` |
+| `render-unit.sh` | prints one variant of a `*.service.in` unit | `bin/deploy-gatekeeper.sh` and `bin/deploy-installer.sh` run it; it is not on the machine |
 
-The machine itself is not described here. Its owner orders it at a provider,
-and `sitesolide setup` hardens and installs any Debian 13 machine
-([docs/setup.md](../docs/setup.md)).
+The owner orders the machine from a provider. `sitesolide setup` then hardens it
+and installs the platform. The machine must run Debian 13. See
+[docs/setup.md](../docs/setup.md).
 
 ## The zone's TLS policy
 
-How the served zone's certificates are obtained is not in the Caddyfile: it
-depends on who holds the zone's DNS, which the repository does not know. The
-`(tls-zone)` snippet imports `/etc/caddy/tls-zone.caddy` by name, a whole
-`tls { }` block, and the zone's own blocks and every app's preview block import
-the snippet. `sitesolide setup` lays the file, root:root 0644, for Cloudflare,
-the one DNS provider it speaks to (`bin/cli/tls.ts`):
+The Caddyfile does not say how Caddy gets the zone's certificates. That depends
+on the zone's DNS provider. The policy is in `/etc/caddy/tls-zone.caddy`, a file
+of the machine that holds one whole `tls { }` block. `sitesolide setup` writes
+it for Cloudflare, the only provider that it supports (`bin/cli/tls.ts`). The
+file is `root:root`, `0644`.
 
 | DNS | `tls-zone.caddy` | Certificates |
 |---|---|---|
-| Cloudflare | `dns cloudflare {env.CLOUDFLARE_API_TOKEN}`; on a machine set up with a provider since removed, that provider's `dns <module>` line | one for `*.<zone>` and one for the zone, through a DNS-01 challenge; the token in `/etc/caddy/cloudflare.env`, which systemd hands Caddy |
+| Cloudflare | `dns cloudflare {env.CLOUDFLARE_API_TOKEN}` | one for `*.<zone>` and one for the zone, through a DNS-01 challenge |
 
-The file never holds a credential: a directive names one as `{env.NAME}`, which
-Caddy reads from its environment when it runs, and `tlsZoneContent` refuses
-anything else, `{$NAME}` included, which Caddy would write into the
-configuration its admin API hands out.
+An older machine can hold the `dns <module>` line of another provider.
+`bin/deploy-caddy.sh` accepts that line.
 
-**A named import, not a glob.** A missing file fails the whole configuration,
-for every site, and that is the point: a zone without its policy would fall
-back to Caddy's defaults, an HTTP challenge for a wildcard it can never
-obtain, without anything saying so. `bin/deploy-caddy.sh` therefore reads the
-file's state before anything leaves: present, it is the machine's and never
-compared; missing, it stops before any write, setup alone laying it. So does
-a file that is there and
-holds no policy it recognises (a `tls {` block closed, with a `dns <module>`
-line): an empty or cut-short file validates, and would put the zone under
-Caddy's default issuers, where the wildcard cannot renew. The `on_demand`
-policy of manual DNS, removed since, is one it no longer recognises.
+Two snippets import the file:
 
-**A change of policy restarts Caddy.** When setup lays a different policy on a
-Caddy in service, it takes the Caddy lock,
-validates, and restarts Caddy rather than reloading it: only a restart loads a
-binary rebuilt with the DNS module and an environment file systemd reads at
-start alone. On any failure the previous file is put back and Caddy restarted
-with it. A policy that is already the one in place changes nothing. A new
-token for the same provider is the same restart, without the policy
-(`caddyRestartScript` in `bin/cli/tls.ts`).
+| Snippet | Used by | Key exchange |
+|---|---|---|
+| `(tls-zone)` | the zone's own block and the sites | X25519MLKEM768, then X25519 |
+| `(tls-zone-strict)` | the dashboard and the portal | X25519MLKEM768 only |
 
-**The ask endpoint and the zone.** The wildcard covers every name of one
-label under the zone, so the ask endpoint allows the zone and its www, both
-certified on demand like a customer domain, and refuses every other name of
-the zone (`api/src/zone.ts`). It reads neither `tls-zone.caddy` nor anything
-else of the zone's on the machine.
+Both snippets accept TLS 1.3 only. A client without X25519MLKEM768 can open a
+site, but it cannot open the dashboard or the portal. The on-demand block for
+custom domains does not import the file. It accepts TLS 1.3 only, with the same
+key exchange as `(tls-zone)`.
+
+**The file holds no credential.** It names one as `{env.NAME}`, which Caddy
+reads from its environment when it runs. The token is in
+`/etc/caddy/cloudflare.env`, which systemd gives to Caddy. `tlsZoneContent`
+refuses the form `{$NAME}`. With that form, Caddy would write the value into the
+configuration that its admin API shows.
+
+**Without the file, the whole configuration is invalid.** This is deliberate.
+With Caddy's default policy, the wildcard certificate cannot renew. Thus
+`bin/deploy-caddy.sh` reads the file before any write. It stops if the file is
+missing, or if it does not recognise the policy. A policy must be a closed
+`tls {` block with a `dns <module>` line. The script never changes the file.
+
+**A new policy restarts Caddy.** A reload does not load a new binary or a new
+environment file. `sitesolide setup` does these steps:
+
+1. It takes the Caddy lock and writes the policy.
+2. It validates the configuration.
+3. It restarts Caddy.
+
+If a step fails, it puts the previous file back and restarts Caddy with it. If
+the policy does not change, it does nothing. A new token for the same provider
+also restarts Caddy (`caddyRestartScript` in `bin/cli/tls.ts`).
+
+**The ask endpoint** allows on-demand certificates for the zone, its `www` and
+the custom domains. It refuses all other names of the zone, because the wildcard
+certificate covers them (`api/src/zone.ts`).
 
 ## Caddy's restart policy
 
-The unit the Caddy package ships (`caddyserver/dist`, `init/caddy.service`)
-sets **no `Restart=` at all**, and systemd's default is `no`. That is why the
-outage of 11 August 2026 lasted 23 minutes: `caddy stop` asked the admin API to
-quit, Caddy exited cleanly with `Result=success`, and nothing was configured to
-start it again. It was not the clean exit that kept `Restart=always` from
-firing; there was no `Restart=always`.
+Caddy's package installs a unit without `Restart=`, and the default of systemd
+is `no`. After a `caddy stop`, Caddy exits normally and systemd does not start
+it again. The drop-in `caddy.service.d/override.conf` corrects this:
 
-`caddy.service.d/override.conf` now sets it:
-
-| Directive | Why |
+| Directive | Effect |
 |---|---|
-| `Restart=always` | restarted however it ended, exit 0 included; only a stop asked of systemd (`systemctl stop`, a restart, a shutdown) prevents it |
-| `RestartSec=2s` | a blip, not an outage |
-| `RestartSteps=4`, `RestartMaxDelaySec=30s` | a Caddy that cannot start is retried after 2, 4, 8, 15 then every 30 seconds, not every 2 seconds for ever (systemd 254 and later; older ones ignore both and keep 2 s) |
-| `StartLimitIntervalSec=0`, in `[Unit]` | never give up: the causes of a Caddy that will not start are mostly transient, and the monitor alerts all the same |
+| `Restart=always` | systemd starts Caddy again after each exit, normal or not. Only a stop through systemd (`systemctl stop`, a restart, a shutdown) keeps it stopped |
+| `RestartSec=2s` | the first restart comes after two seconds |
+| `RestartSteps=4`, `RestartMaxDelaySec=30s` | if Caddy cannot start, the delay increases to 30 seconds. An older systemd than 254 ignores both |
+| `StartLimitIntervalSec=0`, in `[Unit]` | systemd never stops trying |
 
-The reasoning, including the choice of never giving up over a start limit that
-would leave the unit failed, is in the drop-in's comment. Applying it takes a
-`sudo systemctl daemon-reload` and **no restart**: PID 1 consults the policy
-when the process ends. The steps are in
+The comment in the drop-in gives the reasons. To apply the file, run
+`sudo systemctl daemon-reload`. Caddy does not restart. The steps are in
 [monitor/README.md](../monitor/README.md#deployment).
 
-It is not a licence to use `caddy stop` or `caddy start`. A restart is still a
-blip on every site, the restart counter that drives the steps only resets on a
-start or restart asked of systemd, and the admin API can do worse than stop
-Caddy: load a configuration that serves nothing while the process stays alive,
-which no restart policy sees and only the monitor's HTTPS probes do.
+`caddy stop` and `caddy start` stay forbidden on the production machine. See
+[AGENTS.md](../AGENTS.md#caddy-stop-and-caddy-start-are-forbidden-on-that-machine).
 
 ### The proof, on a test VM
 
-Never on the machine that serves the sites. On a Debian 13 test VM with the
-`caddy` package installed:
+Never run these commands on the machine that serves the sites. Use a Debian 13
+test VM with the `caddy` package and the drop-in. Caddy starts only if
+`/etc/caddy/cloudflare.env` and `/etc/caddy/sitesolide.env` exist. They can be
+empty.
 
 ```bash
-# 1. The package's unit alone: the outage of 11 August, reproduced.
-systemctl cat caddy | grep -i '^Restart' || echo "no Restart= in the package's unit"
+# 1. A stop through the admin API: systemd starts Caddy again.
 sudo curl -s -X POST http://127.0.0.1:2019/stop      # what `caddy stop` sends
-sleep 5
-systemctl show caddy -p NRestarts -p ActiveState -p Result
-# expected: NRestarts=0, ActiveState=inactive, Result=success
-
-# 2. The drop-in, then the same stop.
-sudo systemctl start caddy
-sudo mkdir -p /etc/systemd/system/caddy.service.d
-sudo install -m 644 override.conf /etc/systemd/system/caddy.service.d/override.conf
-sudo systemctl daemon-reload
-systemctl show caddy -p Restart -p RestartUSec -p StartLimitIntervalUSec -p MainPID
-sudo curl -s -X POST http://127.0.0.1:2019/stop
 sleep 5
 systemctl show caddy -p NRestarts -p ActiveState -p Result -p MainPID
 # expected: NRestarts=1, ActiveState=active, Result=success, a new MainPID
 
-# 3. A stop asked of systemd is respected.
+# 2. A stop through systemd: Caddy stays stopped.
 sudo systemctl stop caddy
 sleep 5
-systemctl show caddy -p NRestarts -p ActiveState
-# expected: ActiveState=inactive, NRestarts unchanged
-sudo systemctl start caddy   # and NRestarts back to 0: a manual start resets it
+systemctl show caddy -p NRestarts -p ActiveState     # expected: ActiveState=inactive
+sudo systemctl start caddy                           # sets NRestarts to 0
 
-# 4. The steps: four automatic restarts in a row, and the next one waits 30 s.
+# 3. After four automatic restarts, the delay is 30 seconds.
 for i in 1 2 3 4; do sudo curl -s -X POST http://127.0.0.1:2019/stop; sleep 20; done
 systemctl show caddy -p NRestarts -p RestartUSecNext -p ActiveState
 # expected: NRestarts=4, RestartUSecNext=30s, ActiveState=active
-journalctl -u caddy --since "-2min" | grep -i "scheduled restart job"
-sudo systemctl restart caddy
-systemctl show caddy -p NRestarts -p RestartUSecNext
-# expected: NRestarts=0, RestartUSecNext=2s: a restart asked of systemd resets the steps
+sudo systemctl restart caddy                         # sets the delay to 2 seconds again
 ```
-
-For the test VM only: the drop-in names `/etc/caddy/cloudflare.env` and
-`/etc/caddy/sitesolide.env` without a dash, so both must exist there, empty or
-with test values, or Caddy will not start under it at all.
-
-## The monitor
-
-`monitor/` checks the machine every minute and alerts on what goes down and
-recovers, with a heartbeat that notices the machine itself dying: see
-[monitor/README.md](../monitor/README.md). Its unit and timer are in
-`infra/monitor/`, `sitesolide-monitor.service` and `.timer`, placed by
-`bin/deploy-monitor.sh`. It runs as `sitesolide-monitor`, a system account
-of its own that the script makes, with no privilege, and keeps its state in
-`/var/lib/sitesolide-monitor/`, that account's; nothing runs until that script
-has. Not as a dynamic account: dbus-daemon cannot resolve one, and `systemctl`
-then reads no unit.

@@ -1,451 +1,323 @@
 # How it works
 
-The parts, what each one is allowed to do, and why the boundaries are drawn
-where they are.
+This page describes the parts of sitesolide, what each part may do, and the
+limits between them.
 
 ## Three decisions
 
-**One machine, on purpose.** There is no staging environment and no automatic
-failover. What breaks production breaks every site at once, and nothing repairs
-itself. That constraint is what keeps the system small enough to understand
-completely, and it is why the deployment path verifies what it changed rather
-than assuming, and puts Caddy's configuration back when the new one fails. It
+**One machine.** There is no staging environment and no automatic failover. A
+failure of the machine stops every site. So each deployment checks what it
+changed, and puts Caddy's previous configuration back if the new one fails. It
 does not keep the previous version of a project's code: see
 [what a deploy costs](#what-a-deploy-costs).
 
-**The server is the source of truth.** For a deployed project, its general
-access and its secrets' values are what the machine carries, not what the
-repository says: the repository names a secret, the machine holds it. The
-CLI reads the machine, and refuses to contradict it.
+**The machine is the source of truth.** For a deployed project, the general
+access and the values of the secrets are those on the machine. The repository
+only names the secrets. The CLI reads the machine and does not contradict it.
 
-**Nothing in the repository names a machine.** The server, the zone and the
-contact address have no defaults at all: the CLI stops and points at
-`sitesolide init` rather than guessing. That is what makes this repository
-publishable, and what makes your copy yours.
+**Nothing in the repository names a machine.** The machine's address, the zone
+and the contact address have no default. The CLI stops until
+`sitesolide init` sets them.
 
 ## A project is a folder
 
-There is no registry, no database of projects, no control plane. A project
-exists because `/srv/sites/<slug>` exists on the machine, and it is served
-because Caddy's wildcard block resolves `<slug>.<zone>` to
-`/srv/sites/<slug>/public` by naming convention. Adding a project changes no
-shared configuration file.
+A project exists because `/srv/sites/<slug>` exists on the machine. There is no
+database of projects. Caddy's wildcard block serves `<slug>.<zone>` from
+`/srv/sites/<slug>/public`. A new project changes no shared configuration file.
 
-A static project stops there: Caddy serves the files and nothing runs. An app
-gets two more files, both generated from its manifest, a systemd unit and a
-Caddy block, and costs 8 to 40 MB of memory.
+- **A static site** has only its files. No process runs.
+- **An app** also has a systemd unit and a Caddy block. `deploy` generates both
+  from the manifest. They exist on the machine only.
 
-A project that runs several processes, a front, the API it calls, a worker
-behind them, a job every night, declares them under `services` and gets one
-unit per service. The first that runs for good keeps the project's name,
-`<slug>.service`, and the others are `<slug>.<name>.service`, hanging on it:
-starting, stopping or restarting the main unit does the same to them, which
-is why the dashboard, the steward and the collector, which know a project by
-its main unit, need nothing more. The block sends each service its own paths.
+Before it installs a block, the deployment validates it together with the
+blocks of the other projects. It never changes the block of another project.
 
-Those two generated files live nowhere but on the machine. `deploy` generates
-them from the manifest each time, installs the unit, and hands the block to
-`bin/deploy-caddy.sh`, which validates it on the machine with the blocks already
-in service: a block is only correct in the company of the others, and the
-machine is where they all are. A deployment never touches another project's
-block.
+A project can have several services, each with its own unit. There are three
+kinds:
 
-A service is one of three kinds. A **server** listens on its port, for Caddy
-or for its siblings. A **worker** listens on nothing and runs for good:
-systemd restarts it when it falls, waiting longer after each failure, up to
-five minutes. A **scheduled service** runs at the times its `schedule` names,
-started by a timer of its own, `<slug>.<name>.timer`, and between two runs
-nothing runs. The main unit wants the timer, never the service, which would
-otherwise run at every start of the project. Timer and service both hang on
-the main unit, `PartOf=` it like every other, and systemd passes a restart
-on to them as a try-restart: restarting the project restarts the timers and
-a run in progress, and never starts a run that was not going. A project whose
-services are all scheduled has nothing that runs for good to name after
-itself: its main unit is then an anchor, which runs nothing, stays active
-once started, and wants the timers, so that a reboot, a deployment and the
-dashboard's restart reach them as they reach any project's services.
+- **A server** listens on its port, for Caddy or for the project's other
+  services.
+- **A worker** runs permanently and does not listen.
+- **A scheduled service** runs at set times. Its timer,
+  `<slug>.<name>.timer`, starts it.
 
-A project whose services are all internal, and that has no `publicDir`,
-serves no page. Its block answers its address with a line saying so, rather
-than nothing: every probe of the machine, the deployment's, the Caddy step's
-and the gatekeeper's, asks each project's address, and the portal and a
-preview code still close it. See [docs/manifest.md](manifest.md#services).
+The first server or worker has the main unit, `<slug>.service`. The others are
+`<slug>.<name>.service` and follow the main unit when it starts, stops or
+restarts. A restart also restarts the timers and a run in progress, but it does
+not start a new run. If every service is scheduled, the main unit runs nothing.
+It stays active and starts the timers.
+
+A project with no public service and no `publicDir` serves no page. Its address
+answers with one line of text. See [docs/manifest.md](manifest.md#services).
 
 ## Isolation
 
-Each project gets a system account, a directory under `/srv/sites/<slug>` and a
-systemd unit that confines it. `/srv` is replaced by an empty mount and only
-that project's own directories are bound back in, so a compromised project
-cannot read another one's files even if Unix permissions would have allowed it.
-Every app has `/etc/sitesolide` made inaccessible, the dashboard and the
-portal aside, which hides even the names of the files there: its service
-receives its secrets from systemd at start, the variables in its environment
-and the files as a private copy under `$CREDENTIALS_DIRECTORY`, and never
-opens the vault itself. It does not see the processes of other accounts
-either (`ProtectProc=invisible`). The
-services of one project share its account, and so its variables and files:
-they trust each other, and no secret is scoped to one of them.
+Each project has a system account, a directory under `/srv/sites/<slug>` and
+systemd units that confine it:
 
-Its system calls are those of systemd's `@system-service` set, what a Bun,
-Node, Python or Go server needs: none that mounts, loads a kernel module,
-reboots, swaps, sets the clock or traces another process. Any other fails with
-`EPERM`, as a call the account may not make, rather than killing the process.
-A program that needs one more call gets it from a drop-in on the machine,
-`/etc/systemd/system/<slug>.service.d/syscalls.conf` holding `[Service]` and
-`SystemCallFilter=ptrace`, say: systemd adds it to the set, and a deployment,
-which reads the unit's own file alone, leaves the drop-in where it is.
+- **Files.** The service sees only its own project under `/srv`. It cannot open
+  `/etc/sitesolide`, where the secrets are.
+- **Secrets.** systemd gives the service its secrets when it starts: variables
+  in its environment, and files under `$CREDENTIALS_DIRECTORY`.
+- **Processes.** The service does not see the processes of other accounts.
+- **System calls.** The service can use the `@system-service` set of systemd.
+  Any other call fails with `EPERM`.
+- **Network.** The service reaches the loopback only, unless its manifest says
+  otherwise. See [Egress](#egress). It cannot reach another project's
+  services. See [the loopback rule](#the-loopback-rule).
 
-Services cannot reach each other over the loopback either, except those of one
-project, see [the loopback rule](#the-loopback-rule).
+The services of one project share its account, its data and its secrets.
 
-The walls keep a project from reading its neighbours, not from slowing them
-down, so work in the background yields to the sites: a worker or a scheduled
-service gets a fifth of a site's share of the processor when they compete
-(`CPUWeight=20` against 100), and 512 processes and threads at most. `cpu`
-caps any service outright, a share of one core.
+If a program needs one more system call, the owner adds a file on the machine:
+`/etc/systemd/system/<slug>.service.d/syscalls.conf`, with `[Service]` and
+`SystemCallFilter=ptrace`, for example. A deployment does not change this file.
+
+These limits do not stop a project from slowing down the others. When the
+processor is busy, a worker or a scheduled service gets a fifth of a site's
+share. It can have 512 processes and threads at most. `cpu` limits any service.
 
 ## Who may touch what
 
-This is the part worth reading twice. Each component has exactly one job and no
-more.
-
 | Component | Runs as | May |
 |---|---|---|
-| Caddy | `caddy` | serve, and ask the shared service whether a domain is allowed |
-| A project's service | `site-<slug>` | read its own directory, write its own data directory, receive its project's secrets from systemd at start |
-| The shared service (`api/`) | its own account | answer `ask` for on-demand TLS; its `src/locks.ts` decides the preview locks the gatekeeper writes |
-| The dashboard | `site-dashboard` | read a snapshot file, relay to the steward, ask the portal for its audit |
-| The portal | `site-portal` | answer Caddy's `forward_auth` from the projection the steward writes, sign in the owner, by passkey or password, and guests, by password access; keep no list of who may open a site |
-| The steward | root | write `/etc/sitesolide`, each project's store included, and read a value back to the owner alone, restart services, command the gatekeeper, keep the access registry and write its projection for the portal, judge what the owner's session and each token does, ask the portal through its relay what it decides from |
-| The portal relay | root, no capability, on demand | forward the steward's connections to the portal's admin API, and to nothing else; the steward asks it `GET /admin/access` alone |
-| The gatekeeper | root, one-shot | change one project's general access: its manifest, its block, the preview locks; reload Caddy, probe, roll back |
-| The installer | root, one-shot | deploy one project for a token, the archive read by the project's own account |
-| The lifecycle run | root, one-shot | turn one project off or on, or remove it, for the owner: its units, its block or the block of a site turned off, its folder, store and account on removal; reload Caddy, probe, put back on failure |
-| The rename | root, one-shot | rename one project for the owner: its account, folders, store, units, block and domain table moved under the new slug, reload Caddy, probe, put everything back on failure |
-| The collector | root, on a timer, four capabilities | read the machine, drop a snapshot into the dashboard's data folder, the one place it may write; its code installed root's, never run from the dashboard's tree |
-| The monitor | `sitesolide-monitor`, on a timer | read what any account reads, ask Caddy for every site over HTTPS, alert |
-| The egress proxy | `sitesolide-egress` | let each project reach the hosts its manifest lists, and answer the dashboard its audit |
-| The backup run | root, on a timer | list the projects, store the archives their own accounts hand it, prune, upload |
-| A backup copy or extraction | `site-<slug>`, one-shot | read or write that project's data, nothing else, no network |
-| A service's backup command | `site-<slug>`, one-shot | in its service's walls, with its project's variables and files and the loopback alone, leave a consistent copy of the folder its server keeps live |
-| A restore | root, one-shot | swap one project's data folder, restart its services, put the data back if they fail |
+| Caddy | `caddy` | serve the sites, and ask the shared service whether a domain is allowed |
+| A project's service | `site-<slug>` | read its own directory, write its own data directory, get its project's secrets from systemd at start |
+| The shared service (`api/`) | its own account | answer `ask` for on-demand TLS; its `src/locks.ts` decides the preview locks that the gatekeeper writes |
+| The dashboard | `site-dashboard` | read a snapshot file, send requests to the steward, ask the portal for its audit |
+| The portal | `site-portal` | answer Caddy's `forward_auth` from the projection that the steward writes; sign in the owner and the guests, and check the agent keys |
+| The steward | root | write `/etc/sitesolide` and the projects' stores; read a value back to the owner only; restart services; start the gatekeeper; keep the access registry and write its projection; judge the owner's session and each token |
+| The portal relay | root, no capability, on demand | send the steward's connections to the portal's admin API, and to nothing else |
+| The gatekeeper | root, one run at a time | change one project's general access: its manifest, its block, the preview locks; reload Caddy, check it, go back if it fails |
+| The installer | root, one run at a time | deploy one project for a token; the project's own account reads the archive |
+| The lifecycle run | root, one run at a time | turn one project off or on, or remove it, for the owner; go back if it fails |
+| The rename | root, one run at a time | rename one project for the owner: its account, folders, store, units, block and domain table; go back if it fails |
+| The collector | root, on a timer, four capabilities | read the machine, and write a snapshot file into the dashboard's data folder only |
+| The monitor | `sitesolide-monitor`, on a timer | read what any account reads, request each site over HTTPS, send the heartbeat |
+| The egress proxy | `sitesolide-egress` | let each project reach the hosts of its manifest, and give the dashboard its audit |
+| The backup run | root, on a timer | list the projects, store the archives that their accounts give it, remove old snapshots, copy to the bucket |
+| A backup copy or extraction | `site-<slug>`, one run at a time | read or write that project's data only, with no network |
+| A service's backup command | `site-<slug>`, one run at a time | make a copy of its database server's folder, with its service's limits and the loopback only |
+| A restore | root, one run at a time | replace one project's data folder, restart its services, put the data back if they fail |
 
-**The dashboard reads nothing itself.** Its unit replaces `/srv` with an empty
-mount, so it cannot open another project's files, and the loopback rule stops it
-reaching other services. What it displays comes from a snapshot file a root
-timer wrote for it. A compromised dashboard therefore leaks exactly what the
-page already showed.
+**The dashboard does not read the machine.** Its unit hides `/srv`, and the
+loopback rule stops it from reaching the other services. It shows a snapshot
+file that the collector writes. So a compromised dashboard can leak only what
+the page shows.
 
-**Only the gatekeeper touches Caddy from the machine**, and only for the one
-project named in its unit. Four unit templates, one per action, `on`
-(Restricted), `off` (Public), `code` (Anyone with the code) and `renew` (a new
-code), rather than one instance, so that each can only write into
-`/srv/sites/%i`, the blocks and the preview locks: a compromised gatekeeper
-holds the one site you named it for. The dashboard reaches it through the
-steward, and so does `sitesolide lock`, over the owner's SSH: one path changes
-a site's general access, whoever asks.
+**Only the gatekeeper changes a site's general access.** The dashboard and
+`sitesolide lock` both use it, through the steward. It has four unit templates:
+`on` (Restricted), `off` (Public), `code` (Anyone with the code) and `renew` (a
+new code). Each run can write only to the one site that its unit names, the
+Caddy blocks and the preview locks.
 
-**Who may open a site is judged as root.** Per project, a general access,
-Public, Restricted or Anyone with the code, which the machine carries, and a
-list of guests, each a password access: a name or an email, a password the steward
-draws and shows once, an expiry. A guest opens the site and nothing more. The
-steward keeps the guests in one registry,
-`/var/lib/sitesolide-steward/access.json`, root's alone, and writes after
-each change the projection the portal decides from,
-`/etc/sitesolide-portal/access.json`, which root writes and only the portal's
-account reads: a removal holds at the next request. Only the owner, whoever
-holds the dashboard's passkeys, gives or takes away access, from the
-dashboard or over SSH. See [access.md](access.md#who-may-open-a-site).
+**The steward decides who may open a site.** Each project has a general access:
+Public, Restricted or Anyone with the code. It can also have guests and agents:
 
-**A secret written, a site made public, opened with a code or given a new
-code, a restore, password access given, a token minted, each waits for the
-owner's unlock**: a fresh passkey assertion, or the dashboard's password while
-no passkey is registered, which the steward checks, for ten minutes and that
-session alone. Restricting a site and taking access away never wait for it:
-closing someone out must not wait for a password.
-**Reading a secret back is the owner's alone**, in the dashboard, unlocked:
-the steward never hands a value to a token, to the build or to a command over
-SSH, whatever the dashboard relays.
-**A token minted with *Manage secrets* writes without an unlock**, and that is
-the opt-in: minting it took the owner's unlock, and ticking the permission is
-the decision to let whoever holds the token set, generate and remove any
-variable and file of its project's store until it expires or is revoked. It
-never reads a value back, and the steward bounds it per hour, 120 changes, 30
-restarts and 60 refused requests, every change and every refusal within the
-bound journaled under the token.
+- **A guest** has a name or an email, a password and an expiry.
+- **An agent** has a name, a key and an expiry.
 
-**Tokens are the owner's.** Only the owner mints one, for every project or
-for the projects picked, with the options ticked then: creating projects,
-deploying public sites, declaring a domain, outbound network, managing
-secrets. Any token that deploys a project restarts it. A token never gives
-anyone access. See [dashboard/README.md](../dashboard/README.md#tokens) and
+The steward generates each password and key, and shows it once. It keeps them
+in one registry that only root reads,
+`/var/lib/sitesolide-steward/access.json`. After each change, it writes the
+projection that the portal reads, `/etc/sitesolide-portal/access.json`. A
+removal applies from the next request. Only the owner gives or removes access,
+in the dashboard or over SSH. See [access.md](access.md#who-may-open-a-site).
+
+**These actions in the dashboard need the owner's unlock:**
+
+- write a secret;
+- make a site Public, open it with a code, or renew the code;
+- give password access or an agent key;
+- restore data;
+- create a token.
+
+To unlock, the owner uses a passkey, or the dashboard's password if no passkey is
+registered. The unlock lasts ten minutes, for that session only. To restrict a
+site or to remove access does not need the unlock.
+
+**Only the owner reads a secret back**, in the unlocked dashboard. The steward
+never gives a value to a token, to the build or to a command over SSH.
+
+**A token with *Manage secrets* writes without an unlock.** It can set,
+generate and remove each variable and file of its projects' stores. It never reads a value back. In one hour, it has 120
+changes, 30 restarts and 60 refused requests at most. The steward records them.
+
+**Only the owner creates tokens**, for every project or for chosen projects.
+The options of a token are to create projects, deploy public sites, declare a
+domain, use outbound network, and manage secrets. A token never gives access to
+a person. See [dashboard/README.md](../dashboard/README.md#tokens) and
 [access.md](access.md#secrets-with-a-token).
 
-**Everything that reloads Caddy shares one lock**, `/run/sitesolide-gatekeeper/caddy.lock`.
-The CLI, the deploy scripts and the gatekeeper all take it. Without it, a site
-made restricted from the dashboard between a read and a write was silently
-overwritten, and served in the clear.
+**One lock protects Caddy**, `/run/sitesolide-gatekeeper/caddy.lock`. Every
+component that reloads Caddy takes it first. So two changes cannot overwrite
+each other.
 
 ## The loopback rule
 
-An nftables rule reserves the services' ports, two blocks, 3000 to 3099 and
-21000 to 29999, **and Caddy's admin API on 2019**, to Caddy and root. That API
-authenticates nobody: a service that could reach it would open every
-restricted site at once, or stop Caddy.
+An nftables rule reserves two things for Caddy and root:
 
-This is what makes a restricted project able to trust Caddy. It has no
-sign-in of its own; it trusts the header Caddy puts on the request, and that trust
-is only founded because nothing else on the machine can forge it.
+- the ports of the services, 3000 to 3099 and 21000 to 29999;
+- Caddy's admin API, on 2019, which asks for no password.
 
-**The rule judges who connects, never who listens.** A project's account may
-bind any port left free, and Caddy, which reaches the whole range, connects to
-whoever listens there: an app waiting on the portal's port while the portal
-restarts would answer every `forward_auth` as it liked, and receive the
-owner's password typed on a sign-in page. So each generated unit says where
-its service may listen (`SocketBindAllow=`, `SocketBindDeny=`): a server on
-its own port alone of the machine's, a worker and a scheduled service on none
-of them, a service's backup command neither; a bind refused fails with
-`EPERM`. Denying only 2019, both blocks and the egress proxy's 3128 and 3129
-was not enough: a service on 8080, or a database on its default port, was
-reached and read by any other project's account, so the unit denies every port
-(`SocketBindDeny=1-65535`) and lets its own through, and the `publicPorts` the
-owner has let it declare for outside clients, an SSH server's, which the
-firewall opens by hand and the loopback rule does not guard. Port 0 stays allowed,
-since client sockets bind there, which leaves one limit: a program that listens
-on a port the kernel picks can still be reached by another account. systemd enforces the lines through BPF, and a
-systemd built without `+BPF_FRAMEWORK` ignores them silently.
+So no other program on the machine can send a request directly to a restricted
+service. That is why the service can trust the headers that Caddy adds.
 
-**Two blocks, and why there.** 3000 to 3099 was the only block: with the
-platform's own ports taken, a machine held fewer than a hundred servers, and
-a project with a database takes two, so it ran out of ports long before it
-ran out of memory. 21000 to 29999 adds nine thousand. Not right after 3099,
-where 3128 and 3129 sit. And below 32768, where Linux's ephemeral ports
-begin. `deploy` gives a port of the first block while one is free there, then
-of the second. The list lives in one place,
-`SERVICE_PORT_RANGES` in `bin/cli/manifest.ts`, and the validation, the
-choice, the units, the rule and the installer all read it.
+**The rule controls who connects, not who listens.** Without a second control,
+a project could listen on another project's port and receive its visitors. So
+each unit lets its service listen on its own port only, plus its
+`publicPorts`. A worker, a scheduled service and a backup command listen on no
+port. See [manifest.md](manifest.md#port).
 
-**The second block opens late, and in order.** A unit generated before it
-denies none of its ports, so its project could listen on one of them first
-and receive the visitors Caddy sends there, a neighbour's between two of its
-restarts. A machine therefore opens it in this order: its components
-upgraded (`sitesolide upgrade`), every project's unit written again with the
-new line (`sitesolide refresh --all`), then the rule laid again with both
-blocks (`bin/deploy-loopback.sh close`), which refuses to lay anything while
-a unit running as a project's account, as systemd has it loaded, still lacks
-a line, while the backups or the installer predate the line, or while the
-kernel could hand a port of a block out by itself, a bind to port 0 or a
-listen without bind, which `SocketBindDeny=` never sees; it reserves the
-blocks from that choice itself (`net.ipv4.ip_local_reserved_ports`). Until
-all of it holds and the rule refuses other accounts there, which a rule in
-`observe` does not, `deploy` and a token's deployment refuse a port of the
-second block, reading the machine each time, and refuse one another account
-already listens on: a run started under an earlier unit keeps its socket
-through any reload. A read that fails or comes back cut opens nothing. Once
-the block is open, every deployment of an app still reads the machine and
-warns when a unit may listen there again, a project deployed by an older CLI
-for one, and the monitor reports it, and what listens there unaccounted for,
-as critical, the heartbeat failing with it. See
+One limit remains: another account can reach a program that listens on port 0.
+
+**The second block, 21000 to 29999, is closed at first.** The owner opens it
+when each unit on the machine refuses its ports. The monitor then reports a
+unit that does not. See
 [upgrading.md](upgrading.md#a-second-block-of-service-ports).
+`SERVICE_PORT_RANGES` in `bin/cli/manifest.ts` defines the two blocks.
 
-One exception, deliberate: the dashboard may reach the portal, where it
-reads the portal's audit. Those routes have no other guard
-than this rule, and a test refuses any fragment that would expose them. Root
-reaches them too, with one question about access and nothing else: the steward
-asks `GET /admin/access`, whether the portal decides from its projection, through
-`sitesolide-portal-relay`, a systemd proxy that forwards a socket only root
-opens to the portal's port and to nothing else, so that the steward's own unit
-keeps no network at all. Nobody changes who may open a site through the
-portal: the steward writes the projection the portal reads.
+**Two exceptions reach the portal.** The dashboard reads the portal's audit.
+The steward asks the portal whether it uses the current access projection,
+through `sitesolide-portal-relay`. Neither can change access through the
+portal.
 
-And one set: a project that declares several `services` reaches its own ports,
-and nobody else's. Its front calls its API, its worker calls both, and a
-neighbour still reaches none of them. The set holds `port . uid` pairs,
-rebuilt by `deploy` from the manifests on the machine into
-`/etc/sitesolide-loopback-projects.nft`, and replayed after the table at boot.
-A worker and a scheduled service declare no port, and need no pair of their
-own: they run as the project's account, which its servers' pairs already let
-through. A project with a single service does not appear in the set, nor does
-one whose services all listen on nothing: it has nothing of its own to call.
+**A project can reach its own ports** if it has several `services` or a backup
+command. The rule has a set of `port . uid` pairs for this, in
+`/etc/sitesolide-loopback-projects.nft`. `deploy` writes the set again from the
+manifests on the machine.
 
 ## Egress
 
-A service reaches the loopback and nothing else, DNS included, unless its
-manifest says otherwise. `"network": "outbound"` lifts that for every
-public address, never for the cloud's metadata service, link-local,
-multicast nor the private ranges, which only the owner opens again with
-`privateNetworks`; `egress` lists the hosts it may reach instead, and keeps
-the rest closed.
+By default, a service reaches the loopback only, and has no DNS. The manifest
+can change this:
 
-A manifest's `install` follows the token that deploys it: the same public
-network, the loopback refused too, for a token allowed outbound network; the
-package registries alone, through the egress proxy, for any other. The
-outbound permission is then what it says: without it, nothing the project
-runs leaves the machine but for its packages.
+- `"network": "outbound"` opens public addresses. It never opens the cloud's
+  metadata service, link-local addresses, multicast or the private ranges.
+- `privateNetworks` also opens private ranges. Only the owner can deploy it.
+- `egress` opens only the hosts that it lists.
 
-The unit of a project with `egress` still refuses every address but the
-loopback. Its HTTP clients are pointed at the egress proxy, on 127.0.0.1:3128,
-outside the range the loopback rule closes, which lets the listed hosts
-through. The proxy runs as its own account and decides on three readings:
+A manifest's `install` depends on the token. A token with outbound network
+gives it public addresses. Any other token gives it the package registries
+only.
 
-- **who calls**, from the kernel: the uid of the caller's socket in
-  `/proc/net/tcp`, turned into `site-<slug>`. Nothing the caller sends can say
-  otherwise;
-- **what that project may reach**, from its manifest on the machine, which the
-  project's own service cannot rewrite;
-- **where the host really points**: every address it resolves to is checked,
-  and one inside the machine, a private network or the cloud's metadata
-  service refuses it.
+A service with `egress` still reaches the loopback only. It calls the egress
+proxy, at 127.0.0.1:3128, which decides from three facts:
 
-What it does not stop matters as much: a project can still send whatever it
-likes to a host on its own list. The list is the boundary. See
+- **who calls**: the kernel gives the account of the caller's socket, so the
+  caller cannot lie;
+- **what the project may reach**: the manifest on the machine, which the
+  service cannot change;
+- **where the host points**: the proxy refuses a host that points to the
+  machine, to a private network or to the cloud's metadata service.
+
+The proxy does not control what a project sends to a host on its list. See
 [egress/README.md](../egress/README.md) for the threat model.
 
 ## Certificates
 
-Two paths, and they must not be confused.
+Caddy accepts TLS 1.3 only. Sites use the post-quantum key exchange
+X25519MLKEM768, or X25519 if the client does not know it. The dashboard and the
+portal accept X25519MLKEM768 only. See [SECURITY.md](../SECURITY.md).
 
-**The zone** gets one wildcard certificate over DNS-01. That is the only way to
-get a wildcard, and it needs a token that can edit the zone. Every project under
-the zone shares that certificate. A block that diverged on TLS policy would
-silently get its own certificate instead, so they all import the same snippet.
-The bare domain is not under the wildcard: it is the domain of the project
-that declares it, and certified as a customer domain is, below.
+**The zone** has one wildcard certificate, which every project under the zone
+uses. Caddy gets it with a DNS-01 challenge, so it needs a token that can edit
+the zone's DNS. The wildcard does not cover the bare domain.
 
-**A customer domain** gets its own certificate, issued on first request over
-Caddy's default challenges, HTTP-01 or TLS-ALPN-01, one picked at random and
-the other tried when it fails: ports 80 and 443 both have to reach the
-machine. The token on the machine cannot edit someone else's zone, and the
-customer usually keeps their DNS elsewhere. An app's block claims every name
-the table carries for its domain, the `www` of a second level domain and the
-aliases, and sends them to the domain itself: a name no block claimed fell
-into the nameless block of static files, which serves `public/` and never
-wakes the service. That block now refuses an app's folder outright, with a
-404: a name the table still carries and the app's block does not claim would
-otherwise serve its files past its portal.
+**A custom domain**, and the bare domain, get their own certificate at the
+first request, with an HTTP-01 or a TLS-ALPN-01 challenge. Ports 80 and 443
+must both reach the machine.
 
-On-demand issuance is guarded by the `ask` endpoint: Caddy asks the shared
-service, during the TLS handshake, whether a domain is allowed. It answers yes
-only for domains in the table. Without that endpoint, anyone pointing DNS at the
-machine would trigger issuances in your name, and those are counted.
+**The domain table controls these certificates.** During the TLS handshake,
+Caddy asks the shared service (`api/`) whether the domain is allowed. The
+service accepts only a domain in the table. Without this control, anyone could
+point a domain at the machine and use up your certificate limits. If the shared
+service stops, no custom domain can get a new certificate.
 
-The table is also what serves a customer domain, not only what certifies it:
-the nameless block finds a static site's folder there, and an app's blocks
-serve only while it carries their domain for that app, a 404 answering
-otherwise. A certificate already obtained stays in Caddy's storage until it
-expires, and a domain taken out of the table would otherwise keep answering
-with it.
-
-That endpoint is why `api/` exists and why it stays tiny. A mistake in it takes
-down certificate issuance for everyone at once.
+**The table also controls what Caddy serves.** A domain that is not in the
+table gets a 404, even if its certificate is still valid. An app's block
+redirects the domain's `www` and aliases to the domain. The block for static
+sites refuses an app's folder with a 404.
 
 ## Secrets
 
-**A value lives where the people who may read it back are.** The manifest
-names every secret and never holds one:
+The manifest names each secret and never contains its value. The value is where
+the people who may read it are:
 
-| Who reads the value back | Where it lives | In `sitesolide.json` | Received by |
+| Who reads the value back | Where it is | In `sitesolide.json` | Who gets it |
 |---|---|---|---|
-| anyone, it is in git | the manifest | `env`, the value itself | the build and every service |
-| nobody once set, but the owner in the unlocked dashboard | the project's store on the server | a name under `secrets` | every service and backup command of the project, at start |
+| anyone, because it is in git | the manifest | `env`, the value itself | the build and every service |
+| only the owner, in the unlocked dashboard | the project's store on the machine | a name under `secrets` | every service and backup command of the project, at start |
 | the same | a file of the store | a name under `secrets.files` | every service and backup command, at `$CREDENTIALS_DIRECTORY/files_<name>` |
-| whoever deploys | their environment, else `~/.config/sitesolide/secrets/<zone>/<slug>.env` on their workstation | a name under `secrets.build` | the build alone |
+| whoever deploys | their environment, else `~/.config/sitesolide/secrets/<zone>/<slug>.env` on their workstation | a name under `secrets.build` | the build only |
 
-The machine is the source of truth for everything but the build's.
-`/etc/sitesolide/projects/<slug>/` is the project's store, root's alone,
-`0700`, its `env` file and every file of `files/` `0600`: no account but root
-reads it, so a store may exist before its project is first deployed, and a
-compromised project reads none of another's. systemd, as root, reads the
-store when a service starts: its variables after any file of before, so that
-the store wins, and its files through `LoadCredential=`, which hands the
-service a private copy owned by its account. A value reaches a service at
-its next start, never while it runs.
+**The store** is `/etc/sitesolide/projects/<slug>/`. Only root reads it. It can
+exist before the project's first deployment. systemd reads it when a service
+starts, so a new value applies at the next start.
 
-Values are set from the dashboard's *Secrets* section, which also restarts
-the service, or with `sitesolide secrets`, over the owner's SSH or with a
-token minted with *Manage secrets*: typed at a prompt that does not echo
-them, or drawn on the server by `sitesolide secrets generate`, which nobody
-sees. Once set, a value comes back to nobody but the owner. See
-[secrets.md](secrets.md).
+**To set a value**, use the dashboard's *Secrets* section or
+`sitesolide secrets`, over the owner's SSH or with a token that has *Manage
+secrets*. `sitesolide secrets generate` makes a random value that nobody sees.
+See [secrets.md](secrets.md).
 
-`deploy` never sends a value it read from a file or from the workstation's
-environment to the machine, and **never stops on a missing runtime secret**:
-it says which are missing, and at a terminal asks for each, the typed value
-going straight to the store. What stops it is a build secret missing on the
-workstation, before anything is sent, and a store the machine cannot lay
-before the units, or that is not a folder root owns.
+**`deploy` does not stop if a runtime secret has no value.** At a terminal, it
+asks for the value and sends it to the store. It never sends a value that it
+found in a file or in your environment. It stops in two cases: a build secret
+has no value, or the machine cannot prepare the project's store.
 
-Two guard rails do not bend. Any `PASSWORD_HASH`, in any file, changes only
-through *Change password*: the hash is never read back and never restored. And
-`dashboard.env` is owned by root and read by the steward alone: the
-dashboard's unit names no such file, so its service can neither rewrite nor
-read the hash that unlocks the secrets. The steward verifies every sign-in,
-and tells the dashboard only whether a password is set and a fingerprint of
-its hash (`GET /signin/state`). The dashboard and the portal have no store: their hashes stay in their
-own files, `/etc/sitesolide/dashboard.env` and `/etc/sitesolide/portal.env`,
-the second read by the portal's unit, without their manifests declaring them.
+**A `PASSWORD_HASH` changes only with *Change password*.** Nobody can read it
+back or restore it. The dashboard and the portal have no store. Their hashes
+are in `/etc/sitesolide/dashboard.env` and `/etc/sitesolide/portal.env`. Only
+the steward reads the first file, so the dashboard cannot read or change its
+own hash. The steward checks each sign-in.
 
 ## Backups
 
-Once installed, the machine snapshots every app's data folder every hour into
-a restic repository, keeps a day of hourly snapshots, a week of daily ones and
-a month of weekly ones, and can copy them, encrypted on the machine, to a
-second repository in a bucket elsewhere, which stock restic reads back on any
-machine. A snapshot is
-restored one project at a time from the dashboard's *Backups* section, which
-saves the current data first so that a restore can itself be undone, and puts
-it back if the service does not come back on the restored data. Two sites are
-restored by hand only: the dashboard, which would cut off the page doing it,
-and the portal, whose old copy would bring back its old audit and the tables
-it kept before the access registry.
+The machine saves the data folder of each app every hour, in a restic
+repository on its own disk. It keeps hourly snapshots for a day, daily ones for
+a week and weekly ones for a month. The owner restores one project at a time,
+in the dashboard's *Backups* section. A restore saves the current data first,
+and puts it back if the service does not start.
 
-**The copy to a bucket is off until you configure one.** Until then the
-snapshots stay on the machine's own disk, and a machine lost takes them with
-it. Turning it on takes a bucket, an access key for it, and a passphrase
-kept somewhere else, the only way to read the copy back: see
-[dashboard/src/backup/README.md](../dashboard/src/backup/README.md#setting-it-up).
+The dashboard and the portal can be restored by hand only.
 
-The boundary is the same as everywhere: **root never opens a project's file**,
-nor walks its folder. The copy, which measures the data too, and the
-extraction run as the project's own account, in a transient unit with its
-service's walls and no network, each within its own time; restic, run by
-root, stores what the copy streams, in a repository no project can read. A manifest opts out with
-`"backup": false`. A service that keeps a server database in the data,
-PostgreSQL for one, declares a backup command that leaves a consistent copy
-of it before the copy, which archives that copy instead of the live files; a
-running server no service declares fails the snapshot rather than being
-copied file by file. See [docs/manifest.md](manifest.md#a-services-backup-command)
-and [dashboard/src/backup/README.md](../dashboard/src/backup/README.md).
+**The copy to a bucket is off until you configure it.** Without it, you lose
+the snapshots if you lose the machine. You need a bucket, an access key and a
+passphrase that you keep elsewhere. Without the passphrase, nobody can read the
+copy. See [backups.md](backups.md#copy-snapshots-to-a-bucket).
+
+**Root never opens a project's file.** The project's own account makes the copy
+and the extraction, with no network. Root stores the result in a repository
+that no project can read.
+
+`"backup": false` leaves a project out. A database server, such as PostgreSQL,
+needs a backup command: without it, the snapshot fails. See
+[docs/manifest.md](manifest.md#a-services-backup-command) and
+[dashboard/src/backup/README.md](../dashboard/src/backup/README.md).
 
 ## Updates and reboots
 
 `setup` turns on Debian's unattended-upgrades, which installs the security
-updates every day. Bun and Caddy, which come from outside Debian's security
-archive, are not among them.
+updates every day. This does not update Bun, Caddy or restic, which do not come
+from Debian. See [upgrading.md](upgrading.md).
 
-**Nothing reboots the machine.** A new kernel is installed and waits: the
-machine keeps running the old one, with the hole the update closed, until
-someone reboots it, and so does every process started before an update that
-replaced one of its libraries. A reboot stops every site at once, for as long
-as the machine takes to boot, and when that happens is the owner's choice, not
-setup's.
+**Nothing reboots the machine automatically.** A new kernel applies only after a
+reboot. A process that uses an updated library continues with the old one until
+it restarts. A reboot stops every site for a short time, so the owner chooses
+when.
 
-**What the owner does.** unattended-upgrades writes `/run/reboot-required`
-after a kernel update, and `/run/reboot-required.pkgs` says which packages
-asked for it. When the file is there, reboot at a quiet hour:
+unattended-upgrades writes `/run/reboot-required` when a reboot is necessary,
+and `/run/reboot-required.pkgs` names the packages. To look, then reboot:
 
 ```bash
 ssh you@your-machine 'cat /run/reboot-required.pkgs 2>/dev/null; uname -r'
 ssh you@your-machine 'sudo systemctl reboot'
 ```
 
-Everything setup and the deployments installed is enabled and starts again on
-its own: Caddy, the platform's services, each project's units and timers, the
-loopback rule. The monitor's next pass says whether every site answers.
+Caddy, the platform's services, the projects and the loopback rule start again
+at boot. The monitor then checks each site.
 
-To have it done unattended instead, at a fixed hour and only when an update
-asks for it, tell unattended-upgrades so in a file of your own, which setup
-never rewrites:
+To reboot automatically at a set time, only when an update needs it, add this
+file. Setup never changes it:
 
 ```bash
 ssh you@your-machine "printf '%s\n' 'Unattended-Upgrade::Automatic-Reboot \"true\";' 'Unattended-Upgrade::Automatic-Reboot-Time \"04:00\";' | sudo tee /etc/apt/apt.conf.d/60reboot"
@@ -453,197 +325,169 @@ ssh you@your-machine "printf '%s\n' 'Unattended-Upgrade::Automatic-Reboot \"true
 
 ## Previews and the portal
 
-Two different things, often confused.
+A project's **general access** is one of three:
 
-**A preview lock** closes one site behind a ten-character code, for showing work
-to a client before launch: its general access is then *Anyone with the code*.
-The code is drawn on the machine by the gatekeeper and lives there, never in
-the repository, in a codes file and in the fragment Caddy compares it from,
-`/etc/caddy/locks/verrous.caddy`, which only root and Caddy's group read: a
-project's service sees `/etc/caddy`. The owner reads it in the site's
-*Access* section, with the link that carries it, and draws a new one there. Every URL of
-the locked host is rewritten to a code page that stands on its own, inline
-CSS, inline icon, no external request, because anything it asked for would
-come back as HTML.
+- **Public**: anyone can open it.
+- **Restricted**: only the owner, the site's guests and its agents can open it,
+  through the portal.
+- **Anyone with the code**: a preview lock closes it.
 
-**A site closes on every address it answers on.** Its own domain answers as
-its preview does, the portal's guard or the code alike. The domain's other
-names, its aliases and its `www`, send there for an app, and serve the same
-files, closed alike, for a static site. Every block that serves a site's
-content off its preview says whose site it is: the domain's block in its
-fragment, and, for a static site, Caddy's nameless block from the domain
-table. The preview locks and the portal read that, never the domain's name,
-so a domain switched to later closes with the site the moment it is served.
+A change of general access goes through the gatekeeper.
 
-**The portal** stands in front of every restricted site, and Caddy consults it
-with `forward_auth` before every request. A project's **general access** is
-one of three: **Public**, anyone opens it; **Restricted**, only the owner
-and its guests, the portal in front; **Anyone with the code**, the preview
-lock above. A **guest** has password access: one password per person and per
-site, drawn by the steward, shown once, until an expiry chosen when it is
-given. The owner signs in with a passkey, or the owner's password as
-break-glass. Guests are given from a site's *Access* in the dashboard, or with
-`sitesolide share` from a project's folder, over the owner's SSH; a token
-gives none. Every change goes to the steward's registry and its projection,
-never to Caddy, and holds from the next request; changing the general access,
-among the three, is what goes through the gatekeeper, a switch between
-Restricted and the code in one transaction.
+**A preview lock** closes a site with a code of ten characters, to show work to
+a client before launch. The gatekeeper generates the code on the machine. It is
+never in the repository. The owner reads it in the site's *Access* section, with
+a link that contains it, and can generate a new one there. Until a visitor
+gives the code, each URL of the site shows the code page.
 
-A restricted project writes no sign-in of its own. It trusts Caddy,
-which is sound only because of the loopback rule. It also learns who came in,
-from one request header, `X-Sitesolide-Role`: `admin` for the owner, `visitor`
-for a guest, whose email was typed by the owner, not verified, and is no
-identity, `agent` for an agent key, with its name in `X-Sitesolide-Agent`. Its block takes the visitor's own `X-Sitesolide-*` headers off every
-request before copying the portal's on, so a site can trust it once its block
-has been deployed with it. A public site has them taken off too, and learns
-nobody. See [portal/README.md](../portal/README.md).
+**The portal** answers for each restricted site. Caddy asks it, with
+`forward_auth`, before each request.
+
+- **The owner** signs in with a passkey, or with the owner's password.
+- **A guest** has one password for one site, with an expiry.
+- **An agent**, a script or an AI agent, sends its key in the `Sitesolide-Key`
+  header.
+
+The owner gives access in the site's *Access* section, or with
+`sitesolide share` over SSH. A token cannot give access. A change goes to the
+steward's registry, not to Caddy, and applies from the next request.
+
+**A site has the same access on each of its addresses**: its preview, its
+domain, its aliases and its `www`.
+
+**A restricted service needs no sign-in of its own.** It learns the visitor's
+role from the header `X-Sitesolide-Role`:
+
+- `admin`: the owner.
+- `visitor`: a guest. The owner typed the guest's name or email, and nobody
+  verified it. Do not use it as an identity.
+- `agent`: an agent key. `X-Sitesolide-Agent` gives the name of the key.
+
+Caddy removes the `X-Sitesolide-*` headers that a visitor sends, so the service
+can trust these values. A public service gets none of them. See
+[portal/README.md](../portal/README.md).
 
 ## Audit
 
-Every component that acts records what it did in its own database, in one
-shape: an ISO date, an actor, a dotted action, a target, and a detail in JSON
-that never carries a secret value. An actor is `owner` for whoever holds the
-dashboard's passkeys, `token:<id>` for a token, a guest's email, or
-`password:<id>` for a password access given under a name rather than an
-email (`guest:<id>` on the rows written before the access registry),
-`anonymous` before anyone is known, or `system`. Rows written while people
-signed in with a company account may also carry a person's email, and a
-`member` field; they read as they were written. Nothing gathers these tables
-on the machine: the dashboard's *Activity* page reads each through the road
-it already takes to that component, and merges them, newest first. How long
-each keeps its rows is in
-[dashboard/README.md](../dashboard/README.md#the-audit).
+Each component records what it did in its own database: a date, an actor, an
+action, a target and a detail in JSON. The detail never contains a secret's
+value. The dashboard's *Activity* page merges these records, the most recent
+first, for the owner. *Access changes* shows only the changes of access.
+[dashboard/README.md](../dashboard/README.md#the-audit) says how long each
+component keeps its records.
 
-Changes of access are the steward's to record: the portal, which keeps no
-list of who may open a site, records sign-ins and sign-outs alone. The
-steward keeps every accepted change of access 180 days, in a file of its own
-beside its journal, which rotates by line count: a refusal stays in the
-journal.
+The actor is one of these:
+
+- `owner`: whoever has the dashboard's passkeys;
+- `token:<id>`: a token;
+- a guest's email, or `password:<id>` for a guest without an email;
+- `anonymous`: a person not yet known;
+- `system`.
 
 | Event | Source | Actor | Target | What it records |
 |---|---|---|---|---|
-| `token.create`, `token.revoke` | dashboard | `owner` | none | a token created or revoked from the *Tokens* page, its label and scope |
-| `project.remove` | steward | `owner` | slug | a project `sitesolide remove` took off the machine: the name its token owned, free again for another token once the machine keeps none of its snapshots; that token in the detail |
-| `project.rename` | steward | `owner` | slug | a project renamed, the new slug in the detail |
-| `deploy.start` | dashboard | `token:<id>` | slug | a token's deployment handed to the installer |
-| `deploy.success`, `deploy.failure` | dashboard | `token:<id>` | slug | how it ended, the error's code for a failure |
-| `access.add`, `access.remove` | steward | `owner` | slug, the guest's email in the detail | a guest given password access, with its expiry, or taken off; a change refused, with the steward's reason, a minute holding twenty refusals at most |
-| `access.general` | steward | `owner` | slug | a site's general access chosen, Public, Restricted or Anyone with the code, `off`, `on` or `code` in the detail; listed as `door.update` before, the rows themselves unchanged |
-| `access.code` | steward | `owner` | slug | a site that opens with a code given a new one; never the code, which no row holds |
-| `portal.signin` | portal | `owner`, an email, or `password:<id>` | host | a sign-in with the owner's password or passkey (`method: "passkey"`), or password access (`method: "password-access"`, under the email it was given to, or `password:<id>` with its `name` in the detail); repeats within a minute counted on one row |
+| `token.create`, `token.revoke` | dashboard | `owner` | none | a token created or revoked, with its label and scope |
+| `project.remove` | steward | `owner` | slug | a project removed with `sitesolide remove`, with the token that owned its name; the name is free again when the machine has none of its snapshots |
+| `project.rename` | steward | `owner` | slug | a project renamed, with the new slug |
+| `deploy.start` | dashboard | `token:<id>` | slug | a deployment given to the installer |
+| `deploy.success`, `deploy.failure` | dashboard | `token:<id>` | slug | the end of a deployment, with the error's code for a failure |
+| `access.add`, `access.remove` | steward | `owner` | slug | password access given or removed, with the guest and the expiry; an agent key given, replaced or removed, with its name; a refused change, with its reason |
+| `access.general` | steward | `owner` | slug | a change of general access: `off` (Public), `on` (Restricted) or `code` |
+| `access.code` | steward | `owner` | slug | a new preview code, without the code |
+| `portal.signin` | portal | `owner`, an email, or `password:<id>` | host | a sign-in, with its method: the owner's password, a passkey or password access; repeats in one minute are one record |
 | `portal.signin_failed` | portal | `anonymous` | host | a wrong password |
 | `portal.signout` | portal | as it signed in | host | a sign-out |
-| `egress.denied` | egress | `system` | slug, or none | connections refused, by destination and reason, counted by the minute |
-| `backup.run` | backups | `system` | none | an hourly run: snapshots taken and pruned, the offsite copy, the sites that failed |
-| `backup.restore` | backups | `owner` | slug | a restore, its snapshot and how it ended |
-| `secrets.unlock`, `secrets.lock` | steward | `owner` | none | changes unlocked, or the passkey or the password refused, and locked again |
-| `passkey.add`, `passkey.remove`, `passkey.link`, `passkey.signin`, `passkey.signin_failed` | steward | `owner` | none | a passkey of the owner registered, removed, a registration link minted by root over SSH, a dashboard sign-in with a passkey or one refused, with its reason; an unlock by passkey is a `secrets.unlock` with `passkey` in its detail |
-| `secrets.read`, `secrets.set`, `secrets.remove` | steward | `owner`, or `token:<id>` | slug | a variable read back, set or removed, by its name, or a file of the store removed; the place in `file`, a platform file's name, `store` for the project's store, `store/<name>` for one of its files; a read is the owner's alone; a token's set or removed through the API, its refusals with their reason, `no secrets permission` among them, 60 an hour at most |
-| `secrets.generate` | steward | `owner`, or `token:<id>` | slug | a value drawn on the server for a name, in `store`, its format, `hex` or `base64url`, in the detail; never the value, nor its length |
-| `secrets.list` | steward | `token:<id>` | slug | a token's listing of a project's names refused, with its reason; a listing reads no value, and one that goes through is not journaled |
-| `secrets.create`, `secrets.restore`, `secrets.replace` | steward | `owner`, or `token:<id>` | slug | a platform file created, or a project's store made (`store`); a file or the store's variables put back to their previous version; a file of the store set (`store/<name>`) |
+| `portal.key_refused` | portal | `anonymous` | host | a refused agent key; a key that opens the site is not recorded |
+| `egress.denied` | egress | `system` | slug, or none | refused connections, by destination and reason, counted each minute |
+| `backup.run` | backups | `system` | none | an hourly run: the snapshots, the copy to the bucket, the projects that failed |
+| `backup.restore` | backups | `owner` | slug | a restore, its snapshot and its result |
+| `secrets.unlock`, `secrets.lock` | steward | `owner` | none | changes unlocked, with a passkey or the password, an unlock refused, or changes locked again |
+| `passkey.add`, `passkey.remove`, `passkey.link`, `passkey.signin`, `passkey.signin_failed` | steward | `owner` | none | a passkey registered or removed, a registration link made over SSH, a dashboard sign-in with a passkey, or a refused one |
+| `secrets.read`, `secrets.set`, `secrets.remove` | steward | `owner`, or `token:<id>` | slug | a variable read back (by the owner only), set or removed, by its name, or a file removed; `file` gives the place; a token's refusals too, 60 an hour at most |
+| `secrets.generate` | steward | `owner`, or `token:<id>` | slug | a random value generated for a name, with its format, without the value or its length |
+| `secrets.list` | steward | `token:<id>` | slug | a refused list of names; an accepted one is not recorded |
+| `secrets.create`, `secrets.restore`, `secrets.replace` | steward | `owner`, or `token:<id>` | slug | a platform file or a store created; a previous version restored; a file of the store set |
 | `secrets.password` | steward | `owner` | slug | a password hash changed |
-| `service.restart` | steward | `owner`, or `token:<id>` | slug | a service restarted from *Secrets*, or by a token through the API, with its verdict |
-| read, never written any more | steward, portal | as they were written | as they were written | rows of before: the steward's `access.change`, `access.migrate`, `people.create`, `dashboard.*`, `member.*`, `project.create`, its own `token.create`, `token.revoke` and `backup.restore`, `secrets.migrate` and `secrets.retire`; the portal's and the steward's `sharing.update`, `guest.create`, `guest.revoke`, and the portal's sign-ins with a company account. The *Activity* page says them in today's words |
+| `service.restart` | steward | `owner`, or `token:<id>` | slug | a service restarted from *Secrets*, or by a token, with the result |
 
-The steward's rows say how each operation ended, `ok`, `rejects` or `failure`,
-in their detail's `result`. Their source is the steward's journal, which has
-no ids: the dashboard gives them the shared shape as it reads them. A line of
-the journal written before it named its actor reads as `owner`, the only one
-it acted for then.
-
-The *Activity* page shows the owner the whole machine. Each row reads as a
-sentence, "Gave dana@example.com password access to cms", and *Access
-changes* narrows it to the changes of access.
+The steward keeps the accepted changes of access for 180 days. In its records,
+`result` is `ok`, `rejects` or `failure`. The *Activity* page can also show
+older events that no component writes now.
 
 ## What the deploy actually does
 
 Every deployment goes through the dashboard's API with a token, the owner's
-included. In order, and the order is the point:
+too. These are the steps, in order:
 
-1. On the workstation, read the manifest and refuse it if anything is wrong.
-   Nothing has been sent yet.
-2. Ask the machine for its plan. It judges the manifest and the token's
-   scope, chooses the missing ports, and reads what it carries: is the
-   project restricted? Is the block in service one the generator would
-   write, from this manifest or from the one the machine carries, or one
-   edited by hand there, which stops everything without `--force`? Does
-   systemd already run a service of that name that no deployment wrote? Does
-   another project already declare one of its ports? For a port of the
-   second block, has the machine opened it? For a project with several
-   services, does the loopback rule have room for its own ports? For a
-   project with `egress`, does the egress proxy run? For a project with
-   scheduled services, does systemd read each schedule as a time? Nothing
-   is written.
-3. Build locally, and send the result as one archive. The installer, a root
-   one-shot on the machine, does the rest, and judges everything of step 2
-   again.
-4. Create the system account, the directories and the project's store, then
-   extract the archive as the project's account into a staging directory,
-   and run `install` there, in its service's walls. A failing install
-   changes nothing served.
-5. Install the systemd units that are missing, timers included, remove those
-   of services and schedules the manifest no longer declares, timers first.
-6. Take the Caddy lock and read the general access again under it.
-7. Put the staged code and public files in place of the served ones, a
-   rename each.
-8. Put down the manifest, and rebuild the loopback's project set when the
-   manifests say something other than what it carries.
-9. Restart the project's units, its timers among them but never a scheduled
-   service, which its timer starts; check each one is active, and write the
-   block.
-10. Verify over HTTPS that the site answers, and, ten seconds at least after
-   the restart, that every service that runs for good is still active and
-   was not restarted by systemd meanwhile: a process that falls at once
-   passes the first check.
+1. On the workstation, read the manifest. If it is not valid, stop: nothing is
+   sent.
+2. Ask the machine for its plan. The machine changes nothing. It chooses the
+   missing ports and checks that:
+   - the token may deploy this manifest;
+   - nobody edited the project's Caddy block by hand, unless the owner uses
+     `--force`;
+   - no other systemd unit has the project's name;
+   - no other project declares its ports, and the second block is open if a
+     port needs it;
+   - the loopback rule has room for the project's own ports;
+   - the egress proxy runs, if the manifest has `egress`;
+   - systemd can read each `schedule`.
+3. Build on the workstation, and send the result in one archive. The installer,
+   which runs as root on the machine, does all the checks of step 2 again. It
+   also does the next steps.
+4. Create the system account, the directories and the project's store. Extract
+   the archive into a temporary directory and run `install` there. If `install`
+   fails, the served site does not change.
+5. Install each systemd unit that is new or changed, timers included. Remove
+   the units that the manifest no longer declares. A unit edited by hand stays,
+   unless the owner deploys with `--force`. If that unit is the main unit of a
+   project with several services, the deployment stops.
+6. Take the Caddy lock and read the general access again.
+7. Replace the served code and public files with the new ones.
+8. Write the manifest. Update the project's own ports in the loopback rule.
+9. Restart the project's units and timers, but not its scheduled services.
+   Check that each unit is active, then install the Caddy block.
+10. Check over HTTPS that the site answers. After ten seconds at least, check
+    that each server and worker still runs and that systemd did not restart it.
 
-For a restricted project, the portal goes in front **before** its files,
-and comes off **after** them. Placed the other way around, its files would be served
-in the clear by the wildcard block for the length of the deployment, and
-indefinitely if the command was interrupted.
+For a restricted project, the portal is in place **before** the files, and is
+removed **after** them. So its files are never public, even if the deployment
+stops in the middle.
 
 ### What a deploy costs
 
-**An app is replaced in place, with a gap.** There is no second copy started
-beside the first and no switch of traffic: step 7 puts the new code where
-the old was, and step 9 restarts the service. From the restart until the new
-process listens on its port, Caddy finds nobody there and answers a 502: a
-visitor who arrives in that gap gets an error page, for as long as the app
-takes to start. Between steps 7 and 9, the old process still serves, on the
-code it was started on, beside the new public files. If no visitor may see
-that, deploy at a quiet hour.
+**An app stops for a short time.** Step 9 restarts the service. Until the new
+process listens on its port, visitors get a 502. Between steps 7 and 9, the old
+process runs with the new public files. If no visitor must see this, deploy
+when the site has few visitors.
 
-**There is no automatic rollback of the code.** The new tree replaces the
-previous one, and nothing keeps the previous one on the machine. A
-service that does not start fails the deployment at step 9, and one that falls
-within ten seconds fails it at step 10, each saying so; the new code stays in
-place either way, and the site answers 502 until a deployment that works. The
-way back is the previous commit, deployed from your checkout. The one thing a
-deployment puts back by itself is Caddy's configuration: a block Caddy
-refuses, or a reload that fails its check, brings back the previous one. A
-deployment never touches the data folder, but what the new version writes
-there as it starts, a schema migrated, stays after a redeploy of the old one.
+**There is no automatic rollback of the code.** The machine does not keep the
+previous code. If a service does not start or stops within ten seconds, the
+deployment fails, the new code stays and the site answers 502. To go back,
+deploy the previous commit. The deployment puts back only Caddy's
+configuration, if Caddy refuses the new block or fails its check.
 
-A static site has neither cost: its files are swapped in at once and nothing
-restarts.
+**The data is not rolled back.** A deployment does not change the data folder.
+But if the new version changes a database schema when it starts, that change
+stays after you deploy the old version again.
 
-`--dry-run` stops after step 2 and prints the machine's plan: the generated
-units and block, and the ports it would choose. It does not run the build,
-which is the folder's own code; `--dry-run --build` runs it too.
+A static site has no interruption: its files are replaced at once.
 
-The platform's own components, the dashboard and the portal, are the one
-exception: `setup` and `upgrade` deploy them over the owner's SSH. See
-[dashboard/README.md](../dashboard/README.md), "The control API", and
-[access.md](access.md).
+`--dry-run` stops after step 2 and shows the machine's plan: the units, the
+block and the ports. It does not run the build. To run it too, add `--build`.
+
+`setup` and `upgrade` deploy the platform's own components, the dashboard and
+the portal, over the owner's SSH. See
+[dashboard/README.md](../dashboard/README.md) and [access.md](access.md).
 
 ## Reading further
 
-- [docs/install.md](install.md), from nothing to a first deployment
-- [docs/manifest.md](manifest.md), every key, and what it changes
-- [docs/commands.md](commands.md), what the CLI does
-- [infra/README.md](../infra/README.md), the machine itself
-- [dashboard/README.md](../dashboard/README.md), the dashboard, the steward and the gatekeeper
-- [dashboard/src/backup/README.md](../dashboard/src/backup/README.md), the data snapshots and their restore
-- [portal/README.md](../portal/README.md), the owner's password and passkey, password access, the projection it decides from and the identity headers
-- [monitor/README.md](../monitor/README.md), what is checked every minute, and who hears of it
-- [egress/README.md](../egress/README.md), the hosts a project may reach
+- [docs/install.md](install.md): from nothing to a first deployment
+- [docs/manifest.md](manifest.md): every key
+- [docs/commands.md](commands.md): what the CLI does
+- [infra/README.md](../infra/README.md): the machine itself
+- [dashboard/README.md](../dashboard/README.md): the dashboard, the steward and the gatekeeper
+- [dashboard/src/backup/README.md](../dashboard/src/backup/README.md): the snapshots and their restore
+- [portal/README.md](../portal/README.md): sign-in, password access, agent keys and the identity headers
+- [monitor/README.md](../monitor/README.md): what the monitor checks every minute
+- [egress/README.md](../egress/README.md): the hosts that a project may reach

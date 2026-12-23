@@ -1,173 +1,192 @@
 # End-to-end tests for the CLI
 
-They run the CLI for real, from a directory that has nothing to do with the
-platform; the tests in `bin/tests/cli-*.test.ts` check the functions that
-decide. A project deploys through the dashboard's API, whose installer is
-tried in `dashboard/tests/installer-*.test.ts` and whose client is tried in
-`bin/tests/cli-remote.test.ts`. What runs here over SSH is what the owner's
-access alone carries: `deploy` of a platform component, the dashboard or the
-portal, which setup and upgrade lay from the kit (`deploysOverSsh` in
-`bin/cli/remote.ts`), and the owner's commands, lock, domain, secrets,
-remove, status, logs.
+These tests run the real CLI from a folder outside the platform. The tests in
+`bin/tests/cli-*.test.ts` check the functions that decide.
+
+They cover the commands that use the owner's SSH access:
+
+- `deploy` of a platform component, the dashboard or the portal
+  (`deploysOverSsh` in `bin/cli/remote.ts`);
+- `setup`, `upgrade` and `refresh`;
+- the owner's commands: `lock`, `domain`, `secrets`, `remove`, `status`, `logs`,
+  `backups`.
+
+A project does not deploy over SSH. It deploys through the dashboard's API.
+`dashboard/tests/installer-*.test.ts` tests the installer, and
+`bin/tests/cli-remote.test.ts` tests the API's client.
 
 ```bash
-bun test bin/tests/e2e/deployment.test.ts    # everything, without touching a machine
+bun test bin/tests/e2e/    # all of them, from the root of the repository
 ```
 
-`bin/test.sh` runs it with the rest.
+No test reaches a machine. `bin/test.sh` runs them with the other tests.
 
 ## What protects production
 
-The ordinary tests pass `--dry-run`, which prints the commands instead of
-running them, **and** receive a `SITESOLIDE_SERVER` that does not resolve. The second
-barrier is not decorative: it makes a code path that forgot dry-run fail loudly,
-instead of letting it talk to the machine that serves the sites.
+Two barriers protect production:
+
+1. Most tests pass `--dry-run`, which prints the commands and does not run them.
+2. Every test gives a `SITESOLIDE_SERVER` that does not resolve. If the code
+   ignores `--dry-run`, the test fails, and no command reaches a machine.
 
 ## The fake machine
 
-Even in dry-run, `deploy` of a platform component reads the deployed manifest
-on the machine, the source of truth, and refuses a door, a former name or a
-`disabled` it would contradict. A dry-run test therefore gets a fake machine (`fake-vm.ts`): a
-directory standing in for `/srv/sites` and `/etc/caddy/sites`, and a `PATH` in
-which `ssh` and `rsync` are fakes. The fake ssh (`fake-ssh.ts`) answers only the
-test host and only the reads it recognises word for word; it refuses everything
-else, and logs every request into a journal the tests read back. It also
-refuses a command that does not carry the options that share one connection
-(`bin/cli/ssh.ts`), as the fake rsync refuses one whose `RSYNC_RSH` does not:
-a call that forgot them fails every test that reaches it. Both barriers
-still hold: a forgotten write is refused, and it would be aimed at a name that
-does not resolve.
+`deploy` reads the manifest on the machine, even in a dry run. It refuses a
+general access, a former name or a `disabled` that contradicts that manifest.
+The tests thus give it a fake machine (`fake-vm.ts`):
 
-`portal-vm.test.ts` uses it to run `deploy` of a component, including outside
-dry-run up to the first refused write, which is how the portal's block in
-service is compared for real, and `bin/deploy-caddy.sh` from a temporary test
-repository, with the blocks the test generates handed to it as a deployment
-would. The component those tests deploy is `projects/component`, shaped as the
-dashboard.
+- a folder that replaces `/srv/sites` and `/etc/caddy/sites`;
+- a fake `ssh` (`fake-ssh.ts`) and a fake `rsync`, first in `PATH`.
 
-The lock the CLI and the scripts share with the dashboard's gatekeeper,
-`/run/sitesolide-gatekeeper/caddy.lock`, is not faked either: its scripts run
-against the fake machine's tree, and `caddy-lock.test.ts` checks that it is
-taken before the read that decides and released on every path. To get that far,
-a test can make writes succeed (`acceptWrites`, logged without running
-anything), suspend a chosen command long enough to send a signal (`pause`), or
-make the gatekeeper act on the first write (`onFirstAccepted`). The CLI's zone
-then points at a `.invalid` name, so that the final verification reaches nobody.
+The fake `ssh` answers only the test host, and only the reads that it knows. It
+records each request, and it refuses all other commands. Both fakes refuse a
+call without the options that share one connection (`bin/cli/ssh.ts`).
 
-One of the reads a deployment makes is answered from what the test lays, and
-otherwise as a healthy machine would: how the services stand right after their
-restart (`setStandings`), every one active and never restarted by default. The
-second reading, ten seconds after the restart, comes after the verify, which a
-simulated machine never passes: the decisions it takes are tried in
-`bin/tests/cli-services.test.ts`.
+A test can change the fake machine:
 
-The fake machine also carries static accounts. `bin/deploy-monitor.sh` reads
-whether the account its unit runs as exists before making it, and the fake ssh
-answers from the accounts the test lays (`addAccount`) and from those an
-accepted `useradd` made, so that `deploy-monitor.test.ts` sees the account made
-once, and a second run make nothing.
+| Function | Effect |
+|---|---|
+| `acceptWrites` | writes succeed. The fake records them and runs nothing |
+| `keepUnits` | an accepted write of a unit goes into the folder, so a second run can read it |
+| `pause` | one command waits, so the test can send a signal |
+| `onFirstAccepted` | the gatekeeper acts at the first write |
+| `setStandings` | sets the state of the services after their restart. By default, all are active |
+| `addAccount` | adds a static account. An accepted `useradd` adds one too |
+| `setStore` | sets the names of the variables and files in a project's store |
+
+When writes succeed, the zone is a `.invalid` name. The last check, over HTTPS,
+thus reaches no one and fails. `bin/tests/cli-services.test.ts` tests the
+decisions that come after that check.
+
+**The Caddy lock is real.** The scripts of
+`/run/sitesolide-gatekeeper/caddy.lock` run in the fake machine's folder.
+`caddy-lock.test.ts` checks that the CLI takes the lock before it reads the
+machine, and releases it in every case.
 
 ## The store of secrets
 
-The steward's owner socket is faked like the access registry: `store.json`
-in the VM's folder (`setStore`) holds, per project, the names of the
-variables and files its store keeps, never a value. A listing is a reading,
-always answered, as this release's steward, one from before the store (a 404
-`no such route`) or one with no owner socket. A change is a write: refused
-unless the test accepts writes, then applied by name and logged as
-`STORE <method> <route> <slug> <names>`; the value or the file came on
-standard input and is never recorded, which the tests check. The command
-that lays a store's folders is logged as `STORE-PREPARE <slug>` and lays them
-in the VM's tree, or answers as for a link in their place
-(`refuseStorePrepare`); `refresh.test.ts` checks it comes before the units.
-A deployment's store is the installer's.
+The fake machine also replaces the steward's socket for the owner. `store.json`
+holds the names of each project's variables and files, never a value.
+
+- **To list a store is a read.** The fake always answers. It can answer as this
+  release's steward, as a steward without the store (`404`, `no such route`),
+  or as a machine without the socket.
+- **To change a store is a write.** The fake refuses it, unless the test accepts
+  writes. It records `STORE <method> <route> <slug> <names>`. The value comes on
+  standard input, and the fake never records it. The tests check this.
+- **To create a store's folders** is a write too. The fake records
+  `STORE-PREPARE <slug>`. With `refuseStorePrepare`, it answers that a link is in
+  the way. `refresh.test.ts` checks that this command comes before the units.
+
+In a deployment through the API, the installer creates the store.
+
+## The test files
+
+| File | What it tests |
+|---|---|
+| `deployment.test.ts` | `deploy` of a component, what a deployment refuses, and the owner's commands `lock`, `domain`, `remove` and `secrets` |
+| `portal-vm.test.ts` | `deploy` of a component until the first refused write; the portal's block in service; `bin/deploy-caddy.sh` from a temporary repository |
+| `caddy-lock.test.ts` | the lock that the CLI, the scripts and the gatekeeper share |
+| `deploy-monitor.test.ts` | `bin/deploy-monitor.sh`: it creates the account once |
+| `setup.test.ts` | `sitesolide setup`, see below |
+| `upgrade.test.ts` | `sitesolide upgrade`, and `deploy --dry-run --compare`, see below |
+| `refresh.test.ts` | `sitesolide refresh`, see below |
+| `agents.test.ts` | the CLI as an agent uses it: `--json` and `detect` |
+| `backups.test.ts` | `sitesolide backups` |
+| `cli-disabled-gestures.test.ts` | the commands that refuse a disabled component |
+| `generate-domains.test.ts` | `bin/generate-domains.sh`: if Caddy refuses the new table, the previous table comes back |
+| `tls-zone.test.ts` | `bin/deploy-caddy.sh` on a machine without a valid TLS policy: it stops before any write |
+| `zone-file.test.ts` | the zone file, as systemd reads it and as bash reads it |
+| `tailnet-only-caddy.test.ts` | the zone file and the Caddyfile of a tailnet-only installation |
+| `binary.test.ts` | the built binary, see below |
+| `help.test.ts` | `help` and `--version`, from a checkout |
 
 ## Setup
 
-`setup.test.ts` runs `sitesolide setup` in front of the same fake machine:
-the refusal of a configuration naming another zone before any connection, a
-preflight that refuses another system after one read, and `--dry-run`, every
-step checked through `sudo -n sh -s <tag>` and nothing run. Setup sends its
-scripts on standard input; the fake ssh reads and drops them without recording
-them, one of them carrying the Cloudflare token, and the tests check that the
-token appears in no output and no command line. A full install does not run
-here, since the fake answers a check the same way every time; that sequence
-runs in `bin/tests/cli-setup.test.ts`, against a model of the machine whose
-state is what the checks report.
+`setup.test.ts` checks these cases:
+
+- `setup` refuses an entry of this zone that names another server, and a name for
+  another zone. It does this before any connection.
+- It refuses another operating system after one read.
+- `--dry-run` checks each step through `sudo -n sh -s <tag>` and changes nothing.
+
+`setup` sends its scripts on standard input. One script holds the Cloudflare
+token. The fake `ssh` does not record the scripts, and the tests check that the
+token is in no output and in no command line. `bin/tests/cli-setup.test.ts`
+tests a full installation, against a model of the machine.
 
 ## Upgrade
 
-`upgrade.test.ts` runs `sitesolide upgrade` in front of the same fake machine:
-a refusal with no configuration or an unknown option before any connection,
-a machine without sitesolide refused after one read, and `--dry-run`, the
-survey and each installed component's check sent through `sudo -n sh -s
-upgrade:<component>:check`, answered from what the test lays, nothing run.
-Its components measured from files alone, the Caddyfile and the shared
-service's tree, need no build. The whole sequence, runs and failures included,
-is `bin/tests/cli-upgrade.test.ts`'s, against the model machine of
-`setup-fakes.ts`. The same file runs `deploy --dry-run --compare` in the
-component's folder, as upgrade does: the deployment's two rsyncs in a dry run,
-of the code and of `public/`, the only commands the fake accepts that are not
-a recognised read, the deposited manifest, the units and the block read back.
+`upgrade.test.ts` checks these cases:
+
+- `upgrade` refuses to run without a configuration, or with an unknown option.
+  It does this before any connection.
+- It refuses a machine without sitesolide after one read.
+- `--dry-run` reads the machine, then each component through
+  `sudo -n sh -s upgrade:<component>:check`. It changes nothing.
+
+The file also runs `deploy --dry-run --compare`, which `upgrade` uses to compare
+a component with the machine. `bin/tests/cli-upgrade.test.ts` tests the full
+sequence, against the model in `setup-fakes.ts`.
 
 ## Refresh
 
-`refresh.test.ts` runs `sitesolide refresh` in front of the same fake
-machine, the manifests and the units laid in its tree: a unit of the previous
-generation written, systemd reloaded and the service restarted, and nothing
-else sent; a current unit, one edited by hand, a manifest that does not read,
-none of them touching anything; `--all` in order, stopping at the first
-project that fails; `--dry-run`; `--json`; a token refused. Its units are kept:
-with `keepUnits`, an accepted write of a unit lays the text that came on
-standard input in the tree, as the machine would, so that a second run reads
-it back and finds it current. Every other accepted write still runs nothing.
-A refresh that restarts a service goes on to the HTTPS check, which a zone
-that resolves nowhere fails, as a deployment's does; the decisions, and the
-summary a run that gets past it ends with, are `bin/tests/cli-refresh.test.ts`'s.
+`refresh.test.ts` puts manifests and units in the fake machine, then checks these
+cases:
+
+- `refresh` replaces a unit of the previous release, reloads systemd and restarts
+  the service.
+- It changes nothing for a current unit, for a unit edited by hand, or for a
+  manifest that it cannot read.
+- `--all` goes through the projects in order, and stops at the first failure.
+- `--dry-run` and `--json` work. A token is refused.
+
+After a restart, `refresh` makes an HTTPS check, which fails here because the
+zone does not resolve. `bin/tests/cli-refresh.test.ts` tests the decisions and
+the final summary.
 
 ## Agents
 
-`agents.test.ts` drives the CLI as an agent does: `--json`, whose standard
-output must hold nothing but events and end with one `result` or one `error`,
-a component's deployment and the reading commands; a folder without a
-manifest, through `detect`. The folders it copies are the fixtures of
-`bin/tests/infer/`, which `cli-infer.test.ts` reads too. What `deploy` infers
-and the port the machine chooses, written back into `sitesolide.json`, are the
-API's, tried in `bin/tests/cli-remote.test.ts`.
+With `--json`, standard output must hold only events, and end with one `result`
+or one `error`. `agents.test.ts` checks this for the deployment of a component
+and for the commands that read. It also runs `detect` in folders without a
+manifest. These folders are the fixtures in `bin/tests/infer/`, which
+`cli-infer.test.ts` uses too.
 
 ## The binary
 
-`binary.test.ts` builds the binary this machine runs with `bin/build.ts`, then
-runs it as a workstation without Bun would: a fresh HOME and cache, a PATH
-with the system's tools and the fake ssh alone. It checks that the binary
-names no path of the repository, that two builds of the same tree give the
-same bytes, that `--version` and `--help` need nothing, that a command running
-a script unpacks the kit once, read-only, and that the script finds `bun` in
-it, and that the dashboard deploys from the kit as built at release time, from a
-writable copy that leaves the kit untouched. `help.test.ts` holds `help` and
-`--version` to the same promise from a checkout. See `bin/cli/kit.ts`.
+`binary.test.ts` builds the binary with `bin/build.ts`. It runs the binary as on
+a workstation without Bun, with a new `HOME` and a new cache. `PATH` holds only
+the system's tools and the fake `ssh`. It checks that:
+
+- the binary contains no path of the repository;
+- two builds of the same tree give the same bytes;
+- `--version` and `--help` need nothing else;
+- a command that runs a script unpacks the kit once, read-only, and the script
+  finds `bun` in the kit;
+- the dashboard deploys from a copy of the kit, and the kit does not change.
+
+See `bin/cli/kit.ts`.
 
 ## The projects
 
-| Directory | What it covers |
+| Folder | What it covers |
 |---|---|
-| `projects/component` | a platform component shaped as the dashboard, the one project `deploy` lays over SSH |
-| `projects/simple-site` | a folder of files, no build, no service |
-| `projects/bun-mixed` | Caddy serves `public/`, the service gets the rest |
-| `projects/own-domain` | a site waiting to switch to its own domain |
-| `projects/fastapi-app` | Python, no static page, everything goes to the service |
-| `projects/api-with-secret` | one runtime secret named in the manifest, `"secrets": ["API_KEY"]`, read from the project's store and never pushed, and outbound network |
-| `projects/store-app` | secrets named in the manifest, two runtime variables and a file, kept in the project's store, which `sitesolide secrets` lists and sets over SSH |
-| `projects/nightly` | every service scheduled, the main unit an anchor that runs nothing, whose timers `remove` takes down first |
+| `projects/component` | a platform component with the shape of the dashboard, the one project that `deploy` sends over SSH |
+| `projects/simple-site` | a folder of files, without a build or a service |
+| `projects/bun-mixed` | Caddy serves `public/`, and the service gets the other requests |
+| `projects/own-domain` | a site before it changes to its own domain |
+| `projects/fastapi-app` | Python, without a static page: the service gets every request |
+| `projects/api-with-secret` | one runtime secret, `"secrets": ["API_KEY"]`, and outbound network |
+| `projects/store-app` | two runtime variables and one file in the store, for `sitesolide secrets` |
+| `projects/nightly` | a project whose every service is scheduled. `remove` stops its timers first |
 
-What a deployment must refuse, a `publicDir` that escapes the folder, an empty
-one, a `node_modules` from the workstation, a `source` pointing nowhere, is
-tried on copies of `projects/component` that `deployment.test.ts` changes, and
-for a project in front of the installer. The empty `public/` and the fake
-`node_modules` are made by the test itself: committed, the repository's
-`.gitignore` would swallow them and the tests would pass without checking
-anything.
+`deployment.test.ts` changes copies of `projects/component` to test what a
+deployment refuses:
 
-A manifest that no longer matches what runs is not a fixture any more: the
-comparison is made against the machine, see `decideBlock` in
-`bin/tests/cli-fragment.test.ts` and the block tests of `portal-vm.test.ts`.
+- a `publicDir` outside the folder, or an empty one;
+- a `node_modules` from the workstation;
+- a `source` that does not exist.
+
+The test itself creates the empty `public/` and the fake `node_modules`, because
+`.gitignore` ignores them.

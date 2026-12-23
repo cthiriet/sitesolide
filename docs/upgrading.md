@@ -2,175 +2,162 @@
 
 ## The operator's path: `sitesolide upgrade`
 
-Bringing a machine to a new release is two commands, run from the
-workstation by the person who owns the machine. Read the notes of every
-release in between first: a release that asks for more than this says so
-below, under its own heading.
+The owner of the machine upgrades it from the workstation. First read the
+notes of the release [below](#post-quantum-connections-several-installations-and-agent-keys).
+They say when a release needs more steps than these.
 
-1. **The CLI.** Install the new binary, or `git pull` a checkout and run
-   `bin/test.sh` there. Both read the same `~/.config/sitesolide/config.json`.
+1. **Install the new CLI.** From a checkout, run `git pull`, then
+   `bin/test.sh`. Otherwise, install the new binary:
 
    ```bash
    curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh
    ```
 
-2. **What would change.** It reads the machine and changes nothing there:
+2. **See what would change.** This command reads the machine and changes
+   nothing:
 
    ```bash
    sitesolide upgrade --dry-run
    ```
 
-   Every component is listed `up to date`, `out of date` with what differs and
-   what would run, or `missing`. A component is out of date when what this
-   release would install differs from what is installed, measured on both
-   sides, never assumed from version numbers.
+   It lists each component as `up to date`, `out of date` or `missing`. For a
+   component that is out of date, it says what differs and what would run. It
+   compares the installed files with the files of this release, not the version
+   numbers.
 
-3. **The upgrade.** It redeploys the components found out of date, and only
-   those, one after the other:
+3. **Upgrade the machine.** This command deploys only the components that are
+   out of date, one after the other:
 
    ```bash
    sitesolide upgrade
    ```
 
-   Run it again afterwards: every component reads `up to date`, and nothing
-   changes on the machine. With several installations in the
-   configuration, name the one to upgrade with `--on <zone>`, as for every
-   command.
+4. **Run it again to check.** Each component must read `up to date`.
 
-Upgrade the CLI when traffic is lowest: a dashboard, a portal or a Caddyfile
-redeployed reloads Caddy, which resets the connections being opened at that
-instant, for about a tenth of a second; a new drop-in restarts it.
+If the configuration holds several installations, add `--on <zone>`.
+
+Upgrade the machine when traffic is lowest. Each reload of Caddy resets the
+connections that open at that instant, for about a tenth of a second. A new
+drop-in restarts Caddy.
 
 ### What it compares, and what it runs
 
-Each component is checked first, reading only, then redeployed only if the
-check found a difference, through the very script or `sitesolide deploy` that
-`sitesolide setup` runs for it. The check is what setup checks for the
-component (active, enabled, its files present), plus:
+For each component, `upgrade` does the check that `setup` does: the component
+is active, enabled, and its files are present. It also compares what this table
+gives. The order of the table is the order of the upgrade.
 
-| Component | Out of date when | Redeployed by |
+| Component | Out of date when | What deploys it |
 |---|---|---|
-| Caddy's drop-in | `override.conf` differs from the release's | setup's own step: the drop-in installed, `daemon-reload`, `systemctl restart caddy` |
-| backups | `backup.js` or one of its three units differs, or restic, the repository or its key is missing | `bin/deploy-backup.sh install`; the timer stays as it is |
+| Caddy's drop-in | `override.conf` is not the one of the release | setup's own step: the drop-in, `daemon-reload`, `systemctl restart caddy` |
+| backups | `backup.js` or one of its three units differs, restic is not the pinned release, or the repository or its key is missing | `bin/deploy-backup.sh install`; the timer does not change |
 | egress proxy | `egress.js` or its unit differs | `bin/deploy-egress.sh` |
-| steward | `steward.js`, its unit or the portal relay's two units differ, or it started before the backups' folder existed | `bin/deploy-steward.sh` |
-| shared service | the release in service differs from `api/`, file by file, or its unit does | `bin/deploy-api.sh`, before the dashboard, whose deployment is the first to deposit the Caddyfile, whose certificates its ask endpoint allows |
-| dashboard | `sitesolide deploy --dry-run --compare` finds a difference: a file to send or delete, its manifest, a missing unit, its Caddy block; every new release, whose version its page names | `sitesolide deploy` in `dashboard/` |
+| steward | `steward.js`, its unit or one of the two units of the portal relay differs, or the steward started before the folder of the backups existed | `bin/deploy-steward.sh` |
+| shared service | a file of `api/` or its unit differs | `bin/deploy-api.sh` |
+| dashboard | `sitesolide deploy --dry-run --compare` finds a difference: a file, the manifest, a missing unit or the Caddy block. Each new release differs, because the page shows the version | `sitesolide deploy` in `dashboard/` |
 | collector | `collector.js`, its unit or its timer differs | `bin/deploy-collector.sh` |
 | gatekeeper | `gatekeeper.js` or one of its templates differs | `bin/deploy-gatekeeper.sh` |
 | installer | `installer.js`, its templates, its environment file or its `tmpfiles.d` file differs | `bin/deploy-installer.sh` |
-| the Caddyfile | `/etc/caddy/Caddyfile` differs from the release's | `bin/deploy-caddy.sh`, which validates, reloads, verifies and restores on failure |
-| portal | as the dashboard | `sitesolide deploy` in `portal/` |
+| the Caddyfile | `/etc/caddy/Caddyfile` differs, or `/etc/caddy/sitesolide.env` does not say the same tailnet-only mode as the configuration | `bin/deploy-caddy.sh`, which validates, reloads, checks the sites, and restores the previous file on a failure |
+| portal | as for the dashboard | `sitesolide deploy` in `portal/` |
 | monitor | `monitor.js`, its unit or its timer differs | `bin/deploy-monitor.sh` |
-| resolver | systemd-resolved is installed and `no-llmnr.conf` differs, or it still listens on port 5355 | the drop-in written, `systemctl try-restart systemd-resolved` |
-| ssh | sshd's settings differ from the drop-in's | the drop-in, `sshd -t`, a reload under a two-minute safety net, then a new login that finds it in effect, see [ssh.md](ssh.md#the-sshd-settings) |
-| tailscale | a tag is given or recorded and the machine has not joined with it | the machine joined to its tailnet, Tailscale SSH off; nothing without a tag |
-| ssh-firewall | ufw's rules for the ssh port differ from the access the configuration records | that access laid in ufw, once this connection proves it arrives by it |
-| web-firewall | the configuration records tailnet-only and 80 or 443 is open elsewhere than on tailscale0 | 80 and 443 on tailscale0 alone; nothing otherwise |
-| dashboard-reach | the dashboard's reach differs from `--dashboard-tailnet` or `--dashboard-public`, or the file that closes it is not this release's | the dashboard closed to all but the tailnet, or opened again, see [ssh.md](ssh.md#the-dashboard-on-the-tailnet-alone) |
+| resolver (`resolver`) | systemd-resolved is installed, and `no-llmnr.conf` differs or port 5355 is open | the drop-in, then `systemctl try-restart systemd-resolved` |
+| sshd's drop-in (`ssh`) | the settings of sshd differ from the drop-in | the drop-in, `sshd -t`, a reload with a two-minute safety net, then a new login that checks the settings, see [ssh.md](ssh.md#the-sshd-settings) |
+| tailnet (`tailscale`) | a tag is given or recorded, and the machine did not join with it | the machine joins the tailnet, with Tailscale SSH off; nothing without a tag |
+| ssh in the firewall (`ssh-firewall`) | the ufw rules of the ssh port differ from the access in the configuration | that access in ufw, after a check that this connection arrives through it |
+| web ports in the firewall (`web-firewall`) | the configuration says tailnet-only, and 80 or 443 is open elsewhere than on tailscale0 | 80 and 443 open on tailscale0 only; nothing in the other cases |
+| dashboard's reach (`dashboard-reach`) | the reach differs from `--dashboard-tailnet` or `--dashboard-public`, or the file that closes the dashboard is not the one of this release | the dashboard answers the tailnet only, or everyone again, see [ssh.md](ssh.md#the-dashboard-on-the-tailnet-alone) |
 
-A component built by its script, the steward, the collector or the monitor for instance, is
-measured by the script itself: `--fingerprint` builds it exactly as it would to
-install it and prints the SHA-256 of every file it would lay, which the check
-compares with `sha256sum` on the machine, the measure the script verifies after
-installing. The same sources built by the same Bun give the same bytes; a
-binary and a checkout built with another Bun may differ, and then upgrade
-redeploys what they build, once.
-
-The order is the table's: the backup install before the steward, whose unit
-opens the backups' folder only if it exists when the steward starts; the root
-components that only listen, and the shared service, before the dashboard; the
-collector, the gatekeeper and the installer after it; then the Caddyfile, the
-portal and the monitor; the machine's own settings last.
+For a component that a script builds, the script runs with `--fingerprint`. It
+builds the component and prints the SHA-256 of each file. `upgrade` compares
+these with the files on the machine. A binary and a checkout with different
+versions of Bun can give different files. `upgrade` then deploys the component
+again, once.
 
 ### What it never does
 
-- **Install a component.** One the machine does not carry is reported
-  `missing`, and left alone: `sitesolide setup`, run again for that machine,
-  installs it, the backups, the installer and the egress proxy of a
-  machine an earlier release set up without them for instance.
-- **Touch a secret.** No file of `/etc/sitesolide` is read, no password is drawn
-  nor rotated: those are setup's first install and the dashboard's.
-- **Force.** A unit or a Caddy block someone edited on the machine stays as
-  `sitesolide deploy` leaves it: a unit is reported and kept, a block stops the
-  component with the differing lines. `sitesolide deploy --force` in that
-  component's folder of a checkout replaces it, on your decision.
-- **Stop or start Caddy** but through `bin/deploy-caddy.sh` and `systemctl`;
-  never `caddy stop` nor `caddy start`.
-- **Make a tailnet-only machine public.** The machine's
-  `/etc/caddy/sitesolide.env` is read first: when it says
-  `SITESOLIDE_TAILNET_ONLY=1` and the configuration lacks
-  `"tailnetOnly": "true"`, upgrade stops before any component.
+- **Install a component.** It reports an absent component as `missing`. Run
+  `sitesolide setup` again to install it.
+- **Touch a secret.** It reads no secret value, and creates or changes no
+  password. If `dashboard-monitor.env` or `dashboard-backup.env` is missing in
+  `/etc/sitesolide`, it creates the file empty.
+- **Replace what you edited on the machine.** It reports an edited unit and
+  keeps it. An edited Caddy block stops the component, and the output shows the
+  lines that differ. To replace either, run `sitesolide deploy --force` in the
+  folder of that component, in a checkout.
+- **Run `caddy stop` or `caddy start`.** It uses only `bin/deploy-caddy.sh` and
+  `systemctl`.
+- **Make a tailnet-only machine public.** It stops before the first component
+  if `/etc/caddy/sitesolide.env` says `SITESOLIDE_TAILNET_ONLY=1` and the
+  configuration does not have `"tailnetOnly": "true"`.
 
 ### When it stops
 
-A failure stops at its component and says which, the end of what its script
-printed, and the command that shows more, such as
-`ssh deploy@203.0.113.10 'sudo journalctl -u sitesolide-steward -n 50'`. The
-components before it are upgraded, the ones after it untouched. Fix the cause,
-then run `sitesolide upgrade` again: the components already up to date are
-skipped, and it resumes at the one that failed.
+A failure stops the upgrade at its component. The components before it are
+upgraded, and the components after it are not changed. The output gives the end
+of what the script printed, and a command that shows more, for example
+`ssh deploy@203.0.113.10 'sudo journalctl -u sitesolide-steward -n 50'`.
+
+Correct the cause, then run `sitesolide upgrade` again. It continues at the
+component that failed.
 
 ### What stays by hand
 
-- **Each site.** A site is redeployed by `sitesolide deploy` in its folder,
-  when you next deploy it; upgrade only brings the platform's own components.
-  The units a release generates reach the apps already deployed without their
-  code through `sitesolide refresh --all`, see
+- **Each site.** `upgrade` brings only the components of the platform. Run
+  `sitesolide deploy` in the folder of a site to deploy it again. To give new
+  units to the apps without their code, run `sitesolide refresh --all`, see
   [commands.md](commands.md#refreshing-the-apps-units).
-- **The loopback rule.** Setup lays it; a release that changes it says so in
-  its notes, and `bin/deploy-loopback.sh close` lays it again, from a checkout
-  or from the kit the binary unpacked into `~/.cache/sitesolide/<version>-<hash>/`.
-  It changes what every service may reach, and keeps its own safety net.
-- **Caddy itself**, below.
-- **Bun itself**, below.
+- **The loopback rule.** The notes say when a release changes it. Then run
+  `bin/deploy-loopback.sh close`, from a checkout or from the folder where the
+  binary unpacks its scripts, `~/.cache/sitesolide/<version>-<hash>/`.
+- **Caddy and Bun**, see the next two sections.
 
 ### Upgrading Caddy
 
-Caddy comes from its own apt repository, which unattended upgrades do not
-follow, and the machine runs a binary rebuilt with Cloudflare's DNS module. The package is held (`apt-mark hold caddy`,
-laid by setup): its own binary lacks the module, and an apt upgrade that put
-it back would leave Caddy refusing the zone's policy at its next restart,
-every site with it. `apt list --upgradable` goes on listing caddy; that is
-expected. Nothing upgrades Caddy but you, and Caddy is what the internet
-talks to: read its [releases](https://github.com/caddyserver/caddy/releases)
-for security fixes, and upgrade this way.
+Nothing upgrades Caddy automatically. Read its
+[releases](https://github.com/caddyserver/caddy/releases) for security fixes.
 
-1. **The new versions pinned**, from a checkout: `bun bin/update-pins.ts`
-   lists what `infra/caddy/build.sh` pins, Caddy, its DNS module, Go's
-   toolchain and xcaddy, beside the newest of each. Change the lines at the
-   top of `build.sh`, and the module's in its `case`; `GO_TOOLCHAIN` has to
-   satisfy the `go` line of Caddy's `go.mod`, which the listing shows. Commit.
-   There is no hash to record: Go checks every source the build fetches
-   against its checksum database.
-2. **A binary of the new version with the module, beside the one in
-   service**, never over it, built on the machine by that file. It fails
-   unless the binary says the pinned version and carries the pinned module:
+The machine runs a Caddy built with Cloudflare's DNS module. Setup holds the
+package (`apt-mark hold caddy`), because the binary of the package does not
+have the module. With that binary, Caddy refuses the configuration at its next
+restart, and every site stops. `apt list --upgradable` continues to list caddy.
+This is normal.
+
+1. **Change the pinned versions**, in a checkout. `bun bin/update-pins.ts`
+   lists the pinned and the newest versions of Caddy, its DNS module, Go's
+   toolchain and xcaddy. Change them at the top of `infra/caddy/build.sh`, and
+   the version of the module in its `case`. `GO_TOOLCHAIN` must satisfy the
+   `go` line of Caddy's `go.mod`, which the list shows. Commit the change.
+   There is no hash to record: Go checks each source against its checksum
+   database.
+2. **Build the new binary beside the one in service.** The build runs on the
+   machine. It fails if the binary does not have the pinned version and the
+   pinned module:
 
    ```bash
    ssh <server> 'sudo sh -s github.com/caddy-dns/cloudflare dns.providers.cloudflare /var/tmp/caddy.new' < infra/caddy/build.sh
    ```
 
-   Never Caddy's build service (`caddy add-package`, or the download API of
-   caddyserver.com): nothing checks what it builds.
-3. **The configuration in service, validated by the new binary**, with the
-   environment systemd hands Caddy:
+   Do not use Caddy's build service (`caddy add-package`, or the downloads of
+   caddyserver.com). Nothing checks what it builds.
+3. **Validate the configuration with the new binary**, in the environment that
+   systemd gives to Caddy:
 
    ```bash
    ssh <server> "sudo bash -c 'set -a; . /etc/caddy/cloudflare.env; . /etc/caddy/sitesolide.env; set +a; /var/tmp/caddy.new validate --config /etc/caddy/Caddyfile --adapter caddyfile'"
    ```
 
-4. **The swap, the old binary kept, and a restart**: a reload never loads a
-   new binary. Never `caddy stop` nor `caddy start`, see [AGENTS.md](../AGENTS.md). Every site
-   blinks for the second the restart takes; no deployment should run then.
+4. **Replace the binary and restart Caddy.** A reload does not load a new
+   binary. Every site stops for about one second. Do not deploy during the
+   restart. Never use `caddy stop` or `caddy start`, see
+   [AGENTS.md](../AGENTS.md).
 
    ```bash
    ssh <server> 'sudo cp -p /usr/bin/caddy /usr/bin/caddy.previous && sudo install -m 0755 /var/tmp/caddy.new /usr/bin/caddy && sudo systemctl restart caddy && systemctl is-active caddy && caddy version'
    ```
 
-5. **Check**: the monitor's next pass (`journalctl -u sitesolide-monitor -n
-   3`), a site of each kind over HTTPS. Should anything be wrong, the old
-   binary goes back the same way:
+5. **Check the sites.** Read the next run of the monitor
+   (`journalctl -u sitesolide-monitor -n 3`), and open a site of each kind over
+   HTTPS. If something is wrong, put the previous binary back:
 
    ```bash
    ssh <server> 'sudo install -m 0755 /usr/bin/caddy.previous /usr/bin/caddy && sudo systemctl restart caddy'
@@ -178,381 +165,376 @@ for security fixes, and upgrade this way.
 
 ### Upgrading Bun
 
-Bun at `/usr/local/bin/bun` runs every component and every project. Setup
-installs the version `bin/cli/pins.ts` pins, from Bun's GitHub release, and
-refuses a zip whose SHA-256 is not the pinned one; the release workflow builds
-the binaries with the same version. Nothing upgrades it on its own.
+Every component and every project runs on `/usr/local/bin/bun`. Setup installs
+the version that `bin/cli/pins.ts` pins, and refuses a download whose SHA-256
+is not the pinned one. `sitesolide upgrade` does not change Bun, and nothing
+upgrades it automatically.
 
-1. **Bump the pin**, from a checkout: `bun bin/update-pins.ts` says the pinned
-   version and the newest, and `bun bin/update-pins.ts bun <version>` pins
-   another one. It takes each zip's SHA-256 from two places, the release's
-   `SHASUMS256.txt` and the digest GitHub records for the asset, refuses when
-   they disagree, and rewrites `bin/cli/pins.ts` and `release.yml`. Read the
-   diff, run `bin/test.sh`, commit, and cut a release.
-2. **Bring the machine to it** with that release: `sitesolide setup` run
-   again finds Bun at another version and installs the pinned one, leaving
-   every other step as it finds it. The file is replaced by a rename: what
-   runs keeps its Bun until its next restart, and each component and project
-   takes the new one when it restarts or is deployed.
+1. **Change the pinned version**, in a checkout, if you maintain a release.
+   `bun bin/update-pins.ts` gives the pinned and the newest versions.
+   `bun bin/update-pins.ts bun <version>` pins another one: it rewrites
+   `bin/cli/pins.ts` and `release.yml`. It takes each SHA-256 from the
+   `SHASUMS256.txt` of the release and from GitHub, and stops if they differ.
+   Read the diff, run `bin/test.sh`, commit, and make a release.
+2. **Install it on the machine.** Run `sitesolide setup` again with that
+   release. Setup also does each other step that its checks find missing, for
+   example new sshd settings. Run it with `--dry-run` first to see the list.
+   If the machine has a newer Bun than the pinned one, setup installs the
+   pinned one.
 3. **Check**: `ssh <server> '/usr/local/bin/bun --version'`.
 
-A machine set up before the pin runs whatever Bun's installer gave it then;
-its next `sitesolide setup` brings it to the pinned version, a downgrade when
-the installer had given a newer one.
+A program that runs keeps its Bun until its next restart or deployment.
 
-A machine upgrades one release at a time, reading that release's notes. The
-sections below are the notes of the releases after 0.21.0, and those of
-earlier releases that a message or another page of this repository still
-points to. The notes of every release up to 0.21.0 are in [this file at that
-tag](https://github.com/cthiriet/sitesolide/blob/v0.21.0/docs/upgrading.md);
-this release converts nothing a release before 0.14 left.
+## Post-quantum connections, several installations and agent keys
 
-## Post-quantum connections, Bun 1.4.5 and restic 0.20.0
+**Release: 0.22.0.** This section is for a machine that runs 0.21.0. For an
+older machine, upgrade one release at a time, and read the notes of each
+release. The notes up to 0.21.0 are in [this file at that
+tag](https://github.com/cthiriet/sitesolide/blob/v0.21.0/docs/upgrading.md).
 
-**What the release brings.** Caddy serves TLS 1.3 alone. The dashboard, its
-API and the portal accept the hybrid X25519MLKEM768 key exchange alone; the
-sites take it first, then X25519. sshd accepts a hybrid key exchange alone.
-[SECURITY.md](../SECURITY.md) says what this closes. The machine's pinned Bun
-goes from 1.3.14 to 1.4.5, and the backups run restic's own release, 0.20.0,
-in place of Debian's.
+**What changes on the machine:**
 
-**Before the upgrade, check the clients:**
+- Caddy serves TLS 1.3 only.
+- The dashboard, its API and the portal accept only the hybrid key exchange
+  X25519MLKEM768. The sites also accept X25519.
+- sshd accepts only a hybrid key exchange.
+- The machine runs Bun 1.4.5 in place of 1.3.14.
+- The backups run restic 0.20.0 from restic's own release, at
+  `/usr/local/bin/restic`, in place of Debian's package.
+- The installer's folders in `/run` are created at boot. Before, a deployment
+  with a token could fail after a reboot.
 
-- SSH: the workstation needs OpenSSH 8.5 or later. `sitesolide upgrade`
-  proves a second login and withdraws the drop-in when it fails.
-- The dashboard and the portal refuse a client without the hybrid: an iPhone
-  from before iOS 26, or macOS's own curl. `deploy.sh` needs a curl built on
-  OpenSSL 3.5 or later; the CLI speaks the hybrid itself.
+[SECURITY.md](../SECURITY.md) says what the hybrid protects.
 
-**What to do by hand: bring Bun to 1.4.5 first.** `sitesolide upgrade` does
-not touch Bun. The `fetch` of Bun 1.3.14 does not offer the hybrid, so a
-monitor that runs on it reports the dashboard and the portal down. With the
-new binary, run `sitesolide setup` again for the machine, see
-[Upgrading Bun](#upgrading-bun), then `sitesolide upgrade`.
+**What changes on the workstation:** the shape of `config.json`, the place of
+the token, the folder of the secrets, and the options that the CLI accepts.
 
-**What `sitesolide upgrade` brings**: the sshd drop-in, the Caddyfile, the
-platform's components, and restic at `/usr/local/bin/restic`, its download
-checked against the fingerprints of `infra/backup/restic-release.sh`. The
-installer also gains a `tmpfiles.d` file that lays its `/run` folders at boot:
-before it, every deployment by token could fail after a reboot.
+### Check the clients first
 
-**Each site on a domain of its own** keeps its TLS lines until its next
-`sitesolide deploy`, which replaces the older block without `--force`.
+- **SSH.** The workstation needs OpenSSH 8.5 or later (`ssh -V`).
+- **Browsers.** The dashboard and the portal refuse a browser without the
+  hybrid, for example on an iPhone before iOS 26.
+- **`deploy.sh`.** It needs a `curl` built on OpenSSL 3.5 or later
+  (`curl -V`). The curl of macOS does not have the hybrid.
+- **The CLI from a checkout.** It needs Bun 1.4.5 or later on the workstation.
+  Bun 1.3.14 does not have the hybrid. The binary contains its own Bun.
 
-**New for the projects**: [`unsaved`](manifest.md#unsaved), a folder no
-snapshot copies, and [agent keys](#agent-keys), which ask for each protected
-site to be deployed again.
+### Upgrade to 0.22.0, in this order
 
-**Going back.** The previous release does not know this release's Caddy
-blocks and reads them as edited by hand: its `upgrade` stops at the first
-one, with the differing lines, until `sitesolide deploy --force` replaces it.
-It also reads a flat `config.json` alone, see
-[below](#several-installations-in-one-configuration-and-no-token-on-disk).
+1. **Install the new CLI.**
+2. **Change the shape of `config.json`, then move the token and the secrets.**
+   Do the steps of
+   [Several installations](#several-installations-in-one-configuration-and-no-token-on-disk).
+   Until then, every command that reads the file of 0.21.0 stops with
+   `has settings outside installations`.
+3. **Install Bun 1.4.5 on the machine.** If you do not, the monitor reports the
+   dashboard and the portal as down. Use the address and the account that the
+   configuration names:
 
-## Options and routes nothing used removed
+   ```bash
+   sitesolide setup <user@host> --zone <zone> --email <address> --dry-run
+   sitesolide setup <user@host> --zone <zone> --email <address>
+   ```
 
-**What changes**, on the workstation:
+   The dry run must show `bun` and `ssh` as `[todo]`. It also shows any
+   component that the machine does not have. The `ssh` step installs the new
+   sshd settings and checks them with a second login. If that login fails, the
+   previous settings come back after two minutes.
 
-- `setup --dns` goes: Cloudflare serves the zone's DNS, the one provider, and
-  the option had that one value.
-- `setup --any-os` goes: setup installs Debian 13 and nothing else.
-- `setup --minimal` goes: setup always installs backups and the egress proxy.
-  A machine set up with it earlier keeps working, `upgrade` reports the two
-  as missing, and `sitesolide setup` run again installs them.
-- A flat `config.json`, `server`, `zone` and `email` at the top, is refused
-  with the shape to write instead: see
-  [commands.md](commands.md#the-configuration-and-several-installations).
-  The files `secrets/team-token` and `secrets/team-token-api` are no longer
-  looked for.
-- `sitesolide init --zone <zone> --token "op://<vault>/<item>/<field>"`
-  writes the entry of someone who deploys with a token alone, no `--server`
-  needed.
+   **Setup only reads some machines:** a machine that setup did not install,
+   and a machine that the configuration names by its tailnet name because you
+   closed port 22. On such a machine, install Bun by hand:
 
-**What `sitesolide upgrade` brings**: the steward loses `POST /tokens/owner`,
-which nothing called since `login --owner` went, and the dashboard loses
-`/api/secrets/log`: the Server page dates each setting by its own file.
+   ```bash
+   ssh <server> 'cd "$(mktemp -d)" && curl -fsSLO https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip && echo "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  bun-linux-x64.zip" | sha256sum -c - && unzip -q bun-linux-x64.zip && sudo install -m 0755 bun-linux-x64/bun /usr/local/bin/bun.new && sudo mv -f /usr/local/bin/bun.new /usr/local/bin/bun'
+   ```
 
-**What to do by hand**: nothing on the machine. On a workstation whose
-`config.json` is still flat, move its settings into an entry of
-`installations` under the zone.
+   This is the build for an x86-64 processor with AVX2. For another processor,
+   change the name of the build and its SHA-256 in the command:
 
-## The monitor's alert webhook removed
+   | Processor | Build | SHA-256 |
+   |---|---|---|
+   | x86-64 without AVX2 | `bun-linux-x64-baseline` | `dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463` |
+   | ARM 64-bit | `bun-linux-aarch64` | `18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84` |
 
-**What changes**: the monitor no longer posts to a chat when a site goes
-down or recovers. The heartbeat, the dashboard's Issues and the journal are
-how it speaks. `ALERT_WEBHOOK_URL` and `ALERT_WEBHOOK_FORMAT` are no longer
-read, the Server page's *Alerts* panel holds the heartbeat alone, and
-`status.json` no longer carries `webhook` and `undelivered`. See
-[monitoring.md](monitoring.md).
+4. **Upgrade the machine.** On a machine that setup only reads, this step also
+   installs the new sshd settings:
 
-**What `sitesolide upgrade` brings**: the dashboard, then the monitor, in the
-usual order. The new dashboard ignores the two fields in a status the older
-monitor still writes. The new monitor reads the older `state.json` as it
-stands, the alert webhook's undelivered notices dropped at its first pass.
+   ```bash
+   sitesolide upgrade --dry-run
+   sitesolide upgrade
+   ```
 
-**What to do by hand**: nothing is required. If `dashboard-monitor.env` still
-holds `ALERT_WEBHOOK_URL` or `ALERT_WEBHOOK_FORMAT`, the monitor ignores them;
-remove them from the **dashboard** site's **Secrets**, in that file, to tidy
-up. A monitor deployed by hand before its dashboard leaves the older
-dashboard showing the heartbeat's state as unknown until the dashboard
-follows.
+5. **Refresh the units of the projects.** The main unit of a project that has
+   only scheduled services gains the lines that limit its ports. The monitor
+   reports the project until you do this. The other projects do not restart if
+   their units are current.
 
-**Going back.** `sitesolide upgrade` with the previous release: its monitor
-reads this release's `state.json`, and its dashboard offers the alert webhook
-again.
+   ```bash
+   sitesolide refresh --all --dry-run
+   sitesolide refresh --all
+   ```
 
-## Several installations in one configuration, and no token on disk
+6. **Deploy each app that has its own domain.** Run `sitesolide deploy` in its
+   folder. No `--force` is necessary. Until then, the domain keeps its previous
+   TLS settings. A static site with its own domain needs no deployment.
+7. **Deploy each restricted site** before you give it an
+   [agent key](#agent-keys).
+8. **Remove unknown options from your scripts**, see
+   [Options removed](#options-removed).
 
-**What the release brings.** `~/.config/sitesolide/config.json` describes
-every installation the workstation drives, each under its zone, in
-`installations`; every setting that was at the top of the file belongs to an
-entry now. A command names the installation it aims at with `--on <zone>`,
-anywhere on its line, or `SITESOLIDE_ON`; with one installation in the file
-it needs none, and with several and none named it stops and lists them. The
-token is no longer kept on the workstation: an installation's `token` is the
-1Password reference of the owner's token, `op://<vault>/<item>/<field>`,
-which the CLI reads with the `op` CLI when a command needs it, and
-`SITESOLIDE_TOKEN` still wins over it. `sitesolide login` writes nothing any
-more: it checks that the token resolves and that the dashboard accepts it.
-`sitesolide login --owner`, `login --url` and `login --token-stdin` are
-removed. Each installation's vault is `secrets/<zone>/`. See
-[commands.md](commands.md#the-configuration-and-several-installations).
+The manifest has a new key, [`unsaved`](manifest.md#unsaved): a folder that the
+backups do not copy.
 
-**What `sitesolide upgrade` brings**: nothing. The machine is untouched; this
-is the workstation's alone.
+### What blocks the way back to 0.21.0
 
-**What to do, on the workstation:**
+No procedure to go back is tested. Do not start this upgrade if you must be
+able to go back. These points block the way back:
 
-1. Install the new binary. A flat configuration, `server`, `zone` and
-   `email` at the top, is refused: move every setting into an entry of
-   `installations`, under its `zone`.
-2. A second installation driven with `SITESOLIDE_CONFIG_DIR` becomes an
-   entry of the same file: run `sitesolide setup <user@host> --zone <its
-   zone> --email <you>` without the variable, or `sitesolide init --zone
-   <its zone> ...`, then name it with `--on <zone>`. `SITESOLIDE_CONFIG_DIR`
-   still moves the whole folder, but is not how a second installation is
-   driven any more.
-3. The token: copy the owner's token from
-   `~/.config/sitesolide/secrets/team-token` into 1Password by hand, or mint
-   a new one on the dashboard's *Tokens* page, then name its reference:
-   `sitesolide init --zone <zone> --token "op://<vault>/<item>/<field>"`, and
-   check it with `sitesolide login`. Then delete `secrets/team-token` and
-   `secrets/team-token-api`: nothing reads them. A token that sat in that file is
-   worth revoking on the *Tokens* page once its replacement works. An agent
-   or a CI with `SITESOLIDE_API` and `SITESOLIDE_TOKEN` changes nothing.
-4. The vault: an installation's default vault is
-   `~/.config/sitesolide/secrets/<zone>/`. Move its
-   `<slug>.env` files there by hand; a build secret or a `sitesolide run`
-   that misses one says which path it looked at. A `vault` set in the entry
-   wins as before.
+- 0.21.0 reads every Caddy block of an app of this release as edited by hand.
+  Its `upgrade` stops at the first one.
+- The blocks of the dashboard and the portal import `tls-zone-strict`. The
+  Caddyfile of 0.21.0 does not define it, so Caddy refuses the configuration.
+- 0.21.0 reads only a flat `config.json`, and keeps the token in a file.
+- The steward of 0.21.0 deletes every agent key at its next write.
 
-**Going back.** The previous release reads a flat file alone: write the
-installation's settings back at the top of `config.json`, its `zone` among
-them, move the `<slug>.env` files back to `secrets/`, and run `sitesolide
-login --url https://dashboard.<zone>` to keep a token in the vault again.
+### Several installations in one configuration, and no token on disk
 
-## Manual DNS removed
+**Release: 0.22.0.** This change is on the workstation only.
 
-**What changes**: Cloudflare serves the zone's DNS, and nothing else does.
-`manual`, records made by hand and one certificate per name of the zone
-on demand, goes: the mode put a second way of certifying the zone on the
-path of every deployment. With it go the `on_demand` policy `setup` wrote into
-`/etc/caddy/tls-zone.caddy`, the list of the zone's sites,
-`/etc/caddy/zone-names`, with everything that wrote it, the cap of twenty new
-names a day, and the wait for a site's first certificate after a deployment.
-The ask endpoint decides a name of the zone from the name alone: the zone and
-its www allowed, every other name refused as covered by the wildcard, which
-is what it answered on a Cloudflare zone already. Customer domains and the
-bare domain are certified on demand as before. `--skip-dns` stays: Cloudflare
-for the certificates, the records left to you.
+`~/.config/sitesolide/config.json` now holds each installation under its zone.
+`--on <zone>` or `SITESOLIDE_ON` names the installation of a command, see
+[commands.md](commands.md#the-configuration-and-several-installations). The CLI
+no longer keeps the token on the workstation. It reads the token from 1Password
+with the `op` CLI, or from `SITESOLIDE_TOKEN`.
 
-**What `sitesolide upgrade` brings**: on a Cloudflare zone, public or
-tailnet-only, no change to how anything is certified.
-`/etc/caddy/tls-zone.caddy` and `/etc/caddy/sitesolide.env` keep their text
-to the byte and are not written, and no certificate is asked for. The shared
-service, the dashboard and the monitor take the new code and restart as on
-any upgrade, and the Caddyfile, whose comments alone changed, is deposited
-and Caddy reloaded, once. On a machine set up with manual DNS, `upgrade`
-stopped before it reached the machine in the release that removed the mode;
-a later release no longer reads the setting at all.
+1. **Edit `config.json` by hand.** Put every setting in an entry of
+   `installations`, with the zone as its key:
 
-**What to do by hand**: nothing on a Cloudflare zone. A machine set up with
-manual DNS, `"dns": "manual"` in `config.json`, goes on serving as it is with
-what it holds; either
+   ```json
+   {
+     "installations": {
+       "example.com": { "server": "deploy@203.0.113.10", "email": "you@example.com" }
+     }
+   }
+   ```
 
-- move the zone's DNS to Cloudflare, its name servers at the registrar being
-  Cloudflare's, and, with a token made as
-  [dns/cloudflare.md](dns/cloudflare.md) says, run from the workstation that
-  set the machine up:
+   Keep each other setting of the old file in the entry, for example
+   `tailnetOnly`, `sshFrom`, `sshInterface`, `tailscale` or `vault`. Remove
+   `zone` and `dns`.
+2. **Add each other installation.** If you used `SITESOLIDE_CONFIG_DIR` for a
+   second installation, add it to the same file: run
+   `sitesolide init --zone <its zone> ...` without the variable. The variable
+   still moves the whole folder.
+3. **Move the token.** Copy the owner's token from
+   `~/.config/sitesolide/secrets/team-token` into 1Password, or create a new
+   one on the dashboard's *Tokens* page. Then give its reference and check it:
+
+   ```bash
+   sitesolide init --zone <zone> --token "op://<vault>/<item>/<field>"
+   sitesolide login
+   ```
+
+   Delete `secrets/team-token` and `secrets/team-token-api`: nothing reads
+   them. If you created a new token, revoke the old one on the *Tokens* page.
+   An agent or a CI that uses `SITESOLIDE_API` and `SITESOLIDE_TOKEN` changes
+   nothing.
+4. **Move the secrets of the workstation.** Move each `<slug>.env` file from
+   `~/.config/sitesolide/secrets/` to `~/.config/sitesolide/secrets/<zone>/`.
+   If the entry has a `vault` setting, do not move them.
+
+`sitesolide login` now only checks the token, and writes nothing. The options
+`--owner`, `--url` and `--token-stdin` of `login` are removed.
+
+### Options removed
+
+**Release: 0.22.0.** The CLI refuses an option that a command does not take,
+over SSH also. Before, some commands ignored it. Remove these from your scripts:
+
+- `setup --dns`: Cloudflare is the only DNS provider.
+- `setup --any-os`: setup installs Debian 13 only.
+- `setup --minimal`: setup always installs the backups and the egress proxy. On
+  a machine that you set up with it, `upgrade` reports the two as missing. Run
+  `sitesolide setup` again to install them.
+
+`sitesolide init --zone <zone> --token "op://<vault>/<item>/<field>"` is new. It
+writes the entry of a person who deploys with a token and has no SSH access.
+
+### The monitor's alert webhook removed
+
+**Release: 0.22.0.** The monitor no longer sends a message to a chat. Use the
+heartbeat, see [monitoring.md](monitoring.md). The dashboard's Issues and the
+journal also show each failure.
+
+The monitor ignores `ALERT_WEBHOOK_URL` and `ALERT_WEBHOOK_FORMAT`. You can
+remove them from `dashboard-monitor.env`, in the *Secrets* of the **dashboard**
+site. `status.json` no longer has the fields `webhook` and `undelivered`.
+
+If you deploy the monitor by hand before the dashboard, the dashboard shows the
+heartbeat as unknown until you deploy it.
+
+### Agent keys
+
+**Release: 0.22.0.** A script or an AI agent can open a restricted site with a
+key in the `Sitesolide-Key` header. The owner creates a key in the *Access*
+section of the site, or with `sitesolide share --agent <name>`. See
+[access.md](access.md) and [portal/README.md](../portal/README.md#agent-keys).
+
+**Deploy each restricted site before you give it a key.** Run
+`sitesolide deploy` in its folder. No `--force` is necessary. Until then, the
+portal refuses every key with
+`{"error":"this site's block predates agent keys: deploy the site again"}`.
+The new block removes the key before the request reaches the site. The block of
+a public site gains the same protection at its next deployment.
+
+**If an app reads the role**, add a third value to it: `X-Sitesolide-Role` can
+now be `agent`, with the name of the key in `X-Sitesolide-Agent`.
+
+## Notes of earlier releases
+
+These changes came with 0.21.0 or earlier. If your machine already runs 0.21.0,
+you completed them. They stay here because a message of the CLI or another page
+points to them. To go back from one of these releases, see [this file at tag
+0.21.0](https://github.com/cthiriet/sitesolide/blob/v0.21.0/docs/upgrading.md).
+
+### Manual DNS removed
+
+**Release: 0.21.0.** Cloudflare is the only DNS provider. The `manual` mode,
+with one certificate for each name of the zone, is removed. `--skip-dns` stays:
+Cloudflare gives the certificates, and you create the records.
+
+On a Cloudflare zone, there is nothing to do.
+
+A machine that you set up with manual DNS (`"dns": "manual"` in `config.json`)
+continues to serve its sites. Do one of these:
+
+- **Move the DNS of the zone to Cloudflare.** At the registrar, change the name
+  servers to Cloudflare's. Create a token, see
+  [dns/cloudflare.md](dns/cloudflare.md). Then run setup from the workstation
+  that installed the machine:
 
   ```bash
   read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
   sitesolide setup <user@host> --zone <zone> --email <address>
   ```
 
-  which builds Cloudflare's module into Caddy, lays the token and the
-  wildcard's policy, and restarts Caddy with it. `/etc/caddy/zone-names` is
-  then read by nothing: `sudo rm /etc/caddy/zone-names`;
-
-- or keep the previous release's binary, which still sets such a machine up,
-  upgrades it and deploys to it. Do not deploy to it with this release: the
-  list of its sites is no longer written, so a new site would get no
+  Setup builds Caddy with Cloudflare's module, installs the token and restarts
+  Caddy. Then delete the old list of names: `sudo rm /etc/caddy/zone-names`.
+- **Or keep the CLI at 0.20.1**, the last release that knows manual DNS. Do not
+  deploy to that machine with a later release: a new site would get no
   certificate.
 
-**Going back.** The binary of the release before the removal takes
-`--dns manual` again, which lays the `on_demand` policy and the list again.
+### Company sign-in removed
 
-## Company sign-in removed
+**Release: 0.21.0.** Nobody signs in with a company account. OpenID Connect,
+the *People* page, roles, domain grants (`@acme.com`) and tokens of people are
+removed. What stays: the owner, guests with password access, general access for
+each site, and the tokens that the owner creates. See [access.md](access.md).
 
-**What the release brings.** Nobody signs in with a company account any more.
-The portal's OpenID Connect sign-in goes, and with it everything that existed
-only for it: members and the *People* page, people's sessions and their own
-unlock, roles (Viewer, Developer, Admin), domain grants (`@acme.com`), the
-right to create projects, people's own tokens (`/tokens/person/*`) and their
-sweep, the company's domains and admin emails. What remains: the owner, with
-a passkey, the password as the break-glass, and SSH; guests with password
-access, who open one site and nothing more; general access per site; tokens
-the owner mints, for every project or scoped, none of which gives anyone
-access. The portal no longer sets `X-Sitesolide-User` or
-`X-Sitesolide-User-Name` (it still strips both); `X-Sitesolide-Role` is
-`admin` for the owner and `visitor` for a guest. The portal no longer needs
-outbound network. See [access.md](access.md).
+**For an app that reads the headers of the portal:** the portal no longer sets
+`X-Sitesolide-User` and `X-Sitesolide-User-Name`. `X-Sitesolide-Role` is `admin`
+for the owner and `visitor` for a guest.
 
-**The order.** `sitesolide upgrade` brings everything. By hand, the portal
-first, then the steward (`bin/deploy-steward.sh`), then the dashboard. Either
-order keeps guests in: the new portal reads the projection of before, and
-the new steward still writes an empty `people` and `domains` in each site of
-the projection, which the previous portal requires.
+**In the CLI:** `sitesolide people` is removed. `share` refuses `--role`,
+`--domain`, `--only-admins`, `--api` and `@domain` addresses. `share` needs the
+owner's SSH access.
 
-**What a machine of before keeps, and how it is read.** No code deletes a
-file; each is tolerated:
+`sitesolide upgrade` deploys everything. If you deploy by hand, deploy the
+portal, then the steward (`bin/deploy-steward.sh`), then the dashboard.
 
-- `/var/lib/sitesolide-steward/access.json`, the steward's registry: people
-  and domains with a role, and `creators`, are left out as it is read, and
-  dropped from the file at the registry's next change, a guest given or
-  removed, a project renamed or removed. Password guests are kept as they
-  stand, those listed under a name rather than an email included. Until that
-  change, the steward's journal says it once per content of the file:
-  `access: access.json names <n> people, domains or creators from company
-  sign-in, which nothing reads any more: they go at its next change`.
-  Someone who opened a site by their address and still needs it is given
-  password access, `sitesolide share <email>`.
-- The dashboard's sessions of people read as no session, and are purged at
-  the owner's next sign-in.
-- A token a person held is refused, reason `person` ("this token belonged to
-  a person, and only the owner holds tokens now"), answered
-  `unauthenticated`; it is listed on the *Tokens* page, where the owner
-  revokes it. A project such a token created stays its name until the owner
-  takes it back, `sitesolide deploy --adopt` in its folder.
-- `portal.env`: leftover `OIDC_*` lines are ignored, and the portal says so
-  once in its journal at startup.
+**The old data stays on the machine, and the code ignores it:**
 
-**The CLI.** `sitesolide people` is gone, an unknown command now.
-`share --role`, `--domain`, `--only-admins`, `--api` and `@domain` addresses
-are refused with a pointer. `share` gives password access alone and
-runs over the owner's SSH only: with a token it is refused `needs-ssh`.
+- **People and domains in `/var/lib/sitesolide-steward/access.json`.** The
+  steward removes them at the next change of an access or a project. Until
+  then, its journal says `access.json names <n> people, domains or creators
+  from company sign-in`. Guests with a password do not change. If a person
+  still needs a site, run `sitesolide share <email>`.
+- **Tokens of people.** The dashboard refuses them with the reason `person`.
+  Revoke them on the *Tokens* page. To take back a project that such a token
+  created, run `sitesolide deploy --adopt` in its folder.
+- **`OIDC_*` lines in `portal.env`.** The portal ignores them, and its journal
+  says so at each start.
 
-**Then by hand, once everything is deployed.** Each step is optional, and
-removes what nothing reads any more:
+**To clean the machine**, do these optional steps after the upgrade:
 
-1. The `OIDC_*` lines of `/etc/sitesolide/portal.env`: `OIDC_ISSUER`,
-   `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_DOMAINS`,
-   `OIDC_ADMIN_EMAILS` and `OIDC_PROVIDER_NAME`. The dashboard's *Secrets*
-   section, under the unlock, removes each of them from `portal.env`, the
-   only change it accepts there besides the password; or as root:
+1. Remove the `OIDC_*` lines of `/etc/sitesolide/portal.env`, in the
+   dashboard's *Secrets* section, or as root:
 
    ```bash
    ssh <server> "sudo sed -i '/^OIDC_/d' /etc/sitesolide/portal.env"
    ssh <server> "sudo systemctl restart portal"
    ```
 
-   The restart drops the variables from the running portal and its warning
-   from the journal. Then revoke the client at the identity provider, whose
-   secret was on the machine.
-2. The sign-in key pair, read by nothing now, and the files of people's
-   sessions and of creations, if present:
+2. Revoke the client at the identity provider. Its secret was on the machine.
+3. Delete the files that nothing reads:
 
    ```bash
    ssh <server> 'sudo rm -f /etc/sitesolide-portal/assertion.key /var/lib/sitesolide-steward/assertion.pub /var/lib/sitesolide-steward/member-sessions.json /var/lib/sitesolide-steward/creations.json'
    ```
 
-3. A token a person held, on the *Tokens* page: *Revoke*.
+### SSH closes to the internet
 
-**Going back.** The previous release's portal, steward and dashboard, in the
-reverse order. The registry keeps its guests whatever happened; people and
-domains it dropped at a change are not brought back, and are given again
-from the previous dashboard.
+**Release: 0.21.0.** You can limit port 22 to some networks (`--ssh-from`) or
+to an interface (`--ssh-interface tailscale0`). `--tailscale` joins the machine
+to a tailnet, and `--host-key` pins the host key. The sshd settings accept only
+the deploy account, refuse forwarding, and keep modern algorithms. Port 22 stays
+open until you close it. See [ssh.md](ssh.md).
 
-## SSH closes to the internet
-
-**What the release brings.** Port 22 can be restricted to networks
-(`--ssh-from`) or to an interface (`--ssh-interface tailscale0`) in ufw, and
-was at Hetzner's firewall with `sitesolide machine firewall`, which a later
-release removed;
-`setup --tailscale`
-joins the machine to a tailnet; the sshd drop-in lets in the deploy account
-alone, turns forwarding off and keeps modern algorithms; `setup --host-key`
-pins the host key. See [ssh.md](ssh.md). Nothing closes port 22 unless the
-owner asks, and nothing that was restricted is opened again.
-
-**What `sitesolide upgrade` brings**: the component `ssh`, the new drop-in,
-with the configuration's account as the one `AllowUsers` lets in, behind the
-same safety net as setup's (a second login proves it, else it is withdrawn
-two minutes later); and the component `ssh-firewall`, which applies the
-access recorded in the configuration, and with none recorded finds port 22
-open and leaves it so. Before it, check that nobody else logs in over SSH, an
-agent's account or a backup's for instance: `AllowUsers` refuses them.
+**Before the upgrade, check that nobody else logs in over SSH.** The new
+settings refuse every other account, for example the account of an agent or a
+backup:
 
 ```bash
 ssh deploy@<machine> "sudo journalctl -u ssh --since -30d | grep -o 'Accepted [a-z-]* for [^ ]*' | sort | uniq -c"
 ```
 
-Every line should name the deploy account. The same login must not offer more
-than five keys: `MaxAuthTries 5`, see [ssh.md](ssh.md#the-sshd-settings).
+Each line must name the deploy account. Your ssh client must not offer more
+than five keys (`MaxAuthTries 5`), see [ssh.md](ssh.md#the-sshd-settings).
 
-**Closing port 22 to the internet, on a machine in service, is three phases**,
-each one reversible, each one checked before the next. Keep a second terminal
-logged in over the public address until phase 2 is checked: an open session
-survives every change below.
+**To close port 22 on a machine in service, do the three phases below.** Check
+each phase before you start the next. Keep a second terminal logged in over the
+public address until you have checked phase 2. An open session stays open
+through every change.
 
-### Phase 0: the way back in, tried first
+**Warning:** do not run the `setup` of 0.20.1 or earlier on a machine that you
+closed this way. It opens port 22 to all in ufw.
 
-Nothing changes on the machine but a password for the console.
+#### Phase 0: prepare the way back in
 
-1. Set root's password for the provider's console, and keep it in your
-   password manager: `ssh deploy@<machine> sudo passwd root`. sshd refuses
-   root and passwords whatever it is.
-2. Open the machine's console in the provider's (at Hetzner, *Servers*, the
-   machine, *Console*), log in as root, run `ufw status`, log out. That is the
-   way in when ufw or sshd shuts you out.
-3. Note which firewall the provider applies to the machine (at Hetzner,
-   *Firewalls*), and check that you can edit its rules in the console, or
-   that the provider's CLI reads it, `hcloud firewall describe <firewall>` at
-   Hetzner: that is the way in when port 22 is closed there.
+1. Set a password for root, and keep it in your password manager:
+   `ssh deploy@<machine> sudo passwd root`. It works in the provider's console
+   only. sshd refuses root and passwords.
+2. Open the machine's console at the provider (at Hetzner: *Servers*, the
+   machine, *Console*). Log in as root, run `ufw status`, log out. Use this
+   console if ufw or sshd refuses you.
+3. Find the firewall that the provider applies to the machine (at Hetzner:
+   *Firewalls*). Check that you can edit its rules in the console, or read them
+   with the provider's CLI, for example `hcloud firewall describe <firewall>`.
 
-**Rollback:** nothing to roll back; `sudo passwd -l root` locks the password
-again if you prefer to rely on the rescue system.
+**Rollback:** `sudo passwd -l root` locks the password again. Then only the
+provider's rescue system stays as a way in without SSH.
 
-### Phase 1: the tailnet beside the public address
+#### Phase 1: add the tailnet
 
-Port 22 stays open to all; the tailnet becomes a second way in.
+Port 22 stays open to all. The tailnet becomes a second way in.
 
-1. Prepare the tailnet: the tag, the grant from your devices to `tag:server`
-   on `tcp:22` with nothing back, Tailnet Lock, and a one-use, pre-approved
-   auth key tagged `tag:server`, see [ssh.md](ssh.md#before-setup-the-tailnets-settings).
-2. Upgrade first, so the drop-in and the firewall components are this
-   release's: `sitesolide upgrade --dry-run`, then `sitesolide upgrade`.
-3. Join, over the public address, the server as the configuration names it:
+1. Prepare the tailnet, see [ssh.md](ssh.md#before-setup-the-tailnets-settings).
+   You need the tag, a grant from your devices to `tag:server` on `tcp:22` with
+   nothing back, and Tailnet Lock. You also need an auth key for one use,
+   pre-approved, with the tag `tag:server`.
+2. Run `sitesolide upgrade --dry-run`, then `sitesolide upgrade`.
+3. Join the tailnet over the public address, with the server as the
+   configuration names it:
 
    ```bash
    sitesolide setup --dry-run deploy@<public address> --zone <your zone> --email <you> --tailscale
    op read "op://<vault>/<item>/credential" | sitesolide setup deploy@<public address> --zone <your zone> --email <you> --tailscale --tailscale-key-stdin
    ```
 
-   Every other step reads `[done]`: setup changes nothing else on a machine
-   it installed. On a machine it did not install, no `setup.json` beside the
-   configuration, setup only reads, and the dry run says so; install
-   Tailscale by hand then, as the step would:
+   Read the dry run first. Every other step must read `[done]`.
+
+   Setup only reads a machine that it did not install, and the dry run says so.
+   On such a machine, install Tailscale by hand:
 
    ```bash
    ssh deploy@<public address>
@@ -560,8 +542,8 @@ Port 22 stays open to all; the tailnet becomes a second way in.
    gpg --show-keys --with-colons /usr/share/keyrings/tailscale-archive-keyring.gpg | grep '^fpr'
    ```
 
-   The fingerprint must read `2596A99EAAB33821893C0A79458CA832957F5868`.
-   Then, still on the machine:
+   The fingerprint must be `2596A99EAAB33821893C0A79458CA832957F5868`. Then
+   continue on the machine:
 
    ```bash
    echo "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/debian trixie main" | sudo tee /etc/apt/sources.list.d/tailscale.list
@@ -570,9 +552,11 @@ Port 22 stays open to all; the tailnet becomes a second way in.
    sudo tailscale up --auth-key=file:/run/tailscale.key --advertise-tags=tag:server --ssh=false --accept-dns=false --accept-routes=false
    sudo rm /run/tailscale.key
    ```
-4. If Tailnet Lock is on, sign the node from a signing device:
-   `tailscale lock status` lists it, `tailscale lock sign <node key>`.
-5. Check, from the workstation, in the tailnet:
+
+4. If Tailnet Lock is on, sign the node from a signing device.
+   `tailscale lock status` lists the node. `tailscale lock sign <node key>`
+   signs it.
+5. Check from the workstation, in the tailnet:
 
    ```bash
    ssh deploy@<tailnet name> 'tailscale status --self; ip -o addr show tailscale0'
@@ -580,133 +564,108 @@ Port 22 stays open to all; the tailnet becomes a second way in.
    ssh-keygen -lF <public address>
    ```
 
-   The two fingerprints must be the same key's.
+   The two fingerprints must be the same.
 
-**Rollback:** `ssh deploy@<public address> 'sudo tailscale logout; sudo apt-get
-purge -y tailscale'`, remove the machine from the tailnet's admin console,
-and drop `"tailscale"` from `~/.config/sitesolide/config.json`.
+**Rollback:** run
+`ssh deploy@<public address> 'sudo tailscale logout; sudo apt-get purge -y tailscale'`.
+Remove the machine from the tailnet's admin console. Remove `"tailscale"` from
+the entry in `~/.config/sitesolide/config.json`.
 
-### Phase 2: port 22 closed to the internet
+#### Phase 2: close port 22 to the internet
 
-1. Point the configuration at the tailnet name, and check it:
+1. Put the tailnet name in the configuration, and check it:
 
    ```bash
    sitesolide init --server deploy@<tailnet name> --zone <your zone> --email <you>
    ssh deploy@<tailnet name> true
    ```
 
-2. Close it in ufw, over the tailnet. Upgrade refuses unless its own
-   connection arrives on `tailscale0`, and records the access in the
-   configuration once ufw holds it:
+2. Close the port in ufw, over the tailnet. `upgrade` refuses if its own
+   connection does not arrive on `tailscale0`. It records the access in the
+   configuration.
 
    ```bash
    sitesolide upgrade --dry-run --ssh-interface tailscale0
    sitesolide upgrade --ssh-interface tailscale0
    ```
 
-   Upgrade rather than setup: setup's record of the install names the public
-   address, and a tailnet name resolves elsewhere, so setup given the tailnet
-   name only reads.
+   Use `upgrade`, not `setup`: with the tailnet name, setup only reads this
+   machine.
+3. Delete the rule for TCP 22 at the provider's firewall, in its console. Do
+   this only after `ssh deploy@<tailnet name> true` succeeds.
+4. Check from a network outside the tailnet, for example a phone's connection:
+   `nc -vz -w 5 <public address> 22` must time out, and
+   `curl -sI https://<your zone>` must answer.
+5. Check from the tailnet: `ssh deploy@<tailnet name> true` must succeed, and
+   `sitesolide upgrade --dry-run` must show each component `up to date`.
 
-3. Close it at the provider's firewall, in its console: the rule for TCP 22
-   deleted, once `ssh deploy@<tailnet name> true` has proven the tailnet
-   carries the login.
-4. Check, from a network outside the tailnet, a phone's connection for
-   instance: `nc -vz -w 5 <public address> 22` times out, and
-   `curl -sI https://<your zone>` still answers. From the tailnet, `ssh
-   deploy@<tailnet name> true` works, and `sitesolide upgrade --dry-run` reads
-   every component `up to date`.
-
-**Rollback**, with SSH still working over the tailnet:
+**Rollback if SSH works over the tailnet:** run these commands, then put the
+rule for TCP 22 back in the provider's console:
 
 ```bash
 sitesolide upgrade --ssh-public
 sitesolide init --server deploy@<public address> --zone <your zone> --email <you>
 ```
 
-and the provider's rule for TCP 22 put back in its console.
+**Rollback if SSH does not work:**
 
-**Rollback without SSH**, the tailnet down: the provider's rule for TCP 22 put
-back from the console, or at Hetzner `hcloud firewall add-rule <firewall> --direction in
---protocol tcp --port 22 --source-ips 0.0.0.0/0 --source-ips ::/0`, then, in
-the machine's console as root, `ufw allow 22/tcp`. Once in over the public
-address, `sitesolide init --server deploy@<public address> ...` then
-`sitesolide upgrade --ssh-public` make the configuration agree. See [ssh.md](ssh.md#the-way-back-in).
+1. Put the rule for TCP 22 back in the provider's console. At Hetzner, you can
+   use `hcloud firewall add-rule <firewall> --direction in --protocol tcp --port 22 --source-ips 0.0.0.0/0 --source-ips ::/0`.
+2. In the machine's console, as root, run `ufw allow 22/tcp`.
+3. Over the public address, run
+   `sitesolide init --server deploy@<public address> ...`, then
+   `sitesolide upgrade --ssh-public`.
 
-**Going back to the previous release.** Its `upgrade` leaves ufw alone, but
-its `setup` reads neither `sshFrom` nor `sshInterface`: it looks for a rule
-starting `22/tcp ALLOW`, which a rule `on tailscale0` is not, and adds
-`ufw allow 22/tcp`, open to all. Do not run the earlier release's `setup` on a
-machine closed this way; the provider's firewall stays closed whatever it
-does.
+See [ssh.md](ssh.md#the-way-back-in).
 
-## Preview codes of ten characters
+### Preview codes of ten characters
 
-**What the release brings.** A site whose general access is *Anyone with
-the code* is now given a code of ten characters, 50 bits, where it was given
-six, about 30. Caddy counts no attempt, so six characters fell to a script
-guessing for a few days; ten take thousands of years. The codes already in
-force are untouched: the codes file, the fragment Caddy compares them from,
-the links already sent and the cookies of the visitors keep opening their
-sites, and the door page accepts both lengths.
+**Release: 0.21.0.** A new code of *Anyone with the code* has ten characters in
+place of six. A script could guess six in a few days. The old codes,
+links and cookies continue to work.
 
-**What `sitesolide upgrade` brings**: the gatekeeper, which draws the new
-codes and writes the new door page, and the dashboard. Nothing is converted
-and no project is redeployed.
-
-**Then, for each site locked before**, when its owner can send a new link:
-*New code* in its *Access* section, or from its folder:
+Replace each old code when its owner can send a new link. Use *New code* in the
+*Access* section of the site, or run this in its folder:
 
 ```bash
 sitesolide lock --new-code
 ```
 
-The old link stops opening the site at once, and the visitors who held its
-cookie are shown the door page again: send them the new link.
+The old link and the old cookies stop at once. Send the new link to the
+visitors.
 
-**Going back.** A gatekeeper from before reads a ten-character code as
-invalid and refuses to write the locks' fragment, which stops every change
-of general access on the machine, the configuration in service staying as
-it is. Before going back, give every site that holds a ten-character code
-another general access, then lock it again once the previous release is in
-place.
+### Installs and outbound projects stay off private networks
 
-## Installs and outbound projects stay off private networks
+**Release: 0.21.0.** A manifest's `install` and every unit with
+`"network": "outbound"` can no longer reach these addresses:
 
-**What the release brings.** A manifest's `install` and every unit with
-`"network": "outbound"` no longer reach the cloud's metadata service
-(169.254.169.254, all of link-local), multicast, nor the private ranges
-(10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7, AWS's
-fd00:ec2::254 among them). The install also loses its address families but
-`AF_UNIX`, `AF_INET`, `AF_INET6` and `AF_NETLINK`. A token without the
-outbound permission now installs from the package registries alone, through
-the egress proxy; a token with it, the owner's included, keeps the public
-network. An outbound unit keeps the loopback. A project that must reach a
-private range declares it under `privateNetworks`, which only the owner's
-token deploys. See [manifest.md](manifest.md#network) and
+- the cloud's metadata service (169.254.169.254) and all of link-local;
+- multicast;
+- the private ranges 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10
+  and fc00::/7.
+
+An outbound unit keeps the loopback. An `install` can use only the address
+families `AF_UNIX`, `AF_INET`, `AF_INET6` and `AF_NETLINK`. With a token without
+the outbound permission, an `install` reaches the package registries only,
+through the egress proxy. See [manifest.md](manifest.md#network) and
 [egress/README.md](../egress/README.md#installs-without-the-outbound-permission).
 
-**What `sitesolide upgrade` brings**: the installer (the install's network by
-the token's scope, the registries' marker), the egress proxy (it reads the
-marker), and the dashboard, whose own unit is `outbound` and gains the deny
-line. A project's unit changes at its next deployment, without `--force`:
-the unit the release before laid is recognised as the generator's own.
+Do these steps in this order:
 
-**The steps, in this order:**
-
-1. **The resolver.** Read `/etc/resolv.conf` on the machine:
+1. **Check the resolver.** Read `/etc/resolv.conf` on the machine:
 
    ```bash
    ssh <server> cat /etc/resolv.conf
    ```
 
-   `nameserver 127.0.0.53`, systemd-resolved's stub, or only public
-   addresses (a provider's public resolvers, Hetzner's for instance): nothing
-   to do. A `nameserver` in one of the ranges above, or on the loopback but
-   127.0.0.53, GCP's 169.254.169.254, an AWS VPC's x.x.x.2 or 169.254.169.253:
-   every outbound project and every install would resolve nothing once
-   upgraded. Put systemd-resolved in front of it first, as root, keeping
-   those addresses as its upstream:
+   There is nothing to do if it lists `nameserver 127.0.0.53`, or public
+   addresses only.
+
+   You must change it if it lists an address in the ranges above, or a loopback
+   address other than 127.0.0.53. Examples: 169.254.169.254 at GCP, x.x.x.2 or
+   169.254.169.253 at AWS. Without the change, the outbound projects and the
+   installs resolve no name after the upgrade. Put systemd-resolved in front of
+   that resolver, as root:
 
    ```bash
    sudo apt-get install -y systemd-resolved
@@ -717,165 +676,106 @@ the unit the release before laid is recognised as the generator's own.
    resolvectl query example.com    # answers
    ```
 
-   resolved itself runs outside the projects' walls and keeps reaching the
-   provider's resolver; the projects ask it on 127.0.0.53, which the walls
-   let through.
-2. **Projects that reach a private network.** Any outbound project that
-   talks to an address in those ranges, a database on the provider's private
-   network for instance: add `"privateNetworks": ["<its range>"]` to its
-   manifest. Only your own token deploys it.
-3. Install the new CLI, then `sitesolide upgrade --dry-run`, then
-   `sitesolide upgrade`. The egress proxy, the installer and the dashboard
-   are among the components it lists out of date. A machine without the
-   egress proxy needs it for tokens without the outbound permission:
-   `sitesolide setup <user@host> --zone <zone> --email <you>` installs it.
-4. Redeploy each outbound project, and those with an `install`, the way you
-   deploy them. `systemctl cat <slug>` then shows the `IPAddressDeny=` line.
-5. A token without the outbound permission whose project's `install` fetches
-   a git dependency or a download from another host than a registry fails
-   now, saying so: deploy it with a token allowed outbound network, or move
-   the step into `build`.
+2. **Declare the private networks.** If an outbound project uses an address in
+   those ranges, for example a database, add
+   `"privateNetworks": ["<its range>"]` to its manifest. Only the owner's token
+   can deploy it.
+3. **Upgrade the machine**: `sitesolide upgrade --dry-run`, then
+   `sitesolide upgrade`. If the egress proxy is missing, run `sitesolide setup`
+   again to install it.
+4. **Deploy each outbound project again**, and each project with an `install`.
+   No `--force` is necessary. `systemctl cat <slug>` must then show an
+   `IPAddressDeny=` line.
+5. **Correct the installs that now fail.** Without the outbound permission,
+   an `install` cannot download from a host other than a registry, for example a
+   git dependency. Deploy with a token that has the permission, or move the step
+   to `build`.
 
-**Going back.** The previous release's installer gives every install the
-whole network again, and its proxy ignores the marker. A unit this release
-generated reads, to the previous release, as edited by hand: redeploy with
-`--force`, from the owner's token, to put that release's unit back. A
-manifest carrying `privateNetworks` is refused there as an unknown key.
+### The bare domain, a project's domain
 
-## The bare domain, a project's domain
+**Release: 0.14.0.** The bare domain belongs to the project that declares it:
+`"domain": { "name": "<zone>" }`, then `sitesolide domain --activate`. Until a
+project declares it, it answers 404. `www.<zone>` redirects to it. See [the
+manifest's `domain`](manifest.md#domain).
 
-**What the release brings.** The bare domain and its `www` had a block of
-their own in the Caddyfile, which served `/srv/sites/<zone>/public`, a folder
-no command writes, and relayed `/api/*` to port 3000, the contact form of a
-landing that has since become static. An installation had no way to put
-anything there. The bare domain is now a domain like a client's: the project
-that declares it, `"domain": { "name": "<zone>" }` then `sitesolide domain
---activate`, serves it, a static site or an app (see
-[the manifest's `domain`](manifest.md#domain)). Until one does, it answers 404,
-as it did on a fresh machine. `www.<zone>` sends to it with a permanent
-redirect, the path kept, and serves nothing.
+**If the machine still has a folder named after the zone**
+(`/srv/sites/<zone>/public`), `bin/deploy-caddy.sh` stops before it writes
+anything, because nothing would serve that folder. `sitesolide upgrade` and the
+deployment of any app stop with it. If nothing must be served there, empty the
+folder. Otherwise, make the site a project:
 
-Its certificate is obtained on demand at the first visit, as a client
-domain's, over HTTP-01 or TLS-ALPN-01. It is no longer
-under the zone's policy: the ask endpoint allows the zone and its `www`
-whatever that policy.
-
-**What `sitesolide upgrade` brings**: the shared service, whose ask endpoint
-allows the bare domain, before anything deposits the new Caddyfile, the
-dashboard's deployment being the first that does: the upgrade now runs it
-right after the steward, so that the endpoint allows what the new Caddyfile
-asks for. `bin/deploy-caddy.sh` checks it too, whoever runs it: it does not
-deposit this Caddyfile over a shared service that refuses a bare domain a
-project declares. The monitor and the
-dashboard read the bare domain as the project's that declares it.
-
-**Before it, on a machine whose bare domain serves a folder named after the
-zone**, a landing laid by hand: `bin/deploy-caddy.sh` stops before any write
-that would deposit this Caddyfile, since it would leave that folder unserved,
-and the upgrade stops with it, at the dashboard, whose deployment is the first
-to deposit it. So does the deployment of any app with this release's CLI, for
-the same reason: a static site's deploys, which deposit no Caddyfile, go on.
-Make the site a project first:
-
-1. Give it a manifest that declares the zone, a static site's for instance:
+1. Write a manifest that declares the zone. For a static site:
 
    ```json
    { "slug": "home", "publicDir": "public", "domain": { "name": "<zone>" } }
    ```
 
-   A slug of your choice, not `landing`. Deploy it: `sitesolide deploy`. Its
-   preview answers at `https://home.<zone>`.
+   Choose any slug except `landing`. Run `sitesolide deploy`, then check
+   `https://home.<zone>`.
+2. Run `sitesolide domain --activate`. The bare domain continues to serve the
+   old folder for now.
+3. Run `sitesolide upgrade`. The bare domain now serves `home`, and
+   `www.<zone>` redirects to it.
+4. Check the site. Then delete the old folder by hand, with its unit, its
+   secrets files and its `data/`. `data/` can hold what visitors sent.
 
-2. Switch its domain on: `sitesolide domain --activate`. The table now routes
-   the zone to `home`. The Caddyfile in service still serves the old folder
-   on the bare domain, so nothing a visitor sees changes yet.
+### A second block of service ports
 
-3. Run `sitesolide upgrade`. The shared service first, then the dashboard,
-   whose deployment deposits the Caddyfile: it finds the zone declared and
-   allowed, and deposits; its verification queries the bare domain, which now
-   answers from `home`, and its `www`, which sends there.
+**Release: 0.14.0.** The services can listen on a second block of ports, 21000
+to 29999, beside 3000 to 3099. The existing projects keep their ports. A
+machine must open the second block before a project can use it. Until then,
+`deploy` refuses such a port, with
+`the server has not opened the second block of service ports` over SSH, or
+`second-block-closed` with a token. [concepts.md](concepts.md#the-loopback-rule)
+says why the order below is necessary.
 
-4. Once it answers, remove the old folder, and what served the old landing
-   beside it, by hand: its unit if it had one, its secrets' files, and its
-   `data/`, which may hold what visitors sent.
+**To open the second block**, do these steps in this order:
 
-## A second block of service ports
-
-**What the release brings.** Every server listened on a port of 3000 to
-3099, the one block the loopback rule closed. With the landing's, the shared
-service's and the platform's own ports taken, a machine held fewer than a
-hundred of them, and a project with a database takes two: at about 100 MiB
-an app, a machine ran out of ports long before it ran out of memory. A
-second block, 21000 to 29999, adds nine thousand. The first stays as it is:
-every manifest and every unit in service keeps its port, and `deploy` still
-gives the lowest free port of the first block while one is left there, then
-of the second.
-
-Why there. Not right after 3099: the egress proxy's 3128 and 3129 sit there,
-and Caddy's admin API on 2019 below, each outside the blocks on purpose, with
-rules of their own. And below 32768,
-where Linux's ephemeral ports begin, so that no outgoing connection ever
-takes one of its ports as its source.
-
-**What `sitesolide upgrade` brings**: the components that read a manifest or
-write a unit, rebuilt with both blocks. The backups, whose backup commands
-listen on neither block; the steward, which hands a token's project a port of
-either; the dashboard and the portal, whose own units gain the line; the
-installer, which writes it into every unit of a token's deployment, and
-refuses a port of the second block until the machine has opened it; the
-monitor, with one more check, below. The backups and the installer carry a
-mark of their bind lines, which `backup.js features` and `installer.js
---features` print, and which the machine is searched for before the block
-opens. Caddy is not reloaded, and the loopback rule does not move: the second
-block stays shut until the two steps below.
-
-**Then by hand, in this order**, once `sitesolide upgrade` has run to its
-end:
-
-1. **Write every project's units again**, so that each gains
-   `SocketBindDeny=21000-29999`:
+1. **Upgrade the machine**: `sitesolide upgrade`. It must run to its end.
+2. **Refresh the units of every project.** Each unit gains
+   `SocketBindDeny=21000-29999`, and its project restarts:
 
    ```bash
    sitesolide refresh --all
    ```
 
-   A unit the previous release wrote is recognised as the generator's own,
-   replaced without `--force`, and its project restarted. One kept as edited
-   by hand is listed in the summary: `sitesolide deploy --force` in its
-   project's folder, or the line added by hand, then `systemctl
-   daemon-reload` and a restart of the unit, the line holding nothing until
-   both. The landing's unit, which no deployment writes, is not refreshed: if
-   it runs as a `site-` account, add the line to it the same way. Check, as
-   systemd has the units loaded:
+   The summary lists each unit that it keeps because you edited it. For such a
+   unit, run `sitesolide deploy --force` in the folder of the project. Or add
+   the line by hand, run `systemctl daemon-reload`, and restart the unit. Do the
+   same for the unit of an old landing, if it runs as a `site-` account:
+   `refresh` does not change it.
+
+   Check that this command prints nothing:
 
    ```bash
    ssh <server> 'for unit in /etc/systemd/system/*.service; do [ -f "$unit" ] || continue; case "$unit" in *@.service) continue ;; esac; name=${unit##*/}; systemctl show -p User --value "$name" | grep -q "^site-" && ! systemctl show -p SocketBindDeny "$name" | grep -qx "SocketBindDeny=21000-29999" && echo "$name"; done'
-   # -> nothing printed
    ```
 
-2. **Lay the loopback rule again**, with both blocks, from a checkout or from
-   the kit the binary unpacked:
+3. **Install the loopback rule with both blocks**, from a checkout or from the
+   folder where the binary unpacks its scripts:
 
    ```bash
    bin/deploy-loopback.sh close
    ```
 
-   It reads the machine first and lays nothing while a unit that runs as a
-   project's account, as systemd has it loaded, lacks a line, while the
-   backups or the installer predate this release, or while something already
-   listens on a port of the second block that no project declares, or that
-   another account holds, named down to its process and unit: a scheduled run
-   started under a unit of the previous release, up to 24 hours long, keeps
-   its socket through `refresh` and any reload. Stop it, or wait for its end.
-   A `systemctl` that fails or answers for fewer units than there are files
-   reads as nothing, and nothing is laid. Then it lays
-   `/etc/sysctl.d/90-sitesolide-service-ports.conf`, which keeps both blocks
-   out of the ports the kernel hands out by itself, what the machine already
-   reserved carried over, applies it, and lays nothing more while the kernel
-   could still hand one out. Then the rule, verified as it always was, and
-   also for the services' lines with both blocks, the previous rule restored
-   otherwise. `observe` lays it all the same, but opens nothing: every
-   account may still connect there. Check:
+   The script reads the machine first. It changes nothing in these cases:
+
+   - a unit that runs as a project's account lacks a `SocketBindDeny=` line;
+   - the backups or the installer are older than this release;
+   - a program already listens on a port of the second block that no project
+     declares, or that belongs to another account;
+   - `systemctl` fails or gives an incomplete answer.
+
+   The script names the unit or the process. A scheduled run that started
+   before the refresh can hold a port for up to 24 hours. Stop it or wait for
+   its end, then run the script again.
+
+   The script then reserves both blocks in
+   `/etc/sysctl.d/90-sitesolide-service-ports.conf`, installs the rule and
+   checks it. If a check fails, it puts the previous rule back. The mode
+   `observe` does not open the block.
+
+   Check the rule and the reserved ports:
 
    ```bash
    ssh <server> 'sudo nft list table inet sitesolide_boucle | grep -m1 "ct state new"; cat /proc/sys/net/ipv4/ip_local_reserved_ports'
@@ -883,125 +783,23 @@ end:
    # -> 3000-3099,21000-29999
    ```
 
-**Why this order.** The loopback rule judges who connects to a port, never
-who listens on it: that is each unit's `SocketBindDeny=`. A unit of the
-previous release denies 3000 to 3099 and no port of the second block, so its
-project may listen on any of them; so may a backup command or an `install`
-run by a component of the previous release. Were a port there given to
-another project, the older one could take it first, between two restarts of
-its owner or at boot, and Caddy would send it that project's visitors, their
-cookies and the owner's password typed on its sign-in page. Were the rule not
-to refuse other accounts there, every account could connect to the service
-past its portal. And `SocketBindDeny=` sees only the port a program asks
-for: a bind to port 0, or a listen without bind, gets one the kernel picks,
-in a range that a machine whose ephemeral ports were widened would share
-with the blocks.
+**After you open it:**
 
-**What the code holds, and what it can only say.**
+- `deploy` gives a port of the first block while one is free, then a port of
+  the second block. It refuses every port outside the two blocks.
+- If `deploy` wrote a port of the second block into `sitesolide.json` before
+  you opened the block, deploy again. Or set a free port of the first block.
+- A project that listens on a port of the second block without a declaration
+  fails with `EPERM`. Declare a service with that port.
+- The monitor also reports a program that listens on a port of the second block
+  without a declaration.
+- **Use this release's CLI on every workstation.** An older CLI writes a unit
+  without the new line. Such a unit could take the port of another project.
+  Each deployment then warns, and the monitor reports the unit as critical. The
+  heartbeat fails too, and that is what alerts you. Run
+  `sitesolide refresh --all` to correct the unit.
 
-- `bin/deploy-loopback.sh` lays no rule, the second block's or any other,
-  while a unit that runs as a `site-` account lacks a bind line, read with
-  `systemctl show` as systemd has it loaded, its drop-ins and a file not yet
-  reloaded included; while the backups or the installer lack the mark of
-  this release's bind lines; or while the kernel could hand a port of a block
-  out by itself.
-- `sitesolide deploy`, before anything is pushed, and the installer, for a
-  token, read all of it again at every deployment that declares a port of
-  the second block, and the loaded rule must refuse other accounts there,
-  which neither a rule from before nor one in `observe` does; nor may
-  another account already listen on the port, open block or not. Anything
-  missing, the deployment is refused, `the server has not opened the second
-  block of service ports` over SSH, `second-block-closed` through a token,
-  naming what is missing and the steps above. A read that fails or comes back
-  cut is no answer: a port of the second block is refused, one of the first
-  deployed with a warning. Nothing is remembered.
-- **What no check can hold**: a CLI of an earlier release, on another
-  workstation or in an agent's hands, still deploys, and writes a unit without
-  the line; `--force` with one strips it from a unit in service. The block
-  being open, such a unit could take the port of a project already there. It
-  is said, not prevented: every deployment of an app over SSH or with a token
-  reads the machine and warns, naming the unit, and the monitor reports it as
-  critical, the heartbeat failing with it (`monitor/README.md`). `sitesolide
-  refresh --all` writes it again. A port of the second block taken by a
-  stray socket is reported the same way, and refused to the next project.
-- A port of the first block asks nothing of the sort, on any machine.
-
-**What changes for you.**
-
-- **A port of 21000 to 29999 is accepted** in `sitesolide.json`, at the top
-  level and under `services`, and deploys on a machine that has opened the
-  second block. A port between the blocks, 3100 to 20999, or from 30000 up,
-  is refused, as any port outside 3000 to 3099 was.
-- **A machine whose first block is full** gives the next app 21000, then
-  21001. Before the steps above, the deployment that gets it is refused, the
-  port written into `sitesolide.json` all the same: it deploys once the block
-  is open, or set a port of the first block by hand.
-- **Every unit gains one line**, `SocketBindDeny=21000-29999`, and so do a
-  backup command's run and the installer's runs of `install`: a service, a
-  worker or a command that listened on a port of that block, where nobody was
-  sent, now fails with `EPERM`. Declare a service of its own, with its port
-  there.
-- **Every deployment of an app reads the machine once more**, one SSH round
-  trip, and warns, the deployment going on, when the block is open and a unit
-  may listen in it again.
-- **The monitor checks where the projects may listen**: every unit that runs
-  as a `site-` account, as systemd has it loaded, keeps every bind line it
-  should, and nothing listens on a port of the second block that no project
-  declares, or that another account holds. Critical once the second block is
-  open, and then it fails the heartbeat too, the one channel that pages on a
-  machine without a webhook; a warning before, which does not, for a unit
-  that lacks one of the earlier lines, from before the bind lines or edited
-  by hand, which nothing reported until now. It now reads each project's
-  `sitesolide.json`, 0644, when a port of the second block is listened on.
-- **The kernel's reserved ports** gain both blocks, written into
-  `/etc/sysctl.d/90-sitesolide-service-ports.conf`. A program on the machine
-  that counted on the kernel handing it one of those ports by itself gets
-  another; asked for by name, a port still binds as before.
-- **Deploy with this release's CLI once the block is open**, from every
-  workstation: an older CLI writes a new project's unit without the line, and
-  reads every unit of this release as edited by hand.
-
-**Going back.** `sitesolide upgrade` with the previous binary. Every previous
-component refuses a manifest with a port of the second block: move such a
-project into the first block before, its `port` in `sitesolide.json` and
-`sitesolide deploy --force` in its folder with this release. The previous CLI
-reads a unit with the new line as edited by hand and keeps it, and the
-previous installer stops that project's token deployments on
-`edited-by-hand`: `sitesolide deploy --force` in its folder, with the
-previous CLI, writes it without the line. The rule with both blocks may stay,
-the previous release has no use for the second; `bin/deploy-loopback.sh
-close` from the previous kit lays the first block alone again. The reserved
-ports stay, harmless; `bin/deploy-loopback.sh remove` of this release takes
-the file away, and the kernel forgets them at the next boot.
-
-
-## Agent keys
-
-**What the release brings.** A restricted site opens to a script or an AI
-agent that sends a key in the `Sitesolide-Key` header, see
-[access.md](access.md) and [portal/README.md](../portal/README.md#agent-keys).
-The owner gives a key from the site's *Access* section or with `sitesolide
-share --agent <name>`.
-
-**What `sitesolide upgrade` brings**: the portal, which judges a key; the
-steward, which keeps the keys in its registry beside the password accesses
-and writes them into the portal's projection; the dashboard, with its *Agent
-keys* section. An older portal ignores the keys in a newer projection, and a
-newer portal reads an older one as having none.
-
-**Then, by hand: deploy each protected site again before you give it a
-key.** The portal opens a key only through a block of the new generation,
-which takes the key off after the portal's answer: an older block would hand
-it on to the site. Through an older one, every key is refused with
-`{"error":"this site's block predates agent keys: deploy the site again"}`.
-`sitesolide deploy` replaces the older block without `--force`. Public sites
-gain one line too, which takes off a key an agent still sends, at their next
-deployment.
-
-**For an app that reads the role**: `X-Sitesolide-Role` can now say `agent`,
-with the key's name in `X-Sitesolide-Agent`. An app that took anything other
-than `admin` for a guest must learn the third value.
-
-**Rolling back.** An earlier steward does not know the keys and drops them at
-its next write: every key is revoked, and must be given again after the
-upgrade is applied once more.
+**Warning:** `bin/deploy-loopback.sh remove` removes the whole rule, for the two
+blocks. The services are then no longer isolated from one another. It also
+removes the file of the reserved ports, which the kernel releases at the next
+boot.

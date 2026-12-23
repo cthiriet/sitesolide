@@ -1,23 +1,19 @@
 # Commands
 
-Every command runs from a project's folder, the one holding its
-`sitesolide.json`, except `setup`, `upgrade`, `refresh`, `init`, `status`,
-`login`, `passkey`, `help` and `--version`. This is what `sitesolide --help`
-prints. `--help` after `share`, `passkey` or `secrets` prints that command's
-own usage.
+Run a command from the folder of the project, the one that holds its
+`sitesolide.json`. These commands run from any folder: `setup`, `upgrade`,
+`refresh`, `init`, `status`, `login`, `passkey`, `help` and `--version`.
+`detect` and `deploy --yes` also run in a folder that has no `sitesolide.json`
+yet.
 
-**Every deployment goes through the dashboard's API with a token, the
-owner's included: none goes over SSH.** `sitesolide deploy` builds here and
-uploads to `https://dashboard.<zone>`; the owner's SSH access carries
-`setup`, `upgrade`, `refresh` and the machine-wide commands below, and the
-deployments of the platform's own components, the dashboard and the portal,
-which setup and upgrade make from the kit: in their folders alone, a manifest
-shaped as one of them, one service and no door, under its own slug and port.
-A workstation with a server and no
-token is told how to get one: the owner mints theirs, for every project, on
-the dashboard's Tokens page, keeps it in a password manager, and names its
-1Password reference in the configuration. See
+`sitesolide deploy` builds on your workstation, then uploads to
+`https://dashboard.<zone>` with a token. No deployment of a project goes over
+SSH, the owner's included. The owner's SSH access is for `setup`, `upgrade`,
+`refresh` and the commands that act on the machine. If you have no token, see
 [Deploying with a token](#deploying-with-a-token).
+
+This is what `sitesolide --help` prints. `share`, `passkey` and `secrets` have
+their own `--help`.
 
 ```text
 sitesolide help                 this list, with or without a configuration; --help after any command
@@ -117,98 +113,84 @@ secrets live on the server, never in the repository: sitesolide secrets, or the 
 general access of a deployed site is set from the dashboard too: deploy follows the server
 ```
 
-`sitesolide setup` is the whole base install of [install.md](install.md),
-hardening and DNS records included, in one command that can be run again at
-any time: see [setup.md](setup.md). `sitesolide upgrade` is its other half,
-for a machine in service: it brings the components setup installed to the
-code of the binary or the checkout it runs from, and redeploys only those
-that differ, see [Upgrading the machine](#upgrading-the-machine).
-`sitesolide refresh` gives the apps already deployed the units this release
-generates, without sending their code, see
-[Refreshing the apps' units](#refreshing-the-apps-units).
-`sitesolide run` reads `~/.config/sitesolide/secrets/<zone>/<slug>.env` on your
-workstation, the vault of the installation it aims at, strictly, and runs the command with every variable it holds in
-its environment, never through a shell; a line it cannot read stops it, with
-its number and reason, never its content. See
-[secrets.md](secrets.md#what-your-workstation-keeps).
+The CLI refuses an option that a command does not take, with a token and over
+SSH. It sends nothing and changes nothing.
 
-`sitesolide deploy` resolves the build secrets first, `secrets.build`, from
-your environment, else from that same workstation file, and stops before
-anything is sent when one is missing. It refuses before anything leaves what
-a cloned folder could reach through it: a `publicDir` that is a link out of
-the repository holding the manifest, unless that manifest is in your sites
-repository; and a link among the public files, which the machine refuses in
-an archive. Each refusal names the file or the link, and nothing was sent.
-See [manifest.md](manifest.md#secrets).
+- `setup` installs a machine, see [setup.md](setup.md).
+- `upgrade` brings the installed components to this release, see
+  [Upgrading the machine](#upgrading-the-machine).
+- `refresh` gives new units to the apps, without their code, see
+  [Refreshing the apps' units](#refreshing-the-apps-units).
 
-A runtime secret the project's store lacks never stops it. Before the build,
-at a terminal, it asks for each missing name whether to set it, generate it on
-the server, or leave it unset, and names each missing file with the
-`set-file` command; under `--json` or without a terminal it warns, the
-commands that set each name in the warning's details, and `--json`'s result
-lists them under `missingSecrets`, beside `buildSecrets`, each build secret
-and where it came from, `environment` or `workstation`. It lays the store's
-folders on the machine before the units, on every deployment of an app, and
-stops there when they cannot be laid or are not root's. See
+**`deploy`** first looks for the build secrets, `secrets.build`, in your
+environment, then in the vault of the workstation. It stops before it sends
+anything in these cases:
+
+- a build secret is missing;
+- `publicDir` is a link to a folder outside the repository, and the manifest is
+  not in your sites repository;
+- a public file is a link.
+
+The message names the secret, the file or the link. See
+[manifest.md](manifest.md#secrets).
+
+A missing runtime secret does not stop a deployment. In a terminal, `deploy`
+asks for each missing name: set it, generate it on the server, or leave it
+unset. For a missing file, it gives the `set-file` command. With `--json` or
+without a terminal, it only warns. The `result` lists the missing names in
+`missingSecrets`, and the source of each build secret in `buildSecrets`. See
 [secrets.md](secrets.md#deploy-never-waits-on-a-runtime-secret).
 
-A name may be a token's: its deployment was accepted, or its write made the
-project's store ahead of one, or, on a project the machine carries, a
-creation made that token its Admin. The steward judges every deployment
-against those holds: a name another token holds is refused, `out-of-scope`,
-to the owner's token for every project too, its message naming `--adopt`:
-deploying there would set your values in a store, and put your project under
-a name, that token may deploy code to. `sitesolide deploy --adopt`, with the
-owner's token for every project, takes the name back first
-(`DELETE /api/v1/projects/<slug>/claim`), dropping the token's hold and
-moving what the project's store holds aside, kept as its previous versions,
-naming it; then it deploys, asking for what the manifest declares. In a dry
-run it only says it would. Any other token is refused `--adopt`.
+**`deploy --adopt`** takes back a name that another token holds. A token holds a
+name when it created the project, deployed it, or wrote its secrets first. The
+machine then refuses a deployment by any other token, the owner's included, with
+`out-of-scope`. `--adopt` needs the owner's token for every project. It removes
+the hold, keeps the old secrets as previous versions, asks for the secrets of
+the manifest, then deploys. With `--dry-run`, it only says what it would do.
 
-`sitesolide remove` deletes the project's store and its previous versions,
-after its units are stopped. Its name is free again for a token that may create
-projects, once the machine keeps none of the removed project's backup
-snapshots: until then a token creating it is refused
-`reserved`, but the owner's token for every project deploys it, or you clear what was left
-([dashboard/src/backup/README.md](../dashboard/src/backup/README.md#a-name-a-removed-project-left-behind)).
+**`deploy --dry-run --compare`** is for the folder of the dashboard or the
+portal. `upgrade` uses it. It runs the build, then lists what a deployment would
+change on the server: files, manifest, missing units, Caddy block. It changes
+nothing. It reports a unit edited on the machine, and refuses an edited block.
 
-`sitesolide logs` shows every service of a project, interleaved by time, the
-runs of its scheduled services among them, each under its own unit,
-`<slug>.<name>.service`. A run that failed says why there, and a deployment
-that failed because a service fell right after its restart points there too.
-`--lines` takes 1 to 1000 over SSH, 1 to 500 with a token.
-It reads the journal through `sudo -n`: the services write to the system
-journal, which the deployment account `setup` makes cannot read on its own,
-and that account already holds sudo without a password.
+**`remove`** stops the units, then deletes the project with its secrets and
+their previous versions. The backup snapshots stay. While they exist, the
+machine refuses the name to a token that creates projects, with `reserved`. The
+owner's token for every project can deploy it. To delete the snapshots, see
+[dashboard/src/backup/README.md](../dashboard/src/backup/README.md#a-name-a-removed-project-left-behind).
 
-`sitesolide status` reads what the machine runs, one line per unit under each
-project. Its memory is the working set, the reclaimable file cache left out as
-on the dashboard; its peak is systemd's, which counts that cache, and near the
-limit says nothing alone. A worker reads as any service, `active` with its memory. A scheduled
-service shows its schedule, when it last ran and how that run ended, and when
-it runs next. Between two runs it reads `waiting` while its timer is armed,
-its normal state and no outage, `failed` after a run that failed, until the
-next one, and `inactive` when its timer is not armed and nothing would run it. The main
-unit of a project whose services are all scheduled, its anchor, is `active`
-and holds no memory, since it runs nothing. See
+**`run`** reads `~/.config/sitesolide/secrets/<zone>/<slug>.env` on your
+workstation, and starts the command with these variables in its environment. It
+uses no shell. If it cannot read a line, it stops and gives the number of the
+line, never its content. See
+[secrets.md](secrets.md#what-your-workstation-keeps).
+
+**`logs`** shows every service of the project in order of time, with the runs of
+the scheduled services. Each line names its unit, `<slug>.<name>.service`. Look
+here when a service stops after a deployment. `--lines` takes 1 to 1000 over
+SSH, and 1 to 500 with a token.
+
+**`status`** shows one line for each unit of a project. See
 [manifest.md](manifest.md#services) for the kinds of service.
 
-`deploy --dry-run --compare`, in the dashboard's or the portal's folder, the
-platform's components that setup and upgrade deploy over SSH, runs the
-build, as `--build` does, then measures on the server what this deployment
-would change there, and changes nothing:
-the files its rsync would send or delete (compared by content, a time or a
-mode alone does not count), the deposited manifest, a missing unit, a Caddy
-block that differs. A unit edited on the machine is reported and never
-counted, deploy leaving it as it is without `--force`; a block edited there is
-refused, as deploy refuses it. `upgrade` asks exactly this of the dashboard and
-the portal.
+- The memory does not include the file cache that the kernel can free. The peak
+  includes it, so a peak near the limit alone is not a problem.
+- A scheduled service shows its schedule, its last run with the result, and its
+  next run. `waiting` is its normal state. `failed` means that the last run
+  failed. `inactive` means that its timer is off, and nothing starts it.
+- If every service of a project is scheduled, its main unit is `active` and uses
+  no memory. It runs nothing.
+
+**`backups`** lists the snapshots of the project's data, on the server and in
+the bucket, with their sizes and the last run. It changes nothing. To restore a
+snapshot, use the *Backups* section of the dashboard, which saves the current
+data first. See [backups.md](backups.md).
 
 ## The configuration, and several installations
 
-`~/.config/sitesolide/config.json`, written by `sitesolide init` and
-`sitesolide setup`, describes every installation this workstation drives,
-each under its zone:
+`~/.config/sitesolide/config.json` describes each installation that this
+workstation controls, under its zone. `sitesolide init` and `sitesolide setup`
+write it:
 
 ```json
 {
@@ -226,53 +208,47 @@ each under its zone:
 }
 ```
 
-The key of an entry is its zone, and an entry names no `zone` of its own: one
-that names another is refused. Every setting is per installation: `server`,
-`email`, `contact`, `vault`, `sites`, `api` (`https://dashboard.<zone>` when
-absent), `acme`, `sshFrom`, `sshInterface`, `tailscale`,
-`tailnetOnly` and `token`.
+The key of an entry is its zone. Do not write a different `zone` in the entry:
+the CLI refuses it. The settings of an entry are `server`, `email`, `contact`,
+`vault`, `sites`, `api`, `acme`, `sshFrom`, `sshInterface`, `tailscale`,
+`tailnetOnly` and `token`. If `api` is absent, it is
+`https://dashboard.<zone>`.
 
-**Naming the installation.** `--on <zone>`, anywhere on the line of any
-command, `--dry-run` included, or `SITESOLIDE_ON=<zone>` in the environment;
-the option wins over the variable. With one installation in the file, a
-command that names none aims at it. With several and none named, the command
-stops, lists them and says how to name one: there is no default, and never a
-first entry taken in its place. An unknown name stops with the names the file
-knows. The CLI hands the name to every script and command it starts, and the
-scripts of `bin/` stop the same way when run by hand with several
-installations and none named. `help`, `--version`, `detect` and `init` given
-its `--zone` need none. `SITESOLIDE_SERVER`, `SITESOLIDE_ZONE`,
-`SITESOLIDE_EMAIL` and their siblings still win over the entry's settings,
-but choose no entry.
+**Name the installation.** Add `--on <zone>` anywhere on the line of a command,
+or set `SITESOLIDE_ON=<zone>`. The option wins over the variable.
 
-**Writing it.** `sitesolide setup <user@host> --zone <zone>` and `sitesolide
-init --zone <zone>` add or update that zone's entry and leave the others as
-they are; setup refuses an entry of that zone that names another server or
-account. `init --zone <zone> --token <op://...>`, with no `--server` and over
-an entry that names none, writes a member's entry, the zone and the token's
-reference alone: whoever deploys with a token has no SSH to the machine, and
-the commands that need it stop on the missing server. A file with settings outside `installations`, as the earlier flat
-shape put `server`, `zone` and `email` at the top, is refused: move each
-setting into its zone's entry, by hand, the zone as the key.
+- With one installation in the file, you need neither.
+- With several, a command that names none stops and lists them. There is no
+  default. The scripts of `bin/` do the same.
+- `help`, `--version`, `detect` and `init --zone <zone>` need no name.
+- `SITESOLIDE_SERVER`, `SITESOLIDE_ZONE`, `SITESOLIDE_EMAIL` and the similar
+  variables win over the settings of the entry. They do not choose an entry.
 
-**The token is never in the file.** `token` is the 1Password secret
-reference of the installation's token, `op://<vault>/<item>/<field>`, and
-nothing else: a value that does not start with `op://` is refused. The CLI
-resolves it with `op read`, the `op` CLI of the PATH, only when a command
-needs the token, and keeps it in memory; it is never printed, written or put
-in another process's arguments. `SITESOLIDE_TOKEN` in the environment wins
-over it. The token a reference gives goes to its own installation's `api`
-alone: a `SITESOLIDE_API` naming another address is refused, unless
-`SITESOLIDE_TOKEN` comes with it.
+**Add or change an entry.** Run `sitesolide setup <user@host> --zone <zone>` or
+`sitesolide init --zone <zone>`. The other entries do not change. `setup`
+refuses an entry that names another server or another account.
 
-**The vault.** Each installation's is `~/.config/sitesolide/secrets/<zone>/`,
-so that the same slug on two machines never reads the other's `<slug>.env`;
-`vault` or `SITESOLIDE_VAULT` names another folder.
+If you deploy with a token and have no SSH access, run
+`sitesolide init --zone <zone> --token "op://<vault>/<item>/<field>"`. The entry
+then has no `server`, and the commands that need SSH stop.
 
-`SITESOLIDE_CONFIG_DIR` moves the whole folder, configuration and vault,
-elsewhere than `~/.config/sitesolide`, as the tests do; `setup --config-dir`
-does the same for a setup. Neither is how a second installation is driven:
-that is an entry of the file.
+The CLI refuses a file with settings outside `installations`, the shape of
+0.21.0 and earlier. Move each setting into the entry of its zone by hand, see
+[upgrading.md](upgrading.md#several-installations-in-one-configuration-and-no-token-on-disk).
+
+**The token is never in the file.** `token` holds its 1Password reference,
+`op://<vault>/<item>/<field>`. The CLI refuses any other value. It reads the
+token with `op read` when a command needs it, keeps it in memory, and never
+prints it. `SITESOLIDE_TOKEN` wins over the reference. The CLI sends the token
+of a reference only to the `api` of its installation. If `SITESOLIDE_API` names
+another address, you must also set `SITESOLIDE_TOKEN`.
+
+**The vault** is the folder of the secrets on your workstation,
+`~/.config/sitesolide/secrets/<zone>/`. `vault` or `SITESOLIDE_VAULT` names
+another folder.
+
+`SITESOLIDE_CONFIG_DIR`, or `setup --config-dir`, moves the whole folder,
+configuration and vault. Do not use it for a second installation: add an entry.
 
 ## Renaming a project
 
@@ -280,38 +256,35 @@ that is an entry of the file.
 sitesolide rename cybersolide
 ```
 
-A project's slug is its only name: its address, `<slug>.<zone>`, its folder,
-its account, its units. Renaming it moves all of that on the machine in one
-run, the dashboard's *Rename* on the site's Overview doing the same thing:
+The slug is the only name of a project: its address `<slug>.<zone>`, its folder,
+its account and its units. `rename` changes all of them on the machine. *Rename*
+in the project's Overview does the same.
 
-- it first waits, two minutes at most, for a backup run or a restore under
-  way to finish, then refuses with nothing changed: the same holds for
-  turning a project off or on and deleting it;
-- its services stop for a few seconds, its account and group are renamed
-  with their uid kept, its folder, data, store of secrets and units' drop-ins
-  move, its units and Caddy block are generated again under the new name, the
-  domain table follows when it has its own domain, Caddy is validated and
-  reloaded, the services start, and every site is probed;
-- its guests keep their password access, the token that created it still
-  owns it, every token scoped to it reaches it under the new name;
-- the first step that fails puts everything back, the old name answering as
-  before.
+- `rename` waits for a backup or a restore in progress, two minutes at most.
+  After that, it refuses and changes nothing. `disable`, `enable` and the
+  deletion do the same.
+- The services stop for a few seconds. Then the CLI checks every site.
+- The data, the secrets, the guests, the tokens and the project's own domain do
+  not change.
+- If a step fails, everything goes back to the old name.
 
-The old address stops answering; the project's own domain does not change.
-The folder's `sitesolide.json` is rewritten with `"slug": "<new-slug>"` and
-the old one under `formerSlugs`: commit it. A checkout that still says the
-old name does not create the project again: its next `sitesolide deploy`
-finds the project under its new name, rewrites its `sitesolide.json` the same
-way, and deploys there; a token's deployment of the old name is refused with
-the name to write. A former name stays the project's: another project cannot
-take it, and the project can take it back.
+The old address stops. `rename` writes the new `slug` in `sitesolide.json`, and
+the old one in `formerSlugs`. Commit the change.
 
-What does not move: the backup snapshots taken before stay in the repository
-under the old name, the next backup run starts the new one's; the journals
-keep the old name in what they said before. A site that opens with a code is
-refused: choose Public or Restricted, rename it, then Anyone with the code
-again, which draws a new code. The platform's own projects, the dashboard,
-the portal and `api`, keep their names.
+In another checkout that still has the old name, `sitesolide deploy` finds the
+project, corrects `sitesolide.json` and deploys. A deployment with a token
+through another client is refused, with the name to write. No other project can
+take a former name. The project itself can take it back.
+
+**Limits:**
+
+- The snapshots taken before stay under the old name. The next backup starts the
+  new one.
+- The old lines of the journal keep the old name.
+- `rename` refuses a site that opens with a code. Choose Public or Restricted,
+  rename the project, then choose Anyone with the code again. This gives a new
+  code.
+- The dashboard, the portal and `api` keep their names.
 
 ## Turning a project off, and deleting it
 
@@ -320,30 +293,33 @@ sitesolide disable
 sitesolide enable
 ```
 
-**Turned off**, a project keeps everything: its code, data, secrets, account,
-units, guests and tokens. Its services stop and stay stopped at
-boot, and every address it has, its preview and its own domain, answers a
-503 that says it is turned off. Its manifest on the machine carries
-`disabled`; deploying it, changing its general access, renaming it,
-switching its domain and restarting it are refused until it is turned on
-again, since each would serve it or run its code again. Its scheduled backup
-runs no backup command: its data is saved as its stopped services left it. The monitor does not count it as down. **Turned on**, its own
-block and its services are back, and it answers as before. In the dashboard,
-both are in the "..." of its Overview.
+**`disable`** stops the services, and they stay stopped at boot. Every address of
+the project answers a 503 that says it is turned off. The project keeps its code,
+data, secrets, guests and tokens. Until you turn it on again:
 
-**Deleted** from the dashboard, *Delete project* in the same menu, the slug
-retyped, it goes as `sitesolide remove` takes it: its services, folder and
-data, store of secrets, account and block; its guests are dropped and the
-token that created it lets go of it; the domain table drops its names. Its
-backup snapshots stay. What can be undone comes first, Caddy reloaded
-without it and every other site probed, and nothing is deleted if that
-fails. A site that opens with a code is refused: choose Public or Restricted
-first. The repository's folder is the owner's to `git rm`.
+- you cannot deploy it, rename it, restart it, change its general access or
+  switch its domain;
+- its backups continue, but run no backup command. They copy the data as the
+  stopped services left it;
+- the monitor does not report it as down.
+
+**`enable`** starts the services again, and the project answers as before. Both
+are also in the "..." menu of its Overview.
+
+**Delete project**, in the same menu, does what `sitesolide remove` does. You
+type the slug to confirm. It deletes the services, the folder, the data, the
+secrets, the account and the block. The guests lose their access, the token that
+created the project loses it, and its domains stop. The backup snapshots stay.
+
+The machine first reloads Caddy without the project and checks every other site.
+If this fails, it deletes nothing. Before you delete a site that opens with a
+code, choose Public or Restricted. Remove the folder from your repository
+yourself.
 
 ## Upgrading the machine
 
-`sitesolide upgrade` runs from anywhere, against the machine the configuration
-names, as the account that deploys:
+`sitesolide upgrade` runs from any folder, over SSH, on the machine that the
+configuration names:
 
 ```console
 $ sitesolide upgrade --dry-run
@@ -352,35 +328,26 @@ up to date   Caddy's drop-in
 up to date   backups
 up to date   egress proxy
 out of date  steward             differs: steward.js; would run bin/deploy-steward.sh
-   dashboard/: sitesolide deploy --dry-run --compare, which builds it first
+   dashboard/: compared with the server by sitesolide deploy --dry-run --compare, its build first
 out of date  dashboard           differs: /srv/sites/dashboard/public: 18 entries to send or delete; would run sitesolide deploy in dashboard/
 ...
 missing      installer           not installed: sitesolide setup installs it
 ```
 
-Each component is checked first, reading only: what setup checks for it, and
-the fingerprint of what would be installed against what is, the SHA-256 the
-deploy script itself verifies after installing. Only a component that differs
-is redeployed, through the script or the `sitesolide deploy` setup runs for it,
-in the order [upgrading.md](upgrading.md) gives. A component the machine does
-not carry is reported missing, and `sitesolide setup` installs it. A failure
-stops at its component, quotes the end of what its script printed and the
-command that shows more; the same command again resumes there. A second run
-right after a successful one finds everything up to date and changes nothing.
-It never reads nor rotates a secret, and never touches Caddy but through
-`bin/deploy-caddy.sh` and `systemctl`. See [upgrading.md](upgrading.md).
+`upgrade` compares each component with the files of this release, and deploys only
+those that differ. It never installs a component that is missing: run
+`sitesolide setup` again for that. If a component fails, `upgrade` stops there
+and shows the cause. Run the same command again to continue.
+
+[upgrading.md](upgrading.md) gives the full procedure, the list of the
+components, and what each release asks.
 
 ## Refreshing the apps' units
 
-A project's protections live in its systemd unit, generated from its
-manifest: the ports it may listen on, the system calls it may make. A unit
-is written by `sitesolide deploy`, which also sends the folder's code, and
-`upgrade` never touches a project's unit: after a release that changes what
-the units carry, every app keeps the previous one until it is deployed
-again, and an app whose code on the workstation is not what runs in
-production cannot be, without shipping that code. `sitesolide refresh`
-writes the units alone, from the manifest the last deployment left on the
-machine, over the owner's SSH, from any folder:
+The systemd unit of a project holds its protections, for example the ports that
+it can listen on. `sitesolide upgrade` does not change the units of the projects.
+After a release that changes them, run `refresh`. It writes the units again from
+the manifest on the machine, over SSH, and sends no code:
 
 ```console
 $ sitesolide refresh --all --dry-run
@@ -399,71 +366,50 @@ $ sitesolide refresh --all --dry-run
 $ sitesolide refresh --all
 ```
 
-Run it after an upgrade whose notes say the generated units changed, to give
-every app the new protections without redeploying its code; `refresh <slug>`
-does one project.
+Use `refresh <slug>` for one project, and `--all` for every project. `--dry-run`
+prints the units that it would write, and changes nothing.
 
-Each project's manifest is read on the machine,
-`/srv/sites/<slug>/sitesolide.json`, and validated as deploy validates one; one
-that does not read, or that this release refuses, refuses its project, saying
-why, and nothing is changed for it. Its units are generated as deploy
-generates them, the zone and the contact from the configuration, and each
-one is decided as deploy decides it without `--force`: a current unit is left
-alone, a missing one or one the release before wrote is written, root's,
-0644, and one edited by hand, or left by an older release, which reads the
-same, is kept and reported, never replaced: `refresh`
-has no `--force`, and `sitesolide deploy --force` in the project's folder is
-what switches such a unit. A main unit edited by hand, in a project of
-several services, keeps all of them, as deploy refuses that case. No unit is
-ever removed, a service no longer declared included.
+For each unit, `refresh` does one of these:
 
-Before any unit is written, the project's store's folders are laid, as
-deploy lays them: every unit of an app
-loads `files/`, which must exist. `refresh <slug>` is also what lays that
-folder again when it was deleted by hand, which fails every start with
-243/CREDENTIALS. After the restart, the runtime secrets the store lacks are
-named, as a warning; nothing is asked.
+- It leaves a current unit as it is.
+- It writes a missing unit, and replaces a unit that an earlier release
+  generated.
+- It keeps a unit that was edited by hand, and reports it. If this is the main
+  unit of a project with several services, it keeps all of them. To replace them,
+  run `sitesolide deploy --force` in the folder of the project.
 
-When a unit is to be written, the project takes the Caddy lock, the one
-deploy holds from its first deposit to the end of its restart, and reads its
-manifest and units again under it: a deployment or the dashboard that changed
-them meanwhile stops the run there, nothing written. Then `daemon-reload`,
-and the project's services restarted and checked exactly as deploy does it:
-every unit but a scheduled service, which its timer starts; each active; the
-site over HTTPS; every service that runs for good still active ten seconds
-later, never restarted by systemd meanwhile. A project with nothing to write
-takes no lock and restarts nothing, and a second run right after the first
-changes nothing on the machine. A static project has nothing to refresh.
+It never removes a unit, even the unit of a service that the manifest no longer
+declares.
 
-`--all` takes the projects one at a time, in the order of their names. A
-project it refuses, its manifest refused, a store it cannot lay or that is not root's folder, a unit that is not the
-platform's, is warned about and skipped, nothing changed for it, and the run
-goes on. It stops at the first project whose restart or check fails: one
-site down at most, its
-units written and its services restarted under them, the projects after it
-left as they are. The refusal names the project, what was written for it, what
-the run did before it and what it never reached. A service that held under
-its earlier unit and falls under the new one hit one of its protections: its
-journal, `sitesolide logs` in its folder, says which. The run ends with a
-summary: refreshed, already current, kept (edited by hand), refused, static.
-`--dry-run` reads the manifests and the units, and prints for each project the
-units it would write, with their text, and touches nothing.
+`refresh` restarts only the projects whose units changed. It checks that each
+service is still active after ten seconds, and that the site answers over HTTPS.
+If a deployment changes the project at the same time, it stops and writes
+nothing. It also names the runtime secrets that are missing.
 
-With `--json`, the `result` carries `dryRun`, `all`, `projects` (each `slug`,
-`state`: `refreshed`, `outdated` in a dry run, `current`, `kept`, `refused` or
-`static`; `write`, the units written or that a dry run would write;
-`current`; `kept`; `reasons`, why it was refused; `url` and `status`, what
-the site answered), and the slugs by state: `refreshed`, `outdated`,
-`current`, `kept`, `refused`, `static`. It is the owner's command, like
-`upgrade`: refused with a token (`needs-ssh`).
+It also creates the folders of the project's secrets again. If you deleted them,
+each start fails with `243/CREDENTIALS`: run `sitesolide refresh <slug>`.
+
+`--all` takes the projects one at a time, in the order of their names:
+
+- It reports and skips a project that it refuses, for example because of its
+  manifest. Nothing changes for that project.
+- It stops at the first project whose restart or check fails. The message names
+  the project, what was written, and the projects that it did not reach. Run
+  `sitesolide logs` in the folder of that project. The cause is probably a new
+  protection of the unit.
+
+With `--json`, the `result` carries `dryRun`, `all`, `projects`, and the slugs by
+state: `refreshed`, `outdated` (dry run), `current`, `kept`, `refused`, `static`.
+Each entry of `projects` has `slug`, `state`, `write`, `current`, `kept`,
+`reasons`, `url` and `status`. `write` is the units written, or the units that a
+dry run would write.
 
 ## Secrets
 
-A project's secrets are names in its `sitesolide.json` and values on the
-server, in the project's store; [secrets.md](secrets.md) says who may read
-each kind back. `sitesolide secrets`, in the project's folder, lists and
-changes them, over the owner's SSH or with a token minted with *Manage
-secrets*, the same commands and the same answers either way:
+A project's secrets have their names in `sitesolide.json` and their values on
+the server. [secrets.md](secrets.md) says who can read each kind.
+`sitesolide secrets` lists and changes them, in the folder of the project. It
+works the same over SSH and with a token created with *Manage secrets*:
 
 ```text
 sitesolide secrets                                   this folder's project's secrets: names, sources, states, never a value
@@ -489,61 +435,63 @@ $ sitesolide secrets
    a value is never shown here
 ```
 
-The listing names every variable the store holds (`set`), the declared names
-that have none, the files with the path the service reads them at, the
-build's names, which stay with whoever deploys, and the names of the
-manifest's `env`. A file's size is the
-owner's alone: with a token, `gcp.json set`. No command prints a value:
-over SSH, the owner's commands go to the steward through its root socket,
-whose routes return none. With `--json`, the listing's `result` carries
-`command`, `slug` and `store`, the store as the steward lists it; a change's
-carries `command`, `action`, `slug`, `created`, `set`, `generated`,
-`removed`, `absent`, `files` and `restart`. A restart's verdict carries
-`reason` when the steward can say why the service did not come back, a
-service that could not load its secret files (exit status 243).
+The list never shows a value. With a token, it does not show the size of a file.
 
-**The value never comes from the command line**, where the shell's history
-and the process list would keep it: `set` asks for it at a prompt that does
-not echo it, or reads all of standard input with `--stdin`, one trailing line
-break dropped. `--stdin` reads a pipe: when standard input is the terminal,
-where the value would show as it is typed, it is refused, and leaving it out
-gives the prompt. At the prompt, Backspace, Ctrl-U and Ctrl-W edit the value,
-Enter ends it and Ctrl-C abandons it; an arrow key, Tab or any other control
-key is refused, and so is a paste of several lines, whose rest is read and
-dropped rather than left for the shell to run. Under `--json` nothing
-prompts, so `set` needs `--stdin`. Over SSH, the value travels in the body
-the steward reads on standard input, never as an argument.
+**The value never goes on the command line**, because the shell's history would
+keep it. `set` asks for it and does not show it. `set --stdin` reads it from a
+pipe, never from the terminal, and removes one line break at the end. With
+`--json`, `set` needs `--stdin`.
 
-What the machine would refuse is refused before a request leaves, and the
-refusal never quotes what was typed: `NAME=value`, or anything after the
-name; a name that looks like a value, over 64 characters or starting as a
-service's key does (`sk_`, `ghp_`, `xox`, `AKIA`, `sst_` and the like), with a
-reminder that the shell's history now holds it; a value on several lines,
-with a null byte, not valid Unicode, or over 8 KiB, which belongs in a file,
-`set-file`; a value with a Unicode noncharacter, U+FDD0 to U+FDEF or the last
-two code points of a plane, for which systemd would read none of the store's
-variables. An empty value is refused too: an unset variable piped by mistake
-would empty the secret in service; `remove` takes a name out.
+At the prompt, Enter ends the value and Ctrl-C cancels. Backspace, Ctrl-U and
+Ctrl-W correct it. The CLI refuses every other control key, and a paste of
+several lines.
 
-`generate` draws the value on the server, hex of 32 bytes by default, and
-never returns it: a key the project checks itself, a session secret, a
-database password before its first use, never a provider's key. A name
-already set is refused without `--replace`. `set-file` reads standard input
-as bytes, from a pipe or a redirect, never the terminal. `--restart` restarts
-the project's service once the change is written, and says whether it holds.
+The CLI refuses these before it sends anything, and never shows what you typed:
 
-The dashboard and the portal keep their password hashes in their own files,
-and have no store: for them, `sitesolide secrets` points to the dashboard's
-*Secrets* section.
+- `NAME=value`, or an argument after the name;
+- a name longer than 64 characters, or one that starts as a key does (`sk_`,
+  `ghp_`, `xox`, `AKIA`, `sst_`). If you typed a key, the shell's history now
+  holds it;
+- an empty value. Use `remove` to delete a name;
+- a value with a line break, a null byte or invalid Unicode, or larger than
+  8 KiB. Use `set-file` for it;
+- a value with a Unicode noncharacter (U+FDD0 to U+FDEF, or the last two of a
+  plane). systemd would then read no variable of the project.
+
+**`generate`** creates a random value on the server and never shows it. The
+default is 32 bytes in hex. Use it for a session secret, or for the password of
+a database before its first use. Do not use it for a key that a provider gives.
+If the name is already set, add `--replace`.
+
+**`set-file`** reads standard input as bytes, from a pipe or a redirect.
+
+**`--restart`** restarts the service after the change, and says whether it stays
+active. Without it, the service keeps the old values until its next restart.
+
+If the connection stops after the CLI sent a change, the message says that the
+change may be done. Check with `sitesolide secrets`, or run the same command
+again.
+
+The dashboard and the portal have no store. Change their passwords in the
+dashboard's *Secrets* section.
+
+With `--json`, the list's `result` carries `command`, `slug` and `store`. The
+`result` of a change carries `command`, `action`, `slug`, `created`, `set`,
+`generated`, `removed`, `absent`, `files` and `restart`. If a service does not
+start because of its secret files (exit status 243), the restart's verdict
+carries `reason`.
 
 ## Access to a project
 
-Who may open a project's site is its general access, Public, Restricted or
-Anyone with the code, its guests and its agent keys. Guests are people given
-**password access** by the owner, who open the site and nothing more, no
-dashboard and no token; agent keys are for scripts and AI agents, below. The
-steward keeps the list. `sitesolide share`, in the project's folder, reads it
-and changes it; the dashboard's *Access* section is the other way.
+General access says who can open a site: Public, Restricted or Anyone with the
+code. When a site is Restricted, the owner can also let these in:
+
+- **guests**, people with **password access**. They open the site and nothing
+  more;
+- **agent keys**, for scripts and AI agents.
+
+`sitesolide share`, in the folder of the project, lists and changes them. The
+*Access* section of the dashboard does the same.
 [access.md](access.md#who-may-open-a-site) says who opens what.
 
 ```console
@@ -567,35 +515,33 @@ $ sitesolide share --remove client@example.org
    ...
 ```
 
-With no argument it shows the project's general access and its guests, each
-with the expiry of their password access. A guest, named by a short name (`alice`) or an email, is given password access:
-the machine draws a password, which the command prints once and keeps only as
-a hash, and the access lasts what `--expires` says, 7 days by default. Someone
-who already has it is left as they are: remove them first to draw a new
-password. `--remove` takes access away, from the guest's next request; a guest
-of before, listed under a name with spaces or capitals, is removed by that name.
-Several guests are handled one by one: a refusal stops before the next, and
-says who was already done.
+**Guests.** Name a guest with a short name (`alice`) or an email. The command
+shows the password once, and the machine keeps only its hash. Send it yourself:
+the CLI sends nothing to the guest. The access lasts 7 days, or what `--expires`
+says.
 
-**Agent keys.** `--agent <name>...` draws an **agent key** for each name, for
-a script or an AI agent that calls the site without a browser. It sends the
-key in the `Sitesolide-Key` header of every request, and the site reads
-`X-Sitesolide-Role: agent` and `X-Sitesolide-Agent: <name>`. A name is 1 to 40
-letters, digits, dots, dashes and underscores, starting with a letter or a
-digit, and keeps its case. The key is printed once, the machine keeps only its
-SHA-256, and it lasts what `--expires` says, 7 days by default. A name that
-already has a key gets a new one, and the old key stops at once: this is the
-way out of a lost key. A project takes 20 agent keys at most. Like guests,
-agent keys only matter while the site is Restricted.
+- A guest who already has access does not change. To give a new password, remove
+  the guest first.
+- `--remove` takes effect at the guest's next request. For an old guest whose
+  name has spaces or capitals, use the name in the list.
+- With several guests, the command stops at the first refusal, and says which
+  ones are done.
 
-`--remove <name>` is about guests alone; `--remove --agent <name>` takes an
-agent key away.
+**Agent keys.** `--agent <name>...` creates a key for each name. The script sends
+it in the `Sitesolide-Key` header of each request. The site reads
+`X-Sitesolide-Role: agent` and `X-Sitesolide-Agent: <name>`.
 
-The key is printed once, on a line of its own, and never inside a command:
-give it to the agent as the environment variable `SITESOLIDE_KEY`, which the
-example the command prints reads. A restricted site whose block was
-deployed before agent keys refuses every key: the command warns of it after
-giving one, and `sitesolide deploy` fixes it.
+- A name has 1 to 40 letters, digits, dots, dashes and underscores. It starts
+  with a letter or a digit. Capitals count.
+- The command shows the key once, on its own line. Give it to the agent as the
+  environment variable `SITESOLIDE_KEY`.
+- The key lasts 7 days, or what `--expires` says.
+- A new key for the same name stops the old one at once. Do this when a key is
+  lost.
+- A project can have 20 agent keys.
+- `--remove --agent <name>` removes a key. `--remove <name>` is for guests only.
+- If the command warns that the block predates agent keys, run
+  `sitesolide deploy`. Until then, the site refuses every key.
 
 ```console
 $ sitesolide share --agent claude --expires 30d
@@ -612,20 +558,25 @@ $ sitesolide share --remove --agent claude
    ...
 ```
 
-Nothing is sent to anyone: the owner sends the password. General access is
-never changed here: it is the dashboard's *Access* section, or
-`sitesolide lock` and `unlock` for the code. A whole domain, `@acme.com`, is
-refused, and so are `--role`, `--domain`, `--only-admins` and `--api`, with a
-pointer.
+`share` does not change the general access. Use the dashboard, or
+`sitesolide lock` and `unlock`. It refuses a whole domain (`@acme.com`), and the
+options `--role`, `--domain`, `--only-admins` and `--api`.
 
-With `--json`, the `result` carries `slug`, `url`, `general` (`public`,
-`restricted`, `code`, or null for a project not deployed), `entries` (each
-`who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), `agents`
-(each `name`, `by`, `createdAt`, `expiresAt`, `expired`), `changed`, and
-after a change `changes`, each `{ who, change }`, `change` being `add`, `none`
-or `remove`, with `password` for password access just given. An agent key's
-change carries `agent: true`, `who` its name, `change` `add`, `replace` or
-`remove`, and `key` for a key just drawn:
+`share` needs the owner's SSH access. With a token, it is refused with
+`needs-ssh`: a token never gives access to anyone. If the portal cannot read the
+list of accesses, the command warns you. The new accesses then open nothing
+until the portal can read it.
+
+With `--json`, the `result` carries:
+
+- `slug`, `url`, `changed`, and `general`: `public`, `restricted`, `code`, or null
+  for a project that is not deployed;
+- `entries`, the guests: `who`, `by`, `createdAt`, `updatedAt`, `expiresAt`,
+  `expired`;
+- `agents`: `name`, `by`, `createdAt`, `expiresAt`, `expired`;
+- after a change, `changes`: `who` and `change`, which is `add`, `none` or
+  `remove`, with `password` for a new guest. For an agent key, `agent` is true,
+  `change` is `add`, `replace` or `remove`, and `key` holds a new key.
 
 ```console
 $ sitesolide share dana@example.net --json
@@ -633,21 +584,11 @@ $ sitesolide share dana@example.net --json
 {"type":"result","ok":true,"command":"share","slug":"notes","url":"https://notes.example.com/","general":"restricted","entries":[...,{"who":"dana@example.net","by":"owner","createdAt":1791450000000,"updatedAt":1791450000000,"expiresAt":1792054800000,"expired":false}],"changed":true,"changes":[{"who":"dana@example.net","change":"add","password":"Xith-G4r4-nRJs-uDMV"}]}
 ```
 
-`share` runs over the owner's SSH alone: root on the machine asks the steward
-on its owner socket, `/run/sitesolide-steward-owner/owner.sock`, which only
-root opens, the body on standard input so that no address goes through a
-shell. The steward judges the change, writes its registry and the portal's
-projection, and records it in its journal under `owner`. Root is the owner: no
-unlock is asked. It touches nothing else, Caddy least of all. With a token,
-the command is refused (`needs-ssh`): a token never gives anyone access. While
-the portal on the machine cannot read the registry's projection, the command
-warns of it: nothing given opens a restricted site until it can.
-
 ## Passkeys
 
-The owner signs in to the dashboard, unlocks it, and enters a protected site
-as the owner with a passkey. The first one, and one after every passkey is
-lost, is registered through a link that only root mints:
+The owner signs in to the dashboard, unlocks it and opens restricted sites with a
+passkey. To register the first one, or a new one after you lost them all, create
+a link over SSH:
 
 ```console
 $ sitesolide passkey link
@@ -662,30 +603,28 @@ $ sitesolide passkey
    only one: register a second on another device, or losing it leaves this command as the way back in
 ```
 
-The link lives fifteen minutes and works once; the secret is in the
-fragment, which the browser never sends. Opening it registers a passkey and
-signs in. Register the second one from the dashboard's *Server* page, on
-another device or a security key.
+The link works once, for fifteen minutes. Open it in your own browser: whoever
+opens it first signs in as the owner. Then register a second passkey on another
+device or a security key, from the dashboard's *Server* page.
 
-Once a passkey exists, the dashboard's password neither signs in nor
-unlocks. `sitesolide passkey remove <id>` removes one, the last one
-included, which the dashboard refuses: with none left, the password signs in
-again. That is the break-glass when a link cannot be used.
+After you register a passkey, the dashboard's password no longer signs in or
+unlocks. `sitesolide passkey remove <id>` removes a passkey. If you remove the
+last one, the password signs in again. Do this when you cannot use a link. The
+dashboard itself refuses to remove the last one.
 
-With `--json`, `link`'s `result` carries `url` and `expiresAt`; the listing
-and `remove`, `passkeys` (each `id`, `name`, `createdAt`, `lastUsedAt`),
-`readable` and `changed`. Root on the machine asks the steward on its owner
-socket, which journals the link and every change under `owner`. With a
-token, the command is refused before anything is sent. See
+With `--json`, the `result` of `link` carries `url` and `expiresAt`. The `result`
+of the list and of `remove` carries `passkeys` (each `id`, `name`, `createdAt`,
+`lastUsedAt`), `readable` and `changed`.
+
+With a token, the command is refused. See
 [access.md](access.md#the-owners-passkeys) and
 [dashboard/README.md](../dashboard/README.md#passkeys).
 
 ## The preview code
 
-A site's general access is Public, Restricted or Anyone with the code, chosen
-from its *Access* section in the dashboard, by its Admin or the owner. From
-the project's folder, over the owner's SSH, the code is set, replaced and
-dropped too:
+A site with the general access *Anyone with the code* asks each visitor for a
+code. Set it in the *Access* section of the dashboard, or in the folder of the
+project, over SSH:
 
 ```bash
 sitesolide lock              # Anyone with the code, and the code; on a site that has one, the one in force
@@ -694,19 +633,14 @@ sitesolide unlock            # Public again
 sitesolide lock --status     # what the machine wants, installs and serves, without touching
 ```
 
-`lock` and `unlock` take the same path as the dashboard, and no other: root on
-the machine asks the steward on its owner socket, which launches the
-gatekeeper. The gatekeeper draws the code on the machine, ten characters
-without O, I, 0 or 1, writes the manifest, the codes file and the locks'
-fragment in one transaction, a restricted site losing its portal in the same
-one, validates, reloads Caddy with systemctl, checks over HTTPS that the door
-page answers without the code and the site with it, a replaced code no longer
-opening it, and puts everything back at the slightest failure. The command
-prints the code and the link that carries it, once, and the local
-`sitesolide.json` then says what the machine does, to commit. The steward
-records the change under `owner`, never the code. A site that serves its own
-domain closes there too, and the gatekeeper checks both addresses; the link
-then leads to the domain, where its visitors go.
+`lock` sets the code on the machine and reloads Caddy. It then checks that the
+site refuses a visitor without the code and opens with it. If a check fails,
+everything goes back. The command prints the code and a link that carries it.
+Commit the change to `sitesolide.json`.
+
+The code has ten characters, without O, I, 0 or 1. If the site has its own domain,
+the code protects the domain also, and the link leads to it. A restricted site is
+no longer restricted after `lock`: the code alone opens it.
 
 ```console
 $ sitesolide lock
@@ -719,51 +653,56 @@ $ sitesolide lock
    Link   : https://notes.example.com/?key=K7M2PQ4RTX
 ```
 
-With `--json`, the `result` carries `slug`, `access` (`code` or `public`),
-`code` and `url` (null once Public), and `manifestWritten`.
+With `--json`, the `result` carries `slug`, `access` (`code` or `public`), `code`
+and `url` (null when Public), and `manifestWritten`.
 
 ## A folder without a manifest
 
-`sitesolide detect` reads the folder and prints the manifest it implies: a Go
-module, a FastAPI or Flask app, a package.json app or generated site, a folder
-of files. It reads no machine and needs no configuration. `--write` writes the
-manifest, never over an existing one.
+`sitesolide detect` reads the folder and prints the manifest that it implies: a Go
+module, a FastAPI or Flask app, a package.json app or generated site, or a folder
+of files. It needs no machine and no configuration. `--write` writes the manifest,
+but never replaces one.
 
-`sitesolide deploy` in such a folder prints the same manifest and stops; `--yes`
-writes it and deploys, unless the machine already serves a project of that
-name. An app whose manifest declares no `port` gets a free one from `deploy`,
-written back into `sitesolide.json` to be committed. See
-[agents.md](agents.md#zero-configuration) for what is recognised, and what is
-never decided for you: secrets and the network.
+`sitesolide deploy` in such a folder prints the manifest and stops. `--yes`
+writes it and deploys. It refuses if the machine already has a project with that
+name. If an app declares no `port`, `deploy` chooses a free one and writes it in
+`sitesolide.json`. Commit it.
+
+`detect` never decides the secrets or the network, see
+[agents.md](agents.md#zero-configuration).
 
 ## For agents
 
-`--json` prints one JSON event per line on standard output, nothing else, and
-ends with a `result` or an `error` carrying a `hint`. An agent runs the
-commands themselves: `detect`, `deploy`, `status`, `logs`, `share`,
-`lock --status`, `secrets` and `secrets generate`, a value drawn on the
-server, never one set from the conversation; `setup`, `upgrade` and
-`refresh`, which change the machine itself or every app on it, only when the
-user asked. See [agents.md](agents.md).
+`--json` prints one JSON event per line on standard output, and nothing else. The
+last event is a `result`, or an `error` with a `hint`.
+
+An agent can run `detect`, `deploy`, `status`, `logs`, `share`, `lock --status`,
+`secrets` and `secrets generate` itself. It must not set a secret value that comes
+from the conversation. It runs `setup`, `upgrade` and `refresh` only when the user
+asks, because they change the machine or every app. See [agents.md](agents.md).
 
 ## Deploying with a token
 
-Every deployment goes through a token the owner minted: the owner's own,
-or one scoped to some projects, for an agent or a CI. An installation with
-no `server`, but a dashboard's address or a token, never touches SSH; one
-with a server uses the token for `deploy`, and SSH for the owner's other
-commands. See [access.md](access.md).
+Every deployment needs a token that the owner created: the owner's own token, or a
+token for some projects, for an agent or a CI. See [access.md](access.md).
 
-The owner's own token covers every project the server carries but the
-platform's (`scope.all`): it creates any project, opens a site to the
-public, declares a domain and `"network": "outbound"`, sets secrets, keeps a
-`lock` key, is bounded by no token cap, deploys under a name a removed
-project left, and alone carries `--force` and `--adopt`. It is minted on the
-dashboard's Tokens page, under the unlock: *New token*, *Every project, as
-you*. Keep it in a password manager, and name its 1Password reference under
-`token` in the installation's entry of `config.json`, or export
-`SITESOLIDE_TOKEN`; then `sitesolide login` checks it. `setup` ends by saying
-so.
+**To create the owner's token**, open the dashboard's *Tokens* page, unlock it,
+then choose *New token* and *Every project, as you*. Keep the token in 1Password.
+Write its reference in the configuration, or export `SITESOLIDE_TOKEN`. Then check
+it:
+
+```bash
+sitesolide init --zone <zone> --token "op://<vault>/<item>/<field>"
+sitesolide login
+```
+
+**The owner's token** covers every project except the dashboard and the portal. It
+can create a project, make a site public, set secrets, and deploy under the name
+of a removed project. Its manifests can declare a domain, `lock` and
+`"network": "outbound"`. No limit for tokens applies to it. Only this token takes `--force` and
+`--adopt`.
+
+This is what `sitesolide --help` prints when the installation has no `server`:
 
 ```text
 sitesolide login                                  check the token against the dashboard, write nothing
@@ -795,92 +734,50 @@ the token is the installation's 1Password reference, token: op://..., resolved b
 SITESOLIDE_API and SITESOLIDE_TOKEN, both in the environment, win over the configuration.
 ```
 
-`login` writes nothing: it resolves the installation's token, from its
-1Password reference or `SITESOLIDE_TOKEN`, asks the dashboard whose it is,
-and says so, the projects it reaches and what it may do. Every command
-through the API reads the token the same way, at the moment it needs it.
-`SITESOLIDE_API` and `SITESOLIDE_TOKEN` in the environment win over the
-configuration, for an agent's sandbox, the two together: the token a
-reference gives goes to its own installation's address and to no other, and a
-`SITESOLIDE_API` naming another is refused, `unauthenticated`.
-A token is the owner's, minted on the Tokens page,
-and never gives anyone access: `share` with a token is refused, see
+**`login`** says whose token it is, the projects that it covers and what it can
+do. It writes nothing.
+
+**In an agent's sandbox**, set `SITESOLIDE_API` and `SITESOLIDE_TOKEN` together.
+They win over the configuration.
+
+**`deploy`** works in this order:
+
+1. It sends the manifest, and the machine judges it. A refusal arrives before the
+   build.
+2. It writes in `sitesolide.json` what changed on the machine: the general access
+   (`portal`, `lock`) and the former names.
+3. It builds, then sends an archive of `app/` and `public/`, 100 MiB at most. For
+   a manifest with [`storage`](manifest.md#storage), it sends only the new and
+   changed files, in several deployments if necessary.
+4. It follows the log of the machine. It exits with an error if the deployment
+   fails.
+
+In the `result`, `status` is what the address of the project answers to your
+workstation, without a credential.
+
+**`deploy --dry-run`** shows the plan: the units, the Caddy block, the ports, the
+missing secrets, the size of the archive, and the files of `storage` to send. It
+sends only the manifest. It does not build, unless you add `--build`.
+
+**`secrets`** needs a token created with *Manage secrets*, also to list. The
+commands are the same as over SSH, see [Secrets](#secrets).
+
+**`restart`** restarts the service, watches it for eight seconds, and exits with
+an error if it does not stay active. Any token that can deploy the project can run
+it. Over the owner's SSH, use *Restart service* in the project's *Overview*. See
+[access.md](access.md#secrets-with-a-token).
+
+**The other commands need the owner's SSH access.** With a token, the CLI refuses
+`lock`, `unlock`, `domain`, `remove`, `rename`, `disable`, `enable`, `run`,
+`share`, `passkey`, `refresh` and `backups` with `needs-ssh`. `setup` and
+`upgrade` run over SSH alone. To give someone access to what you deployed, see
 [access.md](access.md#giving-access-to-what-you-deployed).
 
-`deploy` asks the machine for its plan first, `POST /api/v1/deployments/plan`,
-which judges the manifest as the deployment would and writes nothing: a
-refusal arrives before the build. It writes back into `sitesolide.json` what
-the machine keeps of the project, general access set from the dashboard
-(`portal`, `lock`) and the former names a rename left, then sends the
-manifest, builds, sends a gzip-compressed tar holding `app/` and `public/`,
-100 MiB at most, and follows the machine's log until the end; it exits
-non-zero when the deployment fails. A manifest with
-[`storage`](manifest.md#storage) sends only the new and changed files of
-that folder, in several deployments when one archive cannot hold them. A manifest with a `start` and no `port` gets one chosen on
-the machine, written back after `start` once the deployment succeeded, to be
-committed. The result's `status` is what the project's address answers this
-workstation, a GET with no credential; the machine has already verified it
-from its own side, and judged the answer.
+If the configuration has a `server`, `--api` sends `deploy`, `status`, `logs`,
+`secrets` and `restart` through the dashboard. You then see what the holder of a
+token sees.
 
-`--dry-run` stops at the plan: the systemd units and the Caddy block the
-installer would lay, generated from the manifest the machine would keep with
-its ports chosen and its door, shown as files; the ports; what the store
-lacks, said and never asked for; the archive measured; the files of a
-`storage` folder that would leave, and in how many deployments. It builds nothing
-unless `--build`, and sends nothing but the manifest. `--yes` in a folder
-without `sitesolide.json` deploys the inferred manifest and writes it, unless
-the server already carries a project of that name. `--force` replaces a unit
-or a block edited by hand on the machine: the owner's token for every project
-alone.
-
-`secrets` lists the project in the folder's secret names, where each value
-comes from, what is missing and whether a restart is pending, and never a
-value: no route reads one back. `set`, `generate` and `remove` change any
-name of the project's store, `set-file` and `remove-file` its files; the
-first write makes the store when it does not exist yet. All of them, the
-listing included, need a token minted with *Manage secrets*. They take the values exactly as over SSH, see
-[Secrets](#secrets): never on the command line, at a prompt that does not
-echo them or from a pipe with `--stdin`, which `--json` requires.
-
-When the connection drops once a change has left, the run says it may have
-been written, rather than that the dashboard is unreachable: `sitesolide
-secrets` shows the names, and the same command run again makes the same
-change once more, harmlessly.
-
-```bash
-sitesolide secrets                              # names, sources, what is missing
-sitesolide secrets set API_KEY                  # typed at the prompt, no echo
-sitesolide secrets generate SESSION_SECRET --restart
-sitesolide secrets remove OLD_KEY OLD_URL
-sitesolide restart
-```
-
-`--restart` restarts the service once the change is written. `restart`, which
-any token that deploys the project may run, restarts its service and watches
-it for eight seconds: it exits non-zero unless the service holds. Over the
-owner's SSH, `restart` points to *Restart service*, in a project's
-*Overview*. See [access.md](access.md#secrets-with-a-token).
-
-Any other option is refused before a request leaves, rather than passed
-over. `--json` prints the same events as over SSH, and one final `result` or
-`error`.
-
-The other commands need the owner's SSH access. With a token, `lock`,
-`unlock`, `domain`, `remove`, `run`, `share`, `passkey`, `refresh` and
-`backups` are refused `needs-ssh`, and `rename`, `disable` and `enable` as
-unknown with a token; `setup` and `upgrade` run over SSH alone. The
-owner, whose configuration has a `server`, keeps SSH for those; `--api` makes
-`deploy`, `status`, `logs`, `secrets` and `restart` go through the dashboard
-instead, to see what a token's holder sees.
-
-Without the CLI, [deploy.sh](../deploy.sh) makes the same deployment with
-bash and curl: `--dry-run`, `--force`, `--archive <file>`, `--status` and
-`--logs [--lines n]`. It refuses a manifest that declares `storage`. See
-[access.md](access.md).
-
-`sitesolide backups` lists the snapshots the machine keeps of the project's
-data folder, on the server and in the bucket, with the size of each and what
-it added to the repository when it was taken, and its last run. It reads and
-changes nothing: a restore is made from the dashboard's *Backups* section, which
-saves the current data first. See
-[dashboard/src/backup/README.md](../dashboard/src/backup/README.md).
+**Without the CLI**, [deploy.sh](../deploy.sh) makes the same deployment with bash
+and curl. The curl must be built on OpenSSL 3.5 or later. It takes `--dry-run`,
+`--force`, `--archive <file>`, `--status` and `--logs [--lines n]`. It refuses a
+manifest that declares `storage`. See [access.md](access.md).

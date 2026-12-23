@@ -1,19 +1,22 @@
 # static-site
 
-The smallest thing sitesolide deploys: a directory of files.
+The smallest project that sitesolide deploys: a directory of files.
 
 ```bash
 sitesolide deploy
 ```
 
-It answers at `https://static-site.<your-zone>`. No systemd unit, no Caddy
-block, no memory used: the wildcard block resolves the subdomain to
-`/srv/sites/static-site/public` by naming convention.
+It answers at `https://static-site.<your-zone>`. It has no systemd unit, no
+Caddy block and no process. Caddy serves `/srv/sites/static-site/public`.
 
-Add a `build` key to the manifest if your files are generated, a static site
-generator, a Tailwind compilation, and the command runs on your workstation
-before anything is sent. It sees the manifest's `env`, and a token it needs,
-a private CMS's, is named under `"secrets": { "build": ["CMS_TOKEN"] }` and
-taken from your environment, else from
-`~/.config/sitesolide/secrets/<zone>/<slug>.env`; beyond `PATH`, `HOME` and their kin, the rest of
-your workstation's variables never reach it.
+A static site is public. A token must have the permission to deploy public
+sites.
+
+If a tool generates your files, add a `build` key. The command runs on your
+workstation before the upload. It gets the manifest's `env`, and only the
+variables of your environment that locate tools, such as `PATH` and `HOME`.
+
+If the build needs a token, name it under
+`"secrets": { "build": ["CMS_TOKEN"] }`. `deploy` reads the value from your
+environment, then from `~/.config/sitesolide/secrets/<zone>/<slug>.env`. See
+[docs/secrets.md](../../docs/secrets.md#build-secrets).

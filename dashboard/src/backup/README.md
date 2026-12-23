@@ -5,9 +5,8 @@ hour into a restic repository on the server, kept by a retention policy,
 copied to a second restic repository in a bucket if you configure one, and
 restored one project at a time from the dashboard's *Backups* section.
 
-Small software keeps its state in its data folder, mostly SQLite. Before this,
-the only backup was the cloud provider's image of the whole machine: getting
-one app's data back meant rolling every site back with it.
+Most small software keeps its state in its data folder, usually in SQLite. With
+these backups, you can restore one project and not change the others.
 
 **Storage is restic's**, a standard and audited tool: deduplication, its own
 encryption, `forget` and `prune`, `check`, S3 backends. What the component
@@ -129,7 +128,7 @@ made by hand for instance, is never the component's, and never forgotten.
 **restic runs the copy itself** (`backup --stdin-from-command`), and keeps a
 snapshot only if the copy exits 0: a copy that fails, is killed or runs past
 its time leaves none, nor does a restic stopped by SIGTERM or SIGKILL
-(measured on 0.18.0 and 0.18.1). Fed through a plain pipe instead, restic
+(measured with restic 0.18.0 and 0.18.1). Fed through a plain pipe instead, restic
 would store a stream cut short as a snapshot. Every snapshot is then **read
 back at once**, `restic dump` into the same tar reader as the extraction's:
 one reported taken has been read back and accepted, which proves the
@@ -299,34 +298,37 @@ first process the kernel kills if a unit's memory runs out, and the units say
 `OOMPolicy=continue`: an overrun costs that step, said so, never the status
 file.
 
-**restic's locks.** Every call to restic of this machine runs under the
-component's own lock (`lock.ts`), a run's or a restore's, so restic's locks
-only ever meet two things. A lock left by a restic killed with SIGKILL (the
-OOM killer, a reboot, the run's deadline; SIGTERM removes its own): a backup
-goes on beside a shared one, but forget and prune refuse it, and a stale
-exclusive one, a prune's or a check's, refuses everything, a listing
-included. So a run or a restore that finds locks in the server's repository
-first runs `restic unlock`, which removes only stale ones, a dead process of
-this machine or a lock older than 30 minutes; every run begins its work on
-the bucket with `restic unlock` there too; and a call, a listing included,
-that finds a lock anyway removes the stale ones and is tried once more. A
-restore from the bucket alone cannot do so: its download child is not root,
-and could take a live lock of root's for a dead one; it fails, said so, until
-the next run has unlocked the bucket. And a person running restic by hand: a
-live lock is never removed, the exclusive steps fail and say "the repository
-is locked by another restic process", the snapshots still taken.
+**restic's locks.** Every call to restic runs under the component's own lock
+(`lock.ts`). Thus restic's lock can come from only two sources:
 
-**What a failure leaves.** A snapshot that fails once restic has started (a
-copy stopped, killed or refused late, the disk at its reserve, a read back
-that fails) leaves packs no snapshot uses. A run that saw one ends, still
-under the lock, with `restic prune --max-repack-size 0`, which deletes wholly
-unused packs and repacks nothing: a project failing late every hour cannot
-fill the disk for the others; a restore whose own snapshot failed so has the
-next run do it. A snapshot that is not wanted (restic finishing as it was
-stopped, a summary that does not read, a read back that fails) is forgotten
-at once; one restic would not forget then, a person's live lock in the way,
-is recorded in the component's database (`doomed`), kept out of every
-listing, index and copy, and forgotten at the next run's start.
+- **A restic that was killed** (SIGKILL, a restart of the machine). Its lock is
+  stale. A backup can continue beside a shared stale lock, but `forget` and
+  `prune` cannot. An exclusive stale lock stops every call.
+- **A person who runs restic by hand.** The component never removes this lock. The
+  steps that need the repository alone fail with "the repository is locked by
+  another restic process". The snapshots are still taken.
+
+`restic unlock` removes only stale locks: the process is dead, or the lock is
+older than 30 minutes. The component runs it in three cases:
+
+- a run or a restore finds a lock in the server's repository;
+- a run starts its work on the bucket;
+- a call finds a lock all the same. The component then tries the call once more.
+
+A restore from the bucket cannot remove a lock, because its download child is not
+root. It fails with a message until the next run unlocks the bucket.
+
+**What a failure leaves.** A snapshot that fails after restic started can leave
+packs that no snapshot uses. The run then ends with
+`restic prune --max-repack-size 0`, under the lock, which deletes these packs.
+Thus a project that fails every hour cannot fill the disk. After a failed
+restore, the next run does this.
+
+The component forgets at once a snapshot that it cannot trust: restic ended while
+it was stopped, the summary is not readable, or the snapshot cannot be read back.
+If a person's lock prevents this, the component records the snapshot as `doomed`
+in its database. It hides that snapshot from each list, index and copy, and
+forgets it at the start of the next run.
 
 **Root lists no data folder, and walks none.** A project can put millions of
 names in its folder; root listing them would be killed by its unit's
@@ -337,11 +339,6 @@ more than `readdirSync`), so whether a data folder is empty is asked of
 `find -quit`, and its weight is measured by the copy, as the project, under
 the project's limits. A folder too big for those costs that project its
 snapshot, said so, and nothing else.
-
-**`Bun.Archive` was set aside**, measured with Bun 1.3.11: an entry given as
-`Bun.file()` was archived empty without an error, the gzip option wrote an
-uncompressed archive, and the whole archive lived in memory. The format here
-is written and read as a stream, in bounded memory.
 
 **The steward never runs restic.** It has neither restic nor the keys, and no
 network: the run writes the index of both repositories into the component's
@@ -507,10 +504,7 @@ mkdir cms-data && tar -xf cms.tar -C cms-data --strip-components=1 data
 ```
 
 The repository's address is `s3:<BACKUP_S3_ENDPOINT>/<BACKUP_S3_BUCKET>/<BACKUP_S3_PREFIX>-restic`,
-`sitesolide-restic` with the default prefix. An object of the format before
-restic left in the bucket (`<prefix>/<folder>/<archive>.tar.gz.enc`) is read
-by nothing of this release: `bun backup.ts decrypt <file> <output>` of a
-checkout of 0.16 reads it, with the passphrase.
+`sitesolide-restic` with the default prefix.
 
 ### The machine's own state
 
@@ -625,21 +619,15 @@ is stronger still, where the provider has it.
    after a day, where the provider has one: a copy stopped at the run's
    deadline may leave parts behind.
 
-2. **The file, once, as root** (the dashboard never creates a file no manifest
-   declares). `bin/deploy-backup.sh install` lays it; on a machine whose
-   backups an earlier release installed, create it by hand:
+2. **The file.** `bin/deploy-backup.sh install` creates
+   `/etc/sitesolide/dashboard-backup.env`, empty, if it is missing. The dashboard
+   cannot create it.
 
-   ```bash
-   ssh you@your-machine 'sudo install -m 600 -o root -g root /dev/null /etc/sitesolide/dashboard-backup.env'
-   ```
+   The file belongs to root on purpose. The dashboard edits it through the
+   steward, but the dashboard's account can never read it.
 
-   It belongs to root on purpose: attached to the dashboard site by its name,
-   managed from its *Secrets*, but never readable by the dashboard's account.
-   **Install the new steward before creating it**: an older steward expects
-   `site-dashboard` as its owner and would suggest the `chown` that exposes it.
-
-3. **The values**, from *Sites > dashboard > Secrets > dashboard-backup.env*,
-   unlocked:
+3. **The values.** In the dashboard, open *Server*. On *Offsite copy*, select *Set
+   up*. The guide asks for these values and writes them into the file:
 
    | Variable | Example |
    |---|---|
@@ -748,29 +736,13 @@ What one project can cost the others, at most, and what a snapshot can be.
 | Copies to the bucket | none started after 40 minutes, every call to the bucket stopped at 45; the status is written before the unit's 50 | run.ts |
 | The daily prune and check | started only in the first 30 minutes of a run, stopped at 45 with the rest; the prune repacks a quarter of the room above the reserve at most | maintenance.ts |
 | A restore | 90 minutes in all; a measure 10, the snapshot streamed into the extraction 20 from the server, 20 and 20 from the bucket, a snapshot 20, the swap and the watch 10 | restore.ts, the unit |
-| Memory | a run and a restore 512M, Bun and one restic beside it (restic measured at 57 to 174 MiB on two CPUs with Debian's 0.18.0, `GOMAXPROCS=2`, `GOMEMLIMIT=128MiB`, killed first if that is not enough, `OOMPolicy=continue`); a child 512M, a backup command its service's; a data folder too big for its copy's 512M costs that project its snapshot | the units, restic.ts, runner.ts |
+| Memory | a run and a restore 512M, Bun and one restic beside it (restic measured at 57 to 174 MiB on two CPUs with 0.18.0, `GOMAXPROCS=2`, `GOMEMLIMIT=128MiB`, killed first if that is not enough, `OOMPolicy=continue`); a child 512M, a backup command its service's; a data folder too big for its copy's 512M costs that project its snapshot | the units, restic.ts, runner.ts |
 
-**What deduplication saves on a PostgreSQL cluster, measured**, less than
-on files. A heap or index page with 64 bytes of free space or more holds a
-run of zeros, and restic's chunker cuts on any such run past its 512 KiB
-minimum: in a relation file where most pages have one, the chunks fall at a
-distance from the previous cut rather than on content, and an entry that
-changed size earlier in the tar moves every one of them, for the whole file.
-Saved as files, each would be chunked from its own start. Two scheduled runs
-of this component an hour of writes apart (Debian 13, PostgreSQL 17,
-restic 0.18.0; 36,000 transactions, an hour at ten a second, run in six
-minutes), the bytes the second added to the repository, compressed:
-
-| The database | Added by the tar | Had it been files |
-|---|---|---|
-| An application's, 513 MB: page views that append an event and update their reader, the active readers most often; posts written, recent ones edited | 123 MB (its posts table, 234 MB, re-stored whole; 35 MB of an index whose pages changed by 2 MB) | 67 MB |
-| pgbench at scale 20, 307 MB, its rows updated anywhere at random | 21 MB, about all of it | 18 MB |
-| A table of identical rows, behind one 1,000 rows longer | 5.7 MB, all of it, its rows compressing to almost nothing | 0.2 MB |
-
-A table whose pages are full (small rows appended, an event log) keeps its
-chunks: 8 MB of 228 MB there, 7 MB as files. The cost is the repository's
-size, bounded by retention and the daily prune; what a snapshot holds is
-unaffected.
+**Deduplication saves less on a PostgreSQL cluster than on files.** A small change
+in the tar can move the chunks of a whole relation file. Measured with restic
+0.18.0 on a database of 513 MB, one hour of writes added 123 MB to the
+repository, compared with 67 MB as files. The cost is only disk space, which the
+retention and the daily prune limit.
 
 **Why not a fresh PID namespace for the copy.** The copy runs under the
 project's uid, so the project's service may `SIGSTOP` it. `PrivatePIDs=`
@@ -820,56 +792,19 @@ Then, if you want it, [the offsite copy](#setting-it-up).
 
 ### Updating
 
-| What changed | The command |
-|---|---|
-| `backup.ts`, `src/backup/`, `infra/backup/`, `bin/cli/backups.ts`, the ports `bin/cli/unit.ts` denies a service (`DENIED_BINDS`, which a backup command's unit carries too) | `bin/deploy-backup.sh install` |
-| `src/backup/routes.ts`, `reader.ts`, `request.ts`, `src/secrets/`, and `src/control/`, which reads the index before a token creates a project | `bin/deploy-steward.sh` |
-| the page, the relay | `sitesolide deploy` from `dashboard/` |
+Run `sitesolide upgrade`. It finds each component that changed by its
+fingerprint, and deploys them in the correct order. To update only this
+component, run `bin/deploy-backup.sh install`. It refuses while a run or a
+restore is in progress, and it does not change the timer. See
+[Deployment, in this order](../../README.md#deployment-in-this-order).
 
-`install` refuses while a run or a restore is in progress, and keeps the timer
-as it was.
-
-**For the services' backup commands** (`backup` under a service, or the
-object form of the top-level key), every component that embeds the
-manifest's validation must know the key before a project declares one, and
-the run must know what to do with it. In this order, from a checkout or with
-`sitesolide upgrade`, whose order is the same and which finds each of them out
-of date by its fingerprint:
-
-1. `bin/deploy-backup.sh install`. Before it, an older `backup.js` reads the
-   key without a word and copies the live folder as files, the very snapshot
-   this exists to prevent. From its first run, a project that already runs
-   PostgreSQL or MongoDB in its data without declaring it fails its snapshot,
-   where it used to be saved in a state that may not restore: the monitor
-   says so, and the project is deployed again with its backup command once
-   the steps below are done.
-2. `sitesolide deploy` from `dashboard/`: its control API judges a token's
-   manifest, and an older one refuses the key as unknown. The steward embeds
-   the same module but refuses nothing on it, reading the manifests as they
-   are; `bin/deploy-steward.sh` brings its copy up to date, which
-   `sitesolide upgrade` does before the dashboard.
-3. `bin/deploy-gatekeeper.sh`: an older one refuses to change the general
-   access of a site whose manifest carries the key, as unknown.
-4. `bin/deploy-installer.sh`: an older one refuses the key in a token's
-   deployment, and, rebuilding the loopback's project set for any project,
-   would drop a project with one `start` and a backup command from it, its
-   command then refused its own service's port.
-5. The CLI of every workstation that deploys such a project, which validates
-   the manifest before anything leaves.
-
-The installer, which deploys every project for a token, does not ask
-whether the component runs backup commands: in the order above it is
-updated after the component. `backup.js features` prints
-`BIND_LINES_FEATURE` of bin/cli/unit.ts, the ports a backup command's unit may not listen on: a
-machine is searched for it, and the installer's build for its own, before it
-opens the second block of the services' ports
-([docs/upgrading.md](../../../docs/upgrading.md#a-second-block-of-service-ports)).
-
-The machine's loopback rule must carry the project set
-(`bin/deploy-loopback.sh close`): `deploy` refuses a project with a backup
-command without it, as it refuses one of several services. Then deploy the
-project; its next hourly run takes its first snapshot from the command, and
-`bin/deploy-backup.sh state` or the site's *Backups* section says how it went.
+**A project with a backup command** (`backup` under a service, or the object form
+of the top-level key) needs a current machine and a current CLI. An older
+`backup.js` ignores the key and copies the live folder, which can be impossible to
+restore. An older dashboard, gatekeeper or installer refuses the key. The
+loopback rule must hold the project set (`bin/deploy-loopback.sh close`), or
+`deploy` refuses the project. After the deployment, the next hourly run takes the
+first snapshot from the command.
 
 ### Rolling back
 
@@ -882,17 +817,15 @@ ssh you@your-machine '
 '
 ```
 
-Then the previous steward and dashboard, from the commit before, with
-`bin/deploy-steward.sh` and `sitesolide deploy`. The repository, its key and
-restic's cache stay until you delete them; so does
-`/etc/sitesolide/dashboard-backup.env`.
+Then deploy the previous steward and dashboard, from the commit before, with
+`bin/deploy-steward.sh` and `sitesolide deploy`. The repository, its key,
+restic's cache, `/usr/local/bin/restic` and `/etc/sitesolide/dashboard-backup.env`
+stay until you delete them.
 
 ## What only the machine can prove
 
-The tests run everything on the workstation, restic included, the copies and
-extractions as real child processes, without the isolation. What depends on
-systemd, Linux or the provider is to be checked on a machine before trusting
-it:
+The tests run on the workstation, without the isolation of systemd. Check these
+points on a test machine:
 
 ```bash
 # The units load, and the template through an instance.
@@ -945,19 +878,17 @@ systemctl show 'sitesolide-backup-hook-test-*' -p User -p IPAddressDeny -p IPAdd
 # (--expand-environment=no: the shell reads the variable, PID 1 never writes its value
 # into the command line):
 sudo systemd-run --wait --pipe --expand-environment=no --uid=site-test -p InaccessiblePaths=-/etc/sitesolide \
-  -p EnvironmentFile=-/etc/sitesolide/test.env -p IPAddressDeny=any -p IPAddressAllow=localhost \
+  -p EnvironmentFile=-/etc/sitesolide/projects/test/env -p IPAddressDeny=any -p IPAddressAllow=localhost \
   sh -c 'test -n "$POSTGRES_PASSWORD" && ! ls /etc/sitesolide && /usr/lib/postgresql/17/bin/pg_isready -h 127.0.0.1 -p 3081'
 # Afterwards: nothing left in its staging, the snapshot holds the command's copy.
 sudo ls -la /var/cache/sitesolide-backup/test/
 ```
 
-Also to measure there: the memory of a run and of a copy on the largest site
-(`MemoryMax` 512M each), the time a copy and its restic take on it, and that a
-restore's `systemctl stop` and `start` act on every unit of a project with
-several services.
+Also measure these points there: the memory and the time of a run on the largest
+site, and that `systemctl stop` and `start` in a restore act on every unit of a
+project with several services.
 
-What the bounds rely on, which the workstation cannot show, on a test machine:
-
+The limits need these checks, on a test machine:
 ```bash
 # EnvironmentFile= is read by PID 1 although /etc/sitesolide is hidden from the units:
 sudo systemctl show sitesolide-backup -p InaccessiblePaths -p EnvironmentFiles
@@ -995,9 +926,9 @@ sudo systemctl kill --signal=SIGKILL sitesolide-restore@test.service
 systemctl is-active test; sudo cat /run/sitesolide-backup/restore/test.json   # active; "cut short"
 ```
 
-And with a bucket the author creates, B2 for real: a run that initialises its
-repository, the copy of every project, a recovery from a workstation with
-stock restic, and a passphrase rotation with `restic key add` and `remove`.
+With a real bucket, check a run that creates its repository, the copy of every
+project, a recovery from a workstation with the usual restic, and a change of
+passphrase with `restic key add` and `remove`.
 
 ## Tests
 
@@ -1013,40 +944,20 @@ restic is a prerequisite of the tests, like Bun (`brew install restic`,
 skipped, and say so. They run it on its local backend, a repository per test
 tree copied from one initialised per run, the bucket being another folder.
 
-Retention and its decisions by id, snapshot names, the tar reader against
-forged archives and against `tar` itself, restic's environment and command
-line, what it answers read back, a copy that fails or is killed leaving no
-snapshot, a stale lock removed and an exclusive call tried again, exit codes
-10 and 12 in fixed sentences, the copy's report under restic's 64 KiB per
-line, a snapshot that does not read back forgotten, a snapshot of WAL
-databases written to by another process during the copy and restored with
-`PRAGMA integrity_check`, a whole run on a throwaway tree, the copy to the
-bucket's repository by id, its initialisation with the server's chunker
-parameters, the snapshots the bucket would drop never copied, the daily prune
-and check and a damaged repository, a restore and its rollback with a
-simulated systemd, from the bucket through a download child, the steward's
-routes and the relay, the units. The bounds (tests/backup-bounds.test.ts):
-root's memory against a folder of 60,000 long names, measured on a child's
-peak, a copy stopped by `SIGSTOP`, a terabyte of holes grown after the
-measure, a data folder swapped for a link, the entries counted alike by the
-copy and the extraction; a restore cut short and its cleanup, a download past
-its time, a damaged database saved raw, a snapshot stored under another
-project's name or another time. The services' backup commands
-(tests/backup-hooks.test.ts), as before, their units refusing the machine's
-ports. The settings file (tests/backup-audit-config.test.ts): root's programs
-and folders the machine's own under systemd whatever the environment names,
-the download child's restic included, a run that could not start writing its
-status in its own folder, the retention, the reserve and the child's time
-still read, the tests' tree still moved without isolation; and the units
-reading the zone after it (tests/backup-units.test.ts). The owner's restore
-recorded as `owner` alone (tests/backup-steward.test.ts). A project created
-again under a removed one's name handed its data by a restore, kept on record
-(tests/backup-audit-reuse.test.ts); the steward's refusal of such a name to a
-token is in tests/control-creations.test.ts. `postgres-backup-proof.sh` runs the recipe
-of docs/manifest.md in a Debian 13 container with PostgreSQL 17 and Debian's
-restic, the real `backup.js` built as `bin/deploy-backup.sh` builds it: a
-snapshot taken while rows are written, the cluster refused without its
-command, restored, started, every row committed before the backup there,
-`pg_amcheck` clean. `s3-backup-proof.sh` runs a whole run, the copy to an S3
-bucket served by versitygw, a restore from the bucket through the download
-child, a prune and a check, in the same container.
+| Files | Subject |
+|---|---|
+| `tests/backup-bounds.test.ts` | the limits: memory, size, time, a copy that stops, a folder replaced by a link |
+| `tests/backup-hooks.test.ts` | the services' backup commands |
+| `tests/backup-audit-config.test.ts`, `tests/backup-units.test.ts` | the settings file, which can name no program and no folder, and the units |
+| `tests/backup-steward.test.ts` | the steward's routes |
+| `tests/backup-audit-reuse.test.ts` | the snapshots of a removed project, under a name used again |
+| the other `tests/backup-*` | the retention, the tar reader, restic, a run, the bucket, the check, a restore |
+
+The steward refuses such a name to a token. The tests of this refusal are in
+`tests/control-policy.test.ts` and `tests/control-store.test.ts`.
+
+The two scripts run in a Debian 13 container, with the real `backup.js` and
+Debian's restic, not the pinned release. `postgres-backup-proof.sh` takes a
+snapshot of a PostgreSQL 17 cluster during writes, restores it, and runs
+`pg_amcheck`. `s3-backup-proof.sh` copies to an S3 bucket served by versitygw,
+restores from it, then prunes and checks.

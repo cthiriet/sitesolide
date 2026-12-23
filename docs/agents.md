@@ -1,176 +1,197 @@
 # Agents
 
-Small software is more and more often written by an agent: Claude Code, Codex,
-Cursor. sitesolide gives an agent the CLI itself, and nothing that gives it
-more than a person at a terminal has:
+An agent (Claude Code, Codex, Cursor) deploys with one of these tools:
 
-- **the CLI with `--json`**, which an agent runs as you would;
-- **a skill**, `skills/sitesolide/SKILL.md`, which teaches the workflow.
+- **the CLI with `--json`**, version 0.22.0 or later. An older CLI cannot
+  connect to a dashboard of 0.22.0;
+- **`deploy.sh`**, one script, if the CLI is not installed. See
+  [access.md](access.md#without-the-cli-in-one-script).
 
-The commands are yours, with the same refusals. Every deployment goes
-through the dashboard's API with a token, yours included, none over SSH: an
-agent needs `SITESOLIDE_API=https://dashboard.<zone>` and `SITESOLIDE_TOKEN`
-in its environment and nothing else, no configuration and no SSH key. A
-deploy an agent starts is judged by the machine as yours is, follows the
-general access the dashboard set, says which secrets the server lacks, and
-the installer rolls a broken Caddy block back exactly as for yours. Give an
-agent a token of the projects it works on rather than your own for every
-project: what that token may not do is refused `out-of-scope`. Leave `sitesolide deploy`, `sitesolide share` and
-`sitesolide secrets generate` among the commands your client asks you about,
-rather than allowing them once and for all, so that every real deploy, every
-guest let in and every key drawn is yours to approve.
+**A skill**, `skills/sitesolide/SKILL.md`, teaches the workflow. See
+[The skill](#the-skill).
 
-## What an agent may do, and what stays yours
+An agent uses the same commands as a person and gets the same refusals. Every
+deployment goes through the API of the dashboard with a token, the owner's too.
+An agent needs only two environment variables:
+`SITESOLIDE_API=https://dashboard.<zone>` and `SITESOLIDE_TOKEN`. It needs no
+configuration and no SSH key.
 
-| An agent can | It cannot |
+In this page, the *owner* is the owner of the machine. The *user* is the person
+that the agent helps, who can be the owner.
+
+**For the owner.** Give an agent a token for its own projects, not your token for
+every project. Anything outside that token is refused (`out-of-scope`). In the
+settings of your agent, keep `sitesolide deploy`, `sitesolide share` and
+`sitesolide secrets generate` among the commands that need your approval.
+
+## What an agent can do, and what it cannot
+
+| An agent can | An agent cannot |
 |---|---|
-| infer a manifest for a folder (`detect`) | remove a project, whose data since the last backup is lost for good |
-| dry-run a deploy, and deploy | lock or unlock a preview, switch a domain |
-| read the server's status, a project's logs, its lock state | `--force` over a file someone edited on the machine |
-| report a name another token holds, which `deploy` stops on, `out-of-scope` naming `--adopt` | take the name back with `deploy --adopt`, unless you asked for it: it drops that token's hold, and only your own token for every project carries it |
-| over the owner's SSH, give the people you named password access to a site, and read who has it | give access to anyone you did not name, or make a site Public, which is its general access, the dashboard's |
-| check a machine with `setup --dry-run`, and install it when you asked | replace DNS records that point elsewhere (`setup --dns-replace`), unless you decided it |
-| list what a new release would change with `upgrade --dry-run` and `refresh --all --dry-run`, and run them when you asked | redeploy a component by hand, or force over a file edited on the machine |
-| list the owner's passkeys with `passkey` | mint a passkey link or remove a passkey: the link signs in as the owner, and unlocking the dashboard is yours alone |
-| with a token, restart a project's service | read or guess a secret, a provider's token included: no route hands a value back, to anyone but the owner in the dashboard |
-| list a project's secret names, what is missing, its files and its build's names, over the owner's SSH or with a token minted with *Manage secrets* | set a value read from the conversation, or put one on a command line |
-| draw a random key on the server for a name the project checks itself, a session secret, an internal token (`secrets generate`), and remove the names you asked it to | replace a live secret with `secrets generate --replace`: rotating a key is the user's decision |
-
-Secret values never pass through the agent. `sitesolide.json` lists names,
-under `secrets`, and the server holds the values, set by you: in the
-dashboard's *Secrets* section, or with `sitesolide secrets set NAME`, over
-your SSH or with a token minted with *Manage secrets*, which asks for the
-value without echoing it. An agent draws a random key on the server with
-`sitesolide secrets generate NAME --json`, which nobody sees, for a key the
-project checks itself; a provider's key is yours to set. It pipes to
-`sitesolide secrets set NAME --stdin` only a value it generates itself, never
-one read from the conversation, which would keep it; `NAME=value` or a value
-as an argument is refused before anything is sent, so is a name that looks
-like a value, and under `--json` `set` never prompts.
-
-**A deploy never stops on a missing runtime secret.** It warns, names them
-in the `result`'s `missingSecrets`, and goes on; a service that cannot start
-without one fails its restart and the deploy names it. The agent offers to
-generate the random keys with `sitesolide secrets generate`, asks you to set
-the others, then restarts. **A missing build secret stops it**, before anything is read on
-the server or sent: a name under `secrets.build` is read from the
-environment of whoever deploys, else from
-`~/.config/sitesolide/secrets/<zone>/<slug>.env` on the workstation, which the agent
-never reads; it tells you which name to export. Nothing an agent writes into
-the repository or the manifest ever carries a secret value: the manifest
-validation refuses an `env` key that looks like one, and an `env` value that
-starts like a provider's key.
+| infer a manifest for a folder (`detect`) | remove a project: the data written since the last backup is lost |
+| make a dry run, and deploy | lock or unlock a site, change a domain, rename a project, turn it off or on |
+| read the state of the machine, the logs of a project and its lock | use `--force` over a file edited on the machine |
+| report that another token holds a name (`out-of-scope`, which names `--adopt`) | release the name with `deploy --adopt`, unless the user asked for it. Only the owner's token for every project can do it |
+| over the owner's SSH, give password access to the persons that the user named, and read who has access | give access to another person, or make a site Public: the owner changes the general access in the dashboard |
+| over the owner's SSH, make a key for the agent that the user named (`share --agent`) | make a key that the user did not ask for |
+| check a machine with `setup --dry-run`, and install it when the user asks | replace DNS records that point elsewhere (`setup --dns-replace`), unless the user decided it |
+| list what a release changes with `upgrade --dry-run` and `refresh --all --dry-run`, and run them when the user asks | deploy a component by hand, or replace a file edited on the machine |
+| list the passkeys of the owner with `passkey` | make a passkey link or remove a passkey: the link signs in as the owner. Only the owner unlocks the dashboard |
+| with a token, restart the service of a project | read or guess a secret or the token of a provider. Only the owner can read a value, in the dashboard |
+| list the names of the secrets, the missing ones, the files and the names for the build, over the owner's SSH or with a token that has *Manage secrets* | set a value from the conversation, or write one on a command line |
+| make a random key on the machine for a name that only the project checks (`secrets generate`), and remove the names that the user named | replace a secret in use with `secrets generate --replace`: the user decides |
 
 ## Giving access to what was deployed
 
-Building a small tool ends with "give it to the people who need it". Over the
-owner's SSH, `share` does it:
+`share` gives access to a Restricted site. It needs the owner's SSH.
 
-- `sitesolide share --json` reads a project's general access (Public,
-  Restricted, or Anyone with the code) and its guests, each with the expiry
-  of their password access;
-- `sitesolide share <name|email>... --json` gives each one **password access**,
-  which opens the site and nothing more, no dashboard and no token;
-  `--expires` sets how long it lasts, `24h`, `7d` (the default), `30d` or
-  `never`; `--remove <name|email>...` takes it away. One direction per call.
+- `sitesolide share --json` reads the general access (Public, Restricted, or
+  Anyone with the code), the guests and the agent keys, with their expiry.
+- `sitesolide share <name|email>... --json` gives **password access** to each
+  guest. It opens the site and nothing more: no dashboard and no token.
+- `--expires` sets the duration: `24h`, `7d` (the default), `30d` or `never`.
+- `--remove <name|email>...` removes the access. One command gives or removes,
+  not both.
 
-**Giving access lets real people into the app and the data it holds**, from
-their next request. An agent asks the user before every call, naming the
-exact addresses, gives access to those and nobody else, and reads
-`sitesolide share --json` before and after to show the user who has it.
+**Access lets real persons into the app and its data**, from their next request.
+Before every change, ask the user and name the exact persons. Give access to no
+one else. Run `sitesolide share --json` before and after, and show the user who
+has access.
 
-**The password is shown once.** The machine draws it and keeps only its hash.
-It comes back once, in an `info` event and in the result's `changes`, for the
-user to send: tell the user, and never store, log or repeat it anywhere else.
+**The password comes back once.** The machine makes it and keeps only its hash.
+The password is in an `info` event and in the `changes` of the result. Give it
+to the user, who sends it. Never store it, log it or repeat it elsewhere.
 
 ```console
 $ sitesolide share alice@example.com --json
 {"type":"step","message":"access to notes, https://notes.example.com/, over SSH, as the owner"}
-{"type":"step","message":"alice@example.com: password access until 2026-11-07 09:00 UTC on notes"}
+{"type":"step","message":"alice@example.com: password access until 2026-10-15 09:00 UTC on notes"}
 {"type":"info","message":"password for alice@example.com: Xith-G4r4-nRJs-uDMV"}
 ...
-{"type":"result","ok":true,"command":"share","slug":"notes","url":"https://notes.example.com/","general":"restricted","entries":[{"who":"alice@example.com","by":"owner","createdAt":1791450000000,"updatedAt":1791450000000,"expiresAt":1792054800000,"expired":false}],"changed":true,"changes":[{"who":"alice@example.com","change":"add","password":"Xith-G4r4-nRJs-uDMV"}]}
+{"type":"result","ok":true,"command":"share","slug":"notes","url":"https://notes.example.com/","general":"restricted","entries":[{"who":"alice@example.com","by":"owner","createdAt":1791450000000,"updatedAt":1791450000000,"expiresAt":1792054800000,"expired":false}],"agents":[],"changed":true,"changes":[{"who":"alice@example.com","change":"add","password":"Xith-G4r4-nRJs-uDMV"}]}
 ```
 
-`entries` lists every guest as it stands after the change: `who`, `by`,
-`createdAt`, `updatedAt`, `expiresAt` (null for no expiry) and `expired`.
-`changes` says what this call did, each `{ who, change }`, `change` being
-`add`, `none` or `remove`, with `password` for password access just given.
-A `warning` that the portal cannot read who may open a site means nothing
-given opens it until it can: tell the user, whose owner reads the portal's
-journal; what was given is kept.
+`entries` lists every guest after the change. `expiresAt` is null if the access
+does not expire. `changes` lists what this command did: `add`, `none` or
+`remove` for each guest. `none` means that the guest already has access: there
+is no new password. To make a new one, remove the guest first.
 
-Never done this way: changing a site's general access, Public, Restricted or
-Anyone with the code, which is the dashboard's, or `sitesolide lock` for the
-owner to run; never on an agent's own initiative. With a token, `share` is
-refused `needs-ssh`: a token never gives anyone access, see
+**An agent key** lets a script or an AI agent open a Restricted site without a
+browser. `sitesolide share --agent <name>... --json` makes one key for each name,
+and `--expires` applies. `sitesolide share --remove --agent <name>... --json`
+removes it. Do this only when the user asks, for the agent that they name.
+
+- The key comes back once, in `changes`. The user keeps it in a password manager.
+- A new key for the same name replaces the old one (`replace`). The old key stops
+  at once.
+- The caller sends the key in the `Sitesolide-Key` header of each request. The
+  site receives `X-Sitesolide-Role: agent` and `X-Sitesolide-Agent: <name>`,
+  never the key.
+- A `401` with `X-Portal: key` is a refused key, or a site to deploy again: its
+  JSON says which. A `429` means too many refused keys. Wait, and do not try again
+  in a loop.
+
+A `warning` can say that the portal cannot read who can open a site. The access is
+kept, but it opens nothing until the portal can read it. Tell the user: the owner
+reads the logs of the portal.
+
+Never change the general access of a site: the owner does it in the dashboard, or
+with `sitesolide lock`. With a token, `share` is refused (`needs-ssh`), because a
+token gives access to no one. See
 [access.md](access.md#giving-access-to-what-you-deployed).
 
-The refusals, each carrying its `hint`:
+The refusals of `share` are below. The codes in this page are those of the
+dashboard's API. The `error` event of the CLI does not contain the code: read its
+`message` and obey its `hint`. `deploy.sh` prints the code in parentheses at the
+end of its message.
 
-| Code | What it means | What to do |
+| Code | Meaning | What to do |
 |---|---|---|
-| `usage`, `unknown-option` | the call itself is wrong, a removed option such as `--role` included | run what `details` lists |
-| `invalid` | not an email address, a whole domain (`@acme.com`), a duration other than the four | fix what the message names |
-| `out-of-scope` | a project of the platform | change what the message names; never another slug |
-| `not-found` | a project not deployed, or nobody of that name to take off | check the slug in `sitesolide.json`; `sitesolide status` lists the projects |
-| `needs-ssh` | run with a token: `share` is the owner's, over SSH | tell the user; the owner gives the access from the dashboard or their workstation |
-| `ssh-failed` | a command over SSH failed, nothing changed | run it again; if it fails twice, check that `ssh <server> true` connects without a prompt |
-| `steward-outdated` | the steward on the server does not keep guests yet | the user runs `sitesolide upgrade` when they decide to, then the same command again |
-| `too-many-changes`, `log-full`, `not-ready` | the hour's changes of access used up, the access log full, or the registry being begun | wait, and tell the user what was refused; never retry in a loop |
-| `failure` | something broke on the machine | tell the owner of the machine, with the message; never retry in a loop |
+| `usage`, `unknown-option` | the command is not correct, or uses a removed option such as `--role` | run what `details` lists |
+| `invalid` | not a name or an email, a whole domain (`@acme.com`), a name that an agent key cannot have, or a duration other than the four | correct what the message names |
+| `out-of-scope` | a project of the platform | correct what the message names. Never use another slug |
+| `not-found` | the project is not deployed, or this guest has no access to remove | check the slug in `sitesolide.json`. `sitesolide status` lists the projects |
+| `needs-ssh` | the command ran with a token | tell the user: the owner gives the access in the dashboard or from their workstation |
+| `ssh-failed` | a command over SSH failed, and nothing changed | run it again. If it fails twice, check that `ssh <server> true` connects without a question |
+| `steward-outdated` | the machine is too old to keep guests | the user runs `sitesolide upgrade` when they decide to, then the same command |
+| `too-many-changes`, `log-full`, `not-ready` | the limit of access changes for the hour is reached, the access log is full, or the registry is not ready | wait, and tell the user what was refused. Never try again in a loop |
+| `failure` | a fault on the machine | give the message to the owner. Never try again in a loop |
 
 ## Secrets and restarts
 
-`sitesolide secrets --json` lists what the project's services
-find, never a value: each declared name, `set` or missing, the files read at
-`$CREDENTIALS_DIRECTORY/files_<name>`, the names its build takes from
-whoever deploys, and whether a restart is pending. It runs over the owner's
-SSH, or with a token minted with *Manage secrets*; a token without it is
-refused. Either way, the same commands change the project's store, any name
-of it, declared or not:
+A secret value never goes through the agent. `sitesolide.json` lists the names
+under `secrets`, and the machine keeps the values. The user sets a value in the
+*Secrets* section of the dashboard, or with `sitesolide secrets set NAME`, which
+asks for it and does not show it.
+
+These commands need the owner's SSH, or a token with *Manage secrets*. They can
+change any name of the project, declared or not:
 
 ```bash
 sitesolide secrets --json                                         # names and states
-sitesolide secrets generate SESSION_SECRET --json                 # drawn on the server, never shown
+sitesolide secrets generate SESSION_SECRET --json                 # made on the machine, never shown
 openssl rand -hex 32 | sitesolide secrets set INTERNAL_KEY --stdin --json
 sitesolide secrets remove OLD_KEY --restart --json
-sitesolide secrets set-file gcp.json --json < gcp.json            # a file the user handed over
+sitesolide secrets set-file gcp.json --json < gcp.json            # a file that the user gave
+sitesolide secrets remove-file gcp.json --json
 ```
 
-`--restart` applies a change at once; `sitesolide restart --json`, for any
-token that deploys the project, restarts its service and ends in an `error`
-unless it holds. Every refusal the steward decides for a token is journaled
-under it, 60 an hour. See
+- `sitesolide secrets --json` never shows a value. It lists each declared name,
+  set or missing, and the files, which the code reads at
+  `$CREDENTIALS_DIRECTORY/files_<name>`. It also lists the names for the build,
+  and says if a restart is pending.
+- Use `generate` for a key that only the project checks: a session secret or an
+  internal token. The user sets the key of a provider.
+- Send to `--stdin` only a value that you generated, never one from the
+  conversation. Under `--json`, `set` never asks for a value.
+- `--restart` applies a change at once.
+- `sitesolide restart --json` restarts the service, and ends in an `error` if it
+  does not hold. It needs a token that deploys the project. On a workstation whose
+  configuration names a server, add `--api`, or the command is refused.
+
+**A missing runtime secret does not stop a deployment.** The deployment warns,
+lists the names in `missingSecrets`, and continues. If a service cannot start
+without the secret, its restart fails and the deployment names it. Offer to
+generate the random keys, ask the user to set the others, then restart.
+
+**A missing build secret stops the deployment** before it sends anything. A name
+under `secrets.build` comes from the environment of the person who deploys, or
+from `~/.config/sitesolide/secrets/<zone>/<slug>.env` on the workstation. Never
+read that file. Tell the user which name to export. `deploy.sh` reads only the
+environment, and needs the value for a dry run too.
+
+The manifest never contains a secret value. An `env` name that looks like a
+secret is refused, and so is an `env` value that starts like the key of a
+provider.
+
+The machine logs each refusal for a token, 60 an hour at most. See
 [access.md](access.md#secrets-with-a-token) and [secrets.md](secrets.md).
 
-The refusals of their own, each carrying its `hint`:
-
-| Code | What it means | What to do |
+| Code | Meaning | What to do |
 |---|---|---|
-| `value-in-arguments` | a value, or `NAME=value`, on the command line: refused before anything is sent, never quoted | the user runs `sitesolide secrets set NAME` and types it; pipe to `--stdin` only a value you generated; if a real value was on the line, tell the user to change it |
-| `needs-stdin` | `set` under `--json`, or without a terminal, and no `--stdin` | the same: nothing prompts there |
-| `stdin-is-terminal` | `--stdin`, or `set-file`, while standard input is a terminal, where the value would show as it is typed: nothing read, nothing sent | pipe a value you generated; or the user drops `--stdin` and types the value at the prompt |
-| `looks-like-value` | a name over 64 characters, or starting like a service's key (`sk_`, `rk_`, `pk_live`, `whsec_`, `ghp_`, `gho_`, `github_pat_`, `xox`, `AKIA`, `sst_`, `glpat-` and their kind): refused before anything is sent, never quoted | tell the user it may be in the shell's history and to change it at its source; then the variable's real name |
-| `already-present` | `generate` over a name already set in the store | leave it: rotating a live key is the user's decision, `sitesolide secrets generate NAME --replace` in their terminal |
-| `build-secret-missing` | a name under `secrets.build` is neither in the environment nor in the workstation's file: nothing was read on the server or sent | tell the user to export it, or to add it to `~/.config/sitesolide/secrets/<zone>/<slug>.env`; never read that file, never ask for the value |
-| `build-secrets-unreadable` | the workstation's `~/.config/sitesolide/secrets/<zone>/<slug>.env` has a line it cannot read, named by its number and reason, never its content: nothing was sent | tell the user to fix that line; never open the file |
-| `out-of-scope` | a token without *Manage secrets*, listing included, `PASSWORD_HASH`, a static site; an owner's token without public sites on a project not Restricted or one it could not deploy as it stands | ask the user; never another token or project |
-| `invalid` | a name the machine keeps for itself or the unit sets, an empty value; a value on several lines, with a null byte, not valid Unicode, with a Unicode noncharacter or over 8 KiB, refused before it is sent; a file over its bounds; at the prompt, a control key or a pasted block of several lines | fix what the message names |
-| `unmanaged` | the store or a file of it is not in a form the steward rewrites: nothing changed | tell the owner of the machine |
-| `store-refused` | a deploy found the project's store on the machine not a folder root owns: it stopped before anything was laid | tell the owner of the machine, who looks at it; never retry with `--force` |
-| `store-failed` | a deployment with a token could not lay the project's store on the machine, which its units load: nothing was served | tell the owner of the machine, with the message; never deploy again in a loop |
-| `store-not-yours` | a token's first deployment found the project's store on the machine made by another's write, never its own: nothing was served | do not retry: tell the owner of the machine, with the message |
-| `taken-meanwhile` | the project was deployed on the machine after this token's creation of it was accepted: nothing was changed | pick another slug in `sitesolide.json`, or ask the owner |
-| `busy` | a deployment of the project runs, the token's previous restart is still under way, or the machine is busy with other changes | wait, then run the same command once |
-| `too-many-attempts` | the token's hour used up: 120 changes, 30 restarts, 60 refused requests | wait the seconds `details` names; never retry in a loop |
-| `unconfirmed` | the change was sent and no answer came: it may be written | run `sitesolide secrets --json`, then the same command once; never in a loop |
-| `restart-failed` | the service did not hold after its restart; a change made with it is written | read `logs`, fix the cause, then `sitesolide restart` once |
-| `steward-outdated`, `not-available` | over SSH, the steward does not keep stores yet; with a token, the dashboard or its steward does not | tell the user: the owner runs `sitesolide upgrade` when they decide to |
+| `value-in-arguments` | a value, or `NAME=value`, is on the command line. Nothing was sent, and the message does not repeat it | the user runs `sitesolide secrets set NAME` and types the value. Send to `--stdin` only a value that you generated. If the value was real, tell the user to change it |
+| `needs-stdin` | `set` ran under `--json` or without a terminal, and without `--stdin` | the same |
+| `stdin-is-terminal` | `--stdin` or `set-file` ran with a terminal as standard input, where the value would show. Nothing was read or sent | send a value that you generated through a pipe. Or the user removes `--stdin` and types the value |
+| `looks-like-value` | the name has more than 64 characters, or starts like the key of a provider (`sk_`, `rk_`, `pk_live`, `whsec_`, `ghp_`, `gho_`, `github_pat_`, `xox`, `AKIA`, `sst_`, `glpat-` and similar). Nothing was sent, and the message does not repeat it | tell the user that the value can be in the history of the shell, and that they must change it at its source. Then use the real name of the variable |
+| `already-present` | `generate` on a name that already has a value | do not replace it. The user decides, with `sitesolide secrets generate NAME --replace` in their terminal |
+| `build-secret-missing` | a name under `secrets.build` is not in the environment or in the file of the workstation. Nothing was sent | tell the user to export it, or to add it to `~/.config/sitesolide/secrets/<zone>/<slug>.env`. Never read that file or ask for the value |
+| `build-secrets-unreadable` | that file has a line that the CLI cannot read. The message gives its number and the reason, never its content. Nothing was sent | tell the user to correct the line. Never open the file |
+| `out-of-scope` | the token does not have *Manage secrets*, which the list needs too; or the name is `PASSWORD_HASH`; or the project is a static site. Also a token that cannot deploy public sites on a project that is not Restricted, or a project that the token could not deploy as it is | ask the user. Never use another token or project |
+| `invalid` | a name that the machine or the unit sets, or an empty value. A value with several lines, a null byte, invalid Unicode or a Unicode noncharacter, or over 8 KiB. A file over its limits. In the terminal, a control key or several pasted lines | correct what the message names |
+| `unmanaged` | the store or one of its files has a form that the machine does not write. Nothing changed | tell the owner |
+| `store-refused` | the store of the project is not a folder of root. The deployment stopped before it wrote anything | tell the owner. Never try again with `--force` |
+| `store-failed` | a deployment with a token could not write the store that the units load. Nothing was put in service | give the message to the owner. Never deploy again in a loop |
+| `store-not-yours` | the first deployment of a token found a store that another write made. Nothing was put in service | do not try again. Give the message to the owner |
+| `taken-meanwhile` | another deployment took the name after this one was accepted. Nothing changed | choose another slug in `sitesolide.json`, or ask the owner |
+| `busy` | a deployment of the project runs, the last restart of the token is not finished, or the machine makes other changes | wait, then run the same command once |
+| `too-many-attempts` | the token reached a limit for the hour: 120 changes, 30 restarts or 60 refused requests | wait the seconds that `details` gives. Never try again in a loop |
+| `unconfirmed` | the change was sent and no answer came: it can be written | run `sitesolide secrets --json`, then the same command once. Never in a loop |
+| `restart-failed` | the service did not hold after its restart. A change made with it is written | read the logs, correct the cause, then run `sitesolide restart` once |
+| `steward-outdated`, `not-available` | the machine is too old to keep stores: the first code over SSH, the second with a token | tell the user: the owner runs `sitesolide upgrade` when they decide to |
 
 ## Zero configuration
 
-A folder without a `sitesolide.json` is not a dead end:
+`detect` infers the manifest of a folder without a `sitesolide.json`:
 
 ```console
 $ cd shop && sitesolide detect
@@ -184,11 +205,11 @@ $ cd shop && sitesolide detect
   "env": {
     "NODE_ENV": "production"
   },
-  "secrets": [
-    "STRIPE_SECRET_KEY"
-  ],
   "exclude": [
     "node_modules"
+  ],
+  "secrets": [
+    "STRIPE_SECRET_KEY"
   ]
 }
    note: the dependencies are installed on the server, by bun install --production
@@ -198,73 +219,76 @@ $ cd shop && sitesolide detect
    nothing was written; to write it: sitesolide detect --write
 ```
 
-`detect --write` writes it, never over an existing one. `deploy` in such a
-folder shows the same manifest and stops, giving the command that accepts it;
-`deploy --yes` writes it and deploys. `--slug <name>` names the project
-otherwise than after its folder.
+- `detect --write` writes the file. It never replaces an existing one.
+- `deploy` in such a folder shows the same manifest and stops. It prints the
+  command that accepts the manifest.
+- `deploy --yes` writes the manifest and deploys.
+- `--slug <name>` sets the name of the project. The default is the name of the
+  folder.
 
-`detect` reads the folder and nothing outside it: a symbolic link leading out,
-a `package.json` linked to a file of your home directory for instance, is never
-followed, and the folder is refused, naming the link. A file that does not parse
-is said not to, without the parser's message, which quotes the file.
+`detect` reads only the folder. It refuses a folder with a symbolic link that
+leads out of it, and names the link. If a file does not parse, it says so and does
+not show the content. It also refuses to put a file or folder name in a command,
+unless the name has only letters, digits, dots, dashes and underscores.
 
-What is recognised, first match wins:
+The first match applies:
 
-| The folder holds | The manifest |
+| The folder contains | The manifest |
 |---|---|
-| `go.mod` | a binary cross-compiled for linux/amd64 on the workstation, started from `app/` |
-| `pyproject.toml` or `requirements.txt` naming FastAPI or Flask | a virtualenv built on the machine by uv, uvicorn or gunicorn on `${PORT}` |
-| a `package.json` with a server: a start script, or a file that listens | the machine's Bun runs it, `public/` served by Caddy |
-| a `package.json` whose generator builds files: Vite, Astro, Eleventy, Gatsby... | the build on the workstation, its output served |
-| a server file alone, `server.ts` with `Bun.serve` | the machine's Bun runs it as it is |
-| `index.html` under `public/`, `dist/`, `build/`, `_site/` or `out/` | that folder, served as it is |
+| `go.mod` | the workstation compiles a binary for linux/amd64, started from `app/` |
+| `pyproject.toml` or `requirements.txt` that names FastAPI or Flask | uv makes a virtualenv on the machine, and uvicorn or gunicorn listens on `${PORT}` |
+| a `package.json` with a server: a start script, or a file that listens | the Bun of the machine runs it, and Caddy serves `public/` |
+| a `package.json` with a generator: Vite, Astro, Eleventy, Gatsby... | the workstation runs the build, and Caddy serves its output |
+| only a server file, `server.ts` with `Bun.serve` | the Bun of the machine runs it as it is |
+| `index.html` under `public/`, `dist/`, `build/`, `_site/` or `out/` | Caddy serves that folder as it is |
 
-**What is never decided for you.** A secret is never guessed: code that reads
-`STRIPE_SECRET_KEY` gets its name declared under `secrets` and a note, never
-a value, which you set on the server. A static site's build that reads one
-gets it under `secrets.build`, read on the workstation at build time; a name
-a framework publishes anyway, `VITE_` or `NEXT_PUBLIC_` for instance, gets a
-note to put its value in `env`. The network
-is never opened: code that obviously calls out gets a note naming the line,
-and `"network": "outbound"` stays your decision. Neither `.git` nor a `.env`
-ever leaves, at any depth, from the code or the public folder, and a note names
-the ones the folder holds. An `index.html` at the root of a folder is refused rather
-than served from there, because the root would serve `.git` with it: move the
-site into `public/`.
+**What `detect` does not decide:**
 
-**A name the machine already serves is refused.** An inferred manifest names
-the project after its folder, and a folder called `api` is not the only one:
-`deploy --yes` stops if the machine already carries a project of that name,
-before anything is written. Pick another with `--slug`.
+- The value of a secret. If the code reads `STRIPE_SECRET_KEY`, `detect` declares
+  the name under `secrets` and adds a note. If the build of a static site reads
+  it, the name goes under `secrets.build`. If a framework publishes the name, such
+  as `VITE_` or `NEXT_PUBLIC_`, a note says to put its value in `env`.
+- The network. If the code calls another server, a note names the line. The user
+  decides to add `"network": "outbound"`.
 
-**The port is chosen by `deploy`.** An app whose manifest has no `port` gets
-the lowest one the machine's manifests leave free in 3000 to 3099, then in
-21000 to 29999 once the first block is full, the blocks the loopback rule
-closes, never one of the platform's own services. A machine that has not
-opened the second block yet refuses a port there: the owner opens it, an
-agent never does, and a port of the first block still works.
-A project the machine already carries keeps the port it has there. The port is
-written into the local `sitesolide.json`, with a message: commit it, and every
-later deploy, from any workstation, keeps it. A dry run says which port it
-would take and writes nothing. A project of several `services` declares its
-servers' ports itself, since its services name each other's in their `env`.
+`.git` and `.env*` files are never sent, at any depth, and a note names those that
+the folder contains. An `index.html` at the root of the folder is refused, because
+the root also contains `.git`: move the site into `public/`.
 
-**A dry run runs nothing of the folder.** The manifest's `build` is the
-folder's own code, and a dry run is what an agent tries first, on a folder it
-may have just cloned, from a workstation that holds a token: it shows the
-build as a `planned` event, and does not run it. Only a person
-typing `sitesolide deploy --dry-run --build` runs it in a dry run, never an
-agent on its own. Likewise, a name inference would put into a command, a folder
-under `cmd/` or a server file, is declined unless it is made of letters,
-digits, dots, dashes and underscores, and a manifest outside your sites
-repository may only point `source` inside its own repository.
+**A name that the machine already serves is refused.** `deploy --yes` stops before
+it writes anything if the machine has a project with the inferred name. Choose
+another name with `--slug`.
+
+**The machine chooses the port** of an app without `port`: the lowest free one,
+from 3000 to 3099, then from 21000 to 29999.
+
+- A project that the machine already has keeps its port.
+- The CLI writes the port into `sitesolide.json` and says so. Commit the file. A
+  dry run shows the port and writes nothing.
+- If the machine has not opened the second block, a port from 21000 to 29999 is
+  refused (`second-block-closed`). Only the owner opens it. A free port from 3000
+  to 3099 still works.
+- In a project with several `services`, the machine also chooses a port for each
+  public service without `port`. An internal service without `port` is a worker
+  and gets none. If a service calls another one, declare the port of the called
+  service.
+
+**A dry run does not run `build`.** The command is code of the folder, which can be
+a clone that nobody read. A `planned` event shows it. Do not add `--build` unless
+the user asks.
+
+A dry run does not find everything. A file edited by hand on the machine, a
+schedule that systemd cannot read, and a closed block of ports stop only the
+deployment.
+
+If the manifest is outside the owner's sites repository, `source` can only name a
+folder inside the repository of the manifest.
 
 ## Background work
 
-`detect` infers web servers and static sites. A process that is not one, "a
-bot that stays connected", "something that runs every hour", is written by
-hand under `services`, never as the top-level `start`, which is always a
-server:
+`detect` infers only web servers and static sites. Write other work by hand under
+`services`: a bot that stays connected, or a task that runs every hour. The
+top-level `start` is always a server.
 
 ```json
 "services": {
@@ -274,41 +298,43 @@ server:
 }
 ```
 
-- **A worker**, `"internal": true` and no `port`, runs for good and listens
-  on nothing. systemd restarts it when it falls, waiting longer each time, up
-  to 5 minutes. Write it to exit cleanly on SIGTERM.
-- **A scheduled service** has a `schedule` in systemd's calendar syntax,
-  `hourly`, `daily`, `*:0/15`, `Mon..Fri 08:00`, `*-*-* 06:30 Europe/Paris`,
-  and runs to its end at those times; `timeout`, `1h` by default and a day at
-  most, stops a run that hangs. No `port`, `routes` nor `backup`. A deployment
-  does not run it: the first run is the next time the schedule names.
-- **`cpu`**, `50%` for half a core, caps a service, or every service at the
-  top level. Workers and scheduled services already yield the processor to
-  the sites.
-- **A project of workers and scheduled services alone**, without
-  `publicDir`, serves no page: its address answers a line saying so, and
-  `domain` is refused.
+- **A worker** has `"internal": true` and no `port`. It runs all the time and
+  listens on nothing. If it stops, systemd starts it again, after a delay that
+  increases to 5 minutes. It must exit on SIGTERM.
+- **A scheduled service** has a `schedule` in the calendar syntax of systemd:
+  `hourly`, `daily`, `*:0/15`, `Mon..Fri 08:00`, `*-*-* 06:30 Europe/Paris`.
+  Without a time zone, the time is that of the machine, usually UTC. `timeout`
+  stops a run that is too long: `1h` by default, 24 hours at most. It takes no
+  `port`, `routes` or `backup`. A deployment does not run it: the first run is at
+  the next time of the schedule.
+- **`cpu`** limits a service: `50%` is half a core. At the top level, it applies to
+  each service. The sites already have priority over workers and scheduled services.
+- **A project with only workers and scheduled services**, and without `publicDir`,
+  has no page. Its address answers one line that says so, and `domain` is refused.
 
-`deploy` asks systemd on the machine whether it reads each schedule, before
-anything is written and in a dry run too, and stops on one it does not:
-fix the expression, never drop the schedule to get past it. After the restart
-it watches every server and worker for ten seconds, and fails, naming each,
-when one fell: read `logs`. `status` shows a scheduled service's last and
-next run, and its runs are in `logs`.
+During a deployment, the machine asks systemd to read each schedule before it
+writes anything. If systemd cannot read one, the deployment stops: correct the
+expression, do not remove the schedule. A dry run does not make this check.
 
-Some work does not belong on the machine that serves every site: a headless
-browser, whose sandbox the unit's confinement refuses; heavy computing, which
-slows every site while it runs; mass email from the machine's own address,
-whose reputation every site shares. Say so to the user before writing one,
-see [manifest.md](manifest.md#what-fits-on-the-machine-and-what-does-not).
+After the restart, the deployment watches every server and worker for ten seconds.
+If one stops, the deployment fails and names it: read the logs. The runs of a
+scheduled service are in `logs`. Over SSH, `status` also shows its last and next
+run.
+
+Some work is not for the machine that serves every site. Tell the user before you
+write it:
+
+- a headless browser: the unit refuses its sandbox;
+- heavy computing: it slows every site;
+- mass email from the address of the machine: every site shares its reputation.
+
+See [manifest.md](manifest.md#what-fits-on-the-machine-and-what-does-not).
 
 ## The CLI with `--json`
 
-Every command but `init` and `run` takes `--json`: standard output then
-carries one JSON object per line, nothing else, and the run ends with exactly
-one `result` or one `error`, always the last line: the Caddy lock is released
-before it, so that what its release says comes first. A failure exits non-zero.
-Through a token, the same holds.
+Every command but `init` and `run` takes `--json`. Standard output then has one
+JSON object on each line and nothing else. The last line is one `result` or one
+`error`. If the command fails, the exit code is not zero.
 
 ```console
 $ sitesolide deploy --dry-run --json
@@ -319,111 +345,115 @@ $ sitesolide deploy --dry-run --json
 {"type":"file","name":"shop.caddy","content":"..."}
 {"type":"planned","message":"upload 12 file(s), 48213 bytes, 15102 compressed, unbuilt: --build builds first"}
 {"type":"planned","message":"the installer lays it, restarts the services and verifies https://shop.example.com/"}
-{"type":"result","ok":true,"command":"deploy","slug":"shop","kind":"service","dryRun":true,"port":3042,"manifestWritten":false,"portal":false,"url":"https://shop.example.com/","status":null,"creating":true,"missingSecrets":null,"buildSecrets":[]}
+{"type":"result","ok":true,"command":"deploy","slug":"shop","kind":"service","runs":{"servers":1,"workers":0,"scheduled":0},"dryRun":true,"port":3042,"manifestWritten":false,"portal":false,"url":"https://shop.example.com/","status":null,"creating":true,"missingSecrets":null,"buildSecrets":[]}
 ```
 
-| `type` | Fields | What it is |
+| `type` | Fields | Meaning |
 |---|---|---|
-| `step` | `message` | a step of the run, the `->` lines of the human output |
-| `info` | `message` | something said along the way |
-| `planned` | `message` | what a dry run would have done |
-| `warning` | `message`, `details` | something wrong that stops nothing: runtime secrets the server lacks, a store that could not be listed |
-| `output` | `stream`, `line` | a line printed by a command the CLI launched: the build, rsync, a script |
+| `step` | `message` | a step of the command, a `->` line of the normal output |
+| `info` | `message` | information |
+| `planned` | `message` | what a dry run did not do |
+| `warning` | `message`, `details` | a problem that stops nothing, such as a missing runtime secret or a store that cannot be listed |
+| `output` | `stream`, `line` | a line from a command that the CLI started: the build, rsync, a script |
 | `file` | `name`, `content` | a generated systemd unit or Caddy block |
 | `inferred` | `kind`, `manifest`, `reasons`, `notes` | the manifest inferred for a folder without one |
-| `log` | `at`, `unit`, `priority`, `message` | one journal entry, for `logs` |
-| `check` | `step`, `status` (`done`, `ok`, `skip`, `todo`, `fail`), `title`, `detail` | one line of `setup`'s or `upgrade`'s checklist |
-| `result` | `ok`, `command`, and the command's data | the end of a run that succeeded |
-| `error` | `message`, `details`, `hint` | the end of a run that failed |
+| `log` | `at`, `unit`, `priority`, `message` | one entry of `logs`. With a token, `at`, `unit` and `priority` are null and `message` is the whole line. Over SSH, priority 3 or below is an error |
+| `check` | `step`, `status` (`done`, `ok`, `skip`, `todo`, `fail`), `title`, `detail` | one line of `setup` or `upgrade` |
+| `result` | `ok`, `command`, and the data of the command | the end of a command that succeeded |
+| `error` | `message`, `details`, `hint` | the end of a command that failed |
 
-What `result` carries:
+The fields of `result`:
 
 | Command | Fields |
 |---|---|
-| `deploy` | `slug`, `kind` (`static`, `service`, `services`), `runs` for an app (`servers`, `workers`, `scheduled`, how many of each), `dryRun`, `port` (null when the main service listens on nothing), `portChosen` (`free`) when the machine chose one, `portal`, `inferred` when the manifest was, `manifestWritten`, `url`, `status` (the HTTP status the address answers this workstation, null in a dry run or when it does not answer here yet; the machine verified it before), `deployment` and `creating`, `headless` (true for a project that serves no page), `missingSecrets` (`runtime` and `files`, the declared names the server lacks, empty lists when none, null in a dry run or when the store could not be listed), `buildSecrets` (each `name` and `source`, `environment` or `workstation`, never a value), `takenBack` after `--adopt` took a name back (`from`, the token's id or null, and the `variables` and `files` its store held, moved aside, names only); with `--compare`, in the dashboard's or the portal's folder alone, `compared`, `changes` (what would change on the server, empty when nothing would) and `kept` (units edited on the machine, which deploy leaves) |
+| `deploy` | `slug`, `kind` (`static`, `service`, `services`), `runs` for an app (`servers`, `workers`, `scheduled`: how many of each), `dryRun`, `port` (null when the main service has none), `portChosen` (`free`) when the machine chose one, `portal`, `inferred` when the manifest was inferred, `manifestWritten`, `url`, `status` (the HTTP status that this workstation gets; null in a dry run or when the address does not answer here), `deployment` (not in a dry run), `creating`, `storage` for a manifest with `storage` (`folder`, `files`, `bytes`, `sent`, `kept`, `removed`, `deployments`), `missingSecrets` (`runtime` and `files`: the declared names without a value; null when they are not known), `buildSecrets` (each `name` and `source`, `environment` or `workstation`, never a value), `takenBack` after `--adopt` released a name (`from`, the id of the token or null, and `variables` and `files`, the names in its store, which was moved aside) |
+| `deploy --dry-run --adopt`, on a name that another token holds | `slug`, `dryRun`, `adopt`, `manifestWritten`, and `url` and `status`, both null |
+| `deploy --compare`, only in the folder of the dashboard or the portal | also `compared`, `changes` (what would change on the machine, or empty) and `kept` (the units edited on the machine, which `deploy` does not replace) |
 | `detect` | `kind`, `manifest`, `reasons`, `notes`, `written` |
-| `status` | `projects` (each with its `services`), `ports`, `memory`, in megabytes; a scheduled service between two runs reads `waiting`, and carries `schedule`, `lastRun`, `lastResult` and `nextRun` |
-| `logs` | `slug`, `units`, `entries` |
+| `login` | `api`, `identity` |
+| `--version` | `version`, `bun` |
+| `status`, with a token | `api`, `identity` (with its `scope`), `projects`: each `slug`, `access` (`owned`, `granted`), `deployed`, `type`, `url`, `general` (`public`, `restricted`, `code`, or null), `portal`, `deployedAt`, `snapshotAge` and `services` (each `name`, `unit`, `kind`, `port`, `state`, `subState`, `restarts`, `since`, `memory` in bytes, `schedule` or null). A scheduled service between two runs is `inactive` |
+| `status`, over SSH | `projects` (each `slug`, `size`, `service`, `memoryMB`, `peakMB`, `limitMB`, `services`), `ports`, `memory` in megabytes. A scheduled service between two runs is `waiting`, and has `schedule`, `lastRun`, `lastResult` and `nextRun` |
+| `logs` | `slug`, `entries` (how many); over SSH `units`; with a token `cursor` |
 | `lock --status` | `slug`, `lock`: `wanted`, `installed`, `withoutCode`, `withCode`, `domain` |
-| `lock`, `unlock` | `slug`, `access` (`code` or `public`), `code` and `url` (null once Public), `manifestWritten`; in a dry run `dryRun` alone |
+| `lock`, `unlock` | `slug`, `access` (`code` or `public`), `code` and `url` (null when Public), `manifestWritten`; in a dry run only `dryRun` |
 | `domain` | `slug`, `domain`: `name`, `aliases`, `active`, `table`, `dns`, `https` |
+| `domain --activate`, `--deactivate` | `slug`, `domain` (the name), `active`, `dryRun` |
+| `rename` | `slug` (the old name), `to`, `dryRun`; after a real run also `url`, `manifestWritten` |
+| `disable`, `enable` | `slug`, `action`, `dryRun` |
 | `remove` | `slug`, `dryRun` |
-| `secrets` | listing: `slug`, `store`: `variables` (each `name`, `source`, `store` or `none`, `declared`), `missing`, `files` (each `name`, `state`, `declared`, `restartPending`), `build`, `public`, `unitReadsStore`, `restartPending`, `may`, never a value; a change: `action`, `slug`, `created`, `set`, `generated`, `removed`, `absent`, `files` (`set`, `removed`), `takenBack` when the owner's write first moved aside a store a token's write made (`slug`, `variables`, `files`, names only), `restart` (null, or the restart's verdict: `kind`, `state`, `subState`, `restarts`, and `reason` when the steward can say why it did not come back) |
-| `restart`, with a token | `slug`, `verdict` (`kind`, `state`, `subState`, `restarts`): a `kind` other than `active` ends in an `error` instead |
-| `share` | `slug`, `url`, `general` (`public`, `restricted`, `code`, or null for a project not deployed), `entries` (each `who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), `changed`, and after a change `changes` (each `who`, `change`: `add`, `none` or `remove`, and `password` for password access just given) |
-| `passkey` | listing and `remove`: `action`, `passkeys` (each `id`, `name`, `createdAt`, `lastUsedAt`), `readable`, `changed`; `link`: `action`, `url`, `expiresAt`. The owner's alone: an agent never runs `link` or `remove` |
+| `backups` | no field: the snapshots are in the `info` events |
+| `secrets`, the list | `slug`, `store`: `variables` (each `name`, `source`, `store` or `none`, `declared`), `missing`, `files` (each `name`, `state`, `declared`, `restartPending`), `build`, `public`, `unitReadsStore`, `restartPending`, `may`; never a value |
+| `secrets`, a change | `action`, `slug`, `created`, `set`, `generated`, `removed`, `absent`, `files` (`set`, `removed`), `takenBack` when the owner's first write moved aside a store that a token made (`slug`, `variables`, `files`, names only), `restart` (null, or `kind`, `state`, `subState`, `restarts`, and `reason` when the machine knows why the service did not start again) |
+| `restart`, with a token | `slug`, `verdict` (`kind`, `state`, `subState`, `restarts`). A `kind` other than `active` ends in an `error` |
+| `share` | `slug`, `url`, `general` (`public`, `restricted`, `code`, or null for a project not deployed), `entries` (guests: `who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), `agents` (agent keys: `name`, `by`, `createdAt`, `expiresAt`, `expired`), `changed`, and after a change `changes`. For a guest: `who`, `change` (`add`, `none`, `remove`) and `password` when one was made. For an agent key: `who`, `agent` (true), `change` (`add`, `replace`, `remove`) and `key` when one was made |
+| `passkey` | the list and `remove`: `action`, `passkeys` (each `id`, `name`, `createdAt`, `lastUsedAt`), `readable`, `changed`; `link`: `action`, `url`, `expiresAt`. An agent never runs `link` or `remove` |
 | `setup` | `dryRun`, `server`, `zone`, `steps` (each `step`, `status`, `detail`); after a real run also `dashboard`, `portal`, `configuration`, `ran`, `already`, `skipped`, `passwords`, `next` |
 | `upgrade` | `dryRun`, `server`, `zone`, `release`, `components` (each `component`, `title`, `state`: `up-to-date`, `out-of-date`, `missing`, `upgraded`, `failed`, `detail`, `run`), `upgraded`, `upToDate`, `outOfDate`, `missing`, `next` (the `setup` command that installs what is missing) |
 | `refresh` | `dryRun`, `all`, `projects` (each `slug`, `state`: `refreshed`, `outdated` in a dry run, `current`, `kept`, `refused`, `static`; `write`, `current`, `kept`, the unit files by what was done with them; `reasons`, why it was refused; `url`, `status`), and the slugs by state: `refreshed`, `outdated`, `current`, `kept`, `refused`, `static` |
 
-**`upgrade` changes the machine in service.** `--dry-run` only reads it, and
-says what would run; the run itself redeploys live components, the dashboard,
-the portal, Caddy's configuration, and is the user's decision, never an
-agent's own. It never reads a secret nor draws a password. A component it
-reports `missing` is `setup`'s to install, on the same decision.
+**`upgrade` changes the machine in service.** Only the user decides to run it.
+`--dry-run` only reads. The command deploys the components that are out of date,
+such as the dashboard, the portal or the configuration of Caddy. It reads no
+secret and makes no password. `setup` installs a component that is `missing`.
 
-**`refresh` restarts the apps in service.** `--dry-run` only reads the
-manifests and the units on the machine; the run writes each project's units
-again, without its code, and restarts its services, one project at a time,
-stopping at the first that does not hold; with `--all`, a project it refuses,
-a store it cannot lay among the reasons, is warned about and skipped, and the run goes on. It is the user's decision, after an
-upgrade whose notes say the generated units changed. A unit edited by hand is
-`kept`, never replaced: switching it is `deploy --force`, the owner's.
+**`refresh` restarts the apps in service.** Only the user decides to run it, after
+an upgrade whose notes say that the units changed. `--dry-run` only reads.
+`refresh` writes the units again from the manifests on the machine and sends no
+code. It restarts one project at a time and stops at the first that does not hold.
+With `--all`, it warns about a project that it refuses, and continues. A unit
+edited by hand is `kept`: only the owner replaces it, with `deploy --force`.
 
-**`setup` never puts a password in an event.** The dashboard's and the
-portal's, when a run draws them, go to standard error once, for the person at
-the terminal; `passwords` only says that they did. See [setup.md](setup.md).
+**`setup` never puts a password in an event.** It prints the passwords of the
+dashboard and the portal once, on standard error, for the user. `passwords` only
+says that it printed them. See [setup.md](setup.md).
 
-**`manifestWritten: true` means `sitesolide.json` changed on disk**: an
-inferred manifest, a port chosen, or general access the dashboard set. Commit
-it.
+**`manifestWritten: true` means that `sitesolide.json` changed**: an inferred
+manifest, a port, the general access from the dashboard, or the former names of the
+project. Commit it.
 
-**Every `error` carries a `hint`**: the one action to take next, and the ones
-not to, re-running with `--force` or changing the server by hand above all.
-The hints live in `bin/cli/hints.ts`, and a test fails on a refusal without
-one.
+**Every `error` has a `hint`**: the one action to do next, and the actions not to
+do. Never answer an error with `--force` or a change by hand on the machine.
 
-`logs --json` reads journalctl's own JSON, one `log` event per entry;
-`--follow` keeps the stream open, `--lines <n>` goes further back.
+**A project that is turned off refuses a deployment**: the message says that it "is
+turned off on the machine". Do not change `sitesolide.json`, even if the hint says
+so. Tell the user: the owner turns it on in the dashboard or with
+`sitesolide enable`.
 
-**ssh never prompts under `--json`.** A passphrase or a host key to confirm
-fails the connection at once rather than waiting for a keyboard an agent does
-not have. Load the key into the agent first, `ssh-add`, and connect once by
-hand so that the host key is known.
+**`logs --json`** prints one `log` event for each entry. `--lines <n>` sets how
+many: 50 by default, 500 at most with a token, 1000 at most over SSH. `--follow`
+keeps the stream open and prints no `result`.
+
+**SSH never asks a question under `--json`.** If the key has a passphrase or the
+host key is not known, the connection fails at once. First load the key with
+`ssh-add`, and let the user connect once by hand to accept the host key.
 
 ## The skill
 
-`skills/sitesolide/SKILL.md` teaches an agent the workflow: detect, review the
-manifest with you, dry-run, deploy, read the result, give the people who need
-it access, read the logs when something fails, and where secrets go. Claude
-Code finds it in `~/.claude/skills/`. The binary does not carry it: from a
-clone of this repository, link it,
+`skills/sitesolide/SKILL.md` teaches the workflow to an agent. It uses the CLI if
+it is installed, and `deploy.sh` if not. Claude Code finds it in
+`~/.claude/skills/`. The binary does not contain it. From a clone of this
+repository, link it:
 
 ```bash
 mkdir -p ~/.claude/skills
 ln -s "$PWD/skills/sitesolide" ~/.claude/skills/sitesolide
 ```
 
-or copy `skills/sitesolide/SKILL.md` into `~/.claude/skills/sitesolide/`, or,
-for one repository only, into its `.claude/skills/sitesolide/`. It drives the
-CLI with `--json`, nothing else.
+Or copy `skills/sitesolide/SKILL.md` into `~/.claude/skills/sitesolide/`. For one
+repository only, copy it into `.claude/skills/sitesolide/` of that repository.
 
-## llms.txt
-
-`llms.txt`, at the root of the repository, is what an agent reads before it
-acts, in the [llmstxt.org](https://llmstxt.org) format: how to tell whether
-sitesolide is set up, the deploy loop, the `--json` contract, what changes
-something, tokens, access, a new server, the rules an agent never breaks, and
-links to these documents.
+[llms.txt](../llms.txt), at the root of this repository, has the same rules for the
+other agents, in the [llmstxt.org](https://llmstxt.org) format.
 
 ## What only the machine can confirm
 
-On the first real deploy of each kind:
+For the owner, at the first deployment of an inferred Python app:
 
-- an inferred Python app's `start` uses `${PORT}`, which systemd expands from
-  the unit's own `Environment=PORT=`: `systemctl show <slug> -p ExecStart` shows
-  the line, `ss -ltn | grep <port>` shows uvicorn or gunicorn listening on it;
-- `sitesolide logs --json` relies on `journalctl -o json --output-fields`,
-  systemd 236 or later: it prints `log` events with a `unit` and a `priority`;
-- an inferred Python app's `install` uses `/usr/local/bin/uv`, which the machine
-  must carry, like every Python project here.
+- `install` uses `/usr/local/bin/uv`, which the machine must have;
+- `start` uses `${PORT}`, which systemd replaces with the port.
+  `systemctl show <slug> -p ExecStart` shows the line, and
+  `ss -ltn | grep <port>` shows that the app listens.
+
+Over SSH, `sitesolide logs --json` needs `journalctl -o json --output-fields`:
+systemd 236 or later.

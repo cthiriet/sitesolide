@@ -1,11 +1,11 @@
 # Backups and restore
 
-The server snapshots every app's data folder each hour into a restic
+The machine snapshots every app's data folder each hour into a restic
 repository on its own disk. You restore one project at a time from the
 dashboard. A copy to a bucket is optional, and off until you configure it.
 
-`sitesolide setup` installs backups. A machine without them, set up by an
-earlier release's `--minimal`, gets them from `sitesolide setup` run again.
+`sitesolide setup` installs backups. If a machine has none, run
+`sitesolide setup` again.
 
 This page is the operator's guide.
 [dashboard/src/backup/README.md](../dashboard/src/backup/README.md) describes
@@ -17,7 +17,7 @@ the component in full.
   `DATA_DIR`. Code and public files are not saved: the next deploy puts them
   back.
 - **SQLite databases**, copied consistently while the app writes.
-- **The server's own state**: the secrets, the access lists and Caddy's
+- **The machine's own state**: the secrets, the access lists and Caddy's
   settings. Nobody restores it from the dashboard: see
   [The machine's own state](../dashboard/src/backup/README.md#the-machines-own-state).
 
@@ -26,7 +26,9 @@ Not saved:
 - a static site, which has no data folder;
 - an app whose data folder is missing or empty;
 - an app whose manifest says `"backup": false`. See
-  [manifest.md](manifest.md#backup).
+  [manifest.md](manifest.md#backup);
+- the `unsaved/` folder of an app whose manifest says `"unsaved": true`. See
+  [manifest.md](manifest.md#unsaved).
 
 A running PostgreSQL or MongoDB in the data folder fails the snapshot, unless
 its service declares a backup command. See
@@ -34,10 +36,10 @@ its service declares a backup command. See
 
 ## How long snapshots are kept
 
-A run starts every hour. A run missed while the server was off starts at
+A run starts every hour. A run missed while the machine was off starts at
 boot.
 
-The server keeps the newest snapshot of each of:
+The machine keeps the newest snapshot of each of:
 
 - the last 24 hours that have one;
 - the last 7 days;
@@ -75,7 +77,7 @@ The command only reads. A token cannot run it.
 2. Click *Restore* on a snapshot, and unlock when asked.
 3. Type the project's slug to confirm.
 
-The server then does this:
+The machine then does this:
 
 1. It extracts the snapshot. If the snapshot does not read, nothing changes.
 2. It stops the project's services.
@@ -89,8 +91,8 @@ The dashboard and the portal are restored by hand only. See
 
 ## Copy snapshots to a bucket
 
-Until you configure a bucket, the snapshots stay on the server's own disk. If
-you lose the server, you lose its backups.
+Until you configure a bucket, the snapshots stay on the machine's own disk. If
+you lose the machine, you lose its backups.
 
 ### Create the bucket
 
@@ -109,9 +111,8 @@ The endpoint must start with `https://`.
 
 1. Open `https://dashboard.<zone>` and go to **Server**.
 2. Under **Backups**, open the **Offsite copy** row and follow its guide.
-3. If the guide shows a command, run it on the server once, then check again.
-   It creates the empty settings file, which belongs to root. Installing the
-   backups lays that file, so only a machine whose backups are older shows it:
+3. If the guide shows a command, run it on the machine once, then check again.
+   It creates the empty settings file, which belongs to root:
 
    ```bash
    ssh deploy@203.0.113.10 'sudo install -m 600 -o root -g root /dev/null /etc/sitesolide/dashboard-backup.env'
@@ -127,7 +128,7 @@ The endpoint must start with `https://`.
 | `BACKUP_S3_SECRET_ACCESS_KEY` | The key's secret. |
 | `BACKUP_ENCRYPTION_PASSPHRASE` | A passphrase of 16 characters or more. The guide can generate one. |
 | `BACKUP_S3_REGION` | Optional. The region, if the provider has one. |
-| `BACKUP_S3_PREFIX` | Optional. `sitesolide` by default. Use one prefix for each server that shares a bucket. |
+| `BACKUP_S3_PREFIX` | Optional. `sitesolide` by default. Use one prefix for each machine that shares a bucket. |
 
 The same variables are also in the **dashboard** site's **Secrets**, in the
 file `dashboard-backup.env`.
@@ -136,11 +137,19 @@ Store the passphrase in your password manager at once, with the endpoint, the
 bucket, the region and the prefix. Without the passphrase, nobody can read
 the copy.
 
+The dashboard never shows `BACKUP_S3_SECRET_ACCESS_KEY` or
+`BACKUP_ENCRYPTION_PASSPHRASE` again. To read them, open the file on the
+machine over SSH.
+
+Do not change the passphrase in the dashboard only: the copy to the bucket
+stops. First follow
+[the steps to change it](../dashboard/src/backup/README.md#the-offsite-copy).
+
 The next hourly run reads the file. Nothing restarts. restic encrypts each
-snapshot on the server before it leaves.
+snapshot on the machine before it leaves.
 
 The dashboard sets the endpoint and the bucket once. To move the copies to
-another bucket, edit the file on the server:
+another bucket, edit the file on the machine:
 
 ```bash
 ssh deploy@203.0.113.10 'sudoedit /etc/sitesolide/dashboard-backup.env'

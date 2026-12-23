@@ -1,11 +1,11 @@
 # Setting up a machine in one command
 
-`sitesolide setup` does the whole base install of [install.md](install.md), the
-hardening a fresh machine needs included, in one command. It takes a machine
-that exists already, by its SSH address: typed alone, it prints its usage and
-stops. It can be run again at any time: on a machine already installed it
-reads everything and changes nothing, and after a failure it starts again at
-the step that failed.
+`sitesolide setup` installs and hardens a machine that already exists. You give
+it the SSH address. Without an address, it prints its usage and stops.
+
+You can run it again at any time. On a machine that is already installed, it
+reads everything and changes nothing. After a failure, it continues at the step
+that failed.
 
 ```bash
 export CLOUDFLARE_API_TOKEN=...          # or --cloudflare-token-stdin, or typed when asked
@@ -14,46 +14,53 @@ sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
 
 ## What you need first
 
-- **A fresh Debian 13 machine**, from any provider, reachable as `root` with
-  your SSH key, or as an account with passwordless sudo. Setup is verified on
-  Debian 13 alone, and refuses any other system.
-- **A domain, at any registrar, its DNS served by Cloudflare.** Setup
-  creates the records through its API and Caddy obtains one wildcard
-  certificate, with a token from
-  [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)
-  holding `Zone / Zone / Read` and `Zone / DNS / Edit` on that zone alone. See
-  [DNS](#dns).
-- **Your SSH key loaded** in the agent: setup never prompts, and accepts the
-  machine's host key on first contact only.
+- **A fresh Debian 13 machine**, amd64 or arm64, with 2 GB free on `/`. Your SSH
+  key must open it as `root`, or as an account that has sudo without a password.
+  Setup refuses any other system.
+- **A domain, at any registrar, with its DNS at Cloudflare.** See [DNS](#dns).
+- **A Cloudflare token** for that zone alone, with `Zone / Zone / Read` and
+  `Zone / DNS / Edit`. Create it at
+  [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens).
+- **Your SSH key loaded** in the agent. Setup never asks for a passphrase. It
+  accepts the host key of the machine on the first contact only. To check that
+  key yourself, add `--host-key SHA256:...`.
+
+[install.md](install.md#1-install-the-cli) lists the programs that the
+workstation needs.
 
 ## The steps
 
-Each step is a check that only reads, and a run that does what the check found
-missing. The output is a checklist: `[done]` already there, `[ok]` done now,
-`[skip]` left out, `[fail]` the step that stopped the run.
+Each step has a check, which only reads, and a run, which does what the check
+found missing. The output is a list:
+
+- `[done]`: already there;
+- `[ok]`: done now;
+- `[todo]`: to do, with `--dry-run`;
+- `[skip]`: left out;
+- `[fail]`: the step that stopped the run.
 
 | Step | Done when | What it changes on the machine |
 |---|---|---|
-| preflight | always read | nothing: system, architecture, free disk, sudo, addresses, tailnet addresses, ssh port |
+| preflight | always runs | nothing: system, architecture, free disk, sudo, addresses, tailnet addresses, ssh port |
 | configuration | `config.json` names this server and zone | your workstation: `~/.config/sitesolide/config.json`, 0600 in a folder 0700, and `setup.json` beside it |
-| dns | `x<random>.<zone>` and `<zone>` resolve to the machine | Cloudflare, through its API: `<zone>` and `*.<zone>`, an A each, an AAAA each when the machine has an IPv6, its tailnet addresses under `--tailnet-only`; skipped under `--skip-dns`, which lists them for you to create |
-| packages | sudo ufw fail2ban unattended-upgrades rsync git curl unzip installed, `nft` present | apt; fail2ban installed without being started |
-| account | the deploy account exists, `sudo -n` works for it, it holds the operator's keys | `useradd`, `/etc/sudoers.d/90-sitesolide-<user>`, its `authorized_keys` |
-| firewall | ufw active, incoming denied, 80 and 443 allowed, on tailscale0 alone under `--tailnet-only`, the ssh port allowed as `--ssh-from` and `--ssh-interface` say, else to all | ufw; a restriction only once this connection proves it arrives by it, see [ssh.md](ssh.md). ufw filters every interface but tailscale0: there [the tailnet's policy](#on-tailscale0-the-tailnets-policy-is-the-firewall) does |
+| dns | `x<random>.<zone>` and `<zone>` resolve to the machine | Cloudflare, through its API: `<zone>` and `*.<zone>`, an A for each, and an AAAA for each if the machine has an IPv6; its tailnet addresses with `--tailnet-only`; with `--skip-dns`, setup lists the records and you create them |
+| packages | sudo ufw fail2ban unattended-upgrades rsync git curl unzip installed, `nft` present | apt; fail2ban is installed but not started |
+| account | the deploy account exists, `sudo -n` works for it, it has your SSH keys | `useradd`, `/etc/sudoers.d/90-sitesolide-<user>`, its `authorized_keys` |
+| firewall | ufw active, incoming denied, 80 and 443 allowed (on tailscale0 only with `--tailnet-only`), the ssh port allowed as `--ssh-from` and `--ssh-interface` say, or to all | ufw; it limits ssh only after a check that this connection arrives through the limit, see [ssh.md](ssh.md). ufw does not filter tailscale0: [the tailnet's policy](#on-tailscale0-the-tailnets-policy-is-the-firewall) does |
 | updates | `apt-config` shows the two `APT::Periodic` settings at 1 | `/etc/apt/apt.conf.d/20auto-upgrades` |
-| resolver | systemd-resolved absent, or `/etc/systemd/resolved.conf.d/no-llmnr.conf` says `LLMNR=no` and `MulticastDNS=no` and systemd-resolved listens on no port 5355 | that file, then `systemctl try-restart systemd-resolved`: by default it answers LLMNR on every interface, the tailnet's included |
+| resolver | systemd-resolved absent; or `/etc/systemd/resolved.conf.d/no-llmnr.conf` says `LLMNR=no` and `MulticastDNS=no`, and port 5355 is closed | that file, then `systemctl try-restart systemd-resolved` |
 | directories | `/srv/sites`, `/srv/api`, `/srv/data` exist | `mkdir` |
-| ssh | `sshd -T` says no root login, no password, no keyboard-interactive, the deploy account alone, no forwarding, modern algorithms | `/etc/ssh/sshd_config.d/00-sitesolide.conf`, `systemctl reload ssh`, see [ssh.md](ssh.md#the-sshd-settings) |
-| fail2ban | enabled and active | `systemctl enable fail2ban`, a restart, your address spared for the run |
-| tailscale | with `--tailscale` only: joined, tagged, Tailscale SSH off | Tailscale's apt repository, its key checked, `tailscale up` with the auth key, see [ssh.md](ssh.md#a-tailnet) |
-| caddy | the package installed and Cloudflare's module listed, `dns.providers.cloudflare`, the package held | Caddy's apt repository, then Caddy built on the machine with the module by `infra/caddy/build.sh`, from pinned versions; `apt-mark hold caddy`, so that no apt upgrade puts back a binary without the module ([upgrading Caddy](upgrading.md#upgrading-caddy)) |
-| bun | `/usr/local/bin/bun` exists and says the pinned version | Bun's release zip at the version `bin/cli/pins.ts` pins, checked against its pinned SHA-256 before it is opened ([upgrading Bun](upgrading.md#upgrading-bun)) |
-| dns-credentials | `/etc/caddy/cloudflare.env` root:caddy 0640, holding the token given, and a running Caddy started after it was written | that file, once the token is proven against the zone, any other DNS credential it held kept; a restart of Caddy when the token changes on a running machine, since Caddy reads it at its start, unless the next step restarts it |
-| tls-zone | `/etc/caddy/tls-zone.caddy` root:root 0644, the zone's `tls` block: Cloudflare's DNS challenge | that file; a restart of Caddy when it changes on a running machine |
-| dns-leftovers | `/etc/caddy/cloudflare.env` holds no credential the policy in place does not read | the others taken out, once the new policy is in service |
-| resolution | this workstation resolves the zone and its wildcard to the machine | nothing: it waits, ten minutes at most, thirty when the records are made by hand |
-| caddy-zone | `/etc/caddy/sitesolide.env` and `domaines.map` exist | `bin/deploy-caddy.sh`, which stops there on a first install |
-| caddy-unit | the drop-in present, `Restart=always`, the zone variables loaded, Caddy active | the drop-in, `daemon-reload`, `systemctl restart caddy` |
+| ssh | `sshd -T` says no root login, no password, no keyboard-interactive, the deploy account only, no forwarding, modern algorithms | `/etc/ssh/sshd_config.d/00-sitesolide.conf`, `systemctl reload ssh`, see [ssh.md](ssh.md#the-sshd-settings) |
+| fail2ban | enabled and active | `systemctl enable fail2ban`, a restart; fail2ban ignores your address during the run |
+| tailscale | with `--tailscale` only: the machine joined with its tag, and Tailscale SSH is off | Tailscale's apt repository, its key checked, `tailscale up` with the auth key, see [ssh.md](ssh.md#a-tailnet) |
+| caddy | the package installed and held, with Cloudflare's module `dns.providers.cloudflare` | Caddy's apt repository; Caddy built on the machine with the module (`infra/caddy/build.sh`); `apt-mark hold caddy`, because an apt upgrade would remove the module, see [upgrading Caddy](upgrading.md#upgrading-caddy) |
+| bun | `/usr/local/bin/bun` exists and says the pinned version | the pinned release of Bun (`bin/cli/pins.ts`), after a check of its SHA-256, see [upgrading Bun](upgrading.md#upgrading-bun) |
+| dns-credentials | `/etc/caddy/cloudflare.env` root:caddy 0640, with the token that you gave, and Caddy started after the file changed | that file, after a check of the token against the zone; a restart of Caddy if the token changed |
+| tls-zone | `/etc/caddy/tls-zone.caddy` root:root 0644, the zone's `tls` block with Cloudflare's DNS challenge | that file; a restart of Caddy if the file changed |
+| dns-leftovers | `/etc/caddy/cloudflare.env` has no credential that Caddy does not use | removes the others |
+| resolution | this workstation resolves the zone and its wildcard to the machine | nothing: it waits, ten minutes at most, or thirty if you create the records |
+| caddy-zone | `/etc/caddy/sitesolide.env` and `domaines.map` exist | `bin/deploy-caddy.sh`, which stops after these two files on a first install |
+| caddy-unit | the drop-in present with `Restart=always`, the zone variables loaded, Caddy active | the drop-in, `daemon-reload`, `systemctl restart caddy` |
 | caddy-config | the Caddyfile is sitesolide's, Caddy active | `bin/deploy-caddy.sh` |
 | api | `sitesolide-api` active and enabled | `bin/deploy-api.sh` |
 | gatekeeper | its code, its four unit templates and `/etc/caddy/locks-codes.json` present | `bin/deploy-gatekeeper.sh` |
@@ -69,186 +76,157 @@ missing. The output is a checklist: `[done]` already there, `[ok]` done now,
 | installer | its code and unit template present | `bin/deploy-installer.sh` |
 | egress | the proxy active | `bin/deploy-egress.sh` |
 
-Every component is installed, the backups and the egress proxy included, and
-the installer, which every deployment goes through, the owner's included.
-Caddy is only ever touched through
-`bin/deploy-caddy.sh` and `systemctl`, never `caddy stop` nor `caddy start`. A
-component already active
-is never deployed again: bringing the installed components to a newer
-release's code is `sitesolide upgrade`'s, with these same checks and scripts,
-see [upgrading.md](upgrading.md).
+Setup creates the DNS records first, because the later scripts open the sites by
+name from your workstation.
 
-The records are made at the start, so that they propagate while the machine
-installs; the scripts that follow probe the sites by name from your
-workstation, which is why `resolution` waits for them before Caddy.
+Setup does not deploy an active component again. To bring the components to a
+newer release, use `sitesolide upgrade`, see [upgrading.md](upgrading.md).
 
 ## Root, ssh and lockout
 
-Connected as `root`, setup creates the deploy account (`--user`, `deploy` by
-default) and does everything that needs root first. Only then does it close
-ssh to root and to passwords, in this order: a new login as the deploy
-account, running `sudo -n true`, must succeed; the drop-in is written and
-checked with `sshd -t`; a timer is armed to withdraw it two minutes later;
-sshd is reloaded; a second new login as the deploy account must find the
-settings in effect, and only that disarms the timer. If the first login
-fails, sshd is not touched. If anything fails after the reload, root login and
-passwords come back on their own within two minutes.
+If you connect as `root`, setup creates the deploy account first (`--user`,
+`deploy` by default). Then it closes ssh to root and to passwords, in this order:
 
-Until the account step has made the deploy account, nothing logs in as it:
-every check and every run goes through the root session, a `--dry-run` on a
-fresh machine included. From the ssh step on, every step runs as the deploy
-account, and so does a later run: `setup.json` records that root is closed,
-and `sitesolide setup root@...` again goes straight to `deploy`.
+1. It logs in as the deploy account and runs `sudo -n true`. If this fails, it
+   does not change sshd.
+2. It writes the new settings and checks them with `sshd -t`.
+3. It starts a timer that withdraws the settings after two minutes.
+4. It reloads sshd.
+5. It logs in again and reads the settings. If this succeeds, it stops the timer.
 
-Who reaches port 22 at all is `--ssh-from`, `--ssh-interface` and
-`--ssh-public`, recorded in the configuration and never widened by a run
-without them; `--tailscale` joins a tailnet so that port 22 can close to the
-internet; `--host-key SHA256:...` checks the host key before the first
-login. All of it is in [ssh.md](ssh.md).
+If something fails after the reload, root login and passwords come back within
+two minutes.
+
+After that, setup uses the deploy account only. If you run
+`sitesolide setup root@...` again, it connects as the deploy account, because
+`setup.json` records that root is closed.
+
+If you connect as an account with sudo, that account is the deploy account,
+unless `--user` names another.
+
+`--ssh-from`, `--ssh-interface` and `--ssh-public` say who can reach port 22. The
+configuration records the choice, and a later run without these options keeps it.
+`--tailscale` joins a tailnet. See [ssh.md](ssh.md).
 
 ## fail2ban, and not banning yourself
 
-fail2ban counts refused logins, and a ban refuses every connection to the ssh
-port, the session running the install included. So setup never logs in as an
-account that does not exist, its package is installed without being started,
-and it is only started in the last hardening step, once ssh is closed. Your
-workstation's address, as the machine sees it, is spared while it starts and
-until the end of the run, then withdrawn without a reload; nothing already
-banned is ever unbanned by setup.
+fail2ban bans an address after several refused logins. A ban refuses every ssh
+connection from that address, also the one that setup uses. So setup starts
+fail2ban only after it closes ssh. fail2ban ignores the address of your
+workstation until the end of the run. Setup never removes an existing ban.
 
-If the machine stops answering ssh during a run, the report says so: a ban
-lasts 10 minutes by default. From the provider's console,
-`sudo fail2ban-client status sshd` lists the banned addresses, and
-`sudo fail2ban-client set sshd unbanip <address>` lifts one. Then run the same
-command again.
-Connected as a sudoer instead of root, setup checks the same things and does
-what is missing through `sudo -n`, that account being the deploy account
-unless `--user` names another.
+If the machine stops answering ssh during a run, a ban is the probable cause. It
+lasts 10 minutes by default. Wait, or remove it from the provider's console:
+
+```bash
+sudo fail2ban-client status sshd                  # the banned addresses
+sudo fail2ban-client set sshd unbanip <address>
+```
+
+Then run the same setup command again.
 
 ## Resuming
 
-Run the same command again. The report of a failure names the step, the end
-of what it printed, and the command that shows more, such as
-`ssh deploy@203.0.113.10 'sudo journalctl -u sitesolide-api -n 50'`. Nothing
-is kept on the workstation about how far a run went: the checks read it on the
-machine every time.
+After a failure, run the same command again. The message names the step, the end
+of what it printed, and a command that shows more, for example
+`ssh deploy@203.0.113.10 'sudo journalctl -u sitesolide-api -n 50'`. The
+workstation keeps no progress: each run reads the state on the machine.
 
 ## What setup refuses
 
-Before anything leaves your workstation it reads the configuration in place,
-the entry of the zone it was given. One that names **another server or
-another account** stops it: that entry may point at a machine in service, and
-setup touches neither. A second installation is an entry of its own, under
-its own zone, which setup adds beside the others and leaves them as they
-are; with several, every command names the one it aims at:
+- **An entry of the zone that names another server or another account.** That
+  entry can be for a machine in service. For a second installation, use another
+  zone. Setup adds its entry beside the others:
 
-```bash
-sitesolide setup root@203.0.113.20 --zone test.example.com --email you@example.com
-sitesolide deploy --on test.example.com
-```
+  ```bash
+  sitesolide setup root@203.0.113.20 --zone test.example.com --email you@example.com
+  sitesolide deploy --on test.example.com
+  ```
 
-`--on <zone>`, or `SITESOLIDE_ON`, reaches every script setup and the CLI
-start, the scripts of `bin/` included; with several installations and none
-named, a command stops rather than choose. See
-[commands.md](commands.md#the-configuration-and-several-installations).
-
-A configuration that names **this very machine** without setup's own record of
-installing it, `setup.json`, one record per zone, means it was installed
-another way: setup only
-reads it, reports when every step is done, and refuses otherwise. On the
-machine itself, a zone file naming another zone stops it too, and so does
-one that says `SITESOLIDE_TAILNET_ONLY=1` when neither the configuration
-nor `--tailnet-only` does, see [the mode](#what-the-mode-changes).
-
-DNS records that **point elsewhere**, a CNAME where an address should be, an
-AAAA when the machine has no IPv6, or a record proxied through Cloudflare are
-listed and refused, and nothing is written. `--dns-replace` replaces them: the
-owner's decision, never a default.
+  With several installations, each command needs `--on <zone>` or
+  `SITESOLIDE_ON`, see
+  [commands.md](commands.md#the-configuration-and-several-installations).
+- **To change a machine that it did not install.** The configuration names the
+  machine, but `setup.json` has no record of the installation. Setup then only
+  reads. It stops if a step is missing.
+- **A machine that serves another zone.**
+- **To make a tailnet-only machine public.** It stops if the machine says
+  `SITESOLIDE_TAILNET_ONLY=1` and the configuration does not, see
+  [the mode](#what-the-mode-changes).
+- **DNS records that point elsewhere.** Setup also refuses a CNAME, a record
+  proxied through Cloudflare, and an AAAA when the machine has no IPv6. It lists
+  them and changes nothing. To replace them, add `--dns-replace`.
 
 ## The DNS credentials and the passwords
 
-Cloudflare's token comes from `CLOUDFLARE_API_TOKEN`, from standard input
-with `--cloudflare-token-stdin` (the token alone, or a
-`CLOUDFLARE_API_TOKEN=` line), or from a prompt that does not echo; there is
-no option that takes it as an argument. It is asked for only when a step
-needs it: once the records resolve and the file is on the machine, a later
-run needs none. It reaches Cloudflare in a header, and the machine inside a
-script on ssh's standard input, where Caddy keeps it in
-`/etc/caddy/cloudflare.env`, root:caddy 0640, to renew the wildcard. It is
-never printed, and the scripts setup launches do not inherit it. Given on a
-later run and different from the one on the machine, it replaces it, and
-Caddy reads it at its next start. See [dns/cloudflare.md](dns/cloudflare.md).
+**The Cloudflare token.** Setup reads it from `CLOUDFLARE_API_TOKEN`, or from
+standard input with `--cloudflare-token-stdin`. If it has none and a step needs
+one, it asks for it and does not show what you type. A later run usually needs no
+token.
 
-**Make it for the zone alone.** It stays on the machine for as long as it
-serves the zone: a token that can also change other zones, or the whole
-account, would be one break-in away from all of it. `CLOUDFLARE_API_TOKEN` is
-wrangler's variable too, and often holds such a token: setup lays whatever
-it holds.
+The token stays on the machine in `/etc/caddy/cloudflare.env` (root:caddy, 0640),
+where Caddy uses it to renew the certificate. Setup never prints it. To replace
+it, run setup again with the new one.
 
-The dashboard's password is drawn by `bin/dashboard-password.sh` and shown once
-on standard error. The portal's, the owner's password at the sign-in of
-restricted sites, is drawn on your workstation, its argon2id hash written to
-the machine, and the password shown once at the end of the run, on standard
-error, even when the run fails afterwards. Neither is ever drawn again
-by a later run, and neither appears in a `--json` event: both are changed from
-the dashboard. The dashboard's password signs in until you register a
-passkey, with `sitesolide passkey link`; after that, passkeys alone sign in
-to the dashboard, see [commands.md](commands.md#passkeys).
+**Create this token for the zone alone.** wrangler also uses the variable
+`CLOUDFLARE_API_TOKEN`, often with a token for the whole account. Setup installs
+the token that the variable holds. Check it first. See
+[dns/cloudflare.md](dns/cloudflare.md).
+
+**The two passwords.** Setup shows two passwords, once each, on standard error:
+the dashboard's and the portal's. The portal's password is the owner's, for the
+restricted sites. Setup shows it at the end of the run, even if the run fails.
+Store both in a password manager. A later run does not create them again, and no
+`--json` event holds them. Change them in the dashboard.
+
+The dashboard's password signs you in until you register a passkey with
+`sitesolide passkey link`. After that, only a passkey signs you in, see
+[commands.md](commands.md#passkeys).
 
 ## DNS
 
-Cloudflare serves the zone's DNS, the one provider setup speaks to: setup
-makes the records through its API, and Caddy obtains one wildcard
-certificate through a DNS-01 challenge, see [cloudflare.md](dns/cloudflare.md).
-No option chooses another provider. A zone whose DNS is at another provider,
-a cloud's own or a registrar's, moves its DNS to Cloudflare first.
+Cloudflare is the only DNS provider that setup knows. If the DNS of your zone is
+elsewhere, move it to Cloudflare first. The registrar does not change.
 
-A `dns` key an earlier release wrote in an installation's entry of
-`config.json` is ignored: nothing reads it, and the next `sitesolide init`
-writes the entry without it.
+Setup creates the records through Cloudflare's API: an A for `<zone>` and
+`*.<zone>`, and an AAAA for each if the machine has an IPv6. Caddy gets one
+wildcard certificate through a DNS-01 challenge.
 
-With Cloudflare, setup builds its module into Caddy, lays
-the token in `/etc/caddy/cloudflare.env`, and writes
-`/etc/caddy/tls-zone.caddy`, the `tls` block every block of the zone imports,
-naming the module and reading the token from Caddy's environment.
+**`--skip-dns`**: you create the records yourself. Setup lists them and waits for
+them, thirty minutes at most. It still needs the token, for the certificate.
 
-The build runs on the machine, `infra/caddy/build.sh`, never at Caddy's
-build service (`caddy add-package`), whose binary nothing could check and
-which would then see every TLS connection and hold the token. Every version
-is pinned in that file: Caddy, the module, Go's toolchain and xcaddy. Debian's
-Go fetches them through Go's proxy, and Go checks each against its checksum
-database, a public append-only log; everything it fetched is removed
-afterwards. The build takes a few minutes and a gigabyte of memory.
+Setup builds Caddy with Cloudflare's module. The build runs on the machine, from
+the versions that `infra/caddy/build.sh` pins, and Go checks each source against
+its checksum database. It takes a few minutes and a gigabyte of memory. The build
+then removes what it downloaded.
 
-`--skip-dns` keeps Cloudflare for the certificates and leaves the records to
-you: setup lists them, `<zone>` and `*.<zone>`, an A each and an AAAA each
-when the machine has an IPv6, and waits for them, thirty minutes at most.
+Setup writes two files: the token in `/etc/caddy/cloudflare.env`, and the `tls`
+settings of the zone in `/etc/caddy/tls-zone.caddy`. See
+[dns/cloudflare.md](dns/cloudflare.md).
 
 ## A test installation: `--acme staging`
 
-Let's Encrypt limits what one domain obtains: fifty new certificates a week,
-five a week for the same names. A machine set up, destroyed and set up again
-for tests reaches that quickly, and then serves its sites without a
-certificate. `--acme staging` asks Let's Encrypt's staging environment
-instead, whose limits a test does not reach: `/etc/caddy/tls-zone.caddy` then
-names its directory, `ca https://acme-staging-v02.api.letsencrypt.org/directory`,
-and says it is a test installation.
+Let's Encrypt limits the certificates of one domain: fifty new ones a week, and
+five a week for the same names. If you often install and destroy a test machine,
+you reach these limits. Its sites then have no certificate. `--acme staging` uses
+Let's Encrypt's staging environment, which has higher limits.
 
-Its certificates are real ones that no browser and no system trusts. The
-probes setup, `deploy` and the scripts make over HTTPS accept them unverified
-on such an installation, since they carry nothing secret and read a status
-alone; the CLI's calls to the dashboard's API, which carry a token, do not,
-and the monitor reports the sites' certificates as failing. Never use it for
-sites people visit.
+No browser and no system trusts these certificates:
 
-Setup records it in `config.json` (`"acme": "staging"`) and keeps it on later
-runs; `--acme production` brings the installation back to Let's Encrypt.
+- the checks of setup, `deploy` and the scripts accept them;
+- the CLI's calls to the dashboard's API do not, because they carry a token;
+- the monitor reports the certificates as failing.
+
+Do not use it for sites that people visit.
+
+Setup records `"acme": "staging"` in `config.json`, and later runs keep it.
+`--acme production` goes back to normal certificates.
 
 ## A tailnet-only installation: `--tailnet-only`
 
-A machine with no public address, a VM behind a NAT at home for instance, can
-serve a tailnet alone: its sites, its portal and its dashboard answer the
-devices of the tailnet, and nothing else.
+A machine without a public address, for example a VM at home, can serve a tailnet
+only. Its sites, its portal and its dashboard then answer the devices of the
+tailnet and nothing else.
 
 ```bash
 sitesolide setup root@<tailnet name or address> \
@@ -257,72 +235,72 @@ sitesolide setup root@<tailnet name or address> \
 
 ### What you need first
 
-- **The machine in the tailnet already**: Tailscale installed and up, the
-  node tagged (`tag:server`, see [ssh.md](ssh.md#before-setup-the-tailnets-settings)),
-  Tailscale SSH off, and under Tailnet Lock the node signed from a signing
-  device. Setup reads `tailscale ip -4` and `-6` in the preflight and stops
-  when the machine has no address in `100.64.0.0/10`; it never joins the
-  tailnet itself in this mode. `--tailscale` may still be given: the step
-  then only checks the tag and that Tailscale SSH is off.
-- **The workstation in the same tailnet**, routing to its addresses:
-  setup connects over it, waits until the workstation resolves the zone to
-  the tailnet address, and the scripts probe the sites from there. A
-  resolver that drops answers in `100.64.0.0/10`, some routers' rebinding
-  protection, makes that wait fail: use another one.
-- **The tailnet's policy lets your devices reach the machine** on `tcp:22`
-  and `tcp:443`, nothing else, and grants the machine nothing towards them:
-  on tailscale0 it is the only filter, see
-  [below](#on-tailscale0-the-tailnets-policy-is-the-firewall).
-- **The zone's DNS at Cloudflare**, with a token for the zone alone, as for
-  any installation: see [DNS](#dns).
+- **The machine already in the tailnet.** Tailscale runs, the node has a tag
+  (`tag:server`, see [ssh.md](ssh.md#before-setup-the-tailnets-settings)), and
+  Tailscale SSH is off. With Tailnet Lock, sign the node from a signing device.
+  Setup stops if the machine has no address in `100.64.0.0/10`. In this mode it
+  never joins the tailnet itself: `--tailscale` only checks the tag and that
+  Tailscale SSH is off.
+- **The workstation in the same tailnet.** Setup connects over it, and the
+  scripts check the sites from there. Some routers drop DNS answers in
+  `100.64.0.0/10`. The wait for the DNS then fails: use another resolver.
+- **A tailnet policy that lets your devices reach the machine** on `tcp:22` and
+  `tcp:443` only, and gives the machine no access to them. It is the only filter,
+  see [below](#on-tailscale0-the-tailnets-policy-is-the-firewall).
+- **The DNS of the zone at Cloudflare**, with a token, see [DNS](#dns).
 
 ### What the mode changes
 
 | Where | Without it | With `--tailnet-only` |
 |---|---|---|
-| the records, `<zone>` and `*.<zone>` | the default route's address, a public one | the machine's tailnet addresses, `100.x` and its `fd7a:115c:a1e0::` IPv6, DNS only; whatever the host given |
-| the certificates | Cloudflare's DNS challenge | the same: no certificate authority reaches the machine, and the challenge needs none to |
-| ufw, 80 and 443 | open to all | closed on every interface but tailscale0, every other rule for them deleted; on tailscale0 the tailnet's policy decides |
-| `sitesolide upgrade` | leaves 80 and 443 as they are | its component `web-firewall` keeps them closed but on tailscale0 |
-| what is served | `<slug>.<zone>`, the bare domain, customer domains | `<slug>.<zone>` alone, under the wildcard; `www.<zone>` answers 404 rather than send to the bare domain |
-| the ask endpoint, on demand | allows the zone, its www and the domain table | refuses every name |
-| a manifest's `domain` | the zone itself or a customer's domain | refused at deployment, the dry run included |
-| the monitor | probes the bare domain and each customer domain, reads their certificates | probes neither, reads the wildcard alone |
+| the records, `<zone>` and `*.<zone>` | the public address | the machine's tailnet addresses, `100.x` and the IPv6 `fd7a:115c:a1e0::`, DNS only |
+| the certificates | Cloudflare's DNS challenge | the same |
+| ufw, 80 and 443 | open to all | open on tailscale0 only; setup deletes every other rule for them |
+| `sitesolide upgrade` | does not change 80 and 443 | its component `web-firewall` keeps them closed except on tailscale0 |
+| what is served | `<slug>.<zone>`, the bare domain, customer domains | `<slug>.<zone>` only; `www.<zone>` answers 404 |
+| certificates on demand | for the zone, its `www` and the active domains | refused for every name |
+| a manifest's `domain` | the zone itself or a customer's domain | the deployment is refused, the dry run also |
+| the monitor | checks the bare domain, each customer domain and their certificates | checks `www.<zone>`, the previews and the wildcard certificate |
 
-The mode is recorded in `config.json`, `"tailnetOnly": "true"`, and
-`sitesolide init` run again keeps it. A later run of setup or upgrade
-without the option keeps it too: no option turns it off.
+`config.json` records the mode, `"tailnetOnly": "true"`. A later run of `setup`,
+`upgrade` or `init` keeps it. No option turns it off.
 
-The machine records it as well, `SITESOLIDE_TAILNET_ONLY=1` in
-`/etc/caddy/sitesolide.env`, and that copy is read before anything rewrites
-the file: setup's and upgrade's preflights, and `bin/deploy-caddy.sh` for a
-deploy or a removal, refuse a configuration that lacks the mode the machine
-says, a `config.json` copied to another workstation or written again by
-hand, rather than make the machine public. Add `"tailnetOnly": "true"` to
-that `config.json` and run the command again. Only that line of the file is
-read.
+The machine records it also, `SITESOLIDE_TAILNET_ONLY=1` in
+`/etc/caddy/sitesolide.env`. If your `config.json` lacks the mode, for example on
+another workstation, `setup`, `upgrade`, `deploy` and `remove` stop before they
+make the machine public. Add `"tailnetOnly": "true"` to the entry of the zone, and
+run the command again.
 
-Leaving the mode is deliberate, on both sides, on the owner's decision: the
-key taken out of `config.json`, the line emptied on the machine,
-`sudo sed -i 's/^SITESOLIDE_TAILNET_ONLY=.*/SITESOLIDE_TAILNET_ONLY=/' /etc/caddy/sitesolide.env`,
-then `sitesolide setup`, which opens 80 and 443 to all, and the records
-pointed at the public address.
+**To leave the mode:**
+
+1. Remove `tailnetOnly` from `config.json`.
+2. Empty the line on the machine:
+
+   ```bash
+   sudo sed -i 's/^SITESOLIDE_TAILNET_ONLY=.*/SITESOLIDE_TAILNET_ONLY=/' /etc/caddy/sitesolide.env
+   ```
+
+3. Run `sitesolide setup`. It opens 80 and 443 to all.
+4. Point the DNS records at the public address.
 
 ### On tailscale0, the tailnet's policy is the firewall
 
-Tailscale adds its own chain, `ts-input`, which `INPUT` jumps to before
-ufw's chains, and that chain accepts every packet arriving on tailscale0.
-The ufw rule that lets 80 and 443 in on tailscale0 therefore closes those
-ports on every other interface, which is what it is for, and decides
-nothing on tailscale0 itself; nor does `--ssh-interface tailscale0` for port
-22. Every port the machine listens on, on all its addresses or the
-tailnet's, is reachable by every device the tailnet's policy lets reach it.
+Tailscale accepts every packet on tailscale0 before ufw reads it. So a ufw rule
+for tailscale0 closes the port on the other interfaces, but filters nothing on
+tailscale0. This is also true for `--ssh-interface tailscale0` and port 22. A
+device can reach every port that listens on the machine's tailnet address, if the
+policy lets it.
 
-So the policy is the firewall for the tailnet. Let your devices reach
-`tag:server` on `tcp:22` and `tcp:443` alone (`tcp:80` too if you want the
-redirect to HTTPS), grant `tag:server` nothing, and assert it with the
-policy's `tests`, which the admin console runs on every save and refuses a
-policy that breaks them. With placeholder names:
+Write the policy in Tailscale's admin console:
+
+1. Let your devices reach `tag:server` on `tcp:22` and `tcp:443` only. Add
+   `tcp:80` if you want the redirect to HTTPS.
+2. Give `tag:server` no access.
+3. Remove the default grant that lets every device reach every other.
+4. Add `tests`. The console runs them at each save, and refuses a policy that
+   fails them.
+
+An example, with names to replace:
 
 ```json
 {
@@ -340,82 +318,49 @@ policy that breaks them. With placeholder names:
 }
 ```
 
-Remove the default grant that lets every device reach every other, or the
-tests fail, rightly. Setup's resolver step closes systemd-resolved's LLMNR,
-which listens on every interface by default; anything else a project or the
-owner starts on `0.0.0.0` is the policy's to keep out.
+Setup closes the LLMNR port of systemd-resolved. Only the policy protects any
+other program that listens on `0.0.0.0`.
 
-`tailscale set --netfilter-mode=nodivert` would leave Tailscale's chains in
-place without the jump to them, so that ufw filters tailscale0 too. Setup
-does not do it: the jumps, and the protections `ts-input` carries, would
-then be yours to keep, and a mistake there cuts the one way in to a machine
-whose ssh answers on tailscale0 alone.
+Do not run `tailscale set --netfilter-mode=nodivert` to make ufw filter
+tailscale0, unless you maintain Tailscale's rules yourself. A mistake can close
+the only way in to the machine.
 
 ### The bare domain and customer domains are not served
 
-No certificate authority reaches the machine, so nothing can be certified on
-demand: the wildcard `*.<zone>`, obtained through Cloudflare's DNS challenge,
-is the one certificate the machine has. It does not cover the bare domain,
-which the Caddyfile certifies on demand like a customer domain (an app that
-declares the zone owns that address, so the zone's own policy cannot claim
-it), nor any customer domain. Asked anyway, each issuance fails its
-authorization, and enough failures get the account rate limited, the
-wildcard's renewals included; the handshake for those names never ends.
-
-So, on a tailnet-only installation:
-
-- the shared service's ask endpoint refuses every name, and Caddy stops
-  asking the authority;
-- a deployment whose `sitesolide.json` declares a `domain`, the zone itself
-  or a customer's, is refused: serve the project at `<slug>.<zone>`;
-- the monitor neither probes the bare domain nor any customer domain, nor
-  reads their certificates; it probes `www.<zone>` and every preview, and
-  reads the wildcard;
-- `www.<zone>`, which the wildcard covers, answers a plain 404, as any name
-  of the zone that serves nothing: on a public installation it sends to the
-  bare domain, which here would leave the visitor on an address that never
-  answers.
-
-The mode reaches the machine in `/etc/caddy/sitesolide.env`,
-`SITESOLIDE_TAILNET_ONLY=1`, which `bin/deploy-caddy.sh` writes from
-`config.json` and which the shared service, the steward, the installer, the
-monitor and Caddy read. `sitesolide upgrade` lays it when it differs, reloads Caddy, and
-restarts the shared service and the steward to read it.
+No certificate authority reaches the machine, so the wildcard `*.<zone>` is its
+only certificate. It does not cover the bare domain or a customer domain. Serve
+each project at `<slug>.<zone>`. The table [above](#what-the-mode-changes) gives
+the effects.
 
 ### What stays as it is
 
-The monitor probes the sites on the machine's
-loopback, Caddy renews the wildcard over Cloudflare's API, and the egress
-proxy and the backups only go out. `sitesolide upgrade --dashboard-tailnet`
-adds nothing here: every name is on the tailnet already. The records are
-public: anyone can read the zone's names and their tailnet addresses, which
-no device outside the tailnet reaches.
-
-`--ssh-interface tailscale0` closes port 22 to everything but the tailnet as
-well; it is a separate option, see [ssh.md](ssh.md), and refused unless this
-very connection arrives over tailscale0.
+- The monitor, the renewal of the certificate, the backups and the egress proxy
+  work as on a public machine.
+- `sitesolide upgrade --dashboard-tailnet` changes nothing here: the dashboard is
+  already on the tailnet only.
+- The DNS records are public. Anyone can read the names and the tailnet addresses,
+  but no device outside the tailnet can reach them.
+- `--ssh-interface tailscale0` is a separate option. It closes port 22 except on
+  the tailnet. Setup refuses it if your connection does not arrive over
+  tailscale0, see [ssh.md](ssh.md).
 
 ## After setup
 
-```bash
-sitesolide init --zone <your zone> --token "op://<vault>/<item>/<field>"
-sitesolide login
-cd your-project && sitesolide deploy
-```
+1. Create your token on the dashboard's *Tokens* page: unlock it, then choose
+   *New token* and *Every project, as you*. Keep it in 1Password.
+2. Give its reference to the CLI, and check it. Without 1Password, export
+   `SITESOLIDE_TOKEN`.
 
-Every deployment goes through the dashboard's API with a token, the owner's
-included: none goes over SSH but the platform's own components, which setup
-deploys. Setup ends by saying how to get it: mint it on the dashboard's
-*Tokens* page, under the unlock, *New token*, *Every project, as you*; keep
-it in a password manager; name its 1Password reference under `token` in this
-installation's entry of the configuration, or export `SITESOLIDE_TOKEN`. The
-token itself is never written on the workstation: the CLI reads it with `op
-read` when a command needs it. `sitesolide login` checks that the dashboard
-accepts it. A new one, after a revocation or a lost laptop, is minted the
-same way. See [access.md](access.md#the-owners-own-token).
+   ```bash
+   sitesolide init --zone <your zone> --token "op://<vault>/<item>/<field>"
+   sitesolide login
+   ```
 
-Then give the monitor a heartbeat, five minutes:
-[monitor/README.md](../monitor/README.md#alerting-healthchecksio-in-five-minutes).
-Setup does not run a full `apt upgrade`: unattended-upgrades applies the
-security updates every day. Nothing reboots the machine for a new kernel:
-see [updates and reboots](concepts.md#updates-and-reboots) for what to do.
+3. Deploy a project: `cd your-project && sitesolide deploy`. See
+   [access.md](access.md#the-owners-own-token).
+4. Give the monitor a heartbeat. It takes five minutes, see
+   [monitor/README.md](../monitor/README.md#alerting-healthchecksio-in-five-minutes).
+
+Setup does not run a full `apt upgrade`. The machine installs the security
+updates every day. Nothing restarts the machine for a new kernel: do it yourself,
+see [updates and reboots](concepts.md#updates-and-reboots).

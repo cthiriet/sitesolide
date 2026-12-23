@@ -1,37 +1,33 @@
 # bun-app
 
-A project with a service: a port, a start command, and static files in front of
-it.
+A project with a service: a port, a start command and static files.
 
 ```bash
 sitesolide deploy
 ```
 
-`routes` is what makes this cheap. Only `/api/*` reaches Bun; `index.html` and
-everything else in `public/` is served by Caddy without waking the process.
+`routes` sends only `/api/*` to Bun. Caddy serves `index.html` and the other
+files of `public/`.
 
-The generated unit confines the service: a dedicated account, `/srv` replaced by
-an empty mount with only this project's directories bound back in, and
-`network: localhost` so it cannot reach anything outside the machine. Set
-`"network": "outbound"` if it has to call an API, and note that the block cuts
-DNS too, so a name that fails to resolve is the symptom.
+The service runs under its own account and sees only this project's folders.
+With `"network": "localhost"`, it cannot reach another machine, and DNS does
+not work. To call an API, list its hosts under `egress`, or set
+`"network": "outbound"`.
 
-To give it a secret, declare its name, never its value:
+To give the service a secret, declare its name, never its value:
 
 ```json
 "secrets": ["API_KEY", "SESSION_SECRET"]
 ```
 
-Then set the values on the server, from this folder or in the dashboard's
+Then set the values on the machine, from this folder or in the dashboard's
 *Secrets* section, and deploy:
 
 ```bash
-sitesolide secrets set API_KEY              # typed at a prompt that does not echo it
-sitesolide secrets generate SESSION_SECRET  # drawn on the server, never shown
+sitesolide secrets set API_KEY              # typed at a prompt that does not show it
+sitesolide secrets generate SESSION_SECRET  # generated on the machine, never shown
 ```
 
-`deploy` asks for a name still missing when it runs at a terminal, and never
-stops on one. systemd reads the project's store as root and hands the
-variables over at start; the service reads `process.env.API_KEY` and never
-sees the store itself. What anyone may read, a public URL, stays in `env`.
-See [docs/secrets.md](../../docs/secrets.md).
+If a value is missing, `deploy` asks for it at a terminal. It does not stop.
+The service reads `process.env.API_KEY`. Put a value that anyone may read, such
+as a public URL, in `env`. See [docs/secrets.md](../../docs/secrets.md).

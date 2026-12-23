@@ -1,25 +1,21 @@
 # Secrets
 
-API keys, tokens, passwords, a service account's key file: what must never
-enter git.
+A secret is an API key, a token, a password or a key file. Never put one in
+git.
 
-**The platform sorts every value by who may read it back.** A value anyone may
-read goes in the manifest, in git. A value nobody should read once it is set
-goes in the project's store, on the server, where the services receive it at
-start and no route hands it back but to the owner. A value the build needs
-stays with whoever deploys. `sitesolide.json` names the secrets; it never
-holds one.
+**Choose the place of a value by who may read it back.** `sitesolide.json`
+names the secrets and never holds the value of one.
 
 ## Four homes, by who may read the value back
 
 | Who may read the value back | Where it lives | Declared in `sitesolide.json` as | Received by |
 |---|---|---|---|
 | everyone: it is in git | the manifest's `env` | the value itself | the build and every service |
-| nobody once it is set, but the owner, in the unlocked dashboard | the project's store, `/etc/sitesolide/projects/<slug>/env` on the server | a name under `secrets`, or `secrets.runtime` | every service and backup command of the project, when it starts |
+| only the owner, in the unlocked dashboard | the project's store, `/etc/sitesolide/projects/<slug>/env` on the machine | a name under `secrets`, or `secrets.runtime` | every service and backup command of the project, when it starts |
 | the same, as a file read whole | `/etc/sitesolide/projects/<slug>/files/<name>` | a name under `secrets.files` | every service and backup command, at `$CREDENTIALS_DIRECTORY/files_<name>` |
-| whoever deploys | their environment, else `~/.config/sitesolide/secrets/<zone>/<slug>.env` on their workstation | a name under `secrets.build` | the build alone |
+| the person who deploys | their environment, else `~/.config/sitesolide/secrets/<zone>/<slug>.env` on their workstation | a name under `secrets.build` | the build only |
 
-A project that only needs variables lists their names:
+If the project needs only variables, list their names:
 
 ```json
 {
@@ -30,7 +26,7 @@ A project that only needs variables lists their names:
 }
 ```
 
-One that also needs a file, or a value at build time, uses the long form:
+If it also needs a file, or a value for the build, use the long form:
 
 ```json
 "secrets": {
@@ -40,25 +36,21 @@ One that also needs a file, or a value at build time, uses the long form:
 }
 ```
 
-What `validate` accepts and refuses under `secrets` and `env` is in
-[manifest.md](manifest.md#secrets). `env` is for what anyone may read: a
-framework's public variables (`NEXT_PUBLIC_`, `VITE_` and the like), an
-address, a region. A name that announces a secret, `STRIPE_KEY`, and a value
-that starts like a provider's key, `sk_live_...`, are refused there.
+Use `env` only for public values: an address, a region, a public variable of a
+framework (`NEXT_PUBLIC_`, `VITE_`). `validate` refuses in `env` a name that
+looks like a secret, such as `STRIPE_KEY`, and a value that starts like a key of
+a provider, such as `sk_live_...`. See [manifest.md](manifest.md#secrets).
 
 ## Setting the values
 
-**Nothing is set from the repository.** The values reach the server from
-three places, and none of them shows one back, but the owner's unlocked
-dashboard, for thirty seconds:
+You can set a value in three ways:
 
-- **The dashboard**, in the project's *Secrets* section: *Set* opens a dialog
-  where the value is typed, never pre-filled; *Generate* draws one on the
-  server; *Upload* sends a file; *Remove* takes a name or a file out. The
-  names the deployed manifest declares and the store lacks are flagged at the
-  top, each with *Set* and *Generate*.
-- **The CLI**, from the project's folder: over SSH as the owner, or with a
-  token minted with *Manage secrets* ([access.md](access.md#secrets-with-a-token)):
+- **In the dashboard**, in the project's *Secrets* section. *Set* opens a
+  dialog for the value. *Generate* makes a random value on the machine. *Upload*
+  sends a file. *Remove* deletes a name or a file. The section shows first the
+  declared names that have no value.
+- **With the CLI**, from the project's folder. The owner uses SSH. A token needs
+  *Manage secrets* ([access.md](access.md#secrets-with-a-token)).
 
   ```text
   sitesolide secrets                                   this folder's project's secrets: names, sources, states, never a value
@@ -71,15 +63,12 @@ dashboard, for thirty seconds:
   sitesolide secrets remove-file <NAME> [--restart]
   ```
 
-  A value never goes on the command line, where the shell's history and the
-  process list would keep it: `set` asks for it at a prompt that does not echo
-  it, or reads a pipe with `--stdin`. See
-  [commands.md](commands.md#secrets).
-- **`sitesolide deploy`**, at a terminal: it reads which declared names the
-  store lacks and asks, for each, whether to set it now, generate it on the
-  server, or leave it unset.
+  Never put a value on the command line: the shell history and the process list
+  keep it. See [commands.md](commands.md#secrets).
+- **During `sitesolide deploy`**, at a terminal. For each declared name without
+  a value, the CLI asks if you want to set it, generate it or leave it unset.
 
-The listing says where each name comes from and what is missing:
+The list shows the state of each name:
 
 ```text
 -> secrets of shop, over SSH, as the owner
@@ -93,96 +82,88 @@ The listing says where each name comes from and what is missing:
    a value is never shown here
 ```
 
-A file's size is listed to the owner alone, over SSH as in the dashboard. Not a secret all the same from whoever may write the
-store: the size refusals, 64 KiB for a file, 512 KiB for all of them, 256 KiB
-for the variables, let a writer, a token with *Manage secrets*, narrow a
-size down by trying writes. That gives them nothing
-more: a writer can deploy code that reads the values themselves.
-
-**A service reads its values when it starts**, and a running process never
-sees a change: a restart, an automatic restart after a crash, or the next
-deployment applies it. The dashboard and the listing say *restart pending*
-until then; `--restart`, or *Restart service* in the dashboard, restarts and
-says whether the service holds.
+**A service reads its values only when it starts.** After a change, the
+dashboard and the list show *restart pending*. To apply the change, use
+`--restart`, or *Restart service* in the dashboard. Both tell you if the service
+holds. A deployment, or an automatic restart after a crash, applies it too.
 
 ## Deploy never waits on a runtime secret
 
-A missing runtime name does not stop a deployment. At a terminal, `deploy`
-asks before it builds and before it takes the machine's Caddy lock, so that
-nobody waits on a person thinking:
+A missing runtime secret does not stop a deployment. At a terminal, `deploy`
+asks before the build and before it takes the Caddy lock:
 
 ```text
 STRIPE_WEBHOOK_SECRET is not set on the server. [s]et it now (typed, not shown), [g]enerate a random value on the server, or [l]eave it unset?
 ```
 
-Without a terminal, or with `--json`, it warns once, `runtime secrets not set
-on the server: A, B`, with the commands that set them, and the final result
-lists them under `missingSecrets`. A missing file is never prompted for: one
-line gives the `set-file` command. With a token, a project it may create is
-asked about before its first deployment, as any other; one whose store the
-machine does not let it hold ahead is asked about once the deployment made
-it, then one restart is offered. A token without *Manage secrets* is asked
-nothing, and the machine's log names what is missing.
+- Without a terminal, or with `--json`, it prints one warning,
+  `runtime secrets not set on the server: A, B`, with the commands that set
+  them. The result lists them in `missingSecrets`.
+- For a missing file, it does not ask. It prints the `set-file` command.
+- If the token may create the project, it asks before the first deployment. If
+  the machine does not let the token write the store before that, it asks after
+  the deployment and offers one restart.
+- A token without *Manage secrets* gets no question. The log of the machine
+  names the missing secrets.
 
-An app that cannot live without a value stops at start, and the deployment
-fails on its stability check, naming the unit; `sitesolide logs` says why.
+If an app cannot start without a value, the deployment fails at its stability
+check and names the unit. `sitesolide logs` shows the reason.
 
-What still stops a deployment, and why:
+These problems stop a deployment:
 
-| Stops | When | Why |
+| Problem | When it stops | What to do or know |
 |---|---|---|
-| a build secret missing | before anything is read on the machine or sent | the remedy is on your workstation, and nothing is half done |
-| a workstation secrets file that does not parse | the same | a guess would build with a wrong value |
-| a name another token holds, without `--adopt` (the owner's token for every project) | before the prompts, at the plan | your values would sit in a store, and your project under a name, that token may deploy code to ([commands.md](commands.md)) |
-| the store's folder is a link, not a folder, or not root's | before the units and the code | systemd would read through it |
-| the store's folders cannot be laid | the same | without `files/`, every start of the project fails |
-| the build, `install` or the stability check fails | as always | |
+| a build secret is missing | before the CLI reads the machine or sends anything | set it on your workstation |
+| the workstation's secrets file does not parse | the same | correct the line that the message names |
+| another token holds the name, and you did not use `--adopt` (the owner's token for every project) | at the plan, before the questions | that token could deploy code that reads your values, see [commands.md](commands.md) |
+| the store's folder is a link, is not a folder, or does not belong to root | before the units and the code | systemd would read through it |
+| the store's folders cannot be made | the same | without `files/`, no service of the project starts |
+| the build, `install` or the stability check fails | at that step | read the log |
 
-**243/CREDENTIALS.** systemd fails every start of a project whose
-`files/` folder is missing, or whose files exceed what it loads for a unit,
-and logs it as "Failed to set up credentials: Protocol error", which sends
-one looking elsewhere. `deploy`, `refresh`, a token's deployment, a backup
-command's run and the monitor word it instead: `<unit> could not load its secret files
-(243/CREDENTIALS): the store's files folder is missing, or its files are too
-large; sitesolide refresh <slug> lays the folder again`.
+**243/CREDENTIALS.** systemd gives this status to each start of a project whose
+`files/` folder is missing, or whose files are too large. Its own message is
+"Failed to set up credentials: Protocol error". sitesolide says it in other
+words: `<unit> could not load its secret files (243/CREDENTIALS): the store's
+files folder is missing, or its files are too large; sitesolide refresh <slug>
+lays the folder again`. Run that command, or make the files smaller.
 
 ## Generate
 
-A key the project checks itself, a session secret, an internal token, a
-database password before its first use, needs no person to know it.
-`sitesolide secrets generate NAME`, *Generate* in the dashboard, or `g` at
-the deploy prompt draws one on the server: 32 random bytes by default, 16 to
-64 with `--bytes`, written in hex, or in base64url without padding with
-`--format base64url`. **The value is never returned, journaled or logged**;
-the owner may reveal it later in the dashboard.
+Generate a value that only the project checks: a session secret, an internal
+token, or a database password before its first use. Do not generate the key of a
+provider, such as Stripe or AWS. Set it with `sitesolide secrets set NAME`.
 
-A name already set in the store is refused without `--replace`: `NAME is
-already set; --replace draws a new value in the store, which overrides it`. The old value stops working at the next
-restart. A provider's key, Stripe's or AWS's, is never generated: it is set
-with `sitesolide secrets set NAME`.
+Use `sitesolide secrets generate NAME`, *Generate* in the dashboard, or `g` at
+the question of `deploy`. The machine makes 32 random bytes and writes them in
+hex. Options: `--bytes`, from 16 to 64, and `--format base64url`, without
+padding. **The machine never returns, journals or logs the value.** The owner
+can show it later in the dashboard.
+
+If the name already has a value, the command refuses: `NAME is already set;
+--replace draws a new value in the store, which overrides it`. With `--replace`,
+the old value stops working at the next restart.
 
 ## Files read whole
 
-A file declared under `secrets.files`, `gcp.json`, reaches every service of
-the project as `$CREDENTIALS_DIRECTORY/files_gcp.json`: a private copy owned
-by the project's account, `site-<slug>`, mode `0400`. The `files_` prefix is
-systemd's own and cannot be removed: write it where the code reads the file.
+Each service gets the file `gcp.json` of `secrets.files` as
+`$CREDENTIALS_DIRECTORY/files_gcp.json`. It is a private copy that belongs to
+`site-<slug>`, mode `0400`. systemd adds the `files_` prefix, and you cannot
+remove it.
 
 ```js
 const key = await Bun.file(`${process.env.CREDENTIALS_DIRECTORY}/files_gcp.json`).json()
 ```
 
-**There is no placeholder.** systemd sets `CREDENTIALS_DIRECTORY` in every
-service and backup command of a project that has a store, and the platform
-writes no path of its own: `{credentials}` in an `env` value, a `start` or a
-backup `command` is refused, since nothing would replace it, and `%d` cannot
-be written, every `%` reaching the program as it is.
+systemd sets `CREDENTIALS_DIRECTORY` in every service and backup command of a
+project that has a store. **There is no placeholder for this path.** `validate`
+refuses `{credentials}` in an `env` value, a `start` or a backup `command`. `%d`
+does not work, because the program receives each `%` unchanged.
 
 - **In code**, read the variable `CREDENTIALS_DIRECTORY`.
-- **In `start` or a backup `command`**, write `${CREDENTIALS_DIRECTORY}/files_tls.key`:
-  systemd expands `$NAME` from the service's environment on its command line.
-- **A program configured only through a variable holding a path**,
-  `GOOGLE_APPLICATION_CREDENTIALS` for instance, gets it from a start script:
+- **In `start` or a backup `command`**, write
+  `${CREDENTIALS_DIRECTORY}/files_tls.key`. systemd replaces the variable.
+- **For a program that reads the path from a variable**, such as
+  `GOOGLE_APPLICATION_CREDENTIALS`, use a start script:
 
   ```sh
   #!/bin/sh
@@ -190,42 +171,49 @@ be written, every `%` reaching the program as it is.
   exec /srv/sites/engine/app/.venv/bin/uvicorn main:app --port "$PORT"
   ```
 
-A file is any bytes, 64 KiB at most, 32 files and 512 KiB in all per
-project. Its name is a letter or a digit, then letters, digits, `.`, `_` and
-`-`, 64 characters at most, never a leading dot nor a `/`: systemd skips a dot
-file without a word, and would flatten `sub/x` into `files_sub_x`. The server
-also checks systemd's own budget for a unit's credentials, past which every
-start would fail. A file the manifest does not declare may be set ahead,
-before the first deployment or before the manifest names it: every unit loads
-the whole folder, and the listing marks it *not declared*. A declared file not
-set yet leaves the service starting without it, and is listed *missing*; an
-empty file is listed *missing* too.
+Limits and names:
+
+- A project can have 32 files, of 64 KiB each and 512 KiB in total. The machine
+  also refuses a set of files that is too large for systemd to load.
+- A name has 64 characters at most: letters, digits, `.`, `_` and `-`. It starts
+  with a letter or a digit, and contains no `/`.
+- You can set a file before the manifest declares it. Every service gets it, and
+  the list shows *not declared*.
+- If a declared file has no value, the service starts without it, and the list
+  shows *missing*. An empty file is *missing* too.
 
 ## Who reads and who writes
 
-| Who | A project's store |
+| Who | What they can do with a project's store |
 |---|---|
-| The owner, in the unlocked dashboard | everything: lists the names, **reads a value back** (*Reveal*, thirty seconds on screen), sets, generates, removes, uploads and removes files, restores the previous version |
-| The owner over SSH, `sitesolide secrets` | lists the names, sets, generates, removes, sets and removes files, for a project not deployed yet too; never a value back |
-| A token with *Manage secrets* | lists the names; sets, generates and removes any name of its project's store, and its files, with no unlock: ticking the box was that decision; for a project it may create, before its first deployment too, which makes the name its own. Never a value back, whoever holds it |
-| A token without it | nothing: `deploy` says it may not list secrets, and the machine's log names any that is missing |
-| A guest with password access | nothing: they open the site, never the dashboard |
+| The owner, in the unlocked dashboard | list the names, **read a value back** (*Reveal*, for thirty seconds), set, generate, remove, upload and remove files, restore the previous version |
+| The owner over SSH, `sitesolide secrets` | list the names, set, generate, remove, set and remove files, also before the first deployment. Never read a value back |
+| A token with *Manage secrets* | list the names; set, generate and remove any variable and file of its projects, without an unlock. It can also do so before the first deployment of a project that it may create, and the name then belongs to the token. Never read a value back |
+| A token without *Manage secrets* | nothing. The log of the machine names the missing secrets |
+| A guest or an agent of the site | nothing |
 
-**Only the owner reads a value back**, and only in the unlocked dashboard.
-Nothing of the token API, the CLI or the build returns one. Even a
-file's size is the owner's, in the dashboard and over SSH, which the listing
-shows the owner alone. A writer may still narrow a size down through the size
-refusals, by trying writes; that is no more than the code a writer may deploy
-already reads.
+**Only the owner reads a value back, and only in the unlocked dashboard.** No
+route of the token API, no CLI command and no build returns one. Only the owner
+sees the size of a file. A token that can write the store can estimate a size
+from the refusals. It can also deploy code that reads the values, so protect
+such a token as you protect the secrets.
 
-The steward decides every one of these, as root, and a compromised
-dashboard, which relays the requests, cannot make one pass. The platform's own projects, the dashboard, the portal and
-the shared service, are the owner's alone.
+**The steward, which runs as root, decides each request.** The dashboard only
+relays them:
 
-**The services of a project trust each other.** They run under one account
-and receive the same store, so one can read another's environment and files;
-there is no store per service. Between projects, nothing is shared or
-readable.
+- Without an unlock, a compromised dashboard cannot read or change a secret.
+- During an unlock, it can read and change the secrets of all the projects, for
+  ten minutes.
+- It can get an unlock when the owner only signs in, because it sees the
+  password, or can turn the passkey prompt into an unlock. See
+  [SECURITY.md](../SECURITY.md#what-is-known-and-not-a-vulnerability).
+
+Only the owner can manage the secrets of the dashboard, the portal and the
+shared service.
+
+**The services of a project trust each other.** They use one account and one
+store, so each one can read the variables and the files of the others. Between
+projects, nothing is shared or readable.
 
 ## The store on the server
 
@@ -236,217 +224,214 @@ readable.
 | `/etc/sitesolide/projects/<slug>/files/<name>` | root, `0600` | each file read whole |
 | `/var/lib/sitesolide-steward/precedents/projects/<slug>/` | root, `0600` files | the previous version of `env` and of each file |
 
-**No account but root reads the store.** systemd reads it as root before the
-service takes its identity: `env` through `EnvironmentFile=`, the files
-through `LoadCredential=`, which hands the service its private copies. Every
-unit of an app hides `/etc/sitesolide` from the service
-(`InaccessiblePaths=`), and hides the processes of other accounts
-(`ProtectProc=invisible`). The unit's text depends on the manifest alone:
-setting or removing a value never rewrites a unit.
+**Only root reads the store.** systemd reads it before the service changes to
+its own account: `env` with `EnvironmentFile=`, and the files with
+`LoadCredential=`. The unit of an app hides `/etc/sitesolide` from the service
+(`InaccessiblePaths=`), and the processes of other accounts
+(`ProtectProc=invisible`). A change of a value never changes a unit.
 
-**Bounds**: a value 8 KiB, the `env` file 256 KiB, a file 64 KiB, 32 files
-and 512 KiB of files. A value is one line, valid Unicode, with no null byte
-and no Unicode noncharacter (U+FDD0 to U+FDEF, the last two code points of a
-plane): systemd reads a file holding one as invalid and starts the service
-with none of its variables. A refused value never lands.
+**Limits**: 8 KiB for a value, 256 KiB for `env`, 64 KiB for a file, 32 files
+and 512 KiB of files. A value is one line of valid Unicode, without a null byte.
+It contains no Unicode noncharacter (U+FDD0 to U+FDEF, and the last two code
+points of a plane), because systemd would then ignore all the variables. The
+steward writes nothing of a value that it refuses.
 
-**Made before the units.** Every deployment of an app, by token or of a platform component over SSH,
-and `sitesolide refresh`, lay the store's folders before they write a unit:
-`files/` must exist, empty or not, or every start fails with 243. The steward
-never deletes `files/` nor the project's folder, only files inside them; a
-folder deleted by hand is laid again by the next deploy or
-`sitesolide refresh <slug>`. The first write also makes the store, which is
-how the owner fills one with `sitesolide secrets` before the project's first
-deployment, and a token with *Manage secrets* one for a project it may
-create. The owner's first write into a store a token's write made, the
-machine not carrying the project yet, takes the name back: what the token set
-is moved aside first, kept as the previous versions, and the answer names
-it, `takenBack`, so that none of the token's values stays in effect under
-the owner's project. `sitesolide deploy --adopt` does the same for a name a
-token holds. Static sites and the storeless projects, the dashboard and the
-portal, have none.
+**The folders.** Each deployment of an app and `sitesolide refresh` make the
+folders of the store before they write a unit. If you delete one by hand, run
+`sitesolide refresh <slug>`. The steward deletes only files in `files/`, never
+the folder. The first write also makes the store, so you can set secrets before
+the first deployment. Static sites, the dashboard and the portal have no store.
 
-**One previous version** of `env` and of each file is kept before every
-write. *Restore previous version*, for the owner in the unlocked dashboard,
-swaps the variables' previous version back, after listing the names that would appear
-and disappear; a file's previous version is kept for the owner to put back
-by hand. A store made fresh, for a slug removed and created again, starts
-with none.
+**A name that a token took first.** A token can set secrets for a project that
+it may create. If the owner then writes to that store before the first
+deployment, the name goes back to the owner. The steward moves the values of the
+token to the previous versions, so none stays in effect. The answer lists them
+in `takenBack`. `sitesolide deploy --adopt` does the same for a name that a token
+holds.
 
-**`sitesolide remove`** deletes the project's store and its previous
-versions, after its units are stopped.
+**One previous version.** Before each write, the steward keeps the previous
+version of `env` or of the file. In the unlocked dashboard, *Restore previous
+version* shows which names appear and disappear, and then restores the
+variables. To restore a file, the owner copies its previous version by hand. If
+you remove a project and make a new one with the same name, the new store has no
+previous version.
 
-**The backups keep a copy**, so that a lost machine does not take its
-secrets along: every hour, `/etc/sitesolide` and the steward's state go into
-the server's restic repository with the machine's own state, then to the
-bucket if one is configured, encrypted by restic before it leaves. No page
-lists or restores that copy; its files are put back by hand, see
-[dashboard/src/backup/README.md](../dashboard/src/backup/README.md#the-machines-own-state). Whoever reads
-`dashboard-backup.env`, the owner from the *Secrets* page, holds the
-passphrase and the bucket's keys, and so every file of that copy.
+**`sitesolide remove`** stops the units, and then deletes the store and its
+previous versions.
 
-**Every change is journaled**, in the project's *Activity*: who set, removed
-or generated which name, which file was set or removed, never a value nor its
-length.
+**The backups contain the secrets.** Each hour, `/etc/sitesolide` and the state
+of the steward go into the restic repository of the machine, and into the bucket
+if there is one. restic encrypts them before they leave. No page lists or
+restores this copy: restore its files by hand, see
+[dashboard/src/backup/README.md](../dashboard/src/backup/README.md#the-machines-own-state).
+A person who reads `dashboard-backup.env` on the machine has the passphrase and
+the keys of the bucket, and so each file of this copy. The dashboard never shows
+the passphrase or the secret key.
+
+**The project's *Activity* lists each change**: the person or token, the action
+and the name of the variable or file. It never shows a value or its length.
 
 ## Build secrets
 
-A value the build needs, a private CMS's token or a package registry's, is
-named under `secrets.build` and taken from whoever deploys, never from the
-server:
+List a value that the build needs under `secrets.build`, for example the token
+of a private CMS or of a package registry. The machine never holds it. The CLI
+looks for it in this order:
 
-1. their environment, `CMS_TOKEN=... sitesolide deploy` or an exported
-   variable;
-2. else `~/.config/sitesolide/secrets/<zone>/<slug>.env` on their workstation, read
-   strictly, and only for the names declared.
+1. your environment: `CMS_TOKEN=... sitesolide deploy`, or an exported variable.
+   An empty value counts as set;
+2. `~/.config/sitesolide/secrets/<zone>/<slug>.env` on your workstation. The CLI
+   reads only the declared names.
 
-An empty value counts as set. `deploy` says where each came from, `build
-secret CMS_TOKEN from your environment`, never the value. **A missing one
-stops the deployment before anything is read on the machine or sent**, over
-SSH as with a token: `build secrets missing: CMS_TOKEN`, then export it, or
-add it to the workstation file. A file that does not parse stops it the same
-way, with its line number and reason, never the line. A dry run whose build
-does not run only warns.
+`deploy` prints the source and never the value: `build secret CMS_TOKEN from
+your environment`. **If a build secret is missing, the deployment stops before
+the CLI reads the machine or sends anything**: `build secrets missing:
+CMS_TOKEN`. Export it, or add it to the file. If the file does not parse, the
+deployment also stops, with the number of the line and the reason, never the
+line. A dry run without a build only prints a warning.
 
-**The build gets a clean environment**, in this order, the later winning:
+**The build gets a clean environment.** It contains the following. If a name is
+there twice, the later one applies:
 
-1. from your environment, only these: `PATH`, `HOME`, `USER`, `LOGNAME`,
+1. from your environment, only `PATH`, `HOME`, `USER`, `LOGNAME`,
    `SHELL`, `TERM`, `COLORTERM`, `NO_COLOR`, `FORCE_COLOR`, `LANG`,
-   `LANGUAGE`, `TZ`, `TMPDIR`, `CI`, the toolchains'
-   locations (`BUN_INSTALL`, `NVM_DIR`, `NVM_BIN`, `VOLTA_HOME`, `PNPM_HOME`,
+   `LANGUAGE`, `TZ`, `TMPDIR`, `CI`, the locations of the toolchains
+   (`BUN_INSTALL`, `NVM_DIR`, `NVM_BIN`, `VOLTA_HOME`, `PNPM_HOME`,
    `COREPACK_HOME`, `GOPATH`, `GOROOT`, `GOCACHE`, `GOMODCACHE`, `CARGO_HOME`,
    `RUSTUP_HOME`, `JAVA_HOME`, `ANDROID_HOME`, `PYENV_ROOT`, `UV_CACHE_DIR`,
    `DENO_DIR`, `HOMEBREW_PREFIX`, `HOMEBREW_CELLAR`, `HOMEBREW_REPOSITORY`,
    `SDKROOT`, `DEVELOPER_DIR`), and every `LC_*` and `XDG_*`;
-2. the manifest's project-level `env`, its placeholders replaced;
+2. the manifest's project-level `env`, with its placeholders replaced;
 3. the build secrets;
-4. what the CLI sets for its own tools.
+4. the variables that the CLI sets for its own tools.
 
-Never a `SITESOLIDE_*` variable of yours, a token exported as
-`SITESOLIDE_TOKEN` first among them. `NODE_ENV` is not inherited: the
-manifest sets it, and a workstation's `development` must not reach a
-production build. Nor is `SSH_AUTH_SOCK`: the SSH agent it names holds the
-keys that log into your server, with sudo, and the build is the folder's own
-code. A build that needs another variable of yours, a proxy, or the agent to
-fetch a private dependency, names it under `secrets.build`: that is what
-"taken from whoever deploys" means.
-`deploy.sh`, the script that deploys without the CLI, takes build secrets
-from the environment alone, never puts a value on a command line, and reads
-no store.
+The build never gets:
 
-A static site may have build secrets, and `env` once it has a `build`: no
-service reads anything at runtime there, so `secrets.runtime` and
-`secrets.files` are refused.
+- a `SITESOLIDE_*` variable, such as `SITESOLIDE_TOKEN`;
+- your `NODE_ENV`: set it in the manifest;
+- `SSH_AUTH_SOCK`: this SSH agent holds the key that gives root on your machine,
+  and the build runs the code of the folder.
+
+If the build needs another of your variables, such as a proxy or the SSH agent
+for a private dependency, name it under `secrets.build`.
+
+`deploy.sh`, which deploys without the CLI, reads build secrets from the
+environment only. It puts no value on a command line and reads no store.
+
+A static site can have build secrets, and `env` if it has a `build`. `validate`
+refuses `secrets.runtime` and `secrets.files` there, because no service reads
+them.
 
 ## What your workstation keeps
 
-`~/.config/sitesolide/secrets/<zone>/`, one folder per installation of the
-configuration, holds what **your workstation itself** needs for that
-installation, and only that, in a folder `0700`: the API token a
-command-line tool sends to one of your services, and `<slug>.env`, the
-project's build secrets and the variables of `sitesolide run`. One folder per
-zone, so that the same slug on two machines never reads the other's values;
-`vault` in the installation's entry names another folder. The sitesolide token is not there: the
-configuration names it by its 1Password reference, see
-[access.md](access.md#sign-in).
+`~/.config/sitesolide/secrets/<zone>/`, a folder of mode `0700`, holds what your
+workstation needs for one installation. The key `vault` of the installation's
+entry can name another folder. It contains:
 
-`sitesolide run -- <command>`, from a project's folder, reads
-`~/.config/sitesolide/secrets/<zone>/<slug>.env` and runs the command with every
-variable it holds in its environment, never through a shell:
+- `<slug>.env`: the project's build secrets and the variables of
+  `sitesolide run`;
+- the tokens that your command-line tools send to your services.
+
+The sitesolide token is not there. The configuration names its 1Password
+reference, see [access.md](access.md#sign-in).
+
+`sitesolide run -- <command>`, in a project's folder, runs a command with each
+variable of `<slug>.env` in its environment, without a shell:
 
 ```bash
 cd my-tool && sitesolide run -- bun scripts/sync.ts
 ```
 
-The file is read strictly, the format the store's `env` uses: one
-`NAME=value` per line, no space around `=`, the value bare or entirely in
-single or double quotes, `#` comments on lines of their own. A line it cannot
-read stops the run with its number and reason, never its content.
+The format is that of the store's `env`: one `NAME=value` per line, with no space
+around `=`. A value is bare, or fully in single or double quotes. Put a `#`
+comment on its own line. If the CLI cannot read a line, it stops and gives the
+number and the reason, never the content.
 
-It is not a copy of production. A value only the machine uses stays on the
-machine, and one the workstation keeps has two copies to hold equal: change it
-on the server, then in that file.
+This file is not a copy of the store. If a value is in both places, change it on
+the machine and then in the file.
 
-The folder is outside every repository, beside the configuration file, so no
-`git add` can ever publish it. Claude Code is denied reading and writing there,
-see `.claude/settings.json`.
+The folder is outside every repository, so `git add` cannot publish it. **An
+agent on your workstation can read it.** In a clone of this repository,
+`.claude/settings.json` denies this folder to Claude Code. That file has no
+effect in your other projects: add the same rule to your own settings.
 
 ## The platform's own files
 
-Beside the stores, `/etc/sitesolide` holds the platform's own files, flat,
-and nothing else: `dashboard.env` and `portal.env` hold the hash of a
-password, and the dashboard and the portal have no store. Their manifests
-declare no secret: the portal's unit reads `/etc/sitesolide/portal.env` by
-itself, the steward reads `dashboard.env`, which no unit is handed, and a
-`secrets` field there is refused, `dashboard keeps its password hash in
-dashboard.env, which the steward reads: it declares no secret`. `dashboard-monitor.env` and
-`dashboard-backup.env`, the machine's, stay where they are. The dashboard
-manages the four from the dashboard's and the portal's own *Secrets*, the
-owner alone:
+`/etc/sitesolide` also holds four files of the platform. The owner manages them in
+the dashboard, in the *Secrets* of the `dashboard` and `portal` sites:
 
-| Rule | Files | Why |
+| File | Holds | Read by |
 |---|---|---|
-| **Change password only**: never read, never set by hand, never restored, the old one erased | any `PASSWORD_HASH`, in any file | a hash is cracked offline, and restoring would revalidate the password you changed because it had leaked |
-| **hash only**: no other variable | `dashboard.env`, `portal.env` | one more variable there would change what the service does: a socket path would send the next password typed to another socket. The `OIDC_*` settings a `portal.env` may carry from company sign-in are tolerated and ignored, and can be removed, never set: see [upgrading.md](upgrading.md) |
+| `dashboard.env` | the hash of the dashboard's password | the steward only |
+| `portal.env` | the hash of the owner's password for the portal | the portal |
+| `dashboard-monitor.env` | the heartbeat address of the monitor | the monitor, from systemd |
+| `dashboard-backup.env` | the settings, keys and passphrase of the bucket | the backup run, from systemd |
 
-`PASSWORD_HASH` is never a store's name either: it is changed with *Change
-password*, in the dashboard's and the portal's files alone.
+All four have mode `0600`. `portal.env` belongs to `site-portal`, and the others
+to root. The manifests of the dashboard and the portal declare no secret:
+`validate` refuses a `secrets` field there, with `dashboard keeps its password
+hash in dashboard.env, which the steward reads: it declares no secret`.
 
-**What belongs to no project is not the dashboard's**: `cloudflare.env`, the
-token Caddy reads for its certificates, lives in `/etc/caddy` and is changed on
-the machine.
+These rules apply:
 
-No secret is shared, and that is the rule: the shared service `api/` sends no
-mail and makes no call. Each project has its own store, read under its own
-account.
+| Rule | Where | Why |
+|---|---|---|
+| **Change password only**: the dashboard never shows, sets or restores the hash, and deletes the old one | any `PASSWORD_HASH`, in any file. A store refuses this name | an attacker can attack a hash offline, and a restore would make an old password valid again |
+| **Hash only**: no other variable | `dashboard.env`, `portal.env` | another variable could change what the service does. Old `OIDC_*` settings in `portal.env` have no effect, and you can remove them: see [upgrading.md](upgrading.md) |
+| **Set once**: the dashboard cannot change or remove a value that is set. Change it on the machine, over SSH | `BACKUP_S3_ENDPOINT` and `BACKUP_S3_BUCKET` in `dashboard-backup.env` | a compromised dashboard could send the backups to another bucket |
+| **Never shown**: the dashboard can set the value but not read it back | `BACKUP_S3_SECRET_ACCESS_KEY` and `BACKUP_ENCRYPTION_PASSPHRASE` in `dashboard-backup.env` | together they open each copy in the bucket |
+
+`cloudflare.env`, the token that Caddy uses for its certificates, is in
+`/etc/caddy`. Change it on the machine.
+
+Projects share no secret. The shared service `api/` sends no mail and makes no
+call.
 
 ## The dashboard's own password
 
-`dashboard.env` belongs to root, `0600`, not to `site-dashboard`, and the
-dashboard's service never receives it: its unit names no file. The steward
-reads it, verifies a password against it for the sign-in and the unlock,
-and tells the dashboard whether a password is configured and a fingerprint
-of the hash, by which the dashboard notices at its start that the password
-changed. A compromised dashboard can therefore neither rewrite the hash
-that unlocks the secrets nor read it to crack it offline.
-
-The password is the one secret the dashboard cannot create for itself, being
-what opens it. On a machine that has none yet:
+`sitesolide setup` makes this password and shows it once. Keep it in your
+password manager. On a machine that you install by hand, run:
 
 ```bash
 bin/dashboard-password.sh
 ```
 
-It draws a password, shows it once on your terminal, and puts its hash on the
-machine straight from memory: nothing is written on the way. Store the password
-before closing the terminal. Once the dashboard runs, **its password changes
-from the dashboard**, through *Change password* in the dashboard site's own
-*Secrets*. If it is lost, `bin/dashboard-password.sh --replace`.
+The script shows the password once, on your terminal, and sends only its hash to
+the machine. It writes nothing on your workstation.
 
-`dashboard-backup.env`, the bucket's settings and keys, is root's `0600` too,
-handed by PID 1 to the backup run, which reads there the bucket, the
-retention, the disk reserve and nothing that moves a program or a folder:
-whoever holds the dashboard's unlock writes it, and is not root on the
-machine. See
+- **To change the password**, use *Change password* in the *Secrets* of the
+  dashboard site.
+- **If you lose it**, run `bin/dashboard-password.sh --replace`.
+- **After you register a passkey**, the password no longer signs in or unlocks,
+  see [access.md](access.md#the-owners-passkeys).
+
+`dashboard.env` belongs to root, `0600`, and the dashboard's service never
+receives it. The steward verifies the password. It gives the dashboard only a
+digest of the hash, so that the dashboard sees a change of password when it
+starts. A compromised dashboard thus cannot read the hash or write the file. **But
+it sees each password that you type.** It can use that password to ask the
+steward for a change, until you register a passkey.
+
+`dashboard-backup.env` cannot name a program or a folder: an unlocked dashboard
+can write this file, and must not become root in this way. The backup run takes
+from it only the settings of the bucket, the retention and its limits, such as
+the disk reserve. The installation of
+the backups makes the file, empty. See
 [dashboard/src/backup/README.md](../dashboard/src/backup/README.md#setting-it-up).
 
-`dashboard-monitor.env`, the monitor's heartbeat address, is root's `0600` as
-well, and listed under the dashboard's site. PID 1 hands it to the monitor; the
-dashboard's service never reads it, so a compromised dashboard cannot learn the
-heartbeat's address without an unlocked session and ping it to hide that the
-machine is down. Create it empty once, then fill it from the dashboard: see
+`dashboard-monitor.env` is not readable by the dashboard's service. Without an
+unlock, a compromised dashboard cannot read the heartbeat address, and so cannot
+ping it to hide a failure. The deployment of the monitor makes the file, empty.
+Set the address from the dashboard, see
 [monitor/README.md](../monitor/README.md#alerting-healthchecksio-in-five-minutes).
 
 ## The token setup reads
 
-The Cloudflare token `sitesolide setup` uses is not the machine's secret but
-yours, and sitesolide does not keep it on your workstation: it is read from an
-environment variable, from standard input or from a prompt that does not echo,
-for the length of one command, never from an option, which the shell's history
-and `ps` would show. Keep it in your password manager.
+`sitesolide setup` needs a Cloudflare token. It reads the token from an
+environment variable, from standard input or from a prompt that does not show it.
+It takes no option for it, because the shell history and `ps` would keep the
+value. It does not store the token on your workstation: keep it in your password
+manager.
 
-The Cloudflare token also lives on the machine, in `/etc/caddy/cloudflare.env`,
-root:caddy 0640, where Caddy reads it for the wildcard certificate: setup lays
-it there. Restrict it to the one zone, `Zone / Zone / Read` and `Zone / DNS /
-Edit`, so that the machine holds no more than it needs. See
-[setup.md](setup.md).
+Setup writes the token on the machine, in `/etc/caddy/cloudflare.env`, root:caddy
+`0640`. Caddy uses it for the wildcard certificate. Limit the token to one zone,
+with `Zone / Zone / Read` and `Zone / DNS / Edit`. See [setup.md](setup.md).

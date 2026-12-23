@@ -1,283 +1,352 @@
 ---
 name: sitesolide
-description: Deploy a project folder to the user's own sitesolide server, and check on it afterwards. Use when the user asks to deploy, publish, ship or put online a site, an app or a tool, to give someone access to it, to see whether it is up, or to read its logs. Needs a sitesolide token and nothing installed, deploy.sh doing it with bash and curl, or the sitesolide CLI when it is there.
+description: Deploy a project folder to the user's own sitesolide server, and check on it afterwards. Use when the user asks to deploy, publish, ship or put online a site, an app or a tool, to give someone access to it, to see whether it is up, or to read its logs. Needs a sitesolide token, and either the sitesolide CLI or deploy.sh, a script that uses bash and curl.
 when_to_use: Requests such as "deploy this", "put it online", "publish the site", "run this every hour on the server", "keep this bot running", "share this tool with a friend", "give alice access", "is it up?", "why does the site return 500?" or "show me the logs", and any folder holding a sitesolide.json.
 ---
 
 # Deploying with sitesolide
 
-sitesolide serves every project of its owner from one machine they own. A
-project is a folder with a `sitesolide.json`; a deployment builds it on this
-workstation, uploads it over HTTPS to the dashboard's API with a token, and
-the machine installs a confined service and its Caddy block and checks that
-the site answers over HTTPS. There is no staging: **what you deploy is live,
-for every visitor, at once.**
+sitesolide serves all the projects of its owner from one machine. A project is
+a folder with a `sitesolide.json`, the manifest. A deployment builds the
+project on this workstation and sends it to the dashboard over HTTPS with a
+token. The machine installs it and checks that the site answers. There is no
+staging: **a deployment is live for all visitors at once.**
 
-## In short
+## Choose the tool
+
+**The CLI.** Run `sitesolide --version`. Use the CLI if it is 0.22.0 or later.
+An older CLI cannot connect to a dashboard of 0.22.0. Add `--json` to each
+command: each line is then one JSON event, and the last line is a `result` or
+an `error` with a `hint`.
+
+**deploy.sh.** Use this script if the CLI is absent or too old:
 
 ```bash
 curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/deploy.sh -o ~/deploy.sh
-cd <the project's folder>          # the one holding sitesolide.json
-bash ~/deploy.sh --dry-run         # the machine's plan: nothing built, sent nor changed
-bash ~/deploy.sh                   # on the user's yes: build, send, follow to the end
+cd <the project's folder>          # the folder with sitesolide.json
+bash ~/deploy.sh --dry-run         # the plan of the machine: nothing is built or changed
+bash ~/deploy.sh                   # after the user's yes: build, send, wait for the end
 bash ~/deploy.sh --status          # the address, and the state of each service
 bash ~/deploy.sh --logs --lines 100
 ```
 
-with `SITESOLIDE_API` and `SITESOLIDE_TOKEN` in the environment (below).
-`deploy.sh` needs bash, curl, tar, gzip and one of jq, node, bun or python3,
-which any machine that builds a project already has. Keep it outside the
-project, or the archive carries it. It exits 0 only once the machine says the
-deployment succeeded; on failure, its last line on standard error says why.
-
-When the `sitesolide` CLI is installed, it does the same with more help, and
-is then the one to use: run it with `--json`, every line of standard output
-one JSON event, the last a `result` or an `error` carrying a `hint`.
+- It needs bash, curl, GNU tar or bsdtar, gzip, find, mktemp, and one of jq,
+  node, bun or python3.
+- curl must use OpenSSL 3.5 or later: run `curl --version` to check. The curl of
+  macOS does not. If curl is too old, ask the user to install the CLI:
+  `curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh`.
+- Keep the script outside the project, or the archive contains it.
+- It exits 0 only if the deployment succeeded. If not, the last lines on
+  standard error say why.
 
 | | deploy.sh | the CLI |
 |---|---|---|
-| plan | `bash ~/deploy.sh --dry-run` | `sitesolide deploy --dry-run --json` |
+| dry run | `bash ~/deploy.sh --dry-run` | `sitesolide deploy --dry-run --json` |
 | deploy | `bash ~/deploy.sh` | `sitesolide deploy --json` |
 | state | `bash ~/deploy.sh --status` | `sitesolide status --json` |
-| journal | `bash ~/deploy.sh --logs --lines 100` | `sitesolide logs --json --lines 100` |
+| logs | `bash ~/deploy.sh --logs --lines 100` | `sitesolide logs --json --lines 100` |
 | write `sitesolide.json` | by hand | `sitesolide detect --json`, `--write` |
-| ports the machine chose | printed: write them into `sitesolide.json` | written back |
+| a port that the machine chose | printed: write it into `sitesolide.json` | written by the CLI |
 | secrets, restart, access | the dashboard, or the CLI | `sitesolide secrets`, `restart`, `share` |
 
 ## The token
 
-Every deployment goes through a token, `sst_` then 43 characters, the
-owner's included: none goes over SSH. All you need is
-`SITESOLIDE_API=https://dashboard.<zone>` and `SITESOLIDE_TOKEN` in your
-environment, both together, from wherever the user keeps them (a password
-manager's `op run`, a CI's secrets, a `read -rs` they type); with the CLI,
-the 1Password reference the user named under `token` in the installation's
-entry of `~/.config/sitesolide/config.json` does too, the CLI reading it with
-`op read` when it needs it, and `sitesolide login --json` checks it. With
-several installations in that file, name the one the user means on every
-command, `--on <zone>`, `--dry-run` included. Never ask the user to paste a
-token into the conversation, never print it, never put it on a command line
-or in a file, never read `~/.config/sitesolide/secrets/`, never point
-`SITESOLIDE_API` at another address than the one the user gave.
+Every deployment needs a token: `sst_` and 43 characters. Set these two
+variables, both:
 
-- The owner's own token covers every project and alone carries `--force`
-  and `--adopt`. The owner mints it on the dashboard's Tokens page ("Every
-  project, as you"), and keeps it in a password manager. Suggest it when a
-  deploy on the owner's workstation says it needs a token; minting is the
-  user's to do.
-- Any other token covers the projects it was given, and what it may not do
-  is refused `out-of-scope`: never work around it with another slug or token.
+- `SITESOLIDE_API=https://dashboard.<zone>`
+- `SITESOLIDE_TOKEN`
+
+The user puts the token there, for example from a password manager (`op run`),
+from the secrets of a CI, or with `read -rs`. With the CLI, the token can also
+be a 1Password reference in `~/.config/sitesolide/config.json`. To check it, run
+`sitesolide login --json`. If that file has several installations, ask the user
+which zone to use, and add `--on <zone>` to every command.
+
+- Never ask the user to paste a token in the conversation.
+- Never print a token. Never write it in a file or on a command line.
+- Never read `~/.config/sitesolide/secrets/`.
+- Never set `SITESOLIDE_API` to an address that the user did not give.
+
+Only the owner makes tokens, on the Tokens page of the dashboard:
+
+- The owner's token ("Every project, as you") deploys every project. Only this
+  token can use `--force` and `--adopt`. The owner keeps it in a password
+  manager.
+- Any other token has chosen projects and permissions. Anything else is refused
+  (`out-of-scope`). Never use another slug or token to avoid the refusal.
 
 ## The workflow
 
-1. **The manifest.** In a folder without `sitesolide.json`, write one: with
-   the CLI, `sitesolide detect --json` infers it and writes nothing, its
-   `notes` naming the secrets the code reads and the calls it makes to the
-   network; without it, by hand, from what the code does. The smallest ones:
-   a static site `{ "slug": "blog", "build": "bun run build", "publicDir":
-   "dist" }`; an app `{ "slug": "api", "start": "/usr/local/bin/bun run
-   server.ts", "exclude": ["node_modules"] }`, the machine choosing its port.
-   `docs/manifest.md` in the sitesolide repository has every key; an unknown
-   key is refused, never ignored.
-2. **Review with the user.** Show the manifest. Decide with them, never alone:
-   - `"network": "outbound"` when the code calls another server: without it the
-     service reaches only the loopback, DNS included;
-   - where each value the code reads lives, the manifest naming it and never
-     holding a secret value: `env` for what anyone may read, a public URL or
-     a framework's public key (`VITE_`, `NEXT_PUBLIC_`); `"secrets":
-     ["API_KEY"]` for a value the services read at runtime, kept on the
-     server in the project's store; `"secrets": { "files": ["gcp.json"] }`
-     for a file read whole, which the code opens at
-     `$CREDENTIALS_DIRECTORY/files_gcp.json`; `"secrets": { "build":
-     ["CMS_TOKEN"] }` for a value only the build needs, taken from the
-     environment of whoever deploys;
-   - `"storage": "files"` for a folder of `publicDir` holding large files
-     that seldom change, PDFs or an offline copy of a site: its files stay on
-     the machine, and a deployment sends only the new and changed ones. It
-     needs the CLI: deploy.sh refuses a manifest that names it, and it does
-     not go with `fingerprint`;
-   - a folder of dependencies (`node_modules`, `.venv`) under `exclude`: the
-     machine installs its own, and one present and not excluded is refused;
-   - a `backup` command for a service that runs a server database in the
-     data folder, PostgreSQL or MongoDB: without one, the hourly snapshot
-     refuses the project (`docs/manifest.md`, "A service's backup command");
-   - work that is not a web server, written by hand under `services`, never
-     as the top-level `start`: a worker, `"internal": true` and no `port`,
-     runs for good and should exit cleanly on SIGTERM; a scheduled service,
-     `"schedule": "*:0/15"` (systemd calendar syntax: `hourly`, `daily`,
-     `Mon..Fri 08:00`) and optionally `"timeout": "15m"` (1h by default),
-     runs to its end at those times. `"cpu": "50%"` caps a service at half a
-     core. A project of those alone, without `publicDir`, serves no page and
-     takes no `domain`. A headless browser, heavy computing or mass email
-     from the machine itself does not belong on the machine that serves every
-     site: say so first (`docs/manifest.md`, "What fits on the machine");
-   - the slug, which is the address: `<slug>.<their zone>`.
-3. **Dry run.** `bash ~/deploy.sh --dry-run`, or `sitesolide deploy
-   --dry-run --json`. The machine judges the manifest as the deployment would
-   and plans it, writing nothing: whether the project is new, the ports it
-   would choose, the manifest it would keep, and a refusal comes back now,
-   with every reason. It does not run the project's build. Show the user what
-   it plans.
-4. **Deploy**, once the user agrees: `bash ~/deploy.sh`, or `sitesolide
-   deploy --json` (`--yes` for a folder still without a manifest, which
-   writes the inferred one). The build runs here, in a clean environment
-   without the token, then the archive goes up and the machine's log is
-   followed to the end.
-5. **Read the result.** On success, give the user the address
-   (`-> deployed: https://...` in deploy.sh's log, `url` in the CLI's
-   result), then check it with `--status`. A port the machine chose is
-   printed: write it into `sitesolide.json` (the CLI writes it itself,
-   `manifestWritten` true) and commit the manifest. The log names the
-   runtime secrets the server has no value for (`missingSecrets` in the
-   CLI's result): the deploy went through without them. For a key the
-   project checks itself, a session secret or an internal token, offer
-   `sitesolide secrets generate NAME --json`, which draws it on the server
-   where nobody sees it; for a provider's key, ask the user to set it in the
-   dashboard's *Secrets* section or with `sitesolide secrets set NAME` in
-   their own terminal. Then restart: `sitesolide restart --json`, the
-   dashboard, or a new deployment.
-6. **Give access to the people who need it.** A restricted site opens to the
-   owner, its guests and its agent keys alone. Over the owner's SSH, read
-   `sitesolide share --json` first, ask the user who should get in, then give
-   password access to exactly those addresses and nobody else
-   (`sitesolide share alice@example.com --json`, `--expires 24h|7d|30d|never`,
-   7d by default). A guest opens the site and nothing more. Access lets real
-   people into the app and its data: tell the user who will get in, and wait
-   for their yes. The password comes back once, in the result's `changes`,
-   for the user to send; never store or repeat it. `--remove <name|email>` takes
-   access away. With a token, `share` is refused `needs-ssh`: a token never
-   gives anyone access; the owner gives it from the dashboard.
-   An agent key is the same for a script or an AI agent: `sitesolide share
-   --agent <name> --json`, only when the user asks, for the agent they name.
-   The key comes back once in `changes`: the user keeps it in their secret
-   manager. To call a restricted site with a key the user gave you, send it
-   as `Sitesolide-Key: $SITESOLIDE_KEY`, the variable filled from their
-   secret manager, never on a command line, never printed; the site learns
-   `X-Sitesolide-Role: agent` and the key's name, never the key. A `401` with
-   `X-Portal: key` is a refused key: tell the user, never retry in a loop.
+1. **Write the manifest.** If the folder has no `sitesolide.json`, run
+   `sitesolide detect --json`. It writes nothing. Its `notes` name the secrets
+   that the code reads and the network calls that it makes. `sitesolide detect
+   --write` writes the file. Without the CLI, write it by hand:
+   - a static site. Add `"build": "bun run build"` if a command makes the files:
+
+     ```json
+     { "slug": "blog", "publicDir": "public" }
+     ```
+
+   - an app. The machine chooses its port:
+
+     ```json
+     {
+       "slug": "api",
+       "install": "/usr/local/bin/bun install --production",
+       "start": "/usr/local/bin/bun run server.ts",
+       "exclude": ["node_modules"]
+     }
+     ```
+
+   An unknown key is refused. All the keys are in
+   https://github.com/cthiriet/sitesolide/blob/main/docs/manifest.md.
+
+2. **Check what the machine expects.**
+   - An app listens on `127.0.0.1`, on the port in the `PORT` variable.
+   - An app writes its data, SQLite files included, in the folder in `DATA_DIR`.
+     The rest of the file system is read-only. The machine makes a backup of
+     this folder each hour.
+   - `/` answers 200. A redirect or a 404 makes the deployment fail. A static
+     site needs an `index.html` in `publicDir`. An app must answer `/` itself,
+     unless it has `routes`: then `/` comes from `publicDir`.
+   - `start` and `install` name the program by its absolute path. Bun is at
+     `/usr/local/bin/bun`. Ask the owner before you use another program of the
+     machine.
+   - The machine runs `install` to get the dependencies. Without `install`, it
+     installs nothing. Put `node_modules` or `.venv` under `exclude`. If such a
+     folder is present and not excluded, the deployment is refused.
+   - `build` runs on this workstation, not on the machine.
+   - `.git` and `.env*` files are never sent. Symbolic links are refused. An
+     archive is 100 MiB at most, compressed.
+
+3. **Show the manifest to the user.** The user decides:
+   - `slug`: the address is `https://<slug>.<zone>/`;
+   - who can open the site. `"portal": true` makes a new app Restricted. A
+     static site cannot be Restricted;
+   - `"network": "outbound"`: necessary if the code calls another server.
+     Without it, a service reaches only the loopback, and DNS does not work.
+     To permit only some hosts, use `"egress": ["api.example.com"]` instead,
+     never with `network`;
+   - where each value goes. Never write a secret value in the manifest:
+     - `env`: a value that anyone can read, such as a public URL or a public key
+       of a framework (`VITE_`, `NEXT_PUBLIC_`);
+     - `"secrets": ["API_KEY"]`: a value that a service reads in its
+       environment. The machine keeps it;
+     - `"secrets": { "files": ["gcp.json"] }`: a file. The code reads it at
+       `$CREDENTIALS_DIRECTORY/files_gcp.json`;
+     - `"secrets": { "build": ["CMS_TOKEN"] }`: a value that only the build
+       needs. It comes from the environment of the person who deploys;
+   - `"storage": "files"`: a folder of `publicDir` with large files that seldom
+     change. A deployment sends only the new and changed files. It needs the
+     CLI, and it does not go with `fingerprint`;
+   - `"unsaved": true`: for large files that the app writes and that also exist
+     elsewhere. The app writes them in the folder in `UNSAVED_DIR`. No backup
+     copies this folder;
+   - `backup`: necessary for a service that runs PostgreSQL or MongoDB in its
+     data folder. Without it, the hourly backup refuses the project;
+   - work that is not a web server. Write it under `services`, never as the
+     top-level `start`:
+     - a worker, `"internal": true` without `port`, runs all the time. It must
+       exit on SIGTERM;
+     - a scheduled service, `"schedule": "*:0/15"`, runs at set times. The
+       syntax is that of systemd: `hourly`, `daily`, `Mon..Fri 08:00`,
+       `*-*-* 06:30 Europe/Paris`. Without a time zone, the time is that of the
+       machine, usually UTC. `"timeout": "15m"` limits one run: 1h by default,
+       24h at most;
+     - `"cpu": "50%"` limits a service to half a core.
+
+     A project with only such services, and without `publicDir`, has no page and
+     takes no `domain`. A headless browser, heavy computing and mass email are
+     not for this machine: tell the user before you write one.
+
+4. **Make a dry run.** Run `bash ~/deploy.sh --dry-run`, or
+   `sitesolide deploy --dry-run --json`. The machine checks the manifest and
+   changes nothing. The build does not run. Show the user if the project is new,
+   its ports, and the manifest that the machine would keep. Three problems stop
+   only the deployment: a file edited by hand on the machine, a schedule that
+   systemd cannot read, and a closed block of ports.
+
+5. **Deploy when the user agrees.** Run `bash ~/deploy.sh`, or
+   `sitesolide deploy --json`. In a folder without a manifest, the CLI needs
+   `--yes`: it writes the inferred manifest.
+
+6. **Read the result.**
+   - Give the address to the user: `url` in the `result`, or
+     `-> deployed: https://...` in the log of `deploy.sh`. Then check the state
+     with `--status`. A 401 is normal for a Restricted site.
+   - If the machine chose a port, commit `sitesolide.json`. With `deploy.sh`,
+     first write the port into it. The CLI writes it and sets `manifestWritten`
+     to true.
+   - `missingSecrets`, or the log, names the runtime secrets without a value.
+     The deployment continued without them. If only the project checks the key,
+     such as a session secret, offer to run
+     `sitesolide secrets generate NAME --json`: it makes a random value on the
+     machine. Ask the user to set the key of a provider. They use the Secrets
+     section of the dashboard, or `sitesolide secrets set NAME` in their own
+     terminal.
+   - Then restart the service with `sitesolide restart --json`. On a workstation
+     whose configuration names a server, add `--api`. The dashboard and a new
+     deployment also restart it.
+
+7. **Give access, if the site is Restricted.** Only the owner, the guests and
+   the agent keys open it. `share` needs the owner's SSH. With a token, it is
+   refused: the owner gives access in the dashboard.
+   1. Run `sitesolide share --json` to see who has access.
+   2. Ask the user who must get in, and wait for the yes. Access opens the app
+      and its data to real persons.
+   3. Run `sitesolide share alice@example.com --json` for these persons only. A
+      short name is also valid. `--expires` takes `24h`, `7d` (the default),
+      `30d` or `never`.
+   4. Give the password in `changes` to the user, who sends it. It comes back
+      once. Never store it.
+
+   `--remove <name|email>` removes the access. For a script or an AI agent, use
+   `sitesolide share --agent <name> --json`, only when the user asks. `changes`
+   then has a key, once.
+
+   To call a Restricted site with a key from the user, keep it in
+   `SITESOLIDE_KEY` and send the header `Sitesolide-Key: $SITESOLIDE_KEY`. Never
+   print the key. The site receives `X-Sitesolide-Role: agent` and
+   `X-Sitesolide-Agent: <name>`, never the key.
 
 ## When it fails
 
-deploy.sh ends on one line that says what to do, the API's error code in
-parentheses; every error of the CLI carries a `hint`. Follow it. The usual
-ones:
+`deploy.sh` ends on a message with the error code in parentheses. An `error` of
+the CLI has a `message` and a `hint`, but no code. Obey the hint.
 
-- **`unauthenticated`, "SITESOLIDE_TOKEN is not set", "sitesolide deploy
-  needs a token".** No token here, or one revoked: the user sets
-  `SITESOLIDE_API` and `SITESOLIDE_TOKEN`, or, with the CLI, names its
-  1Password reference under `token` in the configuration and runs
-  `sitesolide login`; the owner mints theirs on the dashboard's Tokens page.
-  Never look for a token elsewhere.
-- **`unreachable`, with a network that works.** The owner may have closed
-  the dashboard to their tailnet: it then answers that tailnet's devices
-  alone, deployments by token included. Tell the user, who decides whether
-  this workstation joins it. Never look for another address, and never
-  point `SITESOLIDE_API` elsewhere.
-- **`missing settings`.** Nothing is configured on this workstation. A new
-  server is a Debian 13 machine the user ordered and reaches over SSH, then
-  `sitesolide setup <user@host> --zone <dns.zone> --email <address>`, run
-  only when the user asks, with their own credentials from the environment;
-  a server already installed is `sitesolide init`; someone with a token sets
-  `SITESOLIDE_API` and `SITESOLIDE_TOKEN`, or names the token's reference in
-  the configuration with `sitesolide init --zone <dns.zone> --token
-  "op://<vault>/<item>/<field>"`, given by the user. Never guess a server or
-  a zone.
-- **Several installations, and none named.** The configuration describes
-  more than one: run the command again with `--on <zone>`, the zone the user
-  means among those the message lists. Never pick one yourself.
-- **A secret is missing on the server.** The deploy did not stop: its
-  result's `missingSecrets` names it, and the service may fail its restart
-  without it. Generate a random key the project checks itself with
-  `sitesolide secrets generate NAME --json`; for any other, tell the user to
-  set it in the dashboard's *Secrets* section or with
-  `sitesolide secrets set NAME` in their own terminal, which asks for the
-  value without echoing it; then restart. Never put a secret value in the repository, in `sitesolide.json`,
-  or in `env`: the validation refuses names and values that look like
-  secrets, and a secret in git is a secret to change.
-- **A build secret is missing** (`build-secret-missing`). Nothing was sent:
-  a name under `secrets.build` is neither in the environment nor in the
-  workstation's `~/.config/sitesolide/secrets/<zone>/<slug>.env`. Tell the user to
-  export it or add it there; never read that file, never ask for the value.
-- **The service fails at the restart, or the site answers 500 or 502.** Read
-  `sitesolide logs --json --lines 100`: each entry has its unit, priority and
-  message. Priority 3 and below are errors. Fix the code, deploy
+- **`unauthenticated`, "SITESOLIDE_TOKEN is not set", "sitesolide deploy needs a
+  token".** The token is missing, expired or revoked. Ask the user to set
+  `SITESOLIDE_API` and `SITESOLIDE_TOKEN`, or to name the 1Password reference in
+  the configuration. The owner makes a token on the Tokens page. Never look for
+  a token elsewhere.
+- **"unreachable".** Check in this order:
+  1. The network of this workstation.
+  2. The version of the CLI: 0.22.0 or later.
+  3. The curl that `deploy.sh` uses: OpenSSL 3.5 or later.
+  4. The tailnet. The owner can close the dashboard to all devices but those of
+     their tailnet. Tell the user, who decides if this workstation joins it.
+
+  Never look for another address.
+- **"missing settings".** Nothing is configured here. Ask the user for the two
+  variables. Or run `sitesolide init --zone <dns.zone> --token
+  "op://<vault>/<item>/<field>"` with the values that the user gives. The owner
+  uses `sitesolide init --server <user@host> --zone <dns.zone> --email
+  <address>`. For a new Debian 13 machine, `sitesolide setup <user@host> --zone
+  <dns.zone> --email <address>` installs it, only when the user asks. Never
+  guess a machine or a zone.
+- **Several installations.** Ask the user which zone to use. Run the command
+  again with `--on <zone>`.
+- **`out-of-scope`.** The token cannot do this. A static site needs a token that
+  can deploy public sites. `"network": "outbound"`, `egress` and `domain` need
+  their own permissions. `lock`, `memory` over 1G, more than 6 services,
+  `--force` and `--adopt` need the owner's token. Ask the owner.
+- **`invalid-manifest`.** Correct each point that the message lists.
+- **The project "is turned off on the machine".** Do not change
+  `sitesolide.json`. Tell the user: the owner turns it on in the dashboard or
+  with `sitesolide enable`.
+- **`install-failed`.** Read the log. `install` runs without root, writes only in
+  the project's folder, and stops after fifteen minutes. With a token that
+  cannot use the outbound network, it reaches only the package registries.
+- **The site answers 404 at `/`.** See step 2 of the workflow: `/` must answer
+  200.
+- **`build-secret-missing`.** Nothing was sent. Ask the user to export the value,
+  or, with the CLI, to add it to
+  `~/.config/sitesolide/secrets/<zone>/<slug>.env`. Never read that file or ask
+  for the value. `deploy.sh` reads only the environment, and needs the value for
+  a dry run too.
+- **The service fails at the restart, or the site answers 500 or 502.** Run
+  `sitesolide logs --json --lines 100`. Read the `message` of each entry. With a
+  token, `at`, `unit` and `priority` are null. Over SSH, priority 3 or below is
+  an error. A missing secret can be the cause. Correct the code, then deploy
   again.
-- **A service fell right after its restart.** The deploy watches every
-  server and worker for ten seconds and names each one that stopped or was
-  restarted: read the logs, fix the code, deploy again.
-- **A schedule systemd does not read.** The deploy stopped before writing
-  anything: fix the expression in `schedule`, check it with the user, deploy
-  again.
-- **A block or unit "no longer matches the manifest"** (`edited-by-hand`).
-  Someone edited it on the machine. Tell the user; only the owner decides
-  whether `--force` replaces it, and only their own token carries it.
-- **The name is held by another token.** The owner alone takes it back,
-  with `sitesolide deploy --adopt`, on their decision.
-- **A port is taken.** Delete `port` from `sitesolide.json`; deploy picks a free
-  one and writes it back.
-- **The name already exists on the server.** Another project uses it: pick
-  another with `--slug`, never deploy over it.
-- **Access refused.** `needs-ssh`: `share` with a token; the owner gives the
-  access, from the dashboard or their workstation. `not-found`: the project
-  is not deployed, or nobody of that name has access to take away.
-  `steward-outdated`: the machine needs `sitesolide upgrade`, the owner's to
-  run. A warning that the portal
-  cannot read who may open a site goes to the user.
+- **A service stopped after its restart.** The deployment watches each server and
+  worker for ten seconds. Read the logs, correct the code, then deploy again.
+- **systemd does not read a schedule.** Nothing changed. Correct `schedule`, check
+  it with the user, then deploy again.
+- **A unit or a block "was edited by hand"** (`edited-by-hand`). Tell the user.
+  Only the owner decides to replace the file with `--force`.
+- **Another token holds the name.** Only the owner can take it, with
+  `sitesolide deploy --adopt`.
+- **A port is taken.** Delete `port` from `sitesolide.json`, then deploy again. The
+  machine chooses a free port.
+- **The second block of ports is closed** (`second-block-closed`). Set a free port
+  from 3000 to 3099, or tell the user. Only the owner opens the block.
+- **The name already exists on the server.** Choose another name with `--slug`.
+  Never deploy over the project of another person.
+- **`share` is refused.** `needs-ssh`: the command ran with a token, so the owner
+  gives the access. `not-found`: the project is not deployed, or this guest has
+  no access to remove. `steward-outdated`: the owner must run
+  `sitesolide upgrade`.
+- **A warning says that the portal cannot read who can open a site.** Tell the
+  user.
+- **A `401` with `X-Portal: key`.** The key is refused, or the site must be
+  deployed again: the error says which. A `429` means too many refused keys.
+  Tell the user. Never try again in a loop.
 
 ## Never
 
-- Never touch the server by hand: no `ssh`, no `sudo`, no `systemctl`, no
-  editing files there, and never `caddy stop` or `caddy start`, which stop every
-  site at once. Everything goes through deploy.sh, the CLI or the dashboard.
-- Never retry a refusal with `--force` or a workaround on your own.
-- Never remove a project, lock or unlock a preview, switch a domain, upgrade
-  the machine (`sitesolide upgrade`; `--dry-run` only reads), rewrite
-  every app's units (`sitesolide refresh`; `--dry-run` only reads) or replace
-  DNS records with `setup --dns-replace` unless the user asked for exactly
-  that: those are their commands, not yours.
-- Never retry `setup` in a loop on a refused connection: most likely fail2ban
-  banned this workstation, for 10 minutes.
-- Never give access to anyone the user did not name, and never make a site Public: general access is theirs, from the
-  dashboard.
-- Never run `sitesolide passkey link` or `sitesolide passkey remove`, and
-  never unlock the dashboard: the link signs in as the owner, so the user
-  runs it in their own terminal and opens it in their own browser.
-- Never read, print or guess a secret, nor ask the user to paste one. A
-  random key is drawn on the server, `sitesolide secrets generate NAME`, and
-  nobody sees it; `sitesolide secrets set NAME --stdin` is for the user to
-  run, or for a value you generate yourself and pipe (`openssl rand -hex 32
-  | sitesolide secrets set SESSION_SECRET --stdin --json`); never for a
-  value from the conversation, and never with the value as an argument. A name that looks
-  like a value is refused `looks-like-value`, never quoted: tell the user it
-  may be in the shell's history and to change it at its source. Never
-  replace a live secret (`--replace`): that is the user's.
+- Never change the machine by hand: no `ssh`, `sudo` or `systemctl`, and no edit
+  of a file. Never run `caddy stop` or `caddy start`: they stop all the sites.
+- Never answer a refusal with `--force` or another way around it.
+- Do these only when the user asks for exactly that: `remove`, `rename`,
+  `disable`, `enable`, `lock`, `unlock`, a change of `domain`, `upgrade`,
+  `refresh`, `setup --dns-replace`. For `upgrade` and `refresh`, `--dry-run` only
+  reads.
+- Never run `setup` in a loop when the connection is refused. fail2ban has
+  probably banned this workstation for 10 minutes.
+- Never give access to a person that the user did not name. Never make a site
+  Public: only the owner changes the general access.
+- Never unlock the dashboard. Never run `sitesolide passkey link` or
+  `sitesolide passkey remove`: the link signs in as the owner. The user runs it
+  and opens it in their own browser.
+- Never read, print or guess a secret, and never ask the user to paste one.
+- Never write a secret in the repository, in `sitesolide.json`, in `env` or on a
+  command line. A secret that is in git must be changed.
+- Never send a value from the conversation to `sitesolide secrets set NAME
+  --stdin`. Send only a value that you generated: `openssl rand -hex 32 |
+  sitesolide secrets set SESSION_SECRET --stdin --json`.
+- Never replace a secret that has a value (`--replace`): the user decides.
+- A name that looks like a value is refused (`looks-like-value`). Tell the user
+  that the value can be in the history of the shell. They must change it at its
+  source.
 
 ## Status and other reads
 
-`bash ~/deploy.sh --status` says the project's address, its general access
-and the state of each service; `bash ~/deploy.sh --logs --lines 100` its
-journal, 500 lines at most. Both only read, and need nothing but the token.
+`bash ~/deploy.sh --status` shows the address of the project, its general access
+and the state of each service. `bash ~/deploy.sh --logs --lines 100` shows its
+logs, 500 lines at most.
 
-With the CLI, `sitesolide status --json` lists every project on the machine with its
-service state and memory; a scheduled service shows its schedule, its last
-run and how it ended, and its next run, and is `inactive` between two runs,
-which is not an outage. Its runs are in the logs, beside the other services.
-`sitesolide share --json` says a project's general access and its guests,
-with the expiry of their password access. `sitesolide lock --status --json` says
-whether a preview is closed behind an access code, without revealing the
-code.
+With a token, `sitesolide status --json` lists the projects that the token
+reaches, with the state of each service. Over the owner's SSH, it lists all the
+projects on the machine. Between two runs, a scheduled service is `inactive`
+with a token and `waiting` over SSH: this is normal. Its runs are in the logs.
 
-`sitesolide secrets --json` lists the project's secret names,
-each set or missing, its files and its build's names, never a value, and
-whether a restart is pending: over the owner's SSH, or with a token minted
-with *Manage secrets*, which also sets, generates and removes any name of the
-project's store (`secrets set NAME --stdin`, `secrets generate NAME`,
-`secrets remove NAME...`, `--restart` to apply them); a token without it is
-refused. Only the owner reads a value back, in the dashboard. `unconfirmed`
-means a change was sent and no answer came: check with `sitesolide secrets
---json`, then run the same command once more, never in a loop. `sitesolide
-restart --json`, for any token that deploys the project, restarts the
-service and ends in an `error` unless it holds: read the logs then.
+`sitesolide secrets --json` lists the names of the secrets, the missing ones and
+if a restart is pending. It never shows a value. It needs the owner's SSH, or a
+token with the *Manage secrets* permission. The same access sets, generates and
+removes a name: `secrets set NAME --stdin`, `secrets generate NAME`,
+`secrets remove NAME...`. Add `--restart` to apply the change. If a change was
+sent and no answer came (`unconfirmed`), run `sitesolide secrets --json`, then
+the same command once.
 
-The full reference: `docs/agents.md` in the sitesolide repository, and
-`docs/manifest.md` for every key of `sitesolide.json`.
+`sitesolide restart --json` restarts the service, with any token that deploys the
+project. If the service does not hold, the command ends in an `error`: read the
+logs.
+
+Over the owner's SSH only:
+
+- `sitesolide share --json` shows the general access, the guests and the agent
+  keys, with their expiry;
+- `sitesolide lock --status --json` says if a code closes the site. It does not
+  show the code. With a token, read `general` in the `result` of
+  `sitesolide status --json`.
+
+The full reference:
+
+- https://github.com/cthiriet/sitesolide/blob/main/docs/agents.md: the events and
+  the results of the CLI
+- https://github.com/cthiriet/sitesolide/blob/main/docs/manifest.md: the keys of
+  `sitesolide.json`
+- https://github.com/cthiriet/sitesolide/blob/main/docs/access.md: the tokens, and
+  the API without the CLI

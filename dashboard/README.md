@@ -351,33 +351,29 @@ verification in the queue its unlock and *Change password* share, one
 argon2id at a time. A steward from before the client's name refuses it, and
 is asked again without it.
 
-**The service holds no hash.** It faces the internet with no privilege, and a
-hash in its environment was one a compromise of it read, to crack offline
-with neither rate limiting nor log. Its unit names no file of
-`/etc/sitesolide`, and it verifies nothing itself: a steward that does not
-answer, or one from before `/signin`, verifies nothing, and the sign-in says
-it is unavailable. For the two things it used the hash for besides, it asks
-the steward once at its start, `GET /signin/state`
-([src/password-state.ts](src/password-state.ts)): whether a password is
-configured, and a fingerprint of the hash, the SHA-256 of its text, which
-gives no test of a guessed password since the salt is inside what it hides.
-The database keeps that fingerprint from one start to the next, as it
-always did: when it differs, the password changed while the service was not
-looking, by `bin/dashboard-password.sh --replace` for instance, and the
-sessions opened before this start close
+**The web service has no password hash.** It faces the internet, and an attacker
+who controlled it could try to crack a hash offline. Its unit names no file of
+`/etc/sitesolide`, and it verifies no password: the steward does. If the steward
+does not answer, sign-in is unavailable.
+
+At its start, the service asks the steward for two facts, `GET /signin/state`
+([src/password-state.ts](src/password-state.ts)):
+
+- whether a password exists;
+- a SHA-256 fingerprint of its hash. The fingerprint does not help to guess the
+  password, because the salt is in the hash.
+
+The database keeps the fingerprint. If it changed, the password changed while the
+service was stopped, and the service closes the sessions from before its start
 ([tests/rotation.test.ts](tests/rotation.test.ts),
 [tests/password-state.test.ts](tests/password-state.test.ts)).
 
-Until the steward has answered, down or from before the route, nothing says
-whether the password changed: a session opened before this start is not
-honoured meanwhile, without being closed, the steward is asked again every
-two seconds, and the session comes back with its answer. A session opened
-since the start is honoured, the steward having verified its password or
-its passkey. So a dashboard restarted while the steward is down signs the
-owner out until the steward is back, where it used to open on the snapshot:
-the price of not leaving a stolen session alive past the password change
-meant to end it. Whether a password is configured reads as yes until then,
-so the page does not announce a missing hash for a steward that restarts.
+Until the steward answers, the service asks it again every two seconds. It does
+not accept a session from before its start, but it does not close it either. It
+accepts a session opened since its start, because the steward verified the
+password or the passkey. Thus a stolen session does not survive a change of
+password. Until the answer comes, the page does not say that a password is
+missing.
 
 The rest of what guards it:
 
@@ -773,12 +769,16 @@ it.
 
 ## Access
 
-Who may open a project's site, in one model. Per project, its **general
-access**, who may open the site at all, and its **guests**, each a password
-access to that one site. Beside them, one person signs in to the dashboard
-and does everything: **the owner**, with their passkeys, the dashboard's
-password as the break-glass, and SSH. A guest opens the site and nothing
-more: no dashboard, no token. A token never gives anyone access.
+This section gives who can open a project's site. Each project has three parts:
+
+- its **general access**: who can open the site;
+- its **guests**: each has a password for that one site;
+- its **agent keys**: each lets a script or an AI agent in, without a browser.
+
+One person signs in to the dashboard and does everything: **the owner**, with a
+passkey, with the dashboard's password when there is no passkey, and over SSH. A
+guest or an agent key opens the site and nothing more: no dashboard, no token. A
+token never gives anyone access.
 
 **General access** is what the machine already carries, not a list the
 registry keeps:
@@ -845,11 +845,9 @@ projection, past the 8 MB each is read with is refused before anything is
 written. A file that does not read is never guessed at: every change is
 refused until the owner looks, the steward's log and every answer saying why.
 
-**A registry of before is read.** One written while people signed in with a
-company account also named people and domains with a role, `creators` and
-`migration`: those are left out as it is read, the steward's log says how
-many, and they go from the file at its next change. Its password accesses
-are kept as they stand, a name one was carried over under included.
+**The steward accepts a registry from before the removal of company sign-in.** It
+ignores the people, the domains and the roles in it, and keeps the guests. The
+next change removes the ignored entries from the file.
 
 **The projection** is what the portal needs and nothing more: per host,
 `<slug>.<zone>`, `{ slug, passwords: [{ id, who, hash, expiresAt }],
@@ -959,11 +957,11 @@ carry no session: the dashboard calls them for the owner's sessions alone.
 | dashboard's | `POST /control/store/list` `{ bearer, slug }`, `PATCH /control/store` `{ bearer, slug, set, remove }`, `POST /control/store/generate`, `PUT` and `DELETE /control/store/file`, `POST /control/restart` `{ bearer, slug }` | a token's, see [Secrets by token](#secrets-by-token) |
 | dashboard's | `GET /tokens/list`, `POST /tokens/create`, `POST /tokens/revoke` | the owner's tokens, see [Tokens](#tokens) |
 | owner's | `DELETE /tokens/project` `{ slug }` | a project removed: the name its token owned free again, and its guests dropped, once the machine no longer carries it; a token creates that name again only once the machine keeps none of its snapshots |
+| owner's | `GET /tokens/claim?slug=<slug>` | which token holds a name, and whether a deployment of it runs now |
+| owner's | `DELETE /tokens/claim` `{ slug }` | the owner takes the name back from the token. The store that the token wrote is moved aside |
 
-The routes of company sign-in, under `/people/`, `/access/person/`,
-`/tokens/person/` and `/control/access`, are gone and answer `no such
-route`. The page reaches the access routes at `/api/access`,
-`/api/access/entry`, `/api/access/agent` and `/api/access/general`
+The page reaches the access routes at `/api/access`, `/api/access/entry`,
+`/api/access/agent` and `/api/access/general`
 ([src/access/routes.ts](src/access/routes.ts)).
 
 ### Threat model
@@ -1060,33 +1058,27 @@ of the others, and forgets nothing of its own.
 | `backups` | `audit` in `/var/lib/sitesolide-backup/backup.db` | everything, never pruned: one row per hourly run, some 8,800 a year, and one per restore | all of it, by pages, from a steward that knows pages; the latest 50 from an older one |
 | `steward` | `/var/lib/sitesolide-steward/journal.jsonl`, and beside it `access-log.jsonl` | the journal, the last 500 to 1,000 operations: past 1,000 lines, the file keeps its last 500; the access log, every accepted change of access for 180 days, never pushed out younger, pruned by age every hour | both as one history, by pages, from a steward that knows pages, the access log a megabyte at a time, a page further back reading the megabyte that ends at its date; the latest 50 from an older one |
 
-**Changes of access are the steward's to record now.** Before the access
-registry the portal recorded them, `sharing.update`, `guest.create` and
-`guest.revoke`, kept 180 days, and those rows still read. Since, the portal
-records sign-ins and sign-outs alone, and the steward journals every change of
-access, `access.add` and `access.remove` (and, read from a steward of before,
-`access.change`, `access.migrate` and `people.create`), under the actor it
-verified, in a file of its own,
-`access-log.jsonl`, root's, `0600`: kept 180 days, as the portal kept them,
-and never pushed out younger. Once it holds 20,000 rows younger than that, or
-12 MB, the steward refuses a change that lets more people in rather than push
-an older row out (see [Giving and taking
-away](#giving-and-taking-away)). It is pruned by age, line by line
-whatever its size, at most once an hour on the append that follows, at the
-steward's start, and on the next append once it passes 12 MB. `GET /log` reads
-a window of it, never the whole: the rows the answer holds and no more, the
-newest, or for a page further back those before that page's date, a site's
-found by the bytes of its name before any line is decoded; parsed for that
-one request, let go, and collected before the next, so that a full log and
-the 64 MiB of an unlock fit the steward's 192 MB together; the start's top-up
-goes through it line by line. A file of its own because the journal rotates by line count
-and every unlock, read and sign-in writes to it: a busy week would push a
-month-old change of access out. A refusal is no change and stays in the
-journal, bounded per minute, rotated with the rest. Both files hold lines of
-the same shape, and `GET /log` reads them as one history, by date. A steward
-that finds no access log seeds it with the accepted changes of access the
-journal holds, and at each start tops it up with those of the journal it
-lacks, younger than 180 days.
+**The steward records every change of access**, `access.add` and
+`access.remove`, under the actor that it verified. The rows are in
+`access-log.jsonl`, root's, `0600`. The portal records only sign-ins and
+sign-outs.
+
+- **A file of its own.** The journal rotates by its number of lines, and each
+  unlock, read and sign-in writes to it. A busy week would remove a change of
+  access that is one month old. A refusal is not a change, and stays in the
+  journal.
+- **Its limits.** The steward keeps a row for 180 days, and never removes a
+  younger one. When the file holds 20,000 rows younger than that, or 12 MB, the
+  steward refuses a change that lets more people in (see [Giving and taking
+  away](#giving-and-taking-away)).
+- **When it removes old rows:** at its start, at most once an hour when it adds a
+  row, and at the next row when the file is larger than 12 MB.
+- **How `GET /log` reads it:** one window for each request, never the whole file.
+  A full log and the 64 MiB of an unlock thus stay below the steward's limit of
+  192 MB. The two files have lines of the same shape, and the answer gives them
+  as one history, by date.
+- **At each start**, the steward copies into the file the accepted changes of the
+  journal that the file does not have, if they are younger than 180 days.
 
 The steward's two routes, `GET /backups/audit` and `GET /log`, hand over their
 latest 50, which is all the Backups and Secrets sections read. Asked for a
@@ -1096,34 +1088,6 @@ once the log reaches their end the page says so, rather than let that end pass
 for the beginning of time. The journal pages by date, the last appended first
 within one millisecond, so that a clock set back between two lines neither
 repeats one nor skips one.
-
-### Deployment of the audit
-
-A dashboard deployment is all the log needs: the route reads what every
-component already exposes, and the page replaces the former *Activity*. The
-steward's pages are a second step, which only reaches further back, and
-which either order of the two survives.
-
-```bash
-cd dashboard && sitesolide deploy   # 1. the route and the page
-bin/deploy-steward.sh               # 2. optional: the backups' audit and the journal read whole
-```
-
-1. **The dashboard.** Check: *Activity* lists the sources once at the top,
-   each `Read`, `Latest 50` once the log reaches the end of what the steward
-   hands over, or `Not installed` for a component the server does not have;
-   the rows of every source come merged, newest first; *Site or host* set to a
-   site's slug finds its portal sign-ins on its hosts. A component that does
-   not answer shows its banner and leaves the others readable. The Backups and
-   Secrets sections are unchanged. Roll back: deploy the previous commit of
-   `dashboard/`; no table, file or route outside the dashboard changed.
-2. **The steward.** Its two audit routes learn `limit` and `before`; without
-   them they answer exactly as before, so a dashboard deployed earlier, or
-   rolled back, reads what it always read. Check, on the machine:
-   `sudo -u site-dashboard curl -s --unix-socket /run/sitesolide-steward/secretaire.sock 'http://steward/log?limit=1'`
-   answers one entry and `"paged":true`; on the page, `Latest 50` no longer
-   shows for the backups nor the steward. Roll back: `bin/deploy-steward.sh`
-   from the previous commit; the page then reads their latest 50 again.
 
 ## The portal, from the dashboard
 
@@ -1141,8 +1105,9 @@ retyped too, since it opens the site to whoever holds the code. A site that
 opens with a code shows it, with the link that carries it, and *New code*,
 under the unlock, which stops the old one at once. A switch between Restricted
 and the code changes the portal and the code in the same transaction: the
-manifest refuses the two together. A choice the steward refuses says why
-under it, a site on its own domain taking no code, a static site no portal;
+manifest refuses the two together. A site with its own domain can take each of
+the three: the domain and the preview open the same way. A static site cannot be
+restricted. If the steward refuses a choice, the page gives the reason under it;
 a reason that stops all three, a change in progress, is said once under them.
 The confirmation says it "Takes up to a minute. If anything fails, nothing
 changes.", and the result what the site now does, "blog.example.com now asks
@@ -1375,13 +1340,9 @@ generators.
   declare a domain, manage secrets (see [Secrets by token](#secrets-by-token)).
   A token's row then reads *Can manage secrets*, and a dashboard newer than
   its steward refuses to mint one with the box ticked, saying to run
-  `sitesolide upgrade`. A token never gives anyone access: the routes
-  `/api/v1/projects/<slug>/access` are gone, and so is `sitesolide share`
-  with a token.
-- **A person's token of before is refused.** One minted while people signed
-  in with a company account names its person: it is kept as it stands,
-  refused at every use, `this token belonged to a person, and only the owner
-  holds tokens now`, and revoked from the *Tokens* page like any other.
+  `sitesolide upgrade`.
+- **The token of a person, from before the removal of company sign-in, is
+  refused** at each use. Revoke it from the *Tokens* page, as any other token.
 - **Ownership**: a project a token creates is recorded as its own at the start
   of its first deployment, before anything is written, so that a first
   deployment that fails half way stays its creator's, and nobody else's.
@@ -1549,14 +1510,12 @@ journal. In order:
     store](#a-projects-store), handed the token's identity and whether it is
     creating the project (src/secrets/store-api.ts, `StoreForToken`).
 
-**A token's restart never takes the secrets' lock.** It waits for the
-restarts of the same project alone (`tokenRestartTurn`): `reset-failed`, a
-`restart` that waits up to 30 seconds for a unit ignoring SIGTERM, and eight
-seconds of observation would hold that lock some 43 seconds, so that thirty
-restarts an hour would queue everyone's writes, door changes and restores,
-then refuse them `busy`. A write needs nothing of a restart: the file is
-replaced whole by a rename, and the service starts on one version or the
-other. The owner's restart keeps its place under the lock.
+**A token's restart does not take the lock on secrets.** It waits only for the
+other restarts of the same project (`tokenRestartTurn`). A restart can take about
+43 seconds: up to 30 for a unit that ignores SIGTERM, then eight of observation.
+With the lock, 30 restarts an hour would block every write and every restore. A
+write does not need the lock on restarts, because a rename replaces the whole
+file. The owner's restart takes the lock.
 
 **Every token reads names alone**, the owner's included: no value, no size,
 no previous version. The dashboard withholds a steward's message that
@@ -1584,8 +1543,8 @@ run `sitesolide upgrade`; its queue of writes full, or a restart's turn, a
 
 | Threat | What stops it |
 |---|---|
-| The owner's token for every project, stolen | An accepted risk, the price of no deployment over SSH: it deploys code to every project but the platform's, as the owner's SSH did, without root and judged by the steward and the installer like any other. It never reads a secret back, never touches the dashboard or the portal, never switches a domain on, never gives anyone access, and every deployment is in the audit under its id. Kept in the workstation's vault, 0600; revoked from the *Tokens* page in one click, no password asked. Give an agent or a CI a token of chosen projects instead. |
-| A stolen token | Its scope: the projects granted and its own, private sites unless allowed. Every deployment is in the audit with the token's id and email. A domain it declares, never switched on: the machine's `active` stands. It gives nobody access. It restarts the projects it deploys, 30 times an hour at most, one at a time, never holding the secrets' lock. Revoking takes one click and no password; an expiry ends it anyway. |
+| The owner's token for every project, stolen | An accepted risk, the price of no deployment over SSH: it deploys code to every project but the platform's, as the owner's SSH did, without root and judged by the steward and the installer like any other. It never reads a secret back, never touches the dashboard or the portal, never switches a domain on, never gives anyone access, and every deployment is in the audit under its id. The workstation keeps only its 1Password reference (`op://...`), never the token. Revoke it on the *Tokens* page: one click, no password. Give an agent or a CI a token of chosen projects instead. |
+| A stolen token | Its scope: the projects granted and its own, private sites unless allowed. Every deployment is in the audit with the token's id and label. A domain it declares, never switched on: the machine's `active` stands. It gives nobody access. It restarts the projects it deploys, 30 times an hour at most, one at a time, never holding the secrets' lock. Revoking takes one click and no password; an expiry ends it anyway. |
 | A stolen token with *Manage secrets* | An accepted risk, the permission being the opt-in, and bounded: it writes without an unlock, but never reads a value, a size or a previous version back; any name of its projects' stores and their files, never `PASSWORD_HASH`, a variable the unit sets, a reserved one (`LD_PRELOAD`, `HTTPS_PROXY`), another project's store or a platform project's; an owner's token without `public` only on a project restricted on the machine that it could deploy as it stands; 120 changes an hour. Every change is a line of the steward's journal under `token:<id>`, in the token's sheet and in *Activity*, and the store keeps its previous version, which the owner restores. Its refusals are journaled too, 60 an hour, then refused `too-many-attempts` unjournaled: one token writes 210 lines an hour at most, and the journal keeps its latest 500 at least, so a stolen token cannot push its last hour out by itself. The token's sheet shows its last ten lines; *Activity*, narrowed to it, goes further back. The 256 KiB cap and the files' bounds tell it roughly how much the store holds, nothing of its values. The default expiry stays 90 days. |
 | A malicious archive | Read by the project's account in a confined unit, never by root; links, devices, `..`, absolute paths and duplicates refused, data and entries capped while reading; nothing served changes until the whole archive extracted. |
 | A malicious manifest | Re-validated on the machine with the CLI's `validate()`, then the scope; the unit and block are generated from it by the same generators as over SSH. Every string that lands in a block or a unit is judged for it: header values with no `"`, `\`, `{`, `}`, `$` or backtick, since Caddy fills `{$NAME}` and `{env.NAME}` from its own environment, the Cloudflare token included; routes and exemptions that are plain paths; a `start` with no `+`, `!` or other prefix systemd reads, `+` and `!` meaning root; environment values with no space or quote, which would set a second variable; secret names that are variable names; a `%` escaped. The generators refuse the same again rather than write it, the slug, a service's name and its memory included, which name or bound the unit and the block themselves: a newline there would add a directive PID 1 obeys as root, `User=root` the worst of them. Unknown keys refused, secrets limited to its own store, memory capped. |
@@ -1596,7 +1555,27 @@ run `sitesolide upgrade`; its queue of writes full, or a restart's turn, a
 | A token reusing a removed project's name | The snapshots are keyed by the slug, and outlive `sitesolide remove`: the steward refuses a token creating a slug the backups' index still names, `reserved`, and an index that does not read refuses the creation too. The owner's token for every project is not asked. See [What a token's project may not do](#what-a-tokens-project-may-not-do). |
 | A replayed request | The installer refuses a request older than ten minutes or for another slug, and writes nothing for it. |
 | A compromised dashboard | It sees the bearers that pass and can use them within their scope, and read deployment logs; it cannot mint a token without the owner's unlock, nor deploy without one, nor hand root a file it could not read, nor name a token as the actor of a change it made itself: the steward journals the token it judged. It sees the values a token's change of secrets carries as it relays them, as it sees the code that token deploys, which runs with those values anyway: no escalation beyond the token. It reads none back: the steward answers names alone. |
-| A compromised project | Its service's unit binds `app/`, `public/` and `data/` alone, so its own mounts never show the staging directory its next deployment is extracted into. The extraction and `install` run as its account all the same, and through `/proc/<pid>/root` of either it reaches that directory, and keeps a descriptor there: so root takes the staging directory back as soon as the extraction ends, refuses a staged `app/` or `public/` that is a link rather than a folder, and hands each tree to the deployment account from the top down, a directory closed to the project before its entries are read, so that no name can be swapped for a link to another project's files under root's hands. Once in place, the trees are bound read-only, as over SSH. It listens on its own port alone of the machine's: the unit refuses it 2019, the rest of 3000 to 3099 and of 21000 to 29999, and the egress proxy's 3128 and 3129, so that it never waits on the portal's port for the portal to restart, nor on a neighbour's. The installer reads every unit of the machine as systemd has it loaded at each deployment, and refuses a port of the second block until none may listen there (`second-block-closed`). |
+| A compromised project | It cannot change the files of its next deployment, and it listens on no port but its own. See the two paragraphs below. |
+
+**The staging directory.** The service's unit binds only `app/`, `public/` and
+`data/`. But the extraction and `install` run as the project's account, so the
+project can reach the staging directory through `/proc/<pid>/root` and keep a
+descriptor on it. Root thus does these steps:
+
+1. It takes the staging directory back when the extraction ends.
+2. It refuses a staged `app/` or `public/` that is a link.
+3. It gives each tree to the deployment account from the top down. It closes a
+   directory to the project before it reads the entries. The project can thus not
+   replace a name with a link to the files of another project.
+
+Once in place, the unit binds the trees read-only.
+
+**The ports.** The unit refuses 2019, 3128, 3129, and each port of 3000 to 3099
+and of 21000 to 29999 but the project's own. The project can thus not take the
+port of the portal or of another project while that service restarts. At each
+deployment, the installer reads every unit as systemd loaded it. It refuses a
+port of the second block until no other unit can listen there
+(`second-block-closed`).
 
 ### Where the installer is the weak point
 
@@ -1636,142 +1615,68 @@ outbound project or an install. The installer says so in the deployment's
 log; [docs/upgrading.md](../docs/upgrading.md) puts systemd-resolved's stub in
 front of it.
 
-### Deployment of the control API
-
-Opt-in, and in this order. Nothing happens on the machine until the third
-step; each step degrades gracefully without the next.
-
-```bash
-cd dashboard && sitesolide deploy   # 1. the API and the Tokens page
-bin/deploy-steward.sh               # 2. the token registry and the control routes
-bin/deploy-installer.sh             # 3. the installer's code, its template, its environment file
-```
-
-1. **The dashboard.** `/api/v1/` answers `not-available`, and the *Tokens* page
-   says to run the steward's script: the steward in place answers
-   `404 no such route` to the control routes, which the dashboard reads as
-   "not yet". Check, with a value that has a token's shape and is nobody's:
-   `curl -s https://dashboard.<zone>/api/v1/whoami -H "Authorization: Bearer sst_$(printf '0%.0s' $(seq 43))"`
-   answers 503 `not-available`, and the *Tokens* page shows the same banner; the
-   other pages are unchanged. Roll back: deploy the previous commit of
-   `dashboard/`; the two new tables of `dashboard.db` stay, unread.
-2. **The steward.** The *Tokens* page lists tokens and creates them; the same
-   `curl` now answers 401 `unauthenticated`, and a deployment answers
-   `not-available` until the installer is there. The steward's script checks
-   itself as before. Check, on the machine:
-   `sudo -u site-dashboard curl -s --unix-socket /run/sitesolide-steward/secretaire.sock http://steward/tokens/list`
-   answers `{"tokens":[]}`. Roll back: `bin/deploy-steward.sh` from the previous
-   commit; `team.json` stays, unread, and the tokens come back with the steward.
-3. **The installer.** `bin/deploy-installer.sh` writes
-   `/etc/sitesolide-installer.env` with `DEPLOY_ACCOUNT`, the account of your
-   `server`, and verifies the template with `systemd-analyze verify`. It starts
-   nothing. Check: create a token on the *Tokens* page for yourself, with "May
-   create projects", and deploy `examples/bun-app` with it from a workstation
-   with no server (`SITESOLIDE_API=... SITESOLIDE_TOKEN=... sitesolide deploy`);
-   then `journalctl -u sitesolide-installer@bun-app`. Roll back:
-   `sudo rm /etc/systemd/system/sitesolide-installer@.service /etc/sitesolide-installer.env /usr/local/lib/sitesolide/installer.js && sudo systemctl daemon-reload`;
-   deployments then answer `not-available` again.
-
-Revoking every token closes the API without touching anything else: *Tokens*,
-*Revoke* on each.
-
 ## Deployment, in this order
 
+`sitesolide setup` installs these components, and `sitesolide upgrade` updates
+them ([docs/upgrading.md](../docs/upgrading.md)). `upgrade` compares the
+fingerprint of each component with the machine, and deploys only what changed.
+
+To deploy by hand, use this order:
+
 ```bash
-cd dashboard && sitesolide deploy   # user, layout, unit, relay and page
-bin/deploy-backup.sh install        # the backup component, before the steward; starts nothing
-bin/deploy-steward.sh               # builds, installs and checks the steward
-bin/deploy-gatekeeper.sh            # builds, installs both unit templates, starts nothing
-bin/deploy-installer.sh             # builds, installs the installer's template, starts nothing
+cd dashboard && sitesolide deploy   # account, folders, unit, relay and page
+bin/deploy-backup.sh install        # the backup component; starts nothing
+bin/deploy-steward.sh               # the steward
+bin/deploy-collector.sh             # the collector, one run, then its timer
+bin/deploy-gatekeeper.sh            # the four unit templates; starts nothing
+bin/deploy-installer.sh             # the installer and its templates; starts nothing
 bin/deploy-backup.sh enable         # a first snapshot of every project, then the hourly timer
 ADMIN_MODE=observe bin/deploy-loopback.sh close
-bin/deploy-loopback.sh state        # hours later: who would have reached the admin API
+bin/deploy-loopback.sh state        # hours later: which accounts reached the admin API
 bin/deploy-loopback.sh close        # then closed to all but root and caddy
 ```
 
-**The order is not decorative.**
+Each script checks what it installed: the fingerprint, the permissions and
+`systemd-analyze verify`. The order has these reasons:
 
-- **`deploy` first**: the steward's socket is open to the `site-dashboard`
-  group, which only exists from then on, and the relay has to know the routes
-  the steward will serve.
-- **The steward next.** It checks on finishing that the installed file is the
-  one built, that the directory is `750 root:site-dashboard` and the socket `660 root:site-dashboard`, that
-  `site-dashboard` gets 200 on `/projects` with more than one project, and that
-  another account gets nothing.
-- **The gatekeeper after**, because it only serves the steward. The script holds
-  the Caddy lock while installing, refuses to replace the code under a
-  transaction in progress, and checks the fingerprint, `644 root:root`
-  permissions and `systemd-analyze verify` on one instance of each template. **It
-  starts no transaction**: the first will come from the dashboard. It closes
-  the locks' fragment in place to root and Caddy's group, `0640`, when an
-  earlier gatekeeper left it readable by every account.
-- **The loopback last, in two steps.** Closing Caddy's admin API to every
-  account but root and `caddy` is what makes the gatekeeper's model sound:
-  without it, any service could push a configuration with no `forward_auth`. But
-  `systemctl reload caddy` goes through it, as the `caddy` account:
-  `ADMIN_MODE=observe` first counts who reaches it, without reopening the
-  service ports already closed, then `close` refuses the others.
+- **The dashboard is first.** It creates the `site-dashboard` group, which opens
+  the steward's socket, and the folder that receives the snapshot.
+- **The backup component is before the steward.** The steward's unit opens
+  `/var/lib/sitesolide-backup` only if it exists when the steward starts.
+- **The gatekeeper is after the steward**, because it serves only the steward.
+- **The loopback is last, in two steps.** Without it, any service could use
+  Caddy's admin API to remove a site's `forward_auth`. But `systemctl reload
+  caddy` uses that API too, as the `caddy` account. `ADMIN_MODE=observe` thus
+  counts who uses the API before `close` refuses the others.
 
-`bin/deploy-collector.sh` runs after `deploy`, which makes the data folder the
-snapshot is written into: it builds and installs the collector, checks its
-fingerprint, `644 root:root` permissions and `systemd-analyze verify`, runs it
-once by hand, and only then arms the timer.
+**One module can be in several bundles.** For example, `src/control/` is in the
+API, the steward and the installer, and the collector has modules of `src/` and
+of `bin/cli/`. After a change in shared code, run `sitesolide upgrade`: it finds
+each component that changed.
 
-**Shared code travels through `borrowed/`.** The rsync carries only that
-directory: an `import "../../api/src/locks"` works on your workstation and makes
-the service fail to start on the machine. `scripts/borrow.ts` copies those files
-before every build, and before every build of the steward and the gatekeeper,
-which embed them: the gatekeeper embeds the CLI's block generator. [tests/borrowed.test.ts](tests/borrowed.test.ts) refuses any
-import that reaches above the project.
+**After a change in the generators of `bin/cli/`**, update the gatekeeper and the
+installer before you deploy a site. An older one reads a new block or a new unit
+as edited by hand. It then refuses the change and serves the same thing as
+before. `sitesolide upgrade` uses the correct order. The generators recognise the
+units that the release before could write, and replace them without `--force`
+(`earlierGenerations`, bin/cli/unit.ts). A unit of an older release reads as
+edited by hand.
 
-**Updating.** Only the relay and the page travel with the application and update
-on an ordinary `sitesolide deploy`. What runs as root does not:
+**Shared code comes through `borrowed/`.** The deployment sends only this folder
+of the application. An `import "../../api/src/locks"` works on the workstation,
+but the service cannot start on the machine. `scripts/borrow.ts` copies the files
+before each build. [tests/borrowed.test.ts](tests/borrowed.test.ts) refuses an
+import from outside the project.
 
-| What changes | The command |
-|---|---|
-| `steward.ts`, `src/secrets/`, `src/passkeys/`, `infra/steward/` | `bin/deploy-steward.sh` |
-| `gatekeeper.ts`, `src/gatekeeper/`, `infra/gatekeeper/`, `bin/cli/fragment.ts`, `bin/cli/portal.ts` | `bin/deploy-gatekeeper.sh` |
-| `collector.ts` and what it imports: `src/links.ts`, `src/monitor.ts`, `src/secrets/system.ts`, `src/state.ts`, and the `bin/cli/` modules it borrows, `manifest.ts` and `unit.ts` first; `infra/collector/` | `bin/deploy-collector.sh`; `src/state.ts` and `src/monitor.ts` `sitesolide deploy` too, the page reading them |
-| `src/control/steward.ts`, `src/control/system.ts`, `src/control/tokens.ts`, `src/control/policy.ts` | `bin/deploy-steward.sh` |
-| `src/control/secrets.ts`, which both read | `bin/deploy-steward.sh` and `sitesolide deploy` |
-| `src/access/` (but its web routes, `routes.ts` and `client.ts`), `infra/steward/sitesolide-portal-relay.*`, `portal/src/access.ts` | `bin/deploy-steward.sh`; the last `sitesolide deploy` in `portal/` too |
-| `installer.ts`, `src/installer/`, `src/control/policy.ts`, `infra/installer/`, `bin/cli/` generators | `bin/deploy-installer.sh` |
-| `backup.ts`, `src/backup/` (but its steward routes), `infra/backup/`, the ports `bin/cli/unit.ts` denies a service (`DENIED_BINDS`, which a backup command's unit carries) | `bin/deploy-backup.sh install` |
-| `src/backup/routes.ts`, `src/backup/reader.ts`, which `src/control/system.ts` reads too | `bin/deploy-steward.sh` |
-| `src/backup/database.ts`, which both embed | `bin/deploy-backup.sh install` and `bin/deploy-steward.sh` |
-| anything else | `sitesolide deploy` |
-
-When the CLI's block generator changes the blocks it writes, as it did when its
-file servers began to hide `.git` and `.env*`, update the gatekeeper and the
-installer **before** redeploying other sites with the new CLI: until then, they
-take a block of the new generation for a hand edit, and refuse a portal change
-or a token's deploy of that site, changing nothing served. `sitesolide
-upgrade` runs them in that order. The installer also asks systemd what it knows of
-a unit name before writing anything (`systemctl show -p LoadState -p
-FragmentPath`), and stops on `system-unit` when it is a service of the machine.
-
-When the unit generator changes the units it writes, as it did when every
-unit gained the ports its service may not listen on (`SocketBindAllow=`,
-`SocketBindDeny=`), the generator and the installer recognise a unit the
-release before wrote as their own, and replace it without `--force`
-(`earlierGenerations`, bin/cli/unit.ts, which holds that one generation: a
-unit of any older release reads as edited by hand, and a machine is
-refreshed with each release before it takes the next). The order is the same all the same:
-the installer first, then the projects, since an installer from before reads
-a unit of the new generation as edited by hand, and stops that project's
-token deployments on `edited-by-hand`. The second block of the services'
-ports went the same way, one more `SocketBindDeny=` line, with one step
-after the projects: the loopback
-rule laid again, which the installer reads before it lets a token's project
-listen there (`second-block-closed` until then, see
-[docs/upgrading.md](../docs/upgrading.md#a-second-block-of-service-ports)).
+To close the control API without a deployment, revoke every token on the
+*Tokens* page.
 
 ## Local development
 
 ```bash
 bun install
 bun run dev              # the API, on 3022
-bun run web:dev          # the page, with hot reload
+bun run web:dev          # rebuilds the page at each change; reload it by hand
 bun run page-bench       # the whole dashboard with plausible fake data
 ```
 
@@ -1791,105 +1696,22 @@ failed, and a project whose every service is scheduled.
 bun run check   # tests, type checking, then the page's own tests
 ```
 
-What is covered: the state judgement and every discrepancy it reports,
-workers and scheduled services included, the collector reading every unit a
-manifest generates by name against a fake `systemctl`, the session and its
-rate limiting, the password draw against a fixed byte sequence,
-the secrets scope and its guard rails, the platform's own files the
-dashboard's and the portal's alone whatever site their name prefixes, a value with a Unicode
-noncharacter refused, a created file with no previous version even when its
-account got an earlier site's uid back, the steward's protocol on a real
-Unix socket, the gatekeeper's transaction including its rollbacks, the locks'
-fragment `0640` to Caddy's group and refused on a machine without that group,
-its script closing the one an earlier gatekeeper left open, and the
-gatekeeper in front of a real Caddy started on a free port with `admin off`.
-The collector reading back its previous snapshot, a link in its place never
-followed and a named pipe holding nothing (tests/collector.test.ts); a
-sign-in body far larger than a password refused without being read whole
-(tests/routes.test.ts); the dashboard's manifest refusing to be framed, its
-block carrying the headers on every path (tests/server-audit-framing.test.ts);
-the portal's answer to root cut short past its bound
-(tests/portal-audit.test.ts).
+The name of a test file gives its subject:
 
-For the store (tests/secrets-store.test.ts and
-tests/secrets-steward.test.ts): every route on a throwaway tree, a value set through every write never appearing in an
-answer, a journal line or the console but `/store/value` with the owner's
-token, sizes absent for anyone else, generate's encodings and
-`already-present`, a link at each of the three folders refusing every
-write, and no route removing `files/`.
+| Files | Subject |
+|---|---|
+| `tests/access-*` | general access, guests, agent keys, the registry and its projection |
+| `tests/audit-*` | the audit, and the reader of each source |
+| `tests/backup-*` | the backups, see [src/backup/README.md](src/backup/README.md#tests) |
+| `tests/control-*` | the control API, the tokens, a token's secrets, the steward's control routes |
+| `tests/gatekeeper-*` | the gatekeeper's transaction and its rollbacks, against a real Caddy too |
+| `tests/installer-*` | the installer, on a temporary tree with a real extraction |
+| `tests/secrets-*` | the steward's protocol, and the projects' stores |
 
-For the control API: the tokens and every scope decision; the tar reader
-against hand-made malicious archives (traversal, links of both kinds, devices,
-duplicates, a compression bomb, too many entries, a corrupt or truncated
-archive); the installer's pipeline on a throwaway tree with a real extraction
-in a child process, a real `install`, and every refusal, before and after the
-files are in place, a domain's switch kept as the machine had it, and a unit
-of the generation before the bind lines replaced, its manifest changed or
-not; the steward's control routes on real files; an expired token no longer
-live, a label with a C1 control refused (tests/control-tokens.test.ts); a
-name a removed project left snapshots under refused to every token, the
-refusal naming counts alone, a project on the machine deployed again whatever
-is left, an index that does not read never taken for nothing left
-(tests/control-policy.test.ts); and the whole
-chain, the API on a real port, the steward on a real socket, the installer
-started by the simulated `systemctl` (tests/control-api.test.ts). What only a machine can prove, `useradd` and `userdel`, `systemd-run`'s confinement and
-the template unit, is not covered here.
+The tests never reach a machine. They cannot prove what only a machine does:
+`useradd` and `userdel`, the confinement of `systemd-run`, and the unit
+templates.
 
-For access: the rules, pure, who may be named, a domain refused, password
-access and its four durations, the platform's projects, removing, the
-registry read back and refused, one of company sign-in read with its people,
-domains and creators left out and its guests kept, and the portal's
-projection, a removal in the very next one (tests/access-rules.test.ts); the
-steward's access routes on a throwaway tree, the owner over SSH and in the
-dashboard, password access under the unlock alone, a role from a command of
-before refused but Can open, no route of company sign-in left, the
-projection written before every answer, the registry root's alone and the
-projection the portal's group's, the log's room and the hourly counts, a
-project removed or renamed (tests/access-steward.test.ts); a machine without
-a registry beginning it empty, never in a request's way, and one written
-while people signed in with a company account read, its guests kept
-(tests/access-begin.test.ts); the dashboard's access routes against a
-simulated steward, the origin, the unlock carried, `locked` turned into the
-page's 423, general access never the code (tests/access-routes.test.ts).
-
-For secrets by token (tests/control-secrets.test.ts): the real steward and
-the real control steward wired as `steward.ts` wires them, on a throwaway
-tree, `systemctl` simulated: an owner's token listing names alone; a change set, replaced and removed in one write, one
-previous version, each name journaled under `token:<id>`, the value searched
-for and found nowhere, the answer, the journal, the access log, the previous
-version's name, the console; `__proto__` set as a variable; the store
-created by `{}` alone; the permission
-missing, another project, the platform's, a token revoked while the change
-waited; every refused
-name, value, file and size refusing the whole change; `unmanaged`; `absent`;
-fifty names a request, 120 names and 30 restarts an hour; 60 refusals an
-hour, past which nothing more is journaled, a stolen token's changes kept in
-the journal through an hour of refused requests, and another token's
-refusal journaled in the same minute; an owner's token without `public`, refused
-on a project with paths exempted from the portal or whose protected block is
-not in place; a restart by any token that deploys, `busy` during a
-deployment and when one started while it waited its turn, a static site, a
-change of secrets going through while a token's restart hangs, one restart at
-a time per token; a refused listing journaled as `list`; a `team.json` from
-before. Then the API in front of that real steward: the routes'
-idle delays as server.ts mounts them. Then the API on a real port against a
-simulated steward: the known fields alone, the body judged before the
-steward is asked, the token's reach and flag left to it, a restart
-after the write, the steward's refusals in the API's codes, a 503 `busy` for
-a write and a restart, an older steward `not-available`, and a value never
-in the answer, `dashboard.db` or the console. The CLI's side,
-`sitesolide secrets` and `restart` with a token, a value never taken from the
-command line nor printed, is bin/tests/cli-remote.test.ts.
-
-The steward's refusal of a new `dashboard-*` slug is in
-tests/control-policy.test.ts.
-
-For the audit: each source's rows in the shared shape, bounded, and garbage
-left out (tests/audit-merge.test.ts); the merge, the filters and a cursor
-followed to the end against simulated sources, every row once and in order
-whatever the page size, a source down, too old, not installed, stalled past
-the deadline or throwing, and a budget that runs out (tests/audit-aggregate.test.ts);
-each reader against the answers its component really gives, a steward that
-pages and one that does not, and the whole route against a portal and an
-egress proxy on real ports and a steward on a real socket
-(tests/audit-sources.test.ts).
+**No secret value can appear** in an answer, in a journal line or on the console.
+The tests write a known value through each route of a store, then search for it. Keep this
+check for each new route.

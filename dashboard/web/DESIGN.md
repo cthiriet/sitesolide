@@ -151,12 +151,8 @@ The portal's visitor pages (`portal/src/page.ts`) carry the same values in
 their own inline CSS, the moved ones below included, so that a visitor's
 sign-in and the owner's share one red, one muted grey and one field.
 
-Four values move from the landing page to clear those floors: its muted
-`#6a6f69` (4.2:1 on `muted`) became `#636862`, its down red `#c24e33` (4.3:1
-on its pill) became `#ae4029`, and the ticks, which the landing page has
-none of, took `#8b9089` and `#66706b`. One pair stays short, at the top of a
-gradient: white on `primary-hi` in dark, 3.9:1, where the label sits on the
-gradient's middle, 5.0:1.
+One pair is below the limit of 4.5:1: white on `primary-hi` in dark, 3.9:1 at the
+top of a gradient. The label is on the gradient's middle, at 5.0:1.
 
 ### 2.2 Status tones
 
@@ -358,6 +354,7 @@ gutters, bottom margin, touch target size.
 | Activity's tables, one per day | `narrowBelow` 48 rem | five columns, otherwise two lines |
 | `@container/facts`, a site's Overview panels | `@sm/facts:` (24 rem) | a 6.5 rem label column, otherwise 5.5 rem |
 | `@container/guests`, a site's guests | `@xl/guests:` (36 rem) | what a row is beside its name, otherwise under it |
+| `@container/agents`, a site's agent keys | `@xl/agents:` (36 rem) | what a row is beside its name, otherwise under it |
 
 Useful content widths: 1088 px at 1440 with the sidebar expanded, 984 at 1280,
 912 at 1024 collapsed, 728 at 1024 expanded, 358 on a phone.
@@ -464,7 +461,7 @@ on screen.
 | `CHIP`, `CodeChip` | a 20 or 24 px chip; the preview code in its well, with its copy and open buttons |
 | `ExternalLink` | a site address, underlined at rest, in a new tab; the address in mono |
 | `MachineStrip` | the strip, reserved for the home page: a status line, no panel, load, memory and disk on one 32 px line, each a mono label, a 56 px bar, its figure in its level's colour and, from 56 rem of the line (`@container/strip`), its caption ("1.3 on 6 cores"); each the button of a sort, Load of CPU |
-| `MemoryUsage`, `UsageRing` | a service's memory, or a site's running services' together, the same wherever it shows, the Sites list's Memory column, the Overview's Service panel and Services table, a card on the Services canvas and its sheet: an 18 px ring of it against the limit (`UsageRing`) in the level of the service's own bounds, then the figure, muted in a list and plain among facts, amber from a peak at 80 % of the limit and red past 90 %; "47 of 256 MB" where there is room, "47 MB" in the Sites list; the limit, the share and the peak in its tooltip (`memoryReading` in `lib/sites.ts`); the figure is the working set, the reclaimable file cache left out, and the peak the highest one the dashboard saw, both said in the tooltip |
+| `MemoryUsage`, `UsageRing` | the memory of a service, or of all the running services of a site. An 18 px ring shows the use against the limit, then the figure: "47 of 256 MB", or "47 MB" in the Sites list. The figure is amber from a peak at 80 % of the limit, and red above 90 %. It is the working set, without the file cache. The tooltip gives the limit, the share and the highest peak that the dashboard saw (`memoryReading` in `lib/sites.ts`) |
 | `Track` (dialogs) | waiting for a long answer: the time actually elapsed on its scale, the usual duration ticked when known, never an invented progress bar |
 | `Command` | a command to type in a terminal, copyable |
 | `SettingRow` | `server-setup.tsx`: one of the server's own settings, the same row on the Server page and in the setup guide on Sites (7, *Server*): its icon, its name and one sentence, its state on the right, one action, the "..." of the rest |
@@ -476,11 +473,9 @@ on screen.
 shadcn components available in `src/components/ui/`: `alert-dialog`,
 `button`, `card`, `dialog`, `dropdown-menu`, `input`, `label`, `popover`,
 `progress`, `select`, `sheet`, `sidebar`, `skeleton`, `tooltip`. Each file
-keeps only the parts a screen uses: those nothing imported were removed
-(the menu's sub-menus and checkbox items, the sidebar's rail, input,
-sub-menu and skeleton, the separator), and come back with the command below
-when a screen needs one. The sheet's scrim is light and unblurred, a list
-being read beside its sheet.
+keeps only the parts that a screen uses. To get another part, use the command
+below. The sheet's scrim is light and has no blur, so that you can read the list
+beside the sheet.
 Add with `bunx --bun shadcn@latest add <name>`. The Ledger look lives in their
 own class strings, which were edited for it (the pressable and raised
 buttons, the sunk fields and selects, the floating menus and dialogs, the
@@ -545,15 +540,14 @@ the dashboard:
 phone): where to go first (`RowMenuLink`, *Open site*, *Access*), then what
 to copy, then the writes (`WriteMenuItem`), and last, under a separator, the
 destructive one in `variant="destructive"`, still confirmed in its dialog.
-Each item names its object: *Revoke token*, *Remove from every project*. A
-destructive action is never a bare cross in the row.
+Each item names its object: *Revoke token*. A destructive action is never a bare
+cross in the row.
 
 **Details.** A list whose rows are not pages opens each row in the
 `DetailSheet`: from the right at 440 px on a computer, from the bottom at
 up to 90 % of the height on a phone. Its head: the object's name, its
 `StateLabel`, a line saying what it is, and its actions that change
-nothing for good as buttons (*Change*, *Let create projects*, *Same
-actor*). Its body: every field as a key and its value (`SheetFacts`, 36 px
+nothing for good as buttons (*Change*, *Same actor*). Its body: every field as a key and its value (`SheetFacts`, 36 px
 lines), the sections the object needs (`SheetSection`, a mono label over
 its content), then *Recent*, the object's last ten lines of Activity, and
 *All activity* (`history`); last, at its foot, the destructive action, an
@@ -714,9 +708,10 @@ or a value never passes. Under the sign-in of an expired session, the page is
 | Age | Updated 26s ago, just now | Last sync |
 | Service | Running, Starting, Restarting, Stopping, Down; Static files, No manifest; Unknown; Scheduled, for a project whose every service is | Up, Offline, Dead |
 | Workers and scheduled services | Background; Runs hourly, or the schedule as written; Waiting, Running, Last run failed, Schedule stopped, No timer, Not loaded; Last run 3h ago, Failed 3h ago: exit code 1, Started 2m ago, Last started 5h ago, No run yet, Next run in 42m; Main unit; Runs in the background, serves no page | Idle, Cron, Job, Daemon, Down for a scheduled service between its runs |
-| General access | General access, Public, Restricted, Anyone with the code, Current, Change; Make public, Restrict; in a disagreement, On the server, In sitesolide.json, Keep Public, Apply Restricted; Preview code, Replace the code, Remove the code; Open to anyone, guarded by the app alone (the exempt paths); See changes in Activity | Door, Gate, Portal on, Portal off, Turn on portal, Behind the portal, Private, Password protected, Enable, Disable |
-| Guests | Guests, Address, Give access, Access lasts, Until removed, Valid until, Remove, Password, Copy password, Copy message, Done, Close without copying | Sharing, Share, People with access, Member, Team, Invite, Permissions, ACL, Viewer, Developer, Admin |
-| Tokens | Tokens, New token, Create token, Name, Owner, Projects, Permissions, Last used, Expires; You, Never, No expiry, in 4d, Expired, Revoked, Paused; the chips Public sites, Secrets, Domain, Network, New projects, and their sentences Can deploy public sites, Can manage secrets, Can declare a domain, Can use outbound network, Can create projects; Created by it; Projects it may deploy, All projects (13), Filter projects, Permissions: None, Needed by cms, Deploys cms and brand, expires in 90 days, no extra permission.; Show 1 revoked or expired, View activity, Revoke token, Revoke "alice-ci"?, Copy message | Team, API key, Yours, Their own, Active, Public sites allowed, Restricted sites only, Write secrets, Secrets access, Recent deployments, Token activity |
+| General access | General access, Public, Restricted, Anyone with the code, Current, Change; Make public, Restrict; in a disagreement, On the server, In sitesolide.json, Keep Public, Apply Restricted; Preview code, New code; Open to anyone, guarded by the app alone (the exempt paths) | Door, Gate, Portal on, Portal off, Turn on portal, Behind the portal, Private, Password protected, Enable, Disable |
+| Guests | Guests, Give access, Name or email, Access lasts, No expiry, Until removed, Valid until, Remove, Password, Copy password, Copy message, Done, Close without copying | Sharing, Share, People with access, Member, Team, Invite, Permissions, ACL, Viewer, Developer, Admin |
+| Agent keys | Agent keys, New agent key, Replace key, Key lasts, Key, Example, Copy key, Valid until, Remove | API key, Bot, Service account |
+| Tokens | Tokens, New token, Create token, Name, Owner, Projects, Permissions, Last used, Expires; You, Never, No expiry, in 4d, Expired, Revoked; the chips Public sites, Secrets, Domain, Network, New projects, and their sentences Can deploy public sites, Can manage secrets, Can declare a domain, Can use outbound network, Can create projects; Created by it; Projects it may deploy, All projects (13), Filter projects, Permissions: None, Needed by cms, Deploys cms and brand, expires in 90 days, no extra permission.; Show 1 revoked or expired, View activity, Revoke token, Revoke "alice-ci"?, Copy message | Team, API key, Yours, Their own, Active, Public sites allowed, Restricted sites only, Write secrets, Secrets access, Recent deployments, Token activity |
 | The lock | Unlocked, 9 min, and its x, Lock changes now; in its dialog, Unlock changes, Unlock to create a token (the write that waits), Unlock, Sign in again; in Activity, Unlocked changes, Locked changes | Unlock the secrets, Locked, Unlock to add, Unlock to create, Unlock to allow, an Unlock changes button |
 | Kind | Static site, App, Background, Scheduled, No manifest; as facets, Static, Apps, Background, Scheduled, Platform; Runs in the background, serves no page | Worker, Service, Job, Cron, Daemon |
 | Lists | Search sites, Filter, Clear filters, Sort, Issues first, Name, Last deployed, Memory, Disk, 3 of 14, All, Show all, Show 1 revoked or expired; an access facet's Public, Restricted, Anyone with the code, Mismatch; Access mismatch beside a name | Reset, Filter by, Results, No results |
@@ -726,12 +721,11 @@ or a value never passes. Under the sign-in of an expired session, the page is
 | Activity | Event, Actor, Action, Target, Source, Type, Date, Search activity, Any time, Last 24 hours, Last 7 days, Last 30 days, Custom range, From, To, Apply, Today, Yesterday, Recorded, Same actor, Same site, Same target, Load older, 50 events read, Nothing matches in the 250 latest events, Export, CSV, JSON lines, Clear filters; a type is Deployments, Access changes, Secrets, Sign-ins, Tokens, Backups, Egress; a source that is not read: Can't read, Needs updating, and its latest 50 entries under the log; an actor is Owner, The server, Someone, alice@example.com (token), Example Accounting (password access) | Log entry, Audit trail, Download, Reset, Details, Site or host |
 | Unreachable | Can't reach the dashboard., Can't reach the server's secrets., Can't reach the access service on the server. | is not answering |
 | Common actions | Refresh, Retry, Sign in, Sign out, Copy, Copied, Cancel, Close, Done, Manage, See, History, All activity, Recent | Reload, Try again, Log out, Submit, Audit, Logs |
-| Empty states | No issues, No sites match "x", No sites match these filters, No sites deployed yet, cms has no secret files | Nothing here! |
+| Empty states | No sites match "x", No sites match these filters, No sites deployed yet | Nothing here! |
 
-"Portal" names the component, on the machine: Activity's source for sign-ins,
-the banner saying the portal on the server still reads its own lists, the
-portal's own `portal.env`. Never the way a site opens: that is its general
-access.
+"Portal" names the component on the machine: Activity's source for sign-ins, the
+banner "The portal can't read the guest list", and the file `portal.env`. Never
+use it for the way a site opens: that is its general access.
 
 Active voice, sentence case, no exclamation marks.
 
@@ -766,7 +760,7 @@ to open. Its intro, behind the title's (i); *History* opens Activity on the
 deployments.
 
 ```
-LOAD âââ 22% 1.3 on 6 cores   MEMORY âââ 49% 5.7 of 12 GB used   DISK âââ 41% 49 of 120 GB used     32 px line
+LOAD [##--------] 22% 1.3 on 6 cores   MEMORY [#####-----] 49% 5.7 of 12 GB used   DISK [####------] 41% 49 of 120 GB used     32 px line
 [!] Server  The last backup run failed for builder, 52 min ago                       banners, 2 then "Show 3 more"
 [Search sites /] [Access v] [Kind v]                              3 of 16  [Issues first v]
 | x | [app] hiring  Access mismatch +2 | hiring.example.com | [shield] | (o) 44 MB  | 25m ago | ... |  44 px
@@ -959,31 +953,32 @@ of padding in a card of 420 px, the landing page's 24 px panel, `rounded-3xl`,
 its 44 px controls with 12 px corners, the field the same well as every other,
 the same pressable teal, the portal's key, `Key`, on the passkey button, and
 behind the card its faint dot grid fading out. It is the one place the dashboard takes the landing
-page's sizes, being a page read once (section 8, point 15).
+page's sizes, because the owner reads it once.
 
-**Server.** The owner's alone, at `/server/`, `SlidersHorizontal` in the
-sidebar and a fifth tab on a phone, a dot beside it while the heartbeat is
-not set: the server's own settings, how it tells you it is down, who signs
-in, where its backups go. Its header is the other machine pages': the
-title, the (i) ("Only you see this page.", that no site reads them, that
-every setting stays here for good), *History* on Activity's secrets, the
-verdict.
+**Server.** The owner's page for the server's own settings, at `/server/`: how the
+server reports that it is down, who signs in, where the backups go. Its icon is
+`SlidersHorizontal`, in the sidebar and in a fifth tab on a phone. A dot shows
+beside it while the heartbeat is not set. The header has the title, the (i) (no
+site reads these settings, and each one stays here), *History* on Activity's
+secrets, and the verdict.
 
 ```
 | Alerts                         Changes apply within a minute. Nothing restarts. |
 | [x]     Heartbeat      Pings an outside service...   Failed  last ping did not go through  [Change the URL] ... |
-| Sign-in                        The portal applies changes when it restarts.     |
+| Passkeys                                                                         |
+| Passwords                                                                        |
 | [key]   Dashboard password  Signs you in...          Restart pending  changed 4m [Change password] ... |
 | Backups                        The next hourly backup uses the change.          |
 | [cloud] Offsite copy   Copies the encrypted...       On  example-backups at s3...  [Change] ... |
 Advanced: the server's files, in the Secrets of the dashboard site.
 ```
 
-- **Three panels, always in this order**, every setting shown, done or
-  not (`SERVER_GROUPS` in `lib/server-setup.ts`): *Alerts*, the heartbeat
-  as one row; *Sign-in*, the two passwords; *Backups*, the offsite
-  copy as one row. Each panel's head says when a change applies, in plain
-  words.
+- **Four panels, always in this order** (`SERVER_GROUPS` in
+  `lib/server-setup.ts`): *Alerts*, *Passkeys*, *Passwords*, *Backups*. *Alerts*
+  and *Backups* have one row each, and their head says when a change applies.
+  *Passwords* has two rows and no note. When the owner has a passkey, one muted
+  row replaces the two: "Passwords", "Off while a passkey exists.", *Recovery
+  only*.
 - **One row component**, `SettingRow`, the same as the guide's on Sites:
   the setting's icon in the 28 px gutter, the severity icon in its place
   when it fails; its name and one sentence of what it does; its state on
@@ -992,8 +987,8 @@ Advanced: the server's files, in the Secrets of the dashboard site.
   days ago*, *Incomplete* with how many needed settings are set, *Failed*
   with what failed and why in the tooltip, *Delivered* with its check a
   minute after the first ping, *On* with where the copy goes, *Restart
-  pending*, *Unmanaged*, *Missing* in red when the dashboard's or the
-  portal's own file is not there; then its one action, *Set up*, *Change* (the
+  pending*, *Unmanaged*, *File missing*, in red for the dashboard's or the
+  portal's own file and in amber for the others; then its one action, *Set up*, *Change* (the
   guide at its value step), *Change the URL* in the primary for a failing
   heartbeat, *See progress*, *Change password*, *See why* for a file the
   steward does not rewrite; and the "...": *Reveal for 30 s*, *Restart
@@ -1004,7 +999,7 @@ Advanced: the server's files, in the Secrets of the dashboard site.
   file with no date says *Set*, no date.
 - **No file name and no variable name** on the page or in its guides: the
   labels are plain, *Ping URL*, *Bucket*, *Access key*,
-  *Secret key*, *Encryption passphrase*, *Issuer*, *Client ID*. *Reveal
+  *Secret key*, *Encryption passphrase*. *Reveal
   for 30 s* shows each value of the setting under its row, by those labels,
   through the steward's journaled reveal, masked as a Secrets value is. The
   files stay reachable from the last line, *Advanced: the server's files,
@@ -1014,30 +1009,31 @@ Advanced: the server's files, in the Secrets of the dashboard site.
 - **The passwords** keep the Secrets section's *Change password* dialog,
   and a restart its dialog, which names no file here (`plain`).
 
-**The guides** (`setup-guide.tsx`), one per setting a row sets up: a
-dialog, its head a mono *Step 2 of 3* and as many bars as steps, the done
-ones and the current one in the accent, its title, its body, its buttons
-(*Cancel* or *Back* on the left, the primary on the right). *Set up* opens
-the first step, *Change* the one that takes the value, which on a Change
-starts empty: a value is never filled in from the server, a field left
-empty keeps what is there, "Leave empty to keep it". A secret's field (the
-ping URL, the keys, the passphrase, the client
-secret) is `type="password"` with *Show*; no field offers anything to a
-password manager (`NO_PASSWORD_MANAGER`). The steward's refusal shows under
-the field or above the buttons, the page's checks (an https address, the
-check's page pasted in place of its ping URL, 16 characters for the
-passphrase) only help. Save carries the lock glyph while locked; pressed,
-the unlock opens over the guide, "Unlock to set the heartbeat URL", then
-Save goes on; it is asked before the first write too when less than half a
-minute of it is left (`unlockFirst`), so that a save of several values is
-not cut halfway. One cut all the same, by a refusal or the lock, says what
-is on the server now, "The access key was saved, the secret key wasn't.
-Save again to finish." (`partialSave`), and the rows are read again. A
-Change that would write nothing keeps Save disabled, "Nothing changed:
-every field is left as it is." When the monitor's or the backups' file is not on the server
-yet, a step comes first, *Before you start*: "Run this once on the server,
-then check again.", the command cut before the file's name, its copy
-holding the whole line, and *Check again*.
+**The guides** (`setup-guide.tsx`). A guide is a dialog, one for each setting.
+Its head shows *Step 2 of 3* in mono, and one bar for each step. Below are the
+title, the body and the buttons: *Cancel* or *Back* on the left, the primary on
+the right.
+
+- *Set up* opens the first step. *Change* opens the step that takes the value,
+  with empty fields. An empty field keeps the current value: "Leave empty to keep
+  it".
+- The field of a secret (the ping URL, the keys, the passphrase) is
+  `type="password"` with *Show*. No field offers a value to a password manager
+  (`NO_PASSWORD_MANAGER`).
+- The steward decides. Its refusal shows under the field or above the buttons.
+  The page's own checks only help: an https address, a check's page pasted in
+  place of its ping URL, 16 characters for the passphrase.
+- *Save* has the lock glyph while changes are locked. The unlock opens over the
+  guide, "Unlock to set the heartbeat URL", then the save continues. If less than
+  half a minute of the unlock remains, the guide asks for it first
+  (`unlockFirst`).
+- If a save stops in the middle, the guide says what the server has: "The access
+  key was saved, the secret key wasn't. Save again to finish." (`partialSave`).
+- If nothing would change, *Save* is disabled: "Nothing changed: every field is
+  left as it is."
+- If the server does not have the file yet, the first step is *Before you start*:
+  "Run this once on the server, then check again.", the command, and *Check
+  again*. *Copy* takes the whole command.
 
 - *Heartbeat*: create a check at healthchecks.io, Simple, 1 minute, 5
   minutes, with *Open healthchecks.io*; paste its ping URL; wait for the
@@ -1062,12 +1058,20 @@ word only when the service is in trouble, "1 warning" for a running app or a
 static site with a discrepancy, nothing for a running app nor a static site
 without), the description and the main address, which a
 project serving no page does not offer as a page; its discrepancies as
-banners of one line each. Then two panels side by side, a single column below
-56 rem of the body, in this order:
+banners of one line each.
+
+The header also has the project's own actions (`project-actions.tsx`). *Rename*
+is a button, hidden while the project is off. The "..." has *Turn off* or *Turn
+on*, then, under a separator, *Delete project*. Each action asks for the unlock,
+then for a confirmation that says what it does. *Delete project* also asks the
+owner to type the slug.
+
+Then two panels side by side, a single column below 56 rem of the body, in this
+order:
 
 ```
 | Service             cms.service [Restart] |  | Site                                  |
-| State     Running  up 20h                 |  | Address   cms.example.com â           |
+| State     Running  up 20h                 |  | Address   cms.example.com ↗           |
 | Memory    (o) 131 of 256 MB              |  | Access    [Lock] Restricted  4 guests >|
 | CPU       5%                              |  | Secrets   3 variables  1 not set     > |
 | Restarts  0                               |  | Backups   Last snapshot 45m ago     > |
@@ -1177,19 +1181,14 @@ banner: the map then holds what sitesolide.json declares.
   a column takes a lane through it, between two cards rather than behind
   one. Top to bottom instead when that shows the map at least 20 % larger,
   and always under 640 px, the frame's title then under the services.
-- **The lines** (`routeEdges`), a circuit's: out of a card square to the
-  side, along to a channel of its own in the room between two columns,
-  across there, and on into the next card, every bend rounded at 10 px and
-  through its lanes when it crosses columns; the channels sharing a room
-  14 px apart, of two going down the one that starts higher turning further
-  on, of two going up the one that starts lower, so that runs do not cross
-  where they need not; the columns' order (`columns`) swept three times by
-  what reaches and what is reached, then two neighbours swapped while that
-  crosses fewer lines, or as many but shorter. The ends sharing a side are
-  spread 12 px apart in the order of their other end, an arrow at the end a
-  line reaches. A card dragged out of its column turns its lines once,
-  halfway; a line that runs back, or within one column, is a curve. A
-  route's label sits on its first turn across, a lane's on the lane. *Open now*, connections open at
+- **The lines** (`routeEdges`). A line leaves a card from its side. It turns in a
+  channel between two columns, then enters the next card. Each bend has a 10 px
+  radius. Channels are 14 px apart. A line that crosses a column takes a lane
+  through it. The ends on one side of a card are 12 px apart, with an arrow at the
+  end that the line reaches. `columns` orders the cards of each column to reduce
+  the crossings. The line of a card that you dragged out of its column turns
+  once, halfway. A line that goes back, or that stays in one column, is a curve.
+  A route's label is on its first turn, and a lane's label is on the lane. *Open now*, connections open at
   the last reading, a 2 px `secondary-foreground` line; *Seen before*, and
   *Routed by Caddy* for visitors' routes no connection was seen on yet, a
   1.5 px `tick` line; *Declared*, a sibling's port named in the manifest and
@@ -1302,8 +1301,8 @@ name.
 
 **A site's Access.** Who can open the site, in one place, laid out like a
 "Share" dialog, in one column. Behind the title's (i), one sentence, "Who
-can open cms: everyone, whoever has its preview code, or only you and the
-guests you give a password."; the header's *History* opens the log narrowed
+can open cms: everyone, whoever has its preview code, or only you, the guests
+you give a password and your agent keys."; the header's *History* opens the log narrowed
 to the site's access changes (`/activity/?target=cms&type=access`). Banners:
 an unlock that failed; the portal on the server unable to read who has
 access (`sitesolide upgrade`).
@@ -1315,9 +1314,8 @@ beside them, the paths "Open to anyone, guarded by the app alone" under
 *Restricted*. At the row's end, *Change*, a menu of the three ways, Public, Restricted and Anyone with the
 code, each with its icon and its sentence, the current one ticked, a way that
 lets more people in carrying the lock glyph while changes are locked; a way
-the steward refuses here is greyed with its reason in place of its sentence,
-"it serves its own domain, blog.example.net, which a code would not
-close: switch it back to its preview first, sitesolide domain --deactivate".
+the steward refuses here is greyed, with its reason in place of its sentence, "a
+static site cannot be restricted yet".
 *Change* appears once the steward has said what may change, and a reason
 that stops every way, a change in progress, is said once under the row
 instead. Choosing a way runs its confirmation, below, focus back on *Change*
@@ -1349,23 +1347,41 @@ without signing in." or "cms.example.com now asks for its code.", with the
 code and its link when there is one, then "Your next sitesolide deploy writes
 this into sitesolide.json."
 
-Then **Guests**, its count the number of rows, and while the site is not
-restricted a note, "blog is public: guests' passwords only matter once it's
-restricted." At the top, the field: an *Address*, how long *Access lasts*,
-24 hours, 7 days, 30 days or *Until removed*, and *Give access*, which
-carries the lock glyph while changes are locked. The line under the field
-says, before anything is sent, why not: "A whole domain can't be given
-access. Add one email at a time.", "dana@example.com is already a guest."
-Given, a dialog shows the address, the password and its end once, with
-*Copy password* and *Copy message*, since no email is sent; closing it
-before copying asks again, "You haven't copied the password. It can't be
-shown again.", *Close without copying*.
+Then **Guests**. The count is the number of rows. While the site is not
+restricted, a note says "blog is public: guests' passwords only matter once it's
+restricted." At the top is the field *Give access*, with the placeholder "Name or
+email". Beside it are *Access lasts* (24 hours, 7 days, 30 days or *No expiry*)
+and the button *Give access*, with the lock glyph while changes are locked. Before
+anything is sent, the line under the field says why a guest cannot be added: "A
+whole domain can't be given access. Add one guest at a time.",
+"dana@example.com is already a guest."
+
+A dialog then shows the guest, the password and its end, once, with *Copy
+password* and *Copy message*: the server sends no email. If the owner closes it
+before a copy, it asks again: "You haven't copied the password. It can't be shown
+again.", *Close without copying*.
 
 Then one list, one 44 px line each, what expired last: who, then muted who
 gave it and when, "Given by you, 3d ago", and its end, "Expires in 5d", in
 attention when it is near, "No expiry", "Expired 2d ago" muted; *Remove* at
 the row's end, which confirms and waits for no unlock. An empty list is one
 line.
+
+Then **Agent keys** (`access-agents.tsx`). A key lets a script or an AI agent open
+a restricted site without a browser. The field *New agent key* has the
+placeholder "Name, like claude". Beside it are *Key lasts*, with the same four
+choices, and the button *New agent key*, with the lock glyph while changes are
+locked. If the name has a key, the button reads *Replace key*.
+
+A dialog, *Agent key for claude*, shows once the key, an example request and
+*Valid until*. The example reads the key from `SITESOLIDE_KEY`, never the key
+itself. If the owner closes the dialog before a copy of the key, it asks again, as
+for a guest.
+
+Each key has one 44 px line: its name in mono, its end, "Created by you, 3d ago",
+and *Remove*, which asks for a confirmation and not for the unlock. Two notes can
+show: "blog is public: agent keys only matter once it's restricted." and "This
+site was deployed before agent keys: deploy it again, or its keys are refused."
 
 A project of the platform (portal, dashboard, api, landing, www,
 and the landing named after the zone) shows one panel: how it opens, the same
@@ -1375,7 +1391,7 @@ when restricted; it takes no guest."
 **A site's Backups.** One status row, then the snapshots; the runs and the
 restores are in Activity, behind *History* (`type=backups`), the intro behind
 the (i). The **status row**, 64 px, the backups' tile at its left: *Last
-snapshot 45m ago*, then *Hourly Â· Offsite copy Â· Verified 9h ago*, muted. It
+snapshot 45m ago*, then *Hourly · Offsite copy · Verified 9h ago*, muted. It
 turns to attention, the warning icon in the tile's place, when the last run
 failed (its reason under it, and the age of the snapshot before it among the
 facts), when the offsite copy is misconfigured or a check failed, and past
@@ -1408,178 +1424,7 @@ above the status row. A site with nothing to save says why, and what would
 change it; with no snapshot yet, the status row says when the first comes,
 and no table.
 
-## 8. What was set aside
-
-1. **Four "big number, small label" tiles** at the top: replaced by one plate
-   where the thresholds are read on the gauges.
-2. **A red brand**: the logo was a red seal, and beside a teal accent the two
-   clashed; in a tool where red means error, it also said error at the top of
-   every page. The logo moved into the accent's family, and red kept one
-   meaning.
-3. **A summary in three side-by-side cards**: what it said lives in the sites'
-   rows.
-4. **Monospace for what is typed in a terminal alone**, Graphite's rule: an
-   address, a port or a version read as prose beside the landing page, which
-   sets every machine string in Plex Mono. They are mono now, a slug, an email
-   and a number staying in Hanken.
-5. **Inter**, shadcn's font, then **widened Archivo** for titles, then
-   **Geist** and Geist Mono for everything: the landing page moved to Hanken
-   Grotesk and Plex Mono, and the dashboard follows it so that both read as
-   one product.
-6. **Tinted backgrounds on rows in discrepancy**: the icon already says it.
-7. **Screen breakpoints**: the sidebar made any `lg:` rule wrong by one sidebar
-   width (3.2).
-8. **Machine-wide Secrets and password access pages**: everything about a
-   site lives in that site.
-9. **A ticked step bar while waiting for the gatekeeper**: the page does not
-   know where it is, so it shows the elapsed time, ticking nothing.
-10. **The plate dark in both themes**, the landing page's deep section carried
-    into the page: in light it was the one dark object on the screen. A panel
-    that follows the theme reads as one with the rest, and its ticks keep it
-    remarkable.
-11. **An ink primary, midnight blue on cold glass**: teal gives "here" a
-    single colour, from the primary button to the focus ring and the
-    sidebar's marker, and stays clear of the error red and of the three tones.
-12. **Four sections for one question**: who opens a site, who signs in to it
-    with a password, who signs in with their company account and who does
-    what on it in the dashboard lived in four sections of a site, and two
-    more pages at the machine level, each answering part of it in its own
-    words. One *Access* section per site, read like a "Share" dialog, and
-    *Tokens* answer it once each.
-13. **Graphite**, the look before Ledger: neutral greys, white panels ruled by
-    a pixel and no shadow on a page surface, Geist, the logo a petrol block
-    with a hard offset shadow. Beside the landing page in Ledger it read as
-    another product. The paper, the soft tiers, the pressable teal and the
-    two faces are the landing page's own, held to this page's density.
-14. **The landing page's six feature colours everywhere**: its coral and its
-    amber would say error and attention in a page where those colours mean
-    nothing else, and a feature colour on a surface larger than a chip turns
-    a signal into a decoration. Three stay, for what is theirs.
-15. **The landing page's 24 px panels and 44 px buttons**: drawn for a page you
-    read once; at the dashboard's density they would cost a row in four. The
-    panels take its cards' 14 px, the buttons its small sizes, 32 and 36 px.
-    The sign-in alone keeps them, being such a page, and the portal's.
-16. **An unlock button in every header**, *Unlock changes*, and *Unlock to
-    ...* buttons in the panels under it: two controls for one gesture on six
-    pages, the button primary on three and outline on the other three, and a
-    header crowded with two pills and a button once unlocked. The unlock is
-    asked for when a write is pressed, and one pill says it is open.
-17. **An intro paragraph opening every page**: 40 to 60 px on each, the
-    whole first phone screen of Activity, read once and then in the way of
-    the list. It lives behind the title's (i), whole.
-18. **An activity panel on an object's page**, Tokens twice, Secrets,
-    Backups: history at the weight of the object, mostly routine,
-    "Scheduled run, Done" six times. Activity holds it, behind *History* and
-    a sheet's *Recent*.
-19. **A status word and a dot on every healthy row**, *Running* fourteen
-    times, *Active* on every token: words that say nothing, which hid the
-    one that did. The verdict says fine once; a row speaks when it is not.
-20. **Rows as paragraphs**, 63 to 105 px with a made-by line, dotted actions,
-    resource bars and a button each: the secondary facts went to the sheet,
-    a tooltip or the row menu, and a row is one line.
-21. **A tiled empty state inside a panel**, 190 px to say nothing is there:
-    one line now, or no section at all.
-22. **Filters as one segmented control mixing dimensions**, All, Issues,
-    Apps, Static, Restricted and Platform side by side: one facet per
-    dimension, its menu showing the rows' own icons and counts.
-23. **The Issues panel on the home page**, 190 px saying "No issues" when
-    fine and 540 px of messages when not, which pushed every site below the
-    first screen: a site's issues are its row's word, the server's are
-    banners, and zero takes no room.
-24. **The machine plate's Server cell** (the zone, the cores, the memory
-    and the disk) and its 124 px: the zone is the sidebar's, the sizes are
-    the gauges' captions, and the plate became a 64 px strip.
-25. **Resource figures in every row**: a CPU share of the last minute, a
-    memory bar and "143 of 512 MB" on the apps alone, the services'
-    count, the folder's size. Noise in a fleet list, and uneven, since a
-    static site had none. Memory came back as a ring and its figure, the
-    one a site runs out of; CPU as a chip on the site that takes 15 % of
-    the processor and a sort; the folder's size behind Sort by Disk.
-26. **The client reading a discrepancy's message** to name it in a row: the
-    server gives each one its `label`, chosen where it is judged.
-27. **The gutter on an all-clear list**, 28 px of empty space on every row:
-    drawn while some row is in trouble only, on every list (`gutterFor`),
-    the Sites list having been the first.
-28. **A site's Overview in five panels**, Service, Addresses, Storage,
-    General access and Secrets, each with its own head, a 26 px memory
-    figure and a caption under every fact: a site read like a form, its
-    sections' news scattered. Two panels now, the Service facts and one Site
-    line per section with its headline and a chevron; the captions in the
-    tooltips, said beside a value only when it is in trouble.
-29. **The sitesolide.json and Server table on every Overview**, "Restricted,
-    Requested, In the live Caddy block" when both sides agree: a check that
-    passes is nothing to read. It is drawn on a disagreement alone, under the
-    red Access line.
-30. **General access as three rows with a button each**, outside a
-    disagreement: three ways of equal weight where one is in force. One row
-    says the way in force, and *Change* holds the three with their sentence;
-    the three rows stay for a disagreement, an error that earns the room.
-33. **Activity's strip of sources**, five green *Read* on every visit: a
-    source read is not news, one that could not be read keeps its banner.
-34. **Five filter fields**, Actor, Action, Site or host, From and To, on a
-    row of their own under the source chips and an *Access changes*
-    toggle: one search and three facets; the address still takes an actor,
-    an action and a target, which the History links write.
-35. **A Details chevron on every row**, opening its fields under it: the
-    row opens the sheet.
-36. **The dotted action and the note under every sentence**, rows of 63 px:
-    both are the sheet's, but a failure's note, which says why, beside its
-    sentence.
-37. **An age on every row of an older day**, "3d ago" twenty times under
-    one heading: the heading says the day, the row its time.
-38. **Runs folded only while consecutive**: an hourly backup between other
-    events was never folded, and the log stayed full of routine. The same
-    event folds within its day, at its newest.
-
-41. **Created, used and until in a token's row, its made-by line**: the row
-    keeps what a decision needs, Last used and Expires; the rest is in the
-    sheet and the dialog.
-42. **The New token dialog at its full height**: 1002 px of content in an
-    868 px dialog, every project in two columns and four permissions always
-    open. Six rows of projects with a filter, the permissions closed until
-    one is on or needed, and a summary line in view of *Create token*.
-44. **A status line and an activity panel in Secrets**, "Running, up 20h,
-    cms" under the panel's title and a log of the site's operations below
-    it: the Overview says the service, Activity the history. A restart
-    pending is the panel's pill, and its button the primary only then.
-45. **Upload file and Add variable as two buttons at the panel's foot**,
-    and Build secrets and Public variables as two panels: one *Add* menu in
-    the panel's header, one disclosure with its count.
-46. **Masked dots in place of a value**: they say nothing the name does not,
-    and invite a read. A value shows on the owner's demand, otherwise
-    nothing does.
-47. **The Backups' Schedule table and its activity panel**, five rows and
-    six "Scheduled run, Done": one status row, the rest behind *Details*,
-    the runs in Activity.
-48. **Kind and Where in words on every snapshot**, "Scheduled" and "Server
-    and offsite" twelve times, and a *Restore* button on each: a tag for a
-    before-restore snapshot alone, two icons for where, *Restore* under the
-    pointer and in the row menu.
-49. **Navigation drawn with the rows' icons**, Sites as a `Globe` and
-    Secrets as a `KeyRound`, the icons that say *Public* and a code one
-    column away: the sites are a stack, the secrets a masked value.
-50. **Running and a green dot on the site's card in the sidebar**, on every
-    healthy site, the word the rows had stopped saying: the card says what
-    the site is when fine, its state in its tone when not.
-51. **The server's own settings in the dashboard site's Secrets alone**, as
-    variables of files named by their file: point 8 keeps everything about
-    a site in that site, and these are about no site. The heartbeat, the
-    passwords and the offsite copy are
-    read by the monitor, the portal and the backup run, no site reads them,
-    and the dashboard's Secrets showed them as `HEARTBEAT_URL` in
-    `dashboard-monitor.env` under a site that does not use them, with a
-    restart that applied nothing. They get a machine page of their own,
-    Server, in words and in the order they are read, with a guide for each;
-    the files stay in those Secrets, for repairs, one link away.
-52. **Four ways to the same settings**, mockups A to D: a page, each setting
-    in a sheet where its state shows, a guided list on the home page, a
-    command menu. One row component in two places was kept: the Server page
-    holds every setting for good, the guide on Sites only what is missing,
-    and both open the same guide. A command menu would have been a second
-    navigation for six settings, and sheets scattered over five pages would
-    have left nobody a place to find them all.
-
-## 9. Seeing the page, and looking at it
+## 8. Seeing the page, and looking at it
 
 ```bash
 cd dashboard
@@ -1594,13 +1439,14 @@ of them. It seeds five guests with password access across `brand`,
 no page: `mailer`, a worker beside two scheduled services, the hourly one's last run failed outside the showcase,
 and `reports`, whose every service is scheduled. The platform's own two,
 `dashboard` and `portal`, sit under Platform. Variants:
-`BENCH_PORT`, `BENCH_STALE=1`, `BENCH_NO_STEWARD=1`, `BENCH_NO_PORTAL=1`,
+`BENCH_PORT`, `BENCH_PUBLIC=<folder>` (another build than `public/`),
+`BENCH_NOW=<ms>` (a fixed date), `BENCH_STALE=1`, `BENCH_NO_STEWARD=1`, `BENCH_NO_PORTAL=1`,
 `BENCH_NO_EGRESS=1`, `BENCH_NO_BACKUPS=1`, `BENCH_OLD_STEWARD=1`,
 `BENCH_EMPTY=1`, `BENCH_FRESH=1` (the platform's own projects alone, all
 well), `BENCH_PLATFORM_DOWN=1` (the portal's unit failed, alone or with
-`BENCH_FRESH=1`), `BENCH_ALERTING=none`, `empty` or `failed` (the
-monitoring file absent, empty, or set with both channels failing; a fresh
-machine has none, and its backups file neither), `BENCH_SHOWCASE=1` (the fleet healed, the README's
+`BENCH_FRESH=1`), `BENCH_ALERTING=none`, `empty`, `failed` or `set`
+(the monitoring file absent; empty; set, with a heartbeat that does not get
+through; set and working, the default), `BENCH_SHOWCASE=1` (the fleet healed, the README's
 screenshot: every service runs, every name is set, no run or deployment
 failed, so that no page says red under *All clear*). After `bun run
 web:build`, a reload is enough.
@@ -1639,7 +1485,7 @@ screenshots of the bench, in light and in dark:
   skipped;
 - the home page, Activity and Tokens; the home page under Platform,
   on a fresh machine (`BENCH_FRESH=1`) and with the portal down
-  (`BENCH_PLATFORM_DOWN=1`); the six sections of a site, the Services
+  (`BENCH_PLATFORM_DOWN=1`); the five sections of a site, the Services
   canvas of `playground`, its sheet, a card dragged, of `mailer` and of
   `hiring`, light and dark,
   the Overview of a service in a restart loop and of a locked static site,
