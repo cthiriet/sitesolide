@@ -16,7 +16,7 @@
  *   resolution         this workstation resolves the zone to the machine
  *   caddy-zone ...     bin/deploy-caddy.sh, the drop-in, bin/deploy-caddy.sh again
  *   api ... monitor    every component, in the order docs/install.md verified
- *   backups, installer, egress   always: every deployment goes through the installer
+ *   backups, installer   always: every deployment goes through the installer
  *
  * IDEMPOTENT AND RESUMABLE. Every step is a check that only reads, and a run
  * that does only what the check found missing: see bin/cli/steps.ts. A second
@@ -950,7 +950,6 @@ export const COMPONENT_CONDITIONS = {
   ],
   backups: [enabled("backup-enabled", "sitesolide-backup.timer"), active("backup-active", "sitesolide-backup.timer")],
   installer: [present("installer-code", `${LIB}/installer.js`), present("installer-unit", `${UNITS}/sitesolide-installer@.service`)],
-  "egress-proxy": [active("egress-active", "sitesolide-egress")],
 } satisfies Record<string, Condition[]>;
 
 function caddyRun(dns: DnsEntry): string {
@@ -1549,13 +1548,6 @@ function installSteps(): Step<SetupContext>[] {
       check: installCheck("setup:installer:check", COMPONENT_CONDITIONS.installer),
       run: (context) => script(context, "deploy-installer.sh"),
       inspect: (context) => `ssh ${context.server} 'ls -l ${LIB}/installer.js'`,
-    },
-    {
-      id: "egress",
-      title: "egress proxy",
-      check: installCheck("setup:egress:check", COMPONENT_CONDITIONS["egress-proxy"]),
-      run: (context) => script(context, "deploy-egress.sh"),
-      inspect: (context) => journal(context, "sitesolide-egress"),
     },
   ];
 }

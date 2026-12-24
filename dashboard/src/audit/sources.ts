@@ -1,12 +1,11 @@
 /**
- * The five sources of the machine's audit, each read the way the dashboard
+ * The four sources of the machine's audit, each read the way the dashboard
  * already reaches it, and no other:
  *
  * | Source      | Road                                         | Route                  |
  * |-------------|----------------------------------------------|------------------------|
  * | `dashboard` | its own database, dashboard.db               | none, a query          |
  * | `portal`    | the loopback, the one port the rule opens it | GET /admin/audit       |
- * | `egress`    | the loopback, 127.0.0.1:3129, outside the rule's range, answered to site-dashboard alone | GET /audit |
  * | `backups`   | the steward's socket                         | GET /backups/audit     |
  * | `steward`   | the steward's socket                         | GET /log               |
  *
@@ -24,13 +23,12 @@ import type { PortalAudit } from "../portal-audit";
 import type { Steward } from "../secrets/client";
 import { RETURNED_ENTRIES } from "../secrets/log";
 import type { BackupSteward } from "../backup/client";
-import type { EgressAudit } from "../egress-audit";
 import type { ControlStore } from "../control/store";
 import type { AuditReader, Readers, ReaderResult } from "./aggregate";
 import { fromJournal, fromTableRow, isAfter, isObject, type Position, type SourceRow } from "./normalize";
 import type { AuditSource } from "./protocol";
 
-/** The most the portal and the egress proxy hand over at once; they bound a larger ask to it without a word. */
+/** The most the portal hands over at once; it bounds a larger ask to it without a word. */
 const PAGE_MAX = 500;
 
 /**
@@ -133,7 +131,6 @@ function windowed(rows: SourceRow[], listed: number, after: Position | null, siz
 export type AuditDependencies = {
   store: Pick<ControlStore, "readAudit">;
   portal: PortalAudit;
-  egress: EgressAudit;
   steward: Pick<Steward, "readLog">;
   backups: Pick<BackupSteward, "readBackupAudit" | "readBackups">;
   /**
@@ -145,7 +142,7 @@ export type AuditDependencies = {
 };
 
 export function createReaders(dependencies: AuditDependencies): Readers {
-  const { store, portal, egress, steward, backups } = dependencies;
+  const { store, portal, steward, backups } = dependencies;
 
   const dashboard: AuditReader = {
     async read(after, size) {
@@ -175,34 +172,6 @@ export function createReaders(dependencies: AuditDependencies): Readers {
       const rows = readRows("portal", answer.body?.events, "The portal");
       if (!Array.isArray(rows)) return rows;
       return { kind: "rows", rows, end: (answer.body!.events as unknown[]).length < asked, window: null };
-    },
-  };
-
-  /** Whether the machine carries the proxy's unit: down is not the same as never installed. */
-  function egressNotInstalled(): boolean {
-    try {
-      return egress.installed() === false;
-    } catch {
-      return false;
-    }
-  }
-
-  const egressReader: AuditReader = {
-    async read(after, size) {
-      const asked = Math.min(size, PAGE_MAX);
-      const answer = await receive(() => egress.audit(asked, after?.[0] ?? null));
-      if (answer.kind === "unreachable") {
-        if (egressNotInstalled()) return failed("not-installed", "The egress proxy isn't installed on this server.");
-        return failed("unavailable", "Can't reach the egress proxy.");
-      }
-      if (answer.status === 404) return failed("outdated", "The egress proxy on this server predates its audit. Run sitesolide upgrade.");
-      if (answer.status !== 200) {
-        const why = said(answer.body);
-        return failed("unavailable", why === null ? `The egress proxy refused the dashboard (status ${answer.status}).` : `The egress proxy refused the dashboard: ${why}.`);
-      }
-      const rows = readRows("egress", answer.body?.rows, "The egress proxy");
-      if (!Array.isArray(rows)) return rows;
-      return { kind: "rows", rows, end: (answer.body!.rows as unknown[]).length < asked, window: null };
     },
   };
 
@@ -268,5 +237,5 @@ export function createReaders(dependencies: AuditDependencies): Readers {
     },
   };
 
-  return { dashboard, portal: portalReader, egress: egressReader, backups: backupsReader, steward: stewardReader };
+  return { dashboard, portal: portalReader, backups: backupsReader, steward: stewardReader };
 }

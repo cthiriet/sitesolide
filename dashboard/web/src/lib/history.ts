@@ -11,7 +11,7 @@
  * - `actor`: part of the actor, any case (`owner`, `token:`, an email);
  * - `action`: the start of a dotted action (`access`, `deploy.success`);
  * - `target`: a site's slug or a host, its hosts included;
- * - `source`: one component's audit, `dashboard`, `portal`, `egress`, `backups`, `steward`;
+ * - `source`: one component's audit, `dashboard`, `portal`, `backups`, `steward`;
  * - `type`: a family of actions, one of `HISTORY_TYPES`;
  * - `since`: `24h`, `7d`, `30d`, or a day, `2026-10-21`, in the reader's time zone.
  *
@@ -22,7 +22,7 @@
 import type { AuditSource } from "./types"
 
 /** The families of actions Activity's Type facet offers, in its order. */
-export type HistoryType = "deployments" | "access" | "secrets" | "signins" | "tokens" | "backups" | "egress"
+export type HistoryType = "deployments" | "access" | "secrets" | "signins" | "tokens" | "backups"
 
 export type HistoryTypeEntry = {
   key: HistoryType
@@ -40,7 +40,6 @@ export const HISTORY_TYPES: readonly HistoryTypeEntry[] = [
   { key: "signins", label: "Sign-ins", prefixes: ["portal.sign", "dashboard.sign", "member.sign"] },
   { key: "tokens", label: "Tokens", prefixes: ["token."] },
   { key: "backups", label: "Backups", prefixes: ["backup."] },
-  { key: "egress", label: "Egress", prefixes: ["egress."] },
 ]
 
 /** Does a row's dotted action belong to this family? */
@@ -93,7 +92,7 @@ export type HistoryFilter = {
 /** The order the parameters are written in, so that one filter always gives one address. */
 const KEYS = ["actor", "action", "target", "source", "type", "since"] as const
 
-const SOURCE_KEYS: readonly AuditSource[] = ["dashboard", "portal", "egress", "backups", "steward"]
+const SOURCE_KEYS: readonly AuditSource[] = ["dashboard", "portal", "backups", "steward"]
 
 /** Text fields are cut at the length the Activity page reads. */
 const MAX_TEXT = 200

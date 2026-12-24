@@ -9,7 +9,7 @@
  * Pure: returns text, touches nothing.
  */
 import { sameDirectives, usefulDirectives } from "./comparison";
-import { EGRESS_PROXY_PORT, EGRESS_STATUS_PORT, egressUnitLines, parseRange, PRIVATE_DENY, PRIVATE_RANGES, proxyVariables, RESOLVED_STUB } from "./egress";
+import { parseRange, PRIVATE_DENY, PRIVATE_RANGES, RESOLVED_STUB } from "./private-ranges";
 import { CADDY_ADMIN_PORT } from "./loopback";
 import {
   commandErrors,
@@ -27,6 +27,7 @@ import {
   isValidSlug,
   isValidTimeout,
   portRangeText,
+  RETIRED_PORTS,
   secretsOf,
   SERVICE_PORT_RANGES,
   servedContact,
@@ -509,10 +510,6 @@ function renderUnit(
     ...(hasUnsavedFolder(manifest) ? [`Environment=UNSAVED_DIR=${paths.unsavedDir}`] : []),
   );
 
-  // The proxy, only for a project that lists hosts to reach: the unit of every
-  // other project is unchanged, line for line.
-  lines.push(...egressUnitLines(manifest));
-
   // The variables declared by the project. They never carry a secret, this file
   // being versioned: validate() refuses the names that announce one. What does
   // hide arrives from /etc/sitesolide, read by PID 1, see below: the
@@ -652,13 +649,13 @@ function renderUnit(
 /**
  * The ports of the machine no project listens on but its own: Caddy's admin
  * API, each block Caddy sends the sites' visitors to, the platform's among
- * them, and the egress proxy's two ports. One `SocketBindDeny=` line
- * each, in the order of their ports.
+ * them, and RETIRED_PORTS. One `SocketBindDeny=` line each, in the order of
+ * their ports.
  */
 export const DENIED_BINDS: readonly string[] = [
   { first: CADDY_ADMIN_PORT, last: CADDY_ADMIN_PORT },
   ...SERVICE_PORT_RANGES,
-  { first: EGRESS_PROXY_PORT, last: EGRESS_STATUS_PORT },
+  RETIRED_PORTS,
 ]
   .toSorted((a, b) => a.first - b.first)
   .map(portRangeText);
@@ -775,7 +772,7 @@ export function earlierDeniedBinds(): string[] {
  * listens. A compromised app waiting on the portal's port while the portal
  * restarts, during an upgrade, would answer every forward_auth with the
  * identity it likes and receive the owner's password typed on a sign-in
- * page; on the egress proxy's ports, every project's outgoing requests; on a
+ * page; on a
  * neighbour's port between two of its restarts, that site's visitors. A
  * server listens on its own port alone, a worker and a scheduled service on
  * none of them, plus the `publicPorts` its manifest declares: one
@@ -924,7 +921,7 @@ const OUTBOUND_COMMENT = [
 /**
  * The network lines of a unit with `"network": "outbound"`: everything but
  * what PRIVATE_DENY names, the cloud's metadata service first, and the
- * loopback kept, where its own services, the egress proxy and Caddy answer
+ * loopback kept, where its own services and Caddy answer
  * (the loopback rule judges which ports). The machine's own public address
  * comes back through the loopback too, so the rule covers it. The ranges of
  * `privateNetworks`, the owner's decision, open again after it: systemd lets
@@ -1003,18 +1000,13 @@ export type ProjectRun = {
  * The network of a project's program:
  *
  * - `none`, the extraction's: no network at all, not even the loopback;
- * - `proxy`, an install deployed by a token without the outbound
- *   permission: the loopback alone, as a `localhost` service, its HTTP
- *   clients pointed at the egress proxy, which lets it reach
- *   INSTALL_REGISTRIES (bin/cli/egress.ts) while the installer's marker
- *   says an install runs;
- * - `public`, an install the owner or a token with outbound deploys: the
- *   outside, never the loopback, where every other project listens, nor what
+ * - `public`, an install, which only the owner or a token with outbound
+ *   deploys (scopeRefusals in dashboard/src/control/policy.ts): the outside, never the loopback, where every other project listens, nor what
  *   PRIVATE_DENY names, the cloud's metadata service first. systemd-resolved's
  *   stub, 127.0.0.53, is let through, the one address of the loopback a
  *   resolver answers on.
  */
-export type RunNetwork = "none" | "proxy" | "public";
+export type RunNetwork = "none" | "public";
 
 function networkProperties(network: RunNetwork): string[] {
   // Every family a package manager uses, and netlink, which reading the
@@ -1023,8 +1015,6 @@ function networkProperties(network: RunNetwork): string[] {
   switch (network) {
     case "none":
       return ["PrivateNetwork=yes", "IPAddressDeny=any"];
-    case "proxy":
-      return ["IPAddressDeny=any", LOOPBACK_ALLOW_LINE, families];
     case "public":
       // systemd-run reads a symbolic word (localhost, link-local, multicast)
       // only when it is the property's whole value, unlike a unit file, which
@@ -1111,7 +1101,6 @@ export function systemdRunArguments(run: ProjectRun, systemdRun = "/usr/bin/syst
     "PATH=/usr/local/bin:/usr/bin:/bin",
     "-E",
     "CI=1",
-    ...(run.network === "proxy" ? proxyVariables().flatMap(([name, value]) => ["-E", `${name}=${value}`]) : []),
     ...run.command,
   ];
 }

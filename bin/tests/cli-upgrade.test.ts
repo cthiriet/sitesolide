@@ -73,7 +73,7 @@ function folder(prefix = "upgrade-"): string {
 }
 
 /** The order the components are brought up to date in, as docs/upgrading.md gives it. */
-const ORDER = ["caddy-unit", "backups", "egress", "steward", "api", "dashboard", "collector", "gatekeeper", "installer", "caddy-config", "portal", "monitor", "resolver", "ssh", "tailscale", "ssh-firewall", "web-firewall", "dashboard-reach"];
+const ORDER = ["caddy-unit", "backups", "steward", "api", "dashboard", "collector", "gatekeeper", "installer", "caddy-config", "portal", "monitor", "resolver", "ssh", "tailscale", "ssh-firewall", "web-firewall", "dashboard-reach"];
 
 /** What each script's --fingerprint prints, as the real scripts word it: checked against them below. */
 const FINGERPRINTED: Record<string, string[]> = {
@@ -83,7 +83,6 @@ const FINGERPRINTED: Record<string, string[]> = {
     "/etc/systemd/system/sitesolide-backup.timer",
     "/etc/systemd/system/sitesolide-restore@.service",
   ],
-  "deploy-egress.sh": ["/usr/local/lib/sitesolide/egress.js", "/etc/systemd/system/sitesolide-egress.service"],
   "deploy-steward.sh": [
     "/usr/local/lib/sitesolide/steward.js",
     "/etc/systemd/system/sitesolide-steward.service",
@@ -105,7 +104,6 @@ const FINGERPRINTED: Record<string, string[]> = {
 /** What a run sets on the model machine beyond setup's labels: the fingerprints its check compares. */
 const RUN_LABELS: Record<string, string[]> = {
   "deploy-backup.sh install": FINGERPRINTED["deploy-backup.sh"]!.map((path) => labelFor(path)),
-  "deploy-egress.sh": FINGERPRINTED["deploy-egress.sh"]!.map((path) => labelFor(path)),
   "deploy-steward.sh": [...FINGERPRINTED["deploy-steward.sh"]!.map((path) => labelFor(path)), STEWARD_WRITES_BACKUPS.label],
   "deploy-gatekeeper.sh": FINGERPRINTED["deploy-gatekeeper.sh"]!.map((path) => labelFor(path)),
   "deploy-installer.sh": FINGERPRINTED["deploy-installer.sh"]!.map((path) => labelFor(path)),
@@ -337,11 +335,10 @@ describe("the components", () => {
     const components = upgradeComponents();
     expect(components.map((component) => component.id)).toEqual(ORDER);
     expect(scriptLabels(surveyScript(components))).toEqual(ORDER);
-    // The backup install and the egress proxy before the steward; the
+    // The backup install before the steward; the
     // gatekeeper and the installer after the dashboard and the steward.
     const at = (id: string) => ORDER.indexOf(id);
     expect(at("backups")).toBeLessThan(at("steward"));
-    expect(at("egress")).toBeLessThan(at("steward"));
     expect(at("steward")).toBeLessThan(at("dashboard"));
     expect(at("dashboard")).toBeLessThan(at("gatekeeper"));
     expect(at("steward")).toBeLessThan(at("installer"));
@@ -463,14 +460,6 @@ describe("components out of date", () => {
     for (const environment of environments) expect(environment.SITESOLIDE_ACME).toBe("staging");
   });
 
-  test("the egress proxy redeployed alone: the steward reads nothing of it", async () => {
-    const w = world({ stale: ["egress.js"] });
-    const r = await upgrade(w);
-    expect(r.code).toBe(0);
-    expect(runs(w)).toEqual(["kit deploy-egress.sh"]);
-    expect(r.print.checks.find((report) => report.step === "steward")!.status).toBe("done");
-  });
-
   test("Caddy's drop-in: setup's own run, through systemctl, never caddy stop nor caddy start", async () => {
     const w = world({ stale: ["override.conf"] });
     const r = await upgrade(w);
@@ -513,22 +502,22 @@ describe("components out of date", () => {
 
 describe("--dry-run", () => {
   test("every component listed with its state and what would run; nothing runs", async () => {
-    const w = world({ stale: ["egress.js", "dashboard-code"], absent: ["installer"] });
+    const w = world({ stale: ["backup.js", "dashboard-code"], absent: ["installer"] });
     const r = await upgrade(w, { dryRun: true });
     expect(r.code).toBe(0);
     expect(runs(w)).toEqual([]);
     expect(w.machine.runs()).toEqual([]);
     const byStep = Object.fromEntries(r.print.checks.map((report) => [report.step, report]));
-    expect(byStep.egress!.status).toBe("todo");
-    expect(byStep.egress!.detail).toBe("differs: egress.js; would run bin/deploy-egress.sh");
+    expect(byStep.backups!.status).toBe("todo");
+    expect(byStep.backups!.detail).toBe("differs: backup.js; would run bin/deploy-backup.sh install");
     expect(byStep.steward!.status).toBe("done");
     expect(byStep.dashboard!.detail).toBe("differs: /srv/sites/dashboard/public: 3 entries to send or delete; would run sitesolide deploy in dashboard/");
     expect(byStep.installer).toMatchObject({ status: "skip", detail: NOT_INSTALLED });
     expect(byStep.monitor!.status).toBe("done");
     const result = r.print.results[0]!;
-    expect(result).toMatchObject({ dryRun: true, outOfDate: ["egress", "dashboard"], missing: ["installer"], upgraded: [] });
+    expect(result).toMatchObject({ dryRun: true, outOfDate: ["backups", "dashboard"], missing: ["installer"], upgraded: [] });
     expect((result.components as { component: string; state: string }[]).map((c) => `${c.component}:${c.state}`)).toContain("installer:missing");
-    expect(r.print.lines).toContain("-> dry run: 2 component(s) to upgrade, egress, dashboard; nothing was changed");
+    expect(r.print.lines).toContain("-> dry run: 2 component(s) to upgrade, backups, dashboard; nothing was changed");
     // Only reads reached the kit: fingerprints and comparisons.
     expect(w.kit.tasks.every((task) => task.endsWith("--fingerprint") || task.includes("--compare"))).toBe(true);
   });
@@ -557,17 +546,17 @@ describe("--dry-run", () => {
 describe("components the machine does not carry", () => {
   test("never installed here: reported missing, and setup named for them", async () => {
     // A machine an earlier release set up with --minimal.
-    const w = world({ absent: ["backups", "installer", "egress"], stale: ["monitor.js"] });
+    const w = world({ absent: ["backups", "installer"], stale: ["monitor.js"] });
     const r = await upgrade(w);
     expect(r.code).toBe(0);
     expect(runs(w)).toEqual(["kit deploy-monitor.sh"]);
-    expect(w.kit.tasks.some((task) => /deploy-(backup|installer|egress)\.sh/.test(task))).toBe(false);
+    expect(w.kit.tasks.some((task) => /deploy-(backup|installer)\.sh/.test(task))).toBe(false);
     const missing = r.print.checks.filter((report) => report.status === "skip");
-    expect(missing.map((report) => report.step)).toEqual(["backups", "egress", "installer"]);
+    expect(missing.map((report) => report.step)).toEqual(["backups", "installer"]);
     expect(missing.every((report) => report.detail === NOT_INSTALLED)).toBe(true);
     const setup = `sitesolide setup ${SERVER} --zone ${ZONE} --email ${EMAIL}`;
-    expect(r.print.lines).toContain(`   not installed, left as they are: backups, egress, installer; ${setup} installs them`);
-    expect(r.print.results[0]).toMatchObject({ missing: ["backups", "egress", "installer"], next: [setup] });
+    expect(r.print.lines).toContain(`   not installed, left as they are: backups, installer; ${setup} installs them`);
+    expect(r.print.results[0]).toMatchObject({ missing: ["backups", "installer"], next: [setup] });
   });
 
   test("another installation's folder is named in the setup command", async () => {
@@ -593,26 +582,26 @@ describe("components the machine does not carry", () => {
 
 describe("a failure, then the same command again", () => {
   test("stops at the component, quotes what it printed and what to inspect; the next run resumes there", async () => {
-    const w = world({ stale: ["egress.js", "steward.js", "gatekeeper.js", "monitor.js"] });
+    const w = world({ stale: ["backup.js", "steward.js", "gatekeeper.js", "monitor.js"] });
     w.kit.failing.add("deploy-steward.sh");
     const first = await upgrade(w);
     expect(first.code).toBe(1);
     expect(first.statuses.at(-1)).toBe("steward:fail");
-    expect(runs(w)).toEqual(["kit deploy-egress.sh", "kit deploy-steward.sh"]);
+    expect(runs(w)).toEqual(["kit deploy-backup.sh install", "kit deploy-steward.sh"]);
     const error = first.print.errors[0]!;
     expect(error.message).toBe("upgrade stopped at steward: bin/deploy-steward.sh failed (exit code 1)");
     expect(error.details).toContain("!! the installed file does not match the local build");
     expect(error.details).toContain(`inspect: ssh ${SERVER} 'sudo journalctl -u sitesolide-steward -n 50'`);
     expect(error.details).toContain("run sitesolide upgrade again to resume: the components already up to date are skipped");
-    expect(error.details).toContain("upgraded before it: egress");
+    expect(error.details).toContain("upgraded before it: backups");
     expect(hintFor(error.message)).toContain("resumes at that component");
 
     const before = runs(w).length;
     const second = await upgrade(w);
     expect(second.code).toBe(0);
-    // The proxy is current now: the run starts again at the steward.
+    // The backups are current now: the run starts again at the steward.
     expect(runs(w).slice(before)).toEqual(["kit deploy-steward.sh", "kit deploy-gatekeeper.sh", "kit deploy-monitor.sh"]);
-    expect(second.statuses.slice(0, 3)).toEqual(["caddy-unit:done", "backups:done", "egress:done"]);
+    expect(second.statuses.slice(0, 2)).toEqual(["caddy-unit:done", "backups:done"]);
   });
 
   test("a run on the machine that fails stops there too, with the end of what it said", async () => {

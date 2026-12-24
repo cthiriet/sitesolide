@@ -29,10 +29,10 @@
  * the tailnet itself needs are in docs/ssh.md: they are its admin's, and no
  * command here can set them.
  *
- * MagicDNS stays off on the machine (`--accept-dns=false`): Caddy and the
- * egress proxy resolve through the system's resolvers, and a tailnet's DNS
- * answering for them would be one more party in the path of every
- * certificate and every outbound request.
+ * MagicDNS stays off on the machine (`--accept-dns=false`): Caddy
+ * resolves through the system's resolvers, and a tailnet's DNS
+ * answering for it would be one more party in the path of every
+ * certificate.
  */
 import { APT, asRoot, machineCheck, runScript, shellQuote, type Machine } from "./harden";
 import { APT_KEYS, aptKeyScript } from "./pins";

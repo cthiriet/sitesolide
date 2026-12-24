@@ -212,17 +212,12 @@ It runs in `app/`, as the project's account, `site-<slug>`. It has:
 - no port to listen on;
 - no access to other projects or to `/etc/sitesolide`.
 
-The token that deploys decides what it can reach:
+It reaches public addresses and DNS. It never reaches the loopback, multicast,
+link-local addresses (the cloud's metadata service, 169.254.169.254, is one) or
+the private ranges that [`network`](#network) lists.
 
-- **A token with outbound network**, such as the owner's: public addresses and
-  DNS. Never the loopback, multicast, link-local addresses (the cloud's
-  metadata service, 169.254.169.254, is one) or the private ranges that
-  [`network`](#network) lists.
-- **Any other token**: the package registries only, over HTTPS, through the
-  egress proxy. They are those of npm, PyPI, crates.io, Go and RubyGems. The
-  proxy must run on the machine. A git dependency, or a binary from GitHub or
-  another host, fails. Deploy with a token that has outbound network, or move
-  the step into `build`.
+A token needs the permission for outbound network to deploy an `install`. If the
+token does not have it, move the step into `build`.
 
 Package managers also run the lifecycle scripts of the project and of the
 dependencies they trust. These scripts run as the project's account too.
@@ -411,7 +406,7 @@ There are three kinds of service:
 
 With `services`, the keys `start`, `port`, `publicPorts` and `routes` are
 refused at the top level. All the services share the other keys, such as
-`install`, `secrets`, `network`, `egress` and `exclude`.
+`install`, `secrets`, `network` and `exclude`.
 
 Declare a worker or a scheduled service under `services` even if it is alone.
 A single `start` is always a server.
@@ -518,7 +513,7 @@ the data folder, in SQLite for example: the hourly backup copies it.
   processor. It slows every site down for as long as it runs.
 - **Mass email from the machine.** The machine has one IP address for every
   site, and mass email can put it on blocklists. Use the API of a mail
-  provider, through [`egress`](#egress).
+  provider, with [`"network": "outbound"`](#network).
 
 ### `env`
 
@@ -635,8 +630,6 @@ this key.
 - `outbound`: the service also reaches public addresses. A token needs the
   permission for outbound network.
 
-To call only a few hosts, use [`egress`](#egress) instead of `outbound`.
-
 `outbound` never reaches multicast, link-local addresses (the cloud's metadata
 service, 169.254.169.254, is one) or the private ranges: 10.0.0.0/8,
 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 and fc00::/7. To reach a private
@@ -665,34 +658,6 @@ private network.
 - Only the owner's token for every project can deploy this key.
 - The project's `install` does not reach these ranges.
 - The key is refused without `"network": "outbound"`, and on a static site.
-
-### `egress`
-
-The only hosts that the service can reach outside the machine.
-
-```json
-"egress": ["api.anthropic.com", "*.slack.com", "db.example.com:8443"]
-```
-
-The service calls them through the egress proxy. The deployment sets
-`HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, in uppercase and lowercase, and
-`env` cannot set them. Bun's `fetch`, curl, Go and Python use these variables.
-Node's built-in `fetch` does not: see
-[egress/README.md](../egress/README.md#which-clients-go-through-it).
-
-- Write host names, not addresses, 64 at most.
-- `*.example.com` matches each subdomain, but not `example.com`. A wildcard
-  needs two labels after it. Do not use one on a domain where anyone can get a
-  subdomain, such as `*.github.io`.
-- Without a port, an entry opens 443 and 80. With a port, it opens that port
-  only.
-- The proxy refuses a host that points to the machine, to a private network or
-  to the cloud's metadata service.
-
-A token needs the permission for outbound network. The key is refused with
-`"network": "outbound"`, and on a static site. The deployment stops if the
-egress proxy is not installed on the machine. A change applies at the
-service's next connection.
 
 ### `secrets`
 

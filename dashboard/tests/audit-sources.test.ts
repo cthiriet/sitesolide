@@ -8,7 +8,6 @@ import type { ReaderResult } from "../src/audit/aggregate";
 import type { AuditResponse } from "../src/audit/protocol";
 import { AUDIT_ENTRIES } from "../src/backup/routes";
 import { localBackupSteward } from "../src/backup/client";
-import { localEgressAudit } from "../src/egress-audit";
 import { createControlStore } from "../src/control/store";
 import { openDatabase } from "../src/database";
 import type { SessionReader } from "../src/routes";
@@ -23,7 +22,7 @@ import type { Raw } from "../src/state";
 /**
  * Each source read as the dashboard reaches it, judged on what it answers:
  * rows in the shared shape, or one of the three states that say why not. Then
- * the whole route, against a portal and an egress proxy on real ports and a
+ * the whole route, against a portal on a real port and a
  * steward on a real Unix socket.
  */
 
@@ -44,7 +43,6 @@ function dependencies(partial: Partial<AuditDependencies> = {}): AuditDependenci
   return {
     store: store(),
     portal: { audit: () => json({ events: [] }) },
-    egress: { audit: () => json({ rows: [] }), installed: () => true },
     steward: { readLog: () => json({ entries: [] }) },
     backups: { readBackupAudit: () => json({ entries: [] }), readBackups: () => json({ backups: { installed: true } }) },
     portalDeployed: async () => true,
@@ -133,45 +131,6 @@ describe("the portal", () => {
     const reader = createReaders(dependencies({ portal: { audit: () => json({ events: [event, { id: -1 }] }) } })).portal;
     const result = await reader.read(null, 10);
     expect(result.kind === "rows" && result.rows.map((row) => row.row.id)).toEqual(["portal:5"]);
-  });
-});
-
-describe("the egress proxy", () => {
-  test("asked after the last id read, its text detail decoded", async () => {
-    const asked: [number, number | null | undefined][] = [];
-    const egress = {
-      audit: (limit: number, before?: number | null) => (
-        asked.push([limit, before]), json({ rows: [{ id: 3, at: iso(T), actor: "system", action: "egress.denied", target: "shop", detail: '{"destination":"pastebin.invalid:443","count":2}' }] })
-      ),
-      installed: () => true,
-    };
-    const result = await createReaders(dependencies({ egress })).egress.read([4, 0], 100);
-    expect(asked).toEqual([[100, 4]]);
-    expect(result.kind === "rows" && result.rows[0]!.row.detail).toEqual({ destination: "pastebin.invalid:443", count: 2 });
-  });
-
-  test("down, or not installed, as its unit file says", async () => {
-    expect(failure(await createReaders(dependencies({ egress: { audit: refuse, installed: () => true } })).egress.read(null, 10))).toEqual({ state: "unavailable", message: "Can't reach the egress proxy." });
-    const absent = dependencies({ egress: { audit: refuse, installed: () => false } });
-    expect(failure(await createReaders(absent).egress.read(null, 10))).toEqual({ state: "not-installed", message: "The egress proxy isn't installed on this server." });
-    // What cannot be told is never taken for never installed.
-    for (const installed of [() => null, () => { throw new Error("EACCES"); }]) {
-      expect(failure(await createReaders(dependencies({ egress: { audit: refuse, installed } })).egress.read(null, 10))?.state).toBe("unavailable");
-    }
-  });
-
-  test("its unit file read where systemd keeps it, missing or not", () => {
-    const present = join(root, "sitesolide-egress.service");
-    writeFileSync(present, "[Unit]\n");
-    expect(localEgressAudit("http://127.0.0.1:9", present).installed()).toBe(true);
-    expect(localEgressAudit("http://127.0.0.1:9", join(root, "absent.service")).installed()).toBe(false);
-    // A folder where the file should be is no unit.
-    expect(localEgressAudit("http://127.0.0.1:9", root).installed()).toBe(false);
-  });
-
-  test("its refusal is quoted", async () => {
-    const reader = createReaders(dependencies({ egress: { audit: () => json({ error: "refused", message: "only the dashboard reads this" }, 403), installed: () => true } })).egress;
-    expect(failure(await reader.read(null, 10))).toEqual({ state: "unavailable", message: "The egress proxy refused the dashboard: only the dashboard reads this." });
   });
 });
 
@@ -312,7 +271,7 @@ describe("a steward updated since the Activity page: both its audits read whole"
 
 // --- The whole route, on real correspondents ---------------------------------------
 
-describe("GET /api/audit, against a portal, an egress proxy and a steward that really listen", () => {
+describe("GET /api/audit, against a portal and a steward that really listen", () => {
   const stateFile = join(root, "state.json");
   const raw: Raw = {
     generated: T,
@@ -369,8 +328,6 @@ describe("GET /api/audit, against a portal, an egress proxy and a steward that r
     readers: createReaders({
       store: control,
       portal: localPortalAudit(`http://127.0.0.1:${portal.port}`),
-      // Nothing listens there, and no unit: the proxy is not installed.
-      egress: localEgressAudit("http://127.0.0.1:9", join(root, "no-such.service"), 1_000),
       steward: localSteward(socket),
       backups: localBackupSteward(socket),
       portalDeployed: async () => true,
@@ -400,7 +357,6 @@ describe("GET /api/audit, against a portal, an egress proxy and a steward that r
     expect(body.sources.map((source) => [source.name, source.state])).toEqual([
       ["dashboard", "ok"],
       ["portal", "ok"],
-      ["egress", "not-installed"],
       ["backups", "outdated"],
       ["steward", "ok"],
     ]);

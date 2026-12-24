@@ -559,9 +559,9 @@ page: the header's *History* opens it narrowed (`historyUrl`), a sheet's
 *Recent* shows its object's last ten lines. The address's six parameters
 are the contract: `actor` (part of it, `token:`, an email, `owner`),
 `action` (the start of a dotted action, `access`), `target` (a slug or a
-host), `source` (`dashboard`, `portal`, `egress`, `backups`, `steward`),
+host), `source` (`dashboard`, `portal`, `backups`, `steward`),
 `type` (`deployments`, `access`, `secrets`, `signins`, `tokens`, `backups`,
-`egress`, `HISTORY_TYPES`), `since` (`24h`, `7d`, `30d` or a day,
+`HISTORY_TYPES`), `since` (`24h`, `7d`, `30d` or a day,
 `2026-10-21`).
 
 **Empty is small.** Inside a panel, `InlineEmpty`: one 44 px line, a 16 px
@@ -716,7 +716,7 @@ or a value never passes. Under the sign-in of an expired session, the page is
 | Secrets | Restart pending, Unmanaged, Missing, Restart service, Restore previous version, Add variable, Create file, Change, Change password; Reveal value, Hide value, Copy value, Hides in 24s; a store's: Variables, Files, Not set, Not declared, Empty, Set, Generate, Add (Variable, Generated value, File), Type a value, Type a new value, Generate a new value, Generate on the server, Upload, Replace, Copy path, Remove variable, Remove file, Read at, Build and public names (3), Build, kept by whoever deploys, Public, from the repository | Vault, Decrypt, Edit file, Rotate, Secret store, Environment |
 | Passwords | Change password, Dashboard password, Generate a strong one, Set my own, New password, Copy password | Set hash, Regenerate |
 | Backups | Snapshot, Before restore, Last snapshot 45m ago, Hourly, Offsite copy, No offsite copy, Verified 9h ago, Last run failed, Details, Keeps, Last check, Last restore; Taken, Size, Where, On this server, In the offsite copy, encrypted; Restore, Restore this snapshot, Restore cms to Oct 25, 19:02, What comes back, What is set aside, Restoring..., Restored; Show all 37, Show the newest 12 | Backup file, Revert, Rollback, Recover |
-| Activity | Event, Actor, Action, Target, Source, Type, Date, Search activity, Any time, Last 24 hours, Last 7 days, Last 30 days, Custom range, From, To, Apply, Today, Yesterday, Recorded, Same actor, Same site, Same target, Load older, 50 events read, Nothing matches in the 250 latest events, Export, CSV, JSON lines, Clear filters; a type is Deployments, Access changes, Secrets, Sign-ins, Tokens, Backups, Egress; a source that is not read: Can't read, Needs updating, and its latest 50 entries under the log; an actor is Owner, The server, Someone, alice@example.com (token), Example Accounting (password access) | Log entry, Audit trail, Download, Reset, Details, Site or host |
+| Activity | Event, Actor, Action, Target, Source, Type, Date, Search activity, Any time, Last 24 hours, Last 7 days, Last 30 days, Custom range, From, To, Apply, Today, Yesterday, Recorded, Same actor, Same site, Same target, Load older, 50 events read, Nothing matches in the 250 latest events, Export, CSV, JSON lines, Clear filters; a type is Deployments, Access changes, Secrets, Sign-ins, Tokens, Backups; a source that is not read: Can't read, Needs updating, and its latest 50 entries under the log; an actor is Owner, The server, Someone, alice@example.com (token), Example Accounting (password access) | Log entry, Audit trail, Download, Reset, Details, Site or host |
 | Unreachable | Can't reach the dashboard., Can't reach the server's secrets., Can't reach the access service on the server. | is not answering |
 | Common actions | Refresh, Retry, Sign in, Sign out, Copy, Copied, Cancel, Close, Done, Manage, See, History, All activity, Recent | Reload, Try again, Log out, Submit, Audit, Logs |
 | Empty states | No sites match "x", No sites match these filters, No sites deployed yet | Nothing here! |
@@ -861,8 +861,8 @@ title's (i), what the log holds. A source that could not be read, or needs
 updating, says so in a banner with what to do; a source read says nothing.
 Then one `FilterBar`: *Search activity*, which narrows the rows read by
 every word, found in the actor, the sentence, the dotted action, the target
-or the site; *Source* (Dashboard, Portal, Egress, Backups, Access); *Type*
-(Deployments, Access changes, Secrets, Sign-ins, Tokens, Backups, Egress);
+or the site; *Source* (Dashboard, Portal, Backups, Access); *Type*
+(Deployments, Access changes, Secrets, Sign-ins, Tokens, Backups);
 *Date* (Any time, the last 24 hours, 7 days or 30 days, and *Custom
 range...*, a dialog of two whole days, *From* and *To*, kept as `since` and
 `until`). The address is the History contract (5, *History*) with `q` and
@@ -1346,7 +1346,7 @@ and `reports`, whose every service is scheduled. The platform's own two,
 `dashboard` and `portal`, sit under Platform. Variants:
 `BENCH_PORT`, `BENCH_PUBLIC=<folder>` (another build than `public/`),
 `BENCH_NOW=<ms>` (a fixed date), `BENCH_STALE=1`, `BENCH_NO_STEWARD=1`, `BENCH_NO_PORTAL=1`,
-`BENCH_NO_EGRESS=1`, `BENCH_NO_BACKUPS=1`, `BENCH_OLD_STEWARD=1`,
+`BENCH_NO_BACKUPS=1`, `BENCH_OLD_STEWARD=1`,
 `BENCH_EMPTY=1`, `BENCH_FRESH=1` (the platform's own projects alone, all
 well), `BENCH_PLATFORM_DOWN=1` (the portal's unit failed, alone or with
 `BENCH_FRESH=1`), `BENCH_ALERTING=none`, `empty`, `failed` or `set`

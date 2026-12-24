@@ -10,7 +10,6 @@
 | `dashboard/` | The dashboard, the steward that writes secrets as root, and the gatekeeper that changes Caddy. |
 | `portal/` | The sign-in page of the restricted sites. |
 | `monitor/` | The checks that run every minute, and the alerts. |
-| `egress/` | The egress proxy, which limits the hosts that each project can reach. |
 | `docs/` | The user documentation. |
 | `examples/` | Three projects that you can deploy without a change. |
 | `skills/` | The skill that an agent loads to deploy a project with a token. |
@@ -164,7 +163,7 @@ With `synchronous = NORMAL`, a crash of the service or of the kernel does not
 corrupt the database. A power cut can lose the last transactions. Do not use this
 setting for accounting data.
 
-Tests read the settings back for the portal, the egress proxy and the backups.
+Tests read the settings back for the portal and the backups.
 No test does this for `dashboard/src/database.ts`.
 
 ## CSS

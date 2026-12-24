@@ -34,7 +34,7 @@ function row(partial: Partial<AuditRow> = {}): AuditRow {
 
 describe("the sources", () => {
   test("every source the server knows, in its order", () => {
-    expect(SOURCES.map((source) => source.key)).toEqual(["dashboard", "portal", "egress", "backups", "steward"])
+    expect(SOURCES.map((source) => source.key)).toEqual(["dashboard", "portal", "backups", "steward"])
   })
 
   test("the sources read only to their latest entries are named once their end is reached", () => {
@@ -154,25 +154,6 @@ describe("a row in words", () => {
     ).toEqual({ summary: "Changed who can open it", note: "2 people removed, 1 domain added", tone: "neutral" })
     expect(auditWords(row({ actor: "owner", action: "guest.create", detail: { guest: "AAAAAAAAAAAAAAA0", label: "Alice", expiresAt: null } })).summary).toBe("Gave password access to Alice")
     expect(auditWords(row({ actor: "owner", action: "guest.revoke", detail: { guest: "AAAAAAAAAAAAAAA0", label: "Alice", expiresAt: null } })).summary).toBe("Removed the password access of Alice")
-  })
-
-  test("the egress proxy: what it refused, how often, and from whom", () => {
-    expect(auditWords(row({ source: "egress", actor: "system", action: "egress.denied", target: "shop", detail: { destination: "pastebin.invalid:443", reason: "not in the list", count: 3 } }))).toEqual({
-      summary: "Refused pastebin.invalid:443",
-      note: "not in the list, 3 times",
-      tone: "attention",
-    })
-    expect(auditWords(row({ source: "egress", actor: "system", action: "egress.denied", target: null, detail: { destination: "api.example.com:443", reason: "not a project", count: 1, account: "root" } }))).toEqual({
-      summary: "Refused api.example.com:443",
-      note: "not a project, from the account root",
-      tone: "attention",
-    })
-    expect(auditWords(row({ source: "egress", actor: "system", action: "egress.denied", target: "shop", detail: { reason: "too many connections" } })).summary).toBe("Refused a connection")
-    expect(auditWords(row({ source: "egress", actor: "system", action: "egress.denied", target: null, detail: { reason: "rate limited", pairs: 10, count: 40 } }))).toEqual({
-      summary: "More refusals than the audit keeps",
-      note: "40 refusals to 10 destinations not detailed",
-      tone: "attention",
-    })
   })
 
   test("the backups: runs and restores", () => {

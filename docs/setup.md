@@ -74,7 +74,6 @@ found missing. The output is a list:
 | monitor | its timer enabled and active | `bin/deploy-monitor.sh` |
 | backups | the backup timer enabled and active | `bin/deploy-backup.sh install`, `bin/deploy-steward.sh`, `bin/deploy-backup.sh enable` |
 | installer | its code and unit template present | `bin/deploy-installer.sh` |
-| egress | the proxy active | `bin/deploy-egress.sh` |
 
 Setup creates the DNS records first, because the later scripts open the sites by
 name from your workstation.
@@ -334,7 +333,7 @@ the effects.
 
 ### What stays as it is
 
-- The monitor, the renewal of the certificate, the backups and the egress proxy
+- The monitor, the renewal of the certificate and the backups
   work as on a public machine.
 - `sitesolide upgrade --dashboard-tailnet` changes nothing here: the dashboard is
   already on the tailnet only.

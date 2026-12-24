@@ -275,7 +275,7 @@ nothing, and refuses what a deployment would refuse.
 | `portalExempt` | the token may deploy public sites | exempted paths are public |
 | a static site (no `start`) | the token may deploy public sites | a static site cannot be restricted yet |
 | `"network": "outbound"` | the token may use the outbound network | services reach only the loopback otherwise |
-| `egress` | the token may use the outbound network | the listed hosts are outside the machine |
+| `install` | the token may use the outbound network | the command runs on the machine and reaches the internet |
 | `privateNetworks` | the owner's token for every project | only the owner opens a private network |
 | `domain` | the token may declare a domain | only the owner switches a domain on or off. The machine keeps its own `active`. A new name or alias stays inactive. If the domain is on, a new name or alias is refused, because it would switch the domain off |
 | `lock` | the owner's token for every project | only the owner chooses a preview code |
@@ -298,10 +298,9 @@ secret stops it, and so does a store that the machine cannot make
 **`install` runs on the machine** as the project's account, for 15 minutes at
 most. It cannot listen on a port of the machine.
 
-- If the token may use the outbound network, `install` reaches the internet, but
-  not the loopback or the private networks.
-- If not, it reaches only the package registries, through the
-  [egress proxy](../egress/README.md#installs-without-the-outbound-permission).
+- The token must have the permission for the outbound network. If it does not,
+  move the step into `build`.
+- `install` reaches the internet, but not the loopback or the private networks.
 - The machine must already have the tools that it calls. `bun` is there. Ask the
   owner for others.
 - `HOME` is temporary. Do not install an interpreter there: use the machine's.

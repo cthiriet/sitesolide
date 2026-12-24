@@ -37,7 +37,6 @@ const UNITS: ReadonlyArray<readonly [unit: string, entryPoint: string, variant?:
   ["infra/installer/sitesolide-rename-lifecycle@.service.in", "dashboard/src/installer/main.ts", "lifecycle"],
   ["api/deploy/sitesolide-api.service", "api/src/config.ts"],
   ["infra/monitor/sitesolide-monitor.service", "monitor/src/config.ts"],
-  ["infra/egress/sitesolide-egress.service", "egress/src/config.ts"],
   ["infra/backup/sitesolide-backup.service", "dashboard/src/backup/config.ts"],
   ["infra/backup/sitesolide-restore@.service", "dashboard/src/backup/config.ts"],
 ];

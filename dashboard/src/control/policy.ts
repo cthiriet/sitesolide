@@ -179,11 +179,10 @@ export function scopeRefusals(manifest: Manifest, scope: Scope, slug: string): s
   if (manifest.network === "outbound" && !scope.outbound) {
     refusals.push('network: your token may not deploy "network": "outbound"; remove it, or ask the owner of the machine to allow it');
   }
-  // `egress` reaches outside hosts too, through the egress proxy: narrower
-  // than `outbound`, but a way out all the same, and the hosts are the
-  // manifest's own choice. It needs the same permission.
-  if (manifest.egress !== undefined && !scope.outbound) {
-    refusals.push("egress: your token may not reach outside hosts; remove egress, or ask the owner of the machine to allow outbound network");
+  // An `install` is shell the manifest wrote, run with the outside network: a
+  // way out like `outbound`, which needs the same permission.
+  if (manifest.install !== undefined && !scope.outbound) {
+    refusals.push("install: it runs with the outside network, which your token may not use; move the step into `build`, or ask the owner of the machine to allow outbound network");
   }
   // A private range reached again is a provider's network, the machines
   // around this one: the owner's decision alone, never a token's, whatever

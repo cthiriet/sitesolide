@@ -40,7 +40,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 3. Show the manifest and the notes to the user. The user decides:
    - `slug`: the address is `https://<slug>.<zone>/`.
    - Who can open the site. `"portal": true` makes a new app Restricted: only the owner and the persons that the owner chooses open it. A static site cannot be Restricted.
-   - `"network": "outbound"`: necessary if the code calls another server. Without it, a service reaches only the loopback, and DNS does not work. To permit only some hosts, use `"egress": ["api.example.com"]` instead, never with `network`.
+   - `"network": "outbound"`: necessary if the code calls another server. Without it, a service reaches only the loopback, and DNS does not work.
    - Where each value goes. Never write a secret value in the manifest.
      - `"env": { "PUBLIC_URL": "https://example.com" }`: a value that anyone can read, such as a public URL or a public key of a framework.
      - `"secrets": ["API_KEY"]`: a value that a service reads in its environment. The machine keeps it.
@@ -62,7 +62,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 - An app writes its data, SQLite files included, in the folder in `DATA_DIR`. The rest of the file system is read-only. The machine makes a backup of this folder each hour.
 - `/` answers 200. A redirect or a 404 makes the deployment fail. A static site needs an `index.html` in `publicDir`. An app must answer `/` itself, unless it has `routes`: then `/` comes from `publicDir`.
 - `start` and `install` name the program by its absolute path. Bun is at `/usr/local/bin/bun`. Ask the owner before you use another program of the machine.
-- The machine runs `install` to get the dependencies. Without `install`, it installs nothing. Put `node_modules` or `.venv` under `exclude`: if such a folder is present and not excluded, the deployment is refused. With a token that cannot use the outbound network, `install` reaches only the package registries.
+- The machine runs `install` to get the dependencies. Without `install`, it installs nothing. Put `node_modules` or `.venv` under `exclude`: if such a folder is present and not excluded, the deployment is refused. The token needs the permission for the outbound network. Without it, move the step into `build`.
 - `build` runs on this workstation, not on the machine. It gets a clean environment without the token.
 - `.git` and `.env*` files are never sent. Symbolic links are refused.
 - An archive is 100 MiB at most compressed, 512 MiB and 20,000 entries at most extracted.

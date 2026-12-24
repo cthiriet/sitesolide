@@ -151,31 +151,6 @@ describe("the confinement asked of systemd-run", () => {
     });
   }
 
-  test("through the proxy, the registries' marker is there for the install alone, root's deadline in it", async () => {
-    const root = mkdtempSync(join(tmpdir(), "installer-install-"));
-    toClean.push(root);
-    mkdirSync(join(root, "shop", ".incoming"), { recursive: true });
-    const marker = join(root, "shop", ".installing");
-    const seen: { network: string; marker: string | null }[] = [];
-    const host = installHost(
-      root,
-      async (requested) => {
-        seen.push({ network: requested.network, marker: existsSync(marker) ? readFileSync(marker, "utf8") : null });
-        return { code: 3, output: "failed" };
-      },
-      { now: () => 1_800_000_000_000 },
-    );
-    expect((await host.install("shop", join(root, "shop", ".incoming"), "bun install", "proxy")).code).toBe(3);
-    expect(seen).toEqual([{ network: "proxy", marker: `${JSON.stringify({ until: 1_800_000_000_000 + 960_000 })}\n` }]);
-    expect(statSync(join(root, "shop")).isDirectory()).toBe(true);
-    // Taken away whatever the install's outcome.
-    expect(existsSync(marker)).toBe(false);
-
-    seen.length = 0;
-    await host.install("shop", join(root, "shop", ".incoming"), "bun install", "public");
-    expect(seen).toEqual([{ network: "public", marker: null }]);
-  });
-
   test("with the outside network, a resolver the deny lines cut off is said before the install", async () => {
     const root = mkdtempSync(join(tmpdir(), "installer-install-"));
     toClean.push(root);
@@ -183,11 +158,11 @@ describe("the confinement asked of systemd-run", () => {
     writeFileSync(join(root, "resolv.conf"), "nameserver 169.254.169.254\n");
     const logged: string[] = [];
     const host = installHost(root, async () => ({ code: 0, output: "" }), { log: (line) => logged.push(line) });
-    await host.install("shop", join(root, "shop", ".incoming"), "bun install", "public");
+    await host.install("shop", join(root, "shop", ".incoming"), "bun install");
     expect(logged.join("\n")).toContain("169.254.169.254, which an install cannot reach");
     logged.length = 0;
     writeFileSync(join(root, "resolv.conf"), "nameserver 127.0.0.53\n");
-    await host.install("shop", join(root, "shop", ".incoming"), "bun install", "public");
+    await host.install("shop", join(root, "shop", ".incoming"), "bun install");
     expect(logged).toEqual([]);
   });
 
@@ -216,7 +191,7 @@ describe("the confinement asked of systemd-run", () => {
       log: () => {},
     });
     mkdirSync(join(root, "shop", ".incoming"), { recursive: true });
-    await host.install("shop", join(root, "shop", ".incoming"), "echo $HOME %n && bun install", "public");
+    await host.install("shop", join(root, "shop", ".incoming"), "echo $HOME %n && bun install");
     expect(seen[0]!.command).toEqual(["/bin/sh", "-s"]);
     expect(new TextDecoder().decode(seen[0]!.stdin as Uint8Array)).toBe("echo $HOME %n && bun install\n");
   });
@@ -417,7 +392,7 @@ describe("a staged folder swapped for a link", () => {
   test("install refuses it before anything is bound", async () => {
     const { staging, victim, host, ran } = staged();
     symlinkSync(victim, join(staging, "app"));
-    await expect(host.install("shop", staging, "bun install", "public")).rejects.toThrow("the staged app/ is not a plain directory");
+    await expect(host.install("shop", staging, "bun install")).rejects.toThrow("the staged app/ is not a plain directory");
     expect(ran).toEqual([]);
   });
 

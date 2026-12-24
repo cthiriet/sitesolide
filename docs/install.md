@@ -76,8 +76,7 @@ Setup does this:
    to root, ufw, fail2ban, automatic security updates.
 3. It installs Caddy and Bun.
 4. It deploys the platform: the shared service, the dashboard, the portal, the rule
-   that isolates the services, the monitor, the backups, the installer and the
-   egress proxy.
+   that isolates the services, the monitor, the backups and the installer.
 
 It also writes `~/.config/sitesolide/config.json`, which the other commands read.
 

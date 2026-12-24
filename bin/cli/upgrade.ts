@@ -6,7 +6,6 @@
  *
  *   caddy-unit     Caddy's drop-in            setup's own run: install, daemon-reload, restart
  *   backups        the backup component       bin/deploy-backup.sh install, before the steward
- *   egress         the egress proxy           bin/deploy-egress.sh
  *   steward        the steward                bin/deploy-steward.sh
  *   api            the shared service         bin/deploy-api.sh, before anything deposits the Caddyfile
  *   dashboard      the dashboard              sitesolide deploy in dashboard/
@@ -486,15 +485,6 @@ export function upgradeComponents(): Component[] {
         ]),
       run: (context) => script(context, "deploy-backup.sh", ["install"]),
       inspect: (context) => journal(context, "sitesolide-backup"),
-    },
-    {
-      id: "egress",
-      title: "egress proxy",
-      installed: present("installed", `${LIB}/egress.js`),
-      plan: "bin/deploy-egress.sh",
-      check: async (context) => machineState(context, "egress", [...C["egress-proxy"], ...(await scriptFingerprints(context, "deploy-egress.sh"))]),
-      run: (context) => script(context, "deploy-egress.sh"),
-      inspect: (context) => journal(context, "sitesolide-egress"),
     },
     {
       id: "steward",

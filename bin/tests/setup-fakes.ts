@@ -169,7 +169,6 @@ const EFFECTS: Record<string, string[]> = {
   "deploy-backup.sh install": ["backup-code", "backup-timer", "backup-restic", "backup-key", "backup-repository"],
   "deploy-backup.sh enable": ["backup-enabled", "backup-active"],
   "deploy-installer.sh": ["installer-code", "installer-unit"],
-  "deploy-egress.sh": ["egress-active"],
 };
 
 export type FakeKit = { run: KitRunner; tasks: { name: string; environment: Record<string, string> }[]; failing: Set<string> };

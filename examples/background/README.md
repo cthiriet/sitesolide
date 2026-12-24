@@ -35,7 +35,7 @@ worker writes, and two writers wait for each other. The hourly backup copies
 the database.
 
 Replace the beat and the tally with your own work. To call another machine,
-list its hosts under `egress`, or set `"network": "outbound"`. Without `web`,
+set `"network": "outbound"`. Without `web`,
 the project serves no page, and its address answers with one line of text.
 Before you add heavy work, read
 [what fits on the machine](../../docs/manifest.md#what-fits-on-the-machine-and-what-does-not).

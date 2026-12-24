@@ -75,9 +75,8 @@ function bound(value: unknown, depth: number): unknown {
 }
 
 /**
- * A detail within the bounds: an object, or null. A component that stores it
- * as text (the egress proxy) hands it over still encoded; text that is not a
- * JSON object reads as no detail.
+ * A detail within the bounds: an object, or null. One stored as text
+ * may arrive still encoded; text that is not a JSON object reads as no detail.
  */
 export function boundDetail(raw: unknown): Record<string, unknown> | null {
   let value = raw;
@@ -105,8 +104,8 @@ function isoDate(value: unknown): string | null {
 }
 
 /**
- * A row of a table in the shared shape, from the dashboard, the portal, the
- * egress proxy or the backups. Null when it does not read: an id that is not
+ * A row of a table in the shared shape, from the dashboard, the portal or
+ * the backups. Null when it does not read: an id that is not
  * a positive whole number, a missing actor or action, a date that does not
  * parse.
  */

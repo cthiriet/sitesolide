@@ -111,7 +111,7 @@ export function createControlStore(db: Database) {
       "INSERT INTO audit (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)",
     ),
     // By id rather than by date: the Activity page pages through it by the
-    // last id it read, like the portal's and the egress proxy's audits.
+    // last id it read, like the portal's audit.
     pageAudit: db.query<RawAuditRow, [number, number]>(
       "SELECT id, at, actor, action, target, detail FROM audit WHERE id < ? ORDER BY id DESC LIMIT ?",
     ),

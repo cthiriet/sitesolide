@@ -471,7 +471,6 @@ describe("what the kit carries", () => {
       "portal/sitesolide.json",
       "portal/scripts/lock-page.ts",
       "monitor/monitor.ts",
-      "egress/server.ts",
       "infra/caddy/Caddyfile",
       "infra/caddy/caddy.service.d/override.conf",
     ]) {

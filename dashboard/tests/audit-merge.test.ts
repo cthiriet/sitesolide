@@ -44,10 +44,10 @@ describe("each source's rows, in one shape", () => {
     });
   });
 
-  test("the egress proxy's detail, kept as text, reads as an object; text that is not one reads as none", () => {
-    expect(fromTableRow("egress", { id: 1, at: iso(T), actor: "system", action: "egress.denied", target: "shop", detail: '{"reason":"not in the list","count":3}' })?.row.detail).toEqual({ reason: "not in the list", count: 3 });
-    expect(fromTableRow("egress", { id: 1, at: iso(T), actor: "system", action: "x", target: null, detail: "[1,2]" })?.row.detail).toBeNull();
-    expect(fromTableRow("egress", { id: 1, at: iso(T), actor: "system", action: "x", target: null, detail: "{not json" })?.row.detail).toBeNull();
+  test("a detail kept as text reads as an object; text that is not one reads as none", () => {
+    expect(fromTableRow("backups", { id: 1, at: iso(T), actor: "system", action: "backup.run", target: "shop", detail: '{"reason":"not in the list","count":3}' })?.row.detail).toEqual({ reason: "not in the list", count: 3 });
+    expect(fromTableRow("backups", { id: 1, at: iso(T), actor: "system", action: "x", target: null, detail: "[1,2]" })?.row.detail).toBeNull();
+    expect(fromTableRow("backups", { id: 1, at: iso(T), actor: "system", action: "x", target: null, detail: "{not json" })?.row.detail).toBeNull();
   });
 
   test("a row that does not read is left out, not guessed at", () => {
@@ -227,7 +227,7 @@ describe("the query", () => {
 
   test("sources repeated or listed, kept in their fixed order", () => {
     expect((read("source=steward,portal&source=portal") as AuditQuery).sources).toEqual(["portal", "steward"]);
-    expect(read("source=portal,mail")).toEqual({ error: "source: one of dashboard, portal, egress, backups, steward" });
+    expect(read("source=portal,mail")).toEqual({ error: "source: one of dashboard, portal, backups, steward" });
   });
 
   test("the filters, trimmed and in lowercase", () => {
@@ -287,7 +287,7 @@ describe("which site a target names", () => {
 
   test("a row's site is its target's, none without a target", () => {
     const named = siteResolver(snapshot([{ slug: "shop", address: "shop.test-zone.invalid" }]), "test-zone.invalid");
-    const row = { id: "egress:1", source: "egress" as const, at: iso(T), actor: "system", action: "egress.denied", target: "shop", detail: null };
+    const row = { id: "backups:1", source: "backups" as const, at: iso(T), actor: "system", action: "backup.run", target: "shop", detail: null };
     expect(siteOf(row, named)).toBe("shop");
     expect(siteOf({ ...row, target: null }, named)).toBeNull();
   });
@@ -316,7 +316,7 @@ describe("which rows match", () => {
   test("a site's filter finds its hosts, and a host finds the site's slug", () => {
     expect(matches(row(), { ...none, target: "cms" }, resolve)).toBe(true);
     expect(matches(row({ target: "cms", site: "cms", source: "steward" }), { ...none, target: "cms.test-zone.invalid" }, resolve)).toBe(true);
-    expect(matches(row({ target: "github", site: null, action: "egress.denied" }), { ...none, target: "github" }, resolve)).toBe(true);
+    expect(matches(row({ target: "github", site: null, action: "backup.run" }), { ...none, target: "github" }, resolve)).toBe(true);
     expect(matches(row(), { ...none, target: "shop" }, resolve)).toBe(false);
     expect(matches(row({ target: null, site: null }), { ...none, target: "cms" }, resolve)).toBe(false);
   });
@@ -353,7 +353,7 @@ describe("the cursor", () => {
       encode([1]),
       encode({ v: 2, f: print, p: {} }),
       encode({ v: 1, f: print, p: { mail: "end" } }),
-      encode({ v: 1, f: print, p: { egress: "end" } }),
+      encode({ v: 1, f: print, p: { backups: "end" } }),
       encode({ v: 1, f: print, p: { portal: [1] } }),
       encode({ v: 1, f: print, p: { portal: [1, -1] } }),
       encode({ v: 1, f: print, p: { portal: ["1", 0] } }),
@@ -422,7 +422,7 @@ describe("the merge", () => {
   });
 
   test("the page never holds more than its limit", () => {
-    const { rows } = merge([scan("portal", [1, 2, 3], { end: true }), scan("egress", [1, 2, 3], { end: true })], {}, 4);
+    const { rows } = merge([scan("portal", [1, 2, 3], { end: true }), scan("backups", [1, 2, 3], { end: true })], {}, 4);
     expect(rows.length).toBe(4);
   });
 });

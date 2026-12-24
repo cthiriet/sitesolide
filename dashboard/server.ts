@@ -6,7 +6,6 @@ import {
   STEWARD_SOCKET,
   PUBLIC_DIR,
   PORTAL_URL,
-  EGRESS_URL,
   PUBLIC_URL,
   DATA_DIR,
   ZONE,
@@ -37,7 +36,6 @@ import { createPasswordState, RETRY_MS, stewardPasswordStateCall } from "./src/p
 import { readMissingSecrets } from "./src/secrets/missing";
 import { createTokens } from "./src/secrets/tokens";
 import { createSecretsRoutes } from "./src/secrets/routes";
-import { localEgressAudit } from "./src/egress-audit";
 import { join } from "node:path";
 import { openDatabase } from "./src/database";
 import { createApiRoutes, failure, restartRoutes, STEWARD_IDLE_S, storeRoutes } from "./src/control/api";
@@ -185,7 +183,6 @@ const audit = createAuditRoutes({
   readers: createReaders({
     store: controlStore,
     portal: localPortalAudit(PORTAL_URL),
-    egress: localEgressAudit(EGRESS_URL),
     steward: localSteward(STEWARD_SOCKET),
     backups: localBackupSteward(STEWARD_SOCKET),
     portalDeployed: async () => {

@@ -14,7 +14,6 @@ configuration, and the systemd units of the platform's services.
 | `monitor/` | the monitor's unit and timer, see [monitor/README.md](../monitor/README.md) | `bin/deploy-monitor.sh` |
 | `backup/` | the units of the hourly backup and of a restore; `restic-release.sh`, with the pinned version and fingerprints of restic | `bin/deploy-backup.sh` |
 | `installer/` | the units that install, rename, turn off and delete a project; the `tmpfiles.d` file that makes their folders in `/run` at boot | `bin/deploy-installer.sh` |
-| `egress/` | the proxy that lets a project reach only the hosts that it lists | `bin/deploy-egress.sh` |
 | `render-unit.sh` | prints one variant of a `*.service.in` unit | `bin/deploy-gatekeeper.sh` and `bin/deploy-installer.sh` run it; it is not on the machine |
 
 The owner orders the machine from a provider. `sitesolide setup` then hardens it

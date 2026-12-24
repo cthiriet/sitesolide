@@ -50,7 +50,6 @@ gives. The order of the table is the order of the upgrade.
 |---|---|---|
 | Caddy's drop-in | `override.conf` is not the one of the release | setup's own step: the drop-in, `daemon-reload`, `systemctl restart caddy` |
 | backups | `backup.js` or one of its three units differs, restic is not the pinned release, or the repository or its key is missing | `bin/deploy-backup.sh install`; the timer does not change |
-| egress proxy | `egress.js` or its unit differs | `bin/deploy-egress.sh` |
 | steward | `steward.js`, its unit or one of the two units of the portal relay differs, or the steward started before the folder of the backups existed | `bin/deploy-steward.sh` |
 | shared service | a file of `api/` or its unit differs | `bin/deploy-api.sh` |
 | dashboard | `sitesolide deploy --dry-run --compare` finds a difference: a file, the manifest, a missing unit or the Caddy block. Each new release differs, because the page shows the version | `sitesolide deploy` in `dashboard/` |
@@ -184,6 +183,42 @@ upgrades it automatically.
 3. **Check**: `ssh <server> '/usr/local/bin/bun --version'`.
 
 A program that runs keeps its Bun until its next restart or deployment.
+
+## Egress proxy removed
+
+**Release: the one after 0.22.0.** The egress proxy and the `egress` key of the
+manifest are removed. A project reaches the loopback only, or all the public
+addresses with `"network": "outbound"`. A token without the outbound permission
+cannot deploy a manifest with an `install`.
+
+Do these steps in this order:
+
+1. **Find the projects that use the key**, on the machine:
+
+   ```bash
+   sudo grep -l '"egress"' /srv/sites/*/sitesolide.json
+   ```
+
+2. **Change each of them.** Replace `egress` with `"network": "outbound"`, and
+   deploy it. The project can then reach every public address. If you do not
+   change it, it loses its access to the outside when the proxy stops.
+3. **Check the tokens** that deploy a project with an `install`. Give them the
+   outbound permission, or move the step to `build`.
+4. **Upgrade the machine**: `sitesolide upgrade --dry-run`, then
+   `sitesolide upgrade`.
+5. **Remove the proxy.** `upgrade` does not do this. The last command deletes
+   the audit of the refused connections:
+
+   ```bash
+   sudo systemctl disable --now sitesolide-egress
+   sudo rm /etc/systemd/system/sitesolide-egress.service /usr/local/lib/sitesolide/egress.js
+   sudo systemctl daemon-reload
+   sudo userdel sitesolide-egress
+   sudo rm -r /var/lib/sitesolide-egress
+   ```
+
+The ports 3128 and 3129 stay reserved. The units of the projects thus do not
+change.
 
 ## Post-quantum connections, several installations and agent keys
 
@@ -353,9 +388,9 @@ over SSH also. Before, some commands ignored it. Remove these from your scripts:
 
 - `setup --dns`: Cloudflare is the only DNS provider.
 - `setup --any-os`: setup installs Debian 13 only.
-- `setup --minimal`: setup always installs the backups and the egress proxy. On
-  a machine that you set up with it, `upgrade` reports the two as missing. Run
-  `sitesolide setup` again to install them.
+- `setup --minimal`: setup always installs the backups. On a machine that you
+  set up with it, `upgrade` reports them as missing. Run `sitesolide setup`
+  again to install them.
 
 `sitesolide init --zone <zone> --token "op://<vault>/<item>/<field>"` is new. It
 writes the entry of a person who deploys with a token and has no SSH access.
@@ -645,10 +680,7 @@ visitors.
   and fc00::/7.
 
 An outbound unit keeps the loopback. An `install` can use only the address
-families `AF_UNIX`, `AF_INET`, `AF_INET6` and `AF_NETLINK`. With a token without
-the outbound permission, an `install` reaches the package registries only,
-through the egress proxy. See [manifest.md](manifest.md#network) and
-[egress/README.md](../egress/README.md#installs-without-the-outbound-permission).
+families `AF_UNIX`, `AF_INET`, `AF_INET6` and `AF_NETLINK`. See [manifest.md](manifest.md#network).
 
 Do these steps in this order:
 
@@ -681,15 +713,12 @@ Do these steps in this order:
    `"privateNetworks": ["<its range>"]` to its manifest. Only the owner's token
    can deploy it.
 3. **Upgrade the machine**: `sitesolide upgrade --dry-run`, then
-   `sitesolide upgrade`. If the egress proxy is missing, run `sitesolide setup`
-   again to install it.
+   `sitesolide upgrade`.
 4. **Deploy each outbound project again**, and each project with an `install`.
    No `--force` is necessary. `systemctl cat <slug>` must then show an
    `IPAddressDeny=` line.
-5. **Correct the installs that now fail.** Without the outbound permission,
-   an `install` cannot download from a host other than a registry, for example a
-   git dependency. Deploy with a token that has the permission, or move the step
-   to `build`.
+5. **Correct the installs that now fail.** An `install` needs a token with the
+   outbound permission. Deploy with such a token, or move the step to `build`.
 
 ### The bare domain, a project's domain
 

@@ -24,7 +24,6 @@ export type SourceEntry = { key: AuditSource; label: string; description: string
 export const SOURCES: readonly SourceEntry[] = [
   { key: "dashboard", label: "Dashboard", description: "Tokens, and the deployments they make" },
   { key: "portal", label: "Portal", description: "Sign-ins and sign-outs on restricted sites" },
-  { key: "egress", label: "Egress", description: "Refused destinations" },
   { key: "backups", label: "Backups", description: "Scheduled runs and restores" },
   { key: "steward", label: "Access", description: "Who may do what, secrets and restarts" },
 ]
@@ -620,17 +619,6 @@ export function auditWords(row: AuditRow, timeZone?: string): AuditWords {
     case "guest.revoke": {
       const label = text(detail.label)
       return { summary: label === null ? "Removed a password access" : `Removed the password access of ${label}`, note: null, tone: "neutral" }
-    }
-
-    case "egress.denied": {
-      const reason = text(detail.reason) ?? "refused"
-      if (reason === "rate limited") {
-        return { summary: "More refusals than the audit keeps", note: `${count(detail.count) ?? 0} refusals to ${count(detail.pairs) ?? 0} destinations not detailed`, tone: "attention" }
-      }
-      const destination = text(detail.destination)
-      const account = text(detail.account)
-      const note = [reason, times(count(detail.count)), account === null ? null : `from the account ${account}`].filter((part) => part !== null).join(", ")
-      return { summary: destination === null ? "Refused a connection" : `Refused ${destination}`, note, tone: "attention" }
     }
 
     case "backup.run": {

@@ -23,8 +23,7 @@
  * which open the home page, a site's Guests, Sharing and Members from before
  * its one Access section, its Audience and its Services, removed, which open
  * its Overview,
- * and `/connectors/`, removed, which opens Activity, where the egress
- * proxy's refusals are read. They are read like their
+ * and `/connectors/`, removed, which opens Activity. They are read like their
  * equivalent, and navigation replaces the address with the new one.
  */
 import type { Verdict } from "./verdict"

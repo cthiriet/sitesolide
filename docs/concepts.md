@@ -63,7 +63,7 @@ systemd units that confine it:
 - **System calls.** The service can use the `@system-service` set of systemd.
   Any other call fails with `EPERM`.
 - **Network.** The service reaches the loopback only, unless its manifest says
-  otherwise. See [Egress](#egress). It cannot reach another project's
+  otherwise. See [Outside network](#outside-network). It cannot reach another project's
   services. See [the loopback rule](#the-loopback-rule).
 
 The services of one project share its account, its data and its secrets.
@@ -91,9 +91,8 @@ share. It can have 512 processes and threads at most. `cpu` limits any service.
 | The installer | root, one run at a time | deploy one project for a token; the project's own account reads the archive |
 | The lifecycle run | root, one run at a time | turn one project off or on, or remove it, for the owner; go back if it fails |
 | The rename | root, one run at a time | rename one project for the owner: its account, folders, store, units, block and domain table; go back if it fails |
-| The collector | root, on a timer, four capabilities | read the machine, and write a snapshot file into the dashboard's data folder only |
+| The collector | root, on a timer, three capabilities | read the machine, and write a snapshot file into the dashboard's data folder only |
 | The monitor | `sitesolide-monitor`, on a timer | read what any account reads, request each site over HTTPS, send the heartbeat |
-| The egress proxy | `sitesolide-egress` | let each project reach the hosts of its manifest, and give the dashboard its audit |
 | The backup run | root, on a timer | list the projects, store the archives that their accounts give it, remove old snapshots, copy to the bucket |
 | A backup copy or extraction | `site-<slug>`, one run at a time | read or write that project's data only, with no network |
 | A service's backup command | `site-<slug>`, one run at a time | make a copy of its database server's folder, with its service's limits and the loopback only |
@@ -186,7 +185,7 @@ command. The rule has a set of `port . uid` pairs for this, in
 `/etc/sitesolide-loopback-projects.nft`. `deploy` writes the set again from the
 manifests on the machine.
 
-## Egress
+## Outside network
 
 By default, a service reaches the loopback only, and has no DNS. The manifest
 can change this:
@@ -194,24 +193,9 @@ can change this:
 - `"network": "outbound"` opens public addresses. It never opens the cloud's
   metadata service, link-local addresses, multicast or the private ranges.
 - `privateNetworks` also opens private ranges. Only the owner can deploy it.
-- `egress` opens only the hosts that it lists.
 
-A manifest's `install` depends on the token. A token with outbound network
-gives it public addresses. Any other token gives it the package registries
-only.
-
-A service with `egress` still reaches the loopback only. It calls the egress
-proxy, at 127.0.0.1:3128, which decides from three facts:
-
-- **who calls**: the kernel gives the account of the caller's socket, so the
-  caller cannot lie;
-- **what the project may reach**: the manifest on the machine, which the
-  service cannot change;
-- **where the host points**: the proxy refuses a host that points to the
-  machine, to a private network or to the cloud's metadata service.
-
-The proxy does not control what a project sends to a host on its list. See
-[egress/README.md](../egress/README.md) for the threat model.
+A manifest's `install` reaches the public addresses only. The token that deploys
+it must have the permission for outbound network.
 
 ## Certificates
 
@@ -399,7 +383,6 @@ The actor is one of these:
 | `portal.signin_failed` | portal | `anonymous` | host | a wrong password |
 | `portal.signout` | portal | as it signed in | host | a sign-out |
 | `portal.key_refused` | portal | `anonymous` | host | a refused agent key; a key that opens the site is not recorded |
-| `egress.denied` | egress | `system` | slug, or none | refused connections, by destination and reason, counted each minute |
 | `backup.run` | backups | `system` | none | an hourly run: the snapshots, the copy to the bucket, the projects that failed |
 | `backup.restore` | backups | `owner` | slug | a restore, its snapshot and its result |
 | `secrets.unlock`, `secrets.lock` | steward | `owner` | none | changes unlocked, with a passkey or the password, an unlock refused, or changes locked again |
@@ -431,7 +414,6 @@ too. These are the steps, in order:
    - no other project declares its ports, and the second block is open if a
      port needs it;
    - the loopback rule has room for the project's own ports;
-   - the egress proxy runs, if the manifest has `egress`;
    - systemd can read each `schedule`.
 3. Build on the workstation, and send the result in one archive. The installer,
    which runs as root on the machine, does all the checks of step 2 again. It
@@ -491,4 +473,3 @@ the portal, over the owner's SSH. See
 - [dashboard/src/backup/README.md](../dashboard/src/backup/README.md): the snapshots and their restore
 - [portal/README.md](../portal/README.md): sign-in, password access, agent keys and the identity headers
 - [monitor/README.md](../monitor/README.md): what the monitor checks every minute
-- [egress/README.md](../egress/README.md): the hosts that a project may reach

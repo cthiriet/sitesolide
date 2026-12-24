@@ -167,37 +167,19 @@ describe("a new project, private by default", () => {
   test("install runs as the project's account, in the staging directory, before anything served changes", async () => {
     const bench = createBench();
     stageBundle(bench, APP_FILES);
-    const outcome = await run(bench, request({ ...APP, install: "echo installed > installed.txt && echo ok" }));
+    const outcome = await run(bench, request({ ...APP, install: "echo installed > installed.txt && echo ok" }, { ...PRIVATE, outbound: true }));
     expect(outcome.ok).toBe(true);
     expect(readFileSync(join(bench.sites, "shop", "app", "installed.txt"), "utf8")).toBe("installed\n");
     expect(bench.events).toContain("log    ok");
     expect(order(bench, "as shop install", "log -> app and public, put in place")).toBe(true);
   });
 
-  test("a token without outbound installs through the proxy, its registries' marker laid for that time alone", async () => {
+  test("a token without outbound may not install: refused before any account or directory", async () => {
     const bench = createBench();
     stageBundle(bench, APP_FILES);
     const outcome = await run(bench, request({ ...APP, install: "echo ok" }));
-    expect(outcome.ok).toBe(true);
-    expect(bench.events).toContain("network proxy, marker laid");
-    expect(existsSync(join(bench.sites, "shop", ".installing"))).toBe(false);
-  });
-
-  test("a token with outbound installs with the outside network, no marker", async () => {
-    const bench = createBench();
-    stageBundle(bench, APP_FILES);
-    const outcome = await run(bench, request({ ...APP, install: "echo ok" }, { ...PRIVATE, outbound: true }));
-    expect(outcome.ok).toBe(true);
-    expect(bench.events).toContain("network public");
-  });
-
-  test("an install that fails through the proxy says what it could reach", async () => {
-    const bench = createBench();
-    stageBundle(bench, APP_FILES);
-    const outcome = await run(bench, request({ ...APP, install: "exit 7" }));
-    expect(outcome).toMatchObject({ ok: false, code: "install-failed" });
-    expect(outcome.ok === false && outcome.message).toContain("the package registries alone, through the egress proxy");
-    expect(existsSync(join(bench.sites, "shop", ".installing"))).toBe(false);
+    expect(outcome).toMatchObject({ ok: false, code: "out-of-scope" });
+    expect(readdirSync(bench.sites)).toEqual([]);
   });
 });
 
@@ -238,7 +220,7 @@ describe("refusals, before anything served changes", () => {
     deposit(bench, { ...APP, port: 3040, portal: true });
     writeFileSync(join(bench.sites, "shop", "app", "server.ts"), "the previous version");
     stageBundle(bench, APP_FILES);
-    const outcome = await run(bench, request({ ...APP, install: "echo broken >&2; exit 3" }));
+    const outcome = await run(bench, request({ ...APP, install: "echo broken >&2; exit 3" }, { ...PRIVATE, outbound: true }));
     expect(outcome).toMatchObject({ ok: false, code: "install-failed" });
     expect(readFileSync(join(bench.sites, "shop", "app", "server.ts"), "utf8")).toBe("the previous version");
     expect(bench.events).toContain("log    broken");

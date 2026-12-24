@@ -334,7 +334,6 @@ $ sitesolide upgrade --dry-run
 -> upgrade of deploy@203.0.113.10, zone example.com, to the code of release v0.4.0, dry run: nothing is changed on the machine
 up to date   Caddy's drop-in
 up to date   backups
-up to date   egress proxy
 out of date  steward             differs: steward.js; would run bin/deploy-steward.sh
    dashboard/: compared with the server by sitesolide deploy --dry-run --compare, its build first
 out of date  dashboard           differs: /srv/sites/dashboard/public: 18 entries to send or delete; would run sitesolide deploy in dashboard/

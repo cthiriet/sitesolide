@@ -43,7 +43,7 @@ import type { AuditRow, SourceStatus } from "@/lib/types"
 
 /**
  * The machine's audit: who deployed, who signed in where, who changed who
- * gets in, what the egress proxy refused or lent, which backups ran or were
+ * gets in, which backups ran or were
  * restored, which secrets were read or changed. Every component keeps its own
  * audit; the service reads them all and merges them, newest first.
  *
@@ -371,8 +371,8 @@ export function ActivityPage() {
         intro={
           <>
             <p>
-              Who did what on this server, from every component's own audit: deployments and tokens, sign-ins and who gets in, egress
-              refusals, backups and restores, secrets and access changes. Values never appear here.
+              Who did what on this server, from every component's own audit: deployments and tokens, sign-ins and who gets in,
+              backups and restores, secrets and access changes. Values never appear here.
             </p>
             <p className="text-muted-foreground">
               Newest first, fifty at a time. The same event repeated in a row folds into one line with its count; a row opens every field it

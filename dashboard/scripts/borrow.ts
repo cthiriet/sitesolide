@@ -61,8 +61,8 @@ const BORROWINGS = [
   "bin/cli/unit.ts",
   "bin/cli/comparison.ts",
   // Imported by the manifest's validation and by the unit generator: what a
-  // project may reach outside the machine, and through which ports.
-  "bin/cli/egress.ts",
+  // project may never reach outside the machine.
+  "bin/cli/private-ranges.ts",
   // What the installer decides exactly like `sitesolide deploy`: the ports
   // other projects already declare, the units a manifest no longer names, the
   // loopback's project set, and the door the machine carries. A second

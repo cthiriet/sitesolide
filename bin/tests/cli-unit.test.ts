@@ -790,7 +790,7 @@ describe("install over SSH, in the service's walls", () => {
   });
 
   test("a symbolic word of IPAddressDeny is a property's whole value, the only way systemd-run reads one", () => {
-    for (const network of ["none", "proxy", "public"] as const) {
+    for (const network of ["none", "public"] as const) {
       for (const property of properties(systemdRunArguments({ ...RUN, network }))) {
         const match = /^IPAddress(?:Allow|Deny)=(.*)$/.exec(property);
         if (match === null) continue;
@@ -801,28 +801,10 @@ describe("install over SSH, in the service's walls", () => {
   });
 
   test("an install listens on no port of the machine's, whatever its network, port 0 apart", () => {
-    for (const network of ["none", "proxy", "public"] as const) {
+    for (const network of ["none", "public"] as const) {
       const bound = properties(systemdRunArguments({ ...RUN, network })).filter((property) => property.startsWith("SocketBindDeny="));
       expect(bound).toEqual([...DENIED_BINDS.map((ports) => `SocketBindDeny=${ports}`), UNDECLARED_BIND_LINE]);
     }
-  });
-
-  test("proxy: the loopback alone, as a localhost service, its clients pointed at the egress proxy", () => {
-    const line = systemdRunArguments({ ...RUN, network: "proxy" });
-    const network = properties(line).filter((property) => /^(IPAddress|PrivateNetwork|RestrictAddressFamilies)/.test(property));
-    expect(network).toEqual(["IPAddressDeny=any", "IPAddressAllow=127.0.0.1 ::1", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK"]);
-    expect(variables(line)).toEqual(
-      expect.arrayContaining([
-        "HTTPS_PROXY=http://127.0.0.1:3128",
-        "https_proxy=http://127.0.0.1:3128",
-        "HTTP_PROXY=http://127.0.0.1:3128",
-        "http_proxy=http://127.0.0.1:3128",
-        "NO_PROXY=localhost,127.0.0.1,::1",
-        "no_proxy=localhost,127.0.0.1,::1",
-      ]),
-    );
-    // Before the command, which systemd-run reads as everything after its options.
-    expect(line.slice(-2)).toEqual(["/bin/sh", "-s"]);
   });
 
   test("none: no network at all, the extraction's", () => {
@@ -1045,8 +1027,7 @@ describe("the ports a service may listen on", () => {
    * may reach every port of both blocks, connects to whoever listens there.
    * A compromised app that waits for the portal's port to come free, during an
    * upgrade, answered every forward_auth with the identity of its choosing and
-   * received the owner's password typed on a sign-in page; on the egress
-   * proxy's ports, every project's outgoing requests;
+   * received the owner's password typed on a sign-in page;
    * on a neighbour's port while it restarts, that site's visitors.
    */
   const LAB: Manifest = {
@@ -1216,10 +1197,9 @@ describe("the system calls a service may make", () => {
     }
   });
 
-  test("network outbound, egress or secrets change nothing to it", () => {
+  test("network outbound or secrets change nothing to it", () => {
     for (const manifest of [
       { ...APP, network: "outbound" },
-      { ...APP, egress: ["api.example.com"] },
       { ...APP, secrets: ["API_KEY"] },
     ] as Manifest[]) {
       for (const line of FILTER) expect(generateUnit(manifest)).toInclude(`\n${line}\n`);

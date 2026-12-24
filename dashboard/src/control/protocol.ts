@@ -45,8 +45,8 @@ export type Scope = {
   /** May create projects the machine does not carry yet. */
   create: boolean;
   /**
-   * May deploy a manifest with `"network": "outbound"`, or with `egress`, the
-   * hosts it reaches through the egress proxy.
+   * May deploy a manifest with `"network": "outbound"`, or with an
+   * `install`, which runs with the outside network.
    */
   outbound: boolean;
   /** May deploy a manifest that declares a `domain`. */

@@ -28,6 +28,7 @@ import {
   inLaterBlock,
   isServicePort,
   portRangeText,
+  RETIRED_PORTS,
   SERVICE_PORT_RANGES,
   servicePortsProse,
   servedTailnetOnly,
@@ -36,7 +37,6 @@ import {
   type Manifest,
 } from "../cli/manifest";
 import { RESERVED_ENV as VARIABLES_RESERVED_ENV } from "../cli/variables";
-import { EGRESS_PROXY_PORT, EGRESS_STATUS_PORT } from "../cli/egress";
 import { CADDY_ADMIN_PORT } from "../cli/loopback";
 import { domainForms, isValidDomain as isValidDomainApi, isValidSlug as isValidSlugApi } from "../../api/src/table";
 
@@ -1079,8 +1079,8 @@ describe("publicPorts", () => {
     expect(validate({ ...SHELL, publicPorts: 2222 as unknown as number[] }, ZONE)).toContainEqual(expect.stringContaining("non-empty list"));
   });
 
-  test("outside the blocks, and not Caddy's or the egress proxy's", () => {
-    for (const port of [3050, 3099, 21000, 29999, CADDY_ADMIN_PORT, EGRESS_PROXY_PORT, EGRESS_STATUS_PORT]) {
+  test("outside the blocks, and not Caddy's or the retired ones", () => {
+    for (const port of [3050, 3099, 21000, 29999, CADDY_ADMIN_PORT, RETIRED_PORTS.first, RETIRED_PORTS.last]) {
       expect(validate({ ...SHELL, publicPorts: [port] }, ZONE)).toContainEqual(expect.stringContaining("belongs to the platform"));
     }
     expect(validate({ ...SHELL, publicPorts: [3100, 30000] }, ZONE)).toEqual([]);
@@ -1139,10 +1139,10 @@ describe("the services' blocks", () => {
     expect([3100, 30000].map(inLaterBlock)).toEqual([false, false]);
   });
 
-  test("the ports with rules of their own stay outside: Caddy's admin API, the egress proxy", () => {
+  test("the ports with rules of their own stay outside: Caddy's admin API, the retired ones", () => {
     // Inside a block, the API would be reachable by whoever the block lets
-    // through, and the proxy unreachable by the projects that need it.
-    for (const port of [CADDY_ADMIN_PORT, EGRESS_PROXY_PORT, EGRESS_STATUS_PORT]) expect(isServicePort(port)).toBe(false);
+    // through.
+    for (const port of [CADDY_ADMIN_PORT, RETIRED_PORTS.first, RETIRED_PORTS.last]) expect(isServicePort(port)).toBe(false);
   });
 
   test("below Linux's ephemeral ports, which an outgoing connection takes as its source", () => {

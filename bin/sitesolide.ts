@@ -1149,7 +1149,7 @@ function publicSync(publicDir: string, project: Project, config: Config): string
  * (dashboard/src/installer/pipeline.ts).
  *
  * A component is one service with a port and a public folder, no store and
- * no door: neither declares secrets, schedules, egress or a backup command,
+ * no door: neither declares secrets, schedules or a backup command,
  * validate() refuses either a store, and the gatekeeper sets no door on
  * either. What a project of another shape
  * would need is the installer's, and is not repeated here.

@@ -124,9 +124,7 @@ Only the owner makes tokens, on the Tokens page of the dashboard:
    - who can open the site. `"portal": true` makes a new app Restricted. A
      static site cannot be Restricted;
    - `"network": "outbound"`: necessary if the code calls another server.
-     Without it, a service reaches only the loopback, and DNS does not work.
-     To permit only some hosts, use `"egress": ["api.example.com"]` instead,
-     never with `network`;
+     Without it, a service reaches only the loopback, and DNS does not work;
    - where each value goes:
      - `env`: a value that anyone can read, such as a public URL or a public key
        of a framework (`VITE_`, `NEXT_PUBLIC_`);
@@ -228,7 +226,7 @@ is not here, read
 
   Never look for another address.
 - **`out-of-scope`.** The token cannot do this. A static site, `"network":
-  "outbound"`, `egress` and `domain` need their own permissions. `lock`, `memory`
+  "outbound"`, `install` and `domain` need their own permissions. `lock`, `memory`
   over 1G, more than 6 services, `--force` and `--adopt` need the owner's token.
   Ask the owner.
 - **`invalid-manifest`, or a schedule that systemd does not read.** Nothing
@@ -253,8 +251,7 @@ is not here, read
 **During or after the deployment:**
 
 - **`install-failed`.** Read the log. `install` runs without root, writes only in
-  the project's folder, and stops after fifteen minutes. With a token that
-  cannot use the outbound network, it reaches only the package registries.
+  the project's folder, and stops after fifteen minutes.
 - **The site answers 404 at `/`.** See step 2 of the workflow: `/` must answer
   200.
 - **A service fails or stops at the restart, or the site answers 500 or 502.** The

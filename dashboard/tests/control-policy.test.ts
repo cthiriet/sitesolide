@@ -133,13 +133,11 @@ describe("scopeRefusals", () => {
     expect(scopeRefusals(app({ portal: true, portalExempt: ["/hook"] }), { ...NONE, public: true }, "shop")).toEqual([]);
   });
 
-  test("egress reaches outside hosts, and needs outbound like network does", () => {
-    // A token denied outbound used to list any host and reach it through the
-    // egress proxy.
-    const egress = app({ egress: ["attacker.example.com"] });
-    expect(scopeRefusals(egress, NONE, "shop")).toEqual([expect.stringContaining("egress")]);
-    expect(scopeRefusals(egress, { ...NONE, public: true, domain: true, create: true }, "shop")[0]).toContain("outbound");
-    expect(scopeRefusals(egress, { ...NONE, outbound: true }, "shop")).toEqual([]);
+  test("an install reaches outside hosts, and needs outbound like network does", () => {
+    const installs = app({ install: "bun install --production" });
+    expect(scopeRefusals(installs, NONE, "shop")).toEqual([expect.stringContaining("install")]);
+    expect(scopeRefusals(installs, { ...NONE, public: true, domain: true, create: true }, "shop")[0]).toContain("outbound");
+    expect(scopeRefusals(installs, { ...NONE, outbound: true }, "shop")).toEqual([]);
   });
 
   test("privateNetworks is the owner's alone, whatever else a token may", () => {

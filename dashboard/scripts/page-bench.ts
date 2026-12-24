@@ -47,7 +47,7 @@
  *   directory: five guests with password access across `brand`, `calendar`,
  *   `cms` and `inventory`, one of them expired;
  * - with the dashboard's own audit of tokens and deployments, written below,
- *   the egress proxy's, the backups' and the steward's, every source of the
+ *   the backups' and the steward's, every source of the
  *   Activity page has rows;
  * - a front end playing Caddy: `/api/*` to the service, the rest served from
  *   `public/` as `file_server` does, a directory's `index.html` included and a
@@ -64,7 +64,6 @@
  *   BENCH_STALE=1           a snapshot ten minutes old, never rewritten
  *   BENCH_NO_STEWARD=1  no steward: Secrets and Access say 502
  *   BENCH_NO_PORTAL=1     no portal: Activity can't read it
- *   BENCH_NO_EGRESS=1     no egress proxy: Activity says it isn't installed
  *   BENCH_EMPTY=1             no snapshot at all: the "No snapshot" state
  *   BENCH_FRESH=1             a fresh machine: the platform's own projects alone, all well,
  *                             no monitoring file and no backups file on the server (it implies
@@ -119,8 +118,7 @@ const PASSWORD = "demo";
  * The bench's purpose is every trouble the page must know how to say. Asked
  * for a showcase, it heals the fleet instead: every service runs, every domain
  * is routed, every file and every declared variable is set, no backup run or
- * deployment failed, so that nothing on any page says red under "All clear";
- * Activity keeps the egress proxy's refusals, the proxy doing its job. The
+ * deployment failed, so that nothing on any page says red under "All clear". The
  * README shows this state, taken from the real page rather than drawn.
  */
 const SHOWCASE = process.env.BENCH_SHOWCASE === "1";
@@ -355,7 +353,7 @@ const FOLDERS: FakeFolder[] = [
       slug: "playground",
       description: "Model playground: web app, API and model",
       env: { INFERENCE_URL: "http://127.0.0.1:3049" },
-      egress: ["api.anthropic.com", "huggingface.co"],
+      network: "outbound",
       services: {
         platform: {
           start: "/srv/sites/playground/app/.venv/bin/python -m playground.platform --port 3047",
@@ -413,7 +411,7 @@ const FOLDERS: FakeFolder[] = [
     manifest: {
       slug: "mailer",
       description: "Transactional emails and the morning digest",
-      egress: ["api.postmarkapp.com"],
+      network: "outbound",
       services: {
         queue: { start: "bun run worker.ts", internal: true },
         digest: { start: "bun run digest.ts", schedule: "Mon..Fri 08:00", timeout: "15m" },
@@ -671,8 +669,8 @@ function reading(now: number) {
     monitor: monitorStatus(generatedAt),
     // hiring (3045) does not listen: it is looping; nor does the portal (3026) once its unit failed.
     ports: (SHOWCASE
-      ? [3040, 3041, 3022, 3043, 3044, 3045, 3026, 3047, 3048, 3049, 3050, 3128, 3129]
-      : [3040, 3041, 3022, 3043, 3044, 3026, 3047, 3048, 3049, 3050, 3128, 3129]
+      ? [3040, 3041, 3022, 3043, 3044, 3045, 3026, 3047, 3048, 3049, 3050]
+      : [3040, 3041, 3022, 3043, 3044, 3026, 3047, 3048, 3049, 3050]
     ).filter((port) => !(PLATFORM_DOWN && port === 3026)),
     blocks,
     machine: {
@@ -1536,8 +1534,8 @@ const steward =
 // --- The audits --------------------------------------------------------------
 
 /**
- * A page of an audit read by id, newest first, as the portal and the egress
- * proxy answer `?limit=&before=`: the rows older than `before`, `limit` at most.
+ * A page of an audit read by id, newest first, as the portal
+ * answers `?limit=&before=`: the rows older than `before`, `limit` at most.
  */
 function page<T extends { id: number }>(rows: readonly T[], params: URLSearchParams): T[] {
   const limit = Math.min(500, Number(params.get("limit") ?? 100));
@@ -1570,34 +1568,6 @@ const portalEvents = [
 ]
   .filter((event) => !SHOWCASE || event.action !== "portal.signin_failed")
   .reverse();
-
-// --- The fake egress proxy ---------------------------------------------------
-
-/** The proxy's audit, in memory. */
-let egressRowId = 0;
-function egressRow(actor: string, action: string, target: string | null, detail: object, at = Date.now()) {
-  egressRowId += 1;
-  return { id: egressRowId, at: new Date(at).toISOString(), actor, action, target, detail: JSON.stringify(detail) };
-}
-// Oldest first, so that ids grow with time as the proxy's own do.
-const egressRows = [
-  egressRow("system", "egress.denied", "hiring", { destination: "metadata.example.com:443", reason: "resolves to a cloud metadata address", count: 1 }, start - 5 * HOUR),
-  egressRow("system", "egress.denied", "playground", { destination: "pastebin.com:443", reason: "not in the list", count: 7 }, start - 12 * MINUTE),
-].sort((a, b) => b.id - a.id);
-
-const egress =
-  process.env.BENCH_NO_EGRESS === "1"
-    ? null
-    : Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        routes: {
-          // Newest first, by pages, like egress/src/status.ts: the Activity page goes back with `before`.
-          "/audit": { GET: (req) => Response.json({ rows: page([...egressRows].sort((a, b) => b.id - a.id), new URL(req.url).searchParams) }) },
-          "/status": { GET: () => Response.json({ started: new Date(start).toISOString(), openTunnels: 3 }) },
-        },
-        fetch: () => new Response("404", { status: 404 }),
-      });
 
 // --- The fake portal ---------------------------------------------------------
 
@@ -1645,8 +1615,6 @@ function startService() {
       STEWARD_SOCKET: socket,
       // A closed port when the portal is cut off: the page must say 502.
       PORTAL_URL: portal === null ? "http://127.0.0.1:9" : `http://127.0.0.1:${portal.port}`,
-      // The same for the egress proxy: a closed port, and the page says it.
-      EGRESS_URL: egress === null ? "http://127.0.0.1:9" : `http://127.0.0.1:${egress.port}`,
     },
     stdout: "inherit",
     stderr: "inherit",

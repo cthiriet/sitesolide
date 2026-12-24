@@ -35,7 +35,7 @@ describe("types and ranges", () => {
     expect(matchesType("sharing.update", "access")).toBe(true)
     expect(matchesType("Portal.Signin", "signins")).toBe(true)
     expect(matchesType("deploy.success", "access")).toBe(false)
-    expect(HISTORY_TYPES.map((type) => type.key)).toEqual(["deployments", "access", "secrets", "signins", "tokens", "backups", "egress"])
+    expect(HISTORY_TYPES.map((type) => type.key)).toEqual(["deployments", "access", "secrets", "signins", "tokens", "backups"])
   })
 
   test("a range starts that long ago, a day at its midnight where the reader is", () => {

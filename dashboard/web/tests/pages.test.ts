@@ -89,7 +89,7 @@ describe("older addresses", () => {
     expect(pageFromUrl("/team/")).toEqual({ name: "tokens" })
     expect(pageFromUrl("/members/")).toEqual({ name: "home" })
     expect(pageFromUrl("/people/")).toEqual({ name: "home" })
-    // Connectors, removed: Activity, where the egress proxy's refusals are read.
+    // Connectors, removed: Activity.
     expect(pageFromUrl("/connectors/")).toEqual({ name: "activity" })
     expect(pageFromUrl("/site/services/", "?s=playground")).toEqual({ name: "site", slug: "playground", section: "overview" })
     for (const old of ["/site/guests/", "/site/sharing/", "/site/members/"]) {

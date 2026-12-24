@@ -11,8 +11,7 @@ files of `public/`.
 
 The service runs under its own account and sees only this project's folders.
 With `"network": "localhost"`, it cannot reach another machine, and DNS does
-not work. To call an API, list its hosts under `egress`, or set
-`"network": "outbound"`.
+not work. To call an API, set `"network": "outbound"`.
 
 To give the service a secret, declare its name, never its value:
 

@@ -40,7 +40,7 @@ export function binaryName(target: Target): string {
 }
 
 /** The folders the kit is made of: what the CLI and its scripts read, build and upload. */
-export const KIT_FOLDERS = ["api", "bin", "dashboard", "egress", "infra", "monitor", "portal"] as const;
+export const KIT_FOLDERS = ["api", "bin", "dashboard", "infra", "monitor", "portal"] as const;
 
 /**
  * What stays out of the kit although it sits in those folders, and why. Each

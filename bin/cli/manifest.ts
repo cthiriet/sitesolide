@@ -15,7 +15,7 @@
  * that every refusal from `validate()` is checkable without a server.
  */
 import { CODE_FOLDER, MACHINE_FOLDER } from "./backups";
-import { EGRESS_PROXY_PORT, EGRESS_STATUS_PORT, egressErrors, privateNetworksErrors } from "./egress";
+import { privateNetworksErrors } from "./private-ranges";
 import {
   buildNameRefusal,
   checkKey,
@@ -143,12 +143,10 @@ export type Manifest = {
   portal?: boolean;
   /** The paths the portal lets through: signed webhooks, above all. */
   portalExempt?: string[];
-  /** The hosts reachable through the egress proxy, see bin/cli/egress.ts. */
-  egress?: string[];
   /**
    * Private ranges a project with `"network": "outbound"` reaches again,
    * which the owner alone deploys: see privateNetworksErrors in
-   * bin/cli/egress.ts.
+   * bin/cli/private-ranges.ts.
    */
   privateNetworks?: string[];
   /**
@@ -196,7 +194,6 @@ export const KNOWN_KEYS = [
   "disabled",
   "portal",
   "portalExempt",
-  "egress",
   "privateNetworks",
   "backup",
   "unsaved",
@@ -232,7 +229,7 @@ export type PortRange = { readonly first: number; readonly last: number };
  * servers, and a project with a database takes two.
  *
  * The second, 21000 to 29999, nine thousand more. Not 3100 and up: 3128 and
- * 3129, the egress proxy's, sit right above, and 2019, Caddy's admin API,
+ * 3129, see RETIRED_PORTS, sit right above, and 2019, Caddy's admin API,
  * below, each outside on purpose with rules of its own. And below 32768,
  * where Linux's ephemeral ports begin, so that no outgoing connection ever
  * takes one of its ports as its source.
@@ -245,6 +242,13 @@ export const SERVICE_PORT_RANGES: readonly PortRange[] = [
   { first: 3000, last: 3099 },
   { first: 21000, last: 29999 },
 ];
+
+/**
+ * The ports of the egress proxy, which earlier releases installed. Every unit
+ * in service denies them (DENIED_BINDS in bin/cli/unit.ts), so they stay
+ * reserved: to free them would rewrite and restart every project.
+ */
+export const RETIRED_PORTS: PortRange = { first: 3128, last: 3129 };
 
 /** The block every machine has reserved since the loopback rule exists. */
 export const FIRST_BLOCK: PortRange = SERVICE_PORT_RANGES[0]!;
@@ -1156,7 +1160,9 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
   const isApplication = isApp(manifest);
 
   for (const key of Object.keys(manifest)) {
-    if (!KNOWN_KEYS.includes(key)) {
+    if (key === "egress") {
+      errors.push('egress: this key was removed; use "network": "outbound" to reach outside hosts');
+    } else if (!KNOWN_KEYS.includes(key)) {
       errors.push(`${key}: unknown key, a typo here could deploy an open site`);
     }
   }
@@ -1249,7 +1255,6 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
   }
 
   errors.push(...publicPortErrors(manifest, isApplication));
-  errors.push(...egressErrors(manifest, isApplication));
   errors.push(...privateNetworksErrors(manifest, isApplication));
 
   // Joined into the `path` matcher of the site's Caddy block, like a service's.
@@ -1740,7 +1745,7 @@ function publicPortErrors(manifest: Manifest, isApplication: boolean): string[] 
         errors.push(`${where}: ${JSON.stringify(port)} must be a whole number from ${FIRST_UNPRIVILEGED_PORT} to 65535, below which an unprivileged account cannot listen`);
       } else if (port === service.port) {
         errors.push(`${where}: ${port} is the service's own \`port\`, which Caddy reaches on loopback: a public port is another one`);
-      } else if (isServicePort(port) || port === CADDY_ADMIN_PORT || port === EGRESS_PROXY_PORT || port === EGRESS_STATUS_PORT) {
+      } else if (isServicePort(port) || port === CADDY_ADMIN_PORT || (port >= RETIRED_PORTS.first && port <= RETIRED_PORTS.last)) {
         errors.push(`${where}: ${port} belongs to the platform or to the blocks of the services' ports (${servicePortsProse()}), pick another`);
       } else if (taken.has(port)) {
         errors.push(`${where}: ${port} is already declared by ${taken.get(port)}`);

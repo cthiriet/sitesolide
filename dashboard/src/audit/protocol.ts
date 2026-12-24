@@ -28,11 +28,10 @@
  *
  * - `dashboard`: the control API's tokens and deployments, in dashboard.db;
  * - `portal`: sign-ins, sign-outs and sharing changes, in the portal's database;
- * - `egress`: the connections it refused, in the proxy's;
  * - `backups`: the scheduled runs and the restores, in backup.db;
  * - `steward`: the secrets' operations and the portal doors, in its journal.
  */
-export const AUDIT_SOURCES = ["dashboard", "portal", "egress", "backups", "steward"] as const;
+export const AUDIT_SOURCES = ["dashboard", "portal", "backups", "steward"] as const;
 
 export type AuditSource = (typeof AUDIT_SOURCES)[number];
 

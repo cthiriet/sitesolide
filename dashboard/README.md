@@ -948,8 +948,7 @@ The page reaches the access routes at `/api/access`, `/api/access/entry`,
 ## The audit
 
 The machine-level *Activity* page answers "who did what": who deployed, who
-signed in where, who changed who may open a site, what the
-egress proxy refused, which backups ran and who restored one, which
+signed in where, who changed who may open a site, which backups ran and who restored one, which
 secrets were read or changed. Every component keeps its own audit, in its own database, in the
 shape they all share: an ISO date, an actor, a dotted action, a target, and a
 JSON detail that never carries a secret. The dashboard reads them all and
@@ -963,26 +962,23 @@ page, Activity
 server.ts          reads, merges, bounds; writes nothing
    |-- dashboard.db                       its own: tokens, token deployments
    |-- 127.0.0.1:3026/admin/audit         the portal, the loopback rule's one exception
-   |-- 127.0.0.1:3129/audit               the egress proxy's status port, answered to site-dashboard alone
    `-- the steward's socket               /backups/audit, /log
 ```
 
 - **No new road, no new privilege.** The portal's audit client,
-  [src/portal-audit.ts](src/portal-audit.ts), the egress proxy's,
-  [src/egress-audit.ts](src/egress-audit.ts), and the same clients as the
+  [src/portal-audit.ts](src/portal-audit.ts), and the same clients as the
   Backups and Secrets pages, which already read these routes one at a time
   ([src/audit/sources.ts](src/audit/sources.ts)).
 - **The owner's session is enough.** No row carries a secret value: each component
   sees to it where it writes, and a test in each says so, against the values
-  in play (`egress/tests/audit.test.ts`,
-  `tests/control-api.test.ts` and `control-team.test.ts`,
+  in play (`tests/control-api.test.ts` and `control-team.test.ts`,
   `tests/backup-run.test.ts` and `backup-restore.test.ts`,
   `tests/secrets-steward.test.ts`).
 - **A source down never empties the log.** Each one answers with its state:
   `ok`; `unavailable`, for no answer, a refusal or an answer that does not
   read; `outdated`, for a component older than the route it is read by, with
   what to run; `not-installed`, decided from what the dashboard already sees,
-  the egress proxy's unit file, readable by every account, the backups as the
+  the backups as the
   steward's view of a site says, the portal when the snapshot lists no such
   site. The page shows every state once, at the top, and a banner for each
   source it could not read.
@@ -1023,7 +1019,6 @@ of the others, and forgets nothing of its own.
 |---|---|---|---|
 | `dashboard` | `audit` in `dashboard.db` | everything, never pruned: a few rows per token and per token deployment | all of it, by pages |
 | `portal` | `audit` in `portal.db` | 180 days; past 100,000 rows the oldest go, those of the last 30 days excepted; sign-ins and sign-outs repeated within a minute make one row | all of it, by pages |
-| `egress` | `audit` in `/var/lib/sitesolide-egress/` | 90 days, pruned every hour; refusals counted by the minute | all of it, by pages |
 | `backups` | `audit` in `/var/lib/sitesolide-backup/backup.db` | everything, never pruned: one row per hourly run, some 8,800 a year, and one per restore | all of it, by pages, from a steward that knows pages; the latest 50 from an older one |
 | `steward` | `/var/lib/sitesolide-steward/journal.jsonl`, and beside it `access-log.jsonl` | the journal, the last 500 to 1,000 operations: past 1,000 lines, the file keeps its last 500; the access log, every accepted change of access for 180 days, never pushed out younger, pruned by age every hour | both as one history, by pages, from a steward that knows pages, the access log a megabyte at a time, a page further back reading the megabyte that ends at its date; the latest 50 from an older one |
 
@@ -1305,7 +1300,7 @@ generators.
 - **Each one the owner's**, minted for whatever will hold it, an agent or a
   CI: a label, one line of 64 characters at most with no control character,
   C1 included, since a terminal prints it, an optional expiry, and a scope, all off by default: existing slugs it may deploy; whether it may create projects,
-  deploy public sites, use outbound network (`network: outbound` or `egress`),
+  deploy public sites, use outbound network (`network: outbound` or an `install`),
   declare a domain, manage secrets (see [Secrets by token](#secrets-by-token)).
   A token's row then reads *Can manage secrets*, and a dashboard newer than
   its steward refuses to mint one with the box ticked, saying to run
@@ -1372,9 +1367,8 @@ earlier by the steward and the dashboard: see
   project's store, whose folder the slug names: a manifest names no file.
 - **No `lock`**: the preview lock is the owner's, and the installer keeps the
   one the machine carries.
-- **Outbound network**: `network: outbound`, and `egress` with it, which
-  reaches the hosts the manifest lists through the egress proxy, need the
-  token's outbound permission.
+- **Outbound network**: `network: outbound`, and an `install`, which runs with
+  the outside network, need the token's outbound permission.
 - **Bounds**: 1G of memory per service, six services, `install` fifteen minutes
   and 1G, the archive 100 MiB compressed.
 - **Ports**: a service with no port gets the lowest free one of 3000 to 3099,
@@ -1563,17 +1557,11 @@ projects, which caps), never what the installer accepts of an archive or
 writes from it. `--force` replaces a unit or a block with the generated one,
 never with anything the request carries.
 
-**`install` follows the token's outbound permission.** With it, the owner's
-token included, a manifest's `install` reaches the outside but never the
-loopback, link-local (the cloud's metadata address, 169.254.169.254), multicast
-nor the private ranges (`PRIVATE_DENY` in bin/cli/egress.ts); systemd-resolved's
-stub, 127.0.0.53, alone of the loopback, is let through. Without it, the
-install reaches the loopback alone, as a `localhost` service, its HTTP clients
-pointed at the egress proxy, and the proxy lets the account reach the package
-registries (`INSTALL_REGISTRIES`) while the installer's marker,
-`/srv/sites/<slug>/.installing`, root's, says an install runs, its deadline
-twenty minutes at most. The project's services share the account and can
-reach the registries for those minutes too; nothing else opens. Units with
+**`install` needs the token's outbound permission** (`scopeRefusals` in
+src/control/policy.ts). It reaches the outside but never the loopback,
+link-local (the cloud's metadata address, 169.254.169.254), multicast nor the
+private ranges (`PRIVATE_DENY` in bin/cli/private-ranges.ts); systemd-resolved's
+stub, 127.0.0.53, alone of the loopback, is let through. Units with
 `network: outbound` refuse the same private ranges, keep the loopback, and
 reach a private range again only through `privateNetworks`, which the owner's
 token alone deploys.

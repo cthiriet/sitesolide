@@ -130,7 +130,6 @@ const ORDER = [
   "monitor",
   "backups",
   "installer",
-  "egress",
 ];
 
 describe("a blank machine", () => {
@@ -163,7 +162,6 @@ describe("a blank machine", () => {
       "kit deploy-steward.sh",
       "kit deploy-backup.sh enable",
       "kit deploy-installer.sh",
-      "kit deploy-egress.sh",
     ]);
 
     // The loopback rule's conditions.
@@ -978,12 +976,12 @@ describe("the passwords", () => {
 });
 
 describe("what setup runs", () => {
-  test("every component, backups and the egress proxy included, with no option to leave one out", async () => {
+  test("every component, backups included, with no option to leave one out", async () => {
     const { b } = world();
     const r = await setup(b);
     expect(r.code).toBe(0);
     expect(r.statuses.filter((status) => status.endsWith(":skip"))).toEqual([]);
-    expect(b.kit.tasks.map((task) => task.name)).toEqual(expect.arrayContaining(["deploy-backup.sh install", "deploy-backup.sh enable", "deploy-installer.sh", "deploy-egress.sh"]));
+    expect(b.kit.tasks.map((task) => task.name)).toEqual(expect.arrayContaining(["deploy-backup.sh install", "deploy-backup.sh enable", "deploy-installer.sh"]));
     expect(parseSetupArguments([`root@${HOST}`, "--zone", ZONE, "--email", EMAIL, "--minimal"])).toMatchObject({ details: ["unknown option: --minimal", "see docs/setup.md"] });
   });
 

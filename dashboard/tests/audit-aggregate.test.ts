@@ -33,7 +33,7 @@ function rowsOf(source: AuditSource, fakes: Fake[]): SourceRow[] {
     .sort((a, b) => b.position[0] - a.position[0]);
 }
 
-/** A source paged by id, like the portal's and the egress proxy's audits. Counts the calls it gets. */
+/** A source paged by id, like the portal's audit. Counts the calls it gets. */
 function paged(rows: () => SourceRow[], pageMax = 500): AuditReader & { calls: number } {
   const reader = {
     calls: 0,
@@ -126,13 +126,13 @@ describe("one page of the whole machine", () => {
       readers({
         dashboard: paged(() => rowsOf("dashboard", [{ id: 2, minute: 1, actor: "token:abc", action: "deploy.success", target: "shop" }])),
         portal: paged(() => rowsOf("portal", [{ id: 9, minute: 0, actor: "ada@test-zone.invalid", action: "portal.signin", target: "shop.test-zone.invalid" }])),
-        egress: paged(() => rowsOf("egress", [{ id: 4, minute: 3, action: "egress.denied", target: null }])),
+        backups: paged(() => rowsOf("backups", [{ id: 4, minute: 3, action: "backup.run", target: null }])),
       }),
     );
     expect(answer.rows.map((row) => [row.id, row.site])).toEqual([
       ["portal:9", "shop"],
       ["dashboard:2", "shop"],
-      ["egress:4", null],
+      ["backups:4", null],
     ]);
     expect(answer.sources.map((source) => [source.name, source.state])).toEqual(AUDIT_SOURCES.map((source) => [source, "ok"]));
     expect(answer.cursor).toBeNull();
@@ -145,7 +145,9 @@ describe("one page of the whole machine", () => {
     const expected = sorted(Object.values(rows).flatMap((list) => list.map((one) => ({ ...one.row, site: null }))));
     for (const limit of [1, 13, 100, 500]) {
       const { rows: seen } = await everything(`limit=${limit}`, all, { fetchSize: 9, maxFetches: 2, deadlineMs: 5_000 });
-      expect(seen.map((one) => one.id)).toEqual(expected.map((one) => one.id));
+      expect(seen.map((one) => one.at)).toEqual(expected.map((one) => one.at));
+      // Two sources' rows of one instant have no order of their own once a page ends between them.
+      expect(sorted(seen).map((one) => one.id)).toEqual(expected.map((one) => one.id));
     }
   });
 
@@ -218,10 +220,10 @@ describe("when a source lets the page down", () => {
   test("a source down is said so, and the others are shown", async () => {
     const answer = await page(
       query(),
-      readers({ portal: portal(), egress: { read: async () => ({ kind: "failed", state: "unavailable", message: "Can't reach the egress proxy." }) } }),
+      readers({ portal: portal(), backups: { read: async () => ({ kind: "failed", state: "unavailable", message: "Can't reach the access service on the server." }) } }),
     );
     expect(answer.rows.map((row) => row.id)).toEqual(["portal:1"]);
-    expect(answer.sources.find((source) => source.name === "egress")).toEqual({ name: "egress", state: "unavailable", message: "Can't reach the egress proxy.", window: null });
+    expect(answer.sources.find((source) => source.name === "backups")).toEqual({ name: "backups", state: "unavailable", message: "Can't reach the access service on the server.", window: null });
     // Not read again under this cursor: the page says it is down, and a refresh asks again.
     expect(answer.cursor).toBeNull();
   });

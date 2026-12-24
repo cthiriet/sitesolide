@@ -17,7 +17,7 @@ In the report, give:
 - the version, from `sitesolide --version`, or the commit;
 - the component: the CLI, `setup`, a generated unit or Caddy block, the
   portal, the dashboard, the steward, the gatekeeper, the installer, the
-  shared service, the egress proxy, the backups or the monitor;
+  shared service, the backups or the monitor;
 - the attacker, in the terms of
   [docs/concepts.md](docs/concepts.md#who-may-touch-what): a visitor, a guest
   with password access, a token, a project's own code, or a component that is
@@ -42,7 +42,7 @@ particular:
 
 - a project's service that reads the files or the secrets of another project,
   reaches the service of another project over the loopback, or listens on a
-  port reserved to Caddy, the portal or the egress proxy;
+  port reserved to Caddy or the portal;
 - a way past the portal, a preview code or a site's general access;
 - a forged `X-Sitesolide-Role` or `X-Sitesolide-Agent` header that a
   restricted site receives, or an agent key that reaches the site behind a
@@ -54,8 +54,8 @@ particular:
   only the owner may do this, in the unlocked dashboard;
 - a compromised component that reaches further than its section of the threat
   model;
-- a project that reaches a host its manifest does not list, see
-  [egress/README.md](egress/README.md#threat-model);
+- a project without `"network": "outbound"` that reaches an address outside the
+  machine;
 - a backup copy, an extraction or a restore that touches the data of another
   project or of root;
 - a sign-in to the dashboard, or an unlock, without a passkey after one is
@@ -66,9 +66,8 @@ particular:
   says.
 
 For more detail, read the dashboard's
-[threat model of access](dashboard/README.md#threat-model), the portal's
-[What the portal does not protect](portal/README.md#what-the-portal-does-not-protect)
-and the egress proxy's [threat model](egress/README.md#threat-model).
+[threat model of access](dashboard/README.md#threat-model) and the portal's
+[What the portal does not protect](portal/README.md#what-the-portal-does-not-protect).
 
 ## What is known, and not a vulnerability
 
@@ -100,8 +99,8 @@ These are known limits of the design. Do not report them as vulnerabilities.
 - **A project can slow its neighbours.** Workers and scheduled services give
   priority to the sites. A server has no CPU limit unless its manifest sets
   `cpu`.
-- **A project can send any data to the hosts that its manifest lists.** The
-  list is the boundary.
+- **A project with `"network": "outbound"` can send any data to any public
+  address.** No list limits the hosts.
 
 ### Cryptography
 
