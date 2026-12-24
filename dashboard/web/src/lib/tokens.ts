@@ -131,7 +131,7 @@ export const PERMISSION_WORDS: Readonly<Record<PermissionKey, PermissionWords>> 
     phrase: "secrets",
   },
   domain: { chip: "Domain", title: "Can declare a domain", sentence: "A domain of its own in sitesolide.json.", phrase: "a domain" },
-  outbound: { chip: "Network", title: "Can use outbound network", sentence: "For services that call an outside API.", phrase: "outbound network" },
+  outbound: { chip: "Network", title: "Can use outbound network", sentence: "For services that call an outside API, and for install.", phrase: "outbound network" },
   create: { chip: "New projects", title: "Can create projects", sentence: "Projects it creates itself, which it then deploys.", phrase: "new projects" },
 }
 

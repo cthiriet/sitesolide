@@ -182,7 +182,7 @@ export function scopeRefusals(manifest: Manifest, scope: Scope, slug: string): s
   // An `install` is shell the manifest wrote, run with the outside network: a
   // way out like `outbound`, which needs the same permission.
   if (manifest.install !== undefined && !scope.outbound) {
-    refusals.push("install: it runs with the outside network, which your token may not use; move the step into `build`, or ask the owner of the machine to allow outbound network");
+    refusals.push("install: it runs with the outside network, which your token may not use; bundle the dependencies in `build` and remove it, or ask the owner of the machine to allow outbound network");
   }
   // A private range reached again is a provider's network, the machines
   // around this one: the owner's decision alone, never a token's, whatever

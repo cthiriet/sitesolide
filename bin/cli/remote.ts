@@ -684,7 +684,7 @@ export function describeIdentity(identity: Identity): string[] {
   const may = [
     identity.scope.create ? "create projects" : null,
     identity.scope.public ? "deploy public sites" : "deploy private sites only",
-    identity.scope.outbound ? "use network: outbound" : null,
+    identity.scope.outbound ? "use network: outbound and install" : null,
     identity.scope.domain ? "declare a domain" : null,
     identity.scope.secrets === true ? "manage secrets" : null,
   ].filter((part): part is string => part !== null);
