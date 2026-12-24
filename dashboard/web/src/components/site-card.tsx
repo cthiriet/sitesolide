@@ -318,11 +318,7 @@ export function ServicesPanel({ site, now }: { site: Site; now: number }) {
   if (rows.length === 0) return null
   const scheduled = rows.some((row) => row.runs !== null)
   return (
-    <Panel
-      title="Services"
-      count={rows.length}
-      full
-    >
+    <Panel title="Services" count={rows.length} full>
       <DataTable
         label={`Services of ${site.slug}`}
         caption="The main one first."

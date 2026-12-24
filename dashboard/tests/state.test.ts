@@ -409,7 +409,6 @@ describe("workers and scheduled services", () => {
     expect(site.services[2]!.schedule).toBeNull();
     expect(site.services[1]!.schedule).toEqual({
       expression: "hourly",
-      timeout: "1h",
       timer: "shop.sync.timer",
       timerState: { loaded: true, active: "active", subState: "waiting" },
       lastTrigger: GENERATED - HOUR_S * 1000,
@@ -523,9 +522,9 @@ describe("workers and scheduled services", () => {
       expect(site.service).toMatchObject({ unit: "nightly", active: "active", subState: "exited", memory: null });
       expect(site.port).toBeNull();
       expect(site.listening).toBeNull();
-      expect(site.services.map((service) => [service.name, service.unit, service.main, service.schedule?.timeout])).toEqual([
-        ["report", "nightly.report", false, "1h"],
-        ["purge", "nightly.purge", false, "5m"],
+      expect(site.services.map((service) => [service.name, service.unit, service.main, service.schedule?.expression])).toEqual([
+        ["report", "nightly.report", false, "daily"],
+        ["purge", "nightly.purge", false, "*:0/15"],
       ]);
       expect(messages(snapshot, "nightly")).toEqual([]);
     });

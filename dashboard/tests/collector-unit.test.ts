@@ -52,7 +52,7 @@ describe("sitesolide-collector.service", () => {
     expect(values("UMask")).toEqual(["0077"]);
   });
 
-  test("keeps four capabilities, each for one reading or the one write, and gains none", () => {
+  test("keeps three capabilities, each for one reading or the one write, and gains none", () => {
     expect(values("CapabilityBoundingSet")).toEqual(["CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_CHOWN"]);
     expect(values("AmbientCapabilities")).toEqual([""]);
     expect(values("NoNewPrivileges")).toEqual(["true"]);
@@ -71,7 +71,7 @@ describe("sitesolide-collector.service", () => {
     expect(values("IPAddressDeny")).toEqual(["any"]);
     expect(values("RestrictAddressFamilies")).toEqual(["AF_UNIX AF_NETLINK"]);
     // `ss` would list none of the machine's sockets in a namespace of its own,
-    // nor `-p` any process with the others hidden.
+    // and /proc/loadavg must stay readable.
     expect(values("PrivateNetwork")).toEqual([]);
     expect(values("ProtectProc")).toEqual([]);
     expect(values("ProcSubset")).toEqual([]);

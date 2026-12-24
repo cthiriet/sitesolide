@@ -388,8 +388,6 @@ export type SiteService = {
 export type Schedule = {
   /** The calendar expression, as the manifest writes it: `hourly`, `*:0/15`. */
   expression: string;
-  /** How long one run may take before systemd stops it. */
-  timeout: string;
   /** Its timer, as systemctl takes it: `<slug>.<name>.timer`. */
   timer: string;
   /**
@@ -701,7 +699,6 @@ function readSchedule(view: ServiceView, units: RawFolder["units"]): Schedule {
   const lastTrigger = rawTimer == null ? null : readTimestamp(rawTimer, "LastTriggerUSec");
   return {
     expression: view.schedule ?? "",
-    timeout,
     timer,
     timerState,
     lastTrigger,

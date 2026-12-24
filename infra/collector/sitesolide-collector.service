@@ -46,7 +46,7 @@ TimeoutStartSec=45
 
 UMask=0077
 
-# Four capabilities, each for one reading or the one write, and nothing else:
+# Three capabilities, each for one reading or the one write, and nothing else:
 #
 # CAP_DAC_READ_SEARCH: the projects' folders, 0750 to their own accounts, which
 #   `du` walks; /etc/caddy/locks-codes.json, the deployment account's in 0600;
@@ -95,9 +95,8 @@ ProtectKernelLogs=true
 ProtectControlGroups=true
 ProtectClock=true
 ProtectHostname=true
-# NOT ProtectProc=invisible nor ProcSubset=pid: `ss -p` and the links read
-# every process's /proc/<pid>/fd and /proc/<pid>/cgroup, the machine's reading
-# /proc/loadavg.
+# NOT ProtectProc=invisible nor ProcSubset=pid: the machine's reading
+# needs /proc/loadavg.
 RestrictNamespaces=true
 RestrictSUIDSGID=true
 RestrictRealtime=true

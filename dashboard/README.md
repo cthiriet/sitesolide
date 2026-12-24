@@ -8,7 +8,7 @@ of sites, where the platform's own projects, the dashboard and the portal,
 are listed under *Platform* and elsewhere only while they have an
 issue or a restart pending; *Activity*, the audit of the whole machine, every component's in one
 log; *Tokens*, the tokens that deploy without SSH, and what they did. **A site**: *Overview*,
-*Services*, *Secrets*, *Access* and *Backups*, everything that concerns that
+*Secrets*, *Access* and *Backups*, everything that concerns that
 site and only it, *Access* saying who may open it. Nobody but the owner signs
 in to the dashboard: a guest opens a site and nothing more, see [Access](#access).
 

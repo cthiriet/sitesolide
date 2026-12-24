@@ -89,7 +89,6 @@ export function scheduledService(now: number, partial: Partial<SiteService> = {}
     service: service({ unit: "calendar.sync", active: "inactive", subState: "dead", memory: null, cpuShare: null }),
     schedule: {
       expression: "hourly",
-      timeout: "1h",
       timer: "calendar.sync.timer",
       timerState: { loaded: true, active: "active", subState: "waiting" },
       lastTrigger: now - 3600_000,
