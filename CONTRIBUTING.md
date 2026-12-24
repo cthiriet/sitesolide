@@ -14,7 +14,7 @@
 | `examples/` | Three projects that you can deploy without a change. |
 | `skills/` | The skill that an agent loads to deploy a project with a token. |
 | `.agents/skills/` | The skills for work on this repository, such as a release. |
-| `install.sh`, `deploy.sh` | The installer of the CLI, and a deployment with only bash and curl. |
+| `install.sh` | The installer of the CLI. |
 
 [docs/assets/README.md](docs/assets/README.md) explains the logo and the
 screenshot.

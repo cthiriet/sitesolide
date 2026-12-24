@@ -96,9 +96,8 @@
 #                      passwords, tokens and secrets shown once, to the
 #                      owner's own clients, which all speak the hybrid. A
 #                      client that does not is refused: an iPhone from before
-#                      iOS 26, a curl built on LibreSSL as macOS's own, where
-#                      deploy.sh needs another curl or the CLI. Every current
-#                      browser, curl with OpenSSL 3.5 and Bun speak it.
+#                      iOS 26, a curl built on LibreSSL as macOS's own.
+#                      Every current browser, curl with OpenSSL 3.5 and Bun speak it.
 #
 # A hybrid to come is added here by hand: left to Caddy's defaults, the lists
 # would bring every classical curve back. See SECURITY.md, "Post-quantum".

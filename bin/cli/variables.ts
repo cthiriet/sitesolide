@@ -236,8 +236,6 @@ export function looksLikeSecretValue(value: string): boolean {
  * machine, as the account that deploys with sudo, and a build is the folder's
  * own code, often a clone nobody has read. A build that needs the agent, to
  * fetch a private dependency over SSH, names it under `secrets.build`.
- * deploy.sh carries a copy of these two lists, which its test holds equal to
- * this one.
  */
 export const BUILD_INHERITED: readonly string[] = [
   "PATH",

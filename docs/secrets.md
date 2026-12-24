@@ -314,9 +314,6 @@ The build never gets:
 If the build needs another of your variables, such as a proxy or the SSH agent
 for a private dependency, name it under `secrets.build`.
 
-`deploy.sh`, which deploys without the CLI, reads build secrets from the
-environment only. It puts no value on a command line and reads no store.
-
 A static site can have build secrets, and `env` if it has a `build`. `validate`
 refuses `secrets.runtime` and `secrets.files` there, because no service reads
 them.

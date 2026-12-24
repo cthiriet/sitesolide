@@ -15,7 +15,7 @@
  * extraction: no network, nothing of /srv but the staging directory. It works
  * on the staged `public/`, after the extraction and before anything is
  * served, so the project's repository and the workstation keep plain names,
- * and one rule serves deployments by the CLI and by deploy.sh alike.
+ * and one rule serves every client of the API.
  *
  * The site's origins come on standard input, never as arguments (see
  * ProjectRun in bin/cli/unit.ts): `{ "origins": ["https://shop.example.com"] }`.

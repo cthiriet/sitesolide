@@ -109,7 +109,7 @@ These are known limits of the design. Do not report them as vulnerabilities.
   - The dashboard, its API and the portal accept only the hybrid exchange
     X25519MLKEM768. They refuse a client without it, for example an iPhone
     before iOS 26 or a curl built on LibreSSL, such as macOS's own. On such a
-    machine, `deploy.sh` needs another curl, or you can use the CLI.
+    machine, use the CLI.
   - The sites prefer the same hybrid exchange, but also accept X25519. The
     crawlers that make link previews need it. The residual risk: an attacker
     can record the traffic between a site and a client without the hybrid, and

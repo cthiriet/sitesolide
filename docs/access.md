@@ -261,7 +261,7 @@ The steps, in order:
 
 **The port is optional.** If the manifest has a `start` and no `port`, the
 machine uses the lowest free port and keeps it. After a success, the CLI writes
-the port in `sitesolide.json`: commit it. `deploy.sh` prints it, and you write it.
+the port in `sitesolide.json`: commit it.
 
 **A dry run shows the plan of the machine.** `sitesolide deploy --dry-run` sends
 only the manifest. It shows the systemd units, the Caddy block, the ports, the
@@ -469,6 +469,9 @@ open a site](#who-may-open-a-site)). Ask the owner. With a token,
 
 ## The API, for an agent without the CLI
 
+The dashboard accepts only the X25519MLKEM768 key exchange. `curl` must use
+OpenSSL 3.5 or later (`curl -V`): the curl of macOS does not.
+
 Use HTTPS with `Authorization: Bearer <token>`. A refusal is
 `{ "error": "<code>", "message": "<what to do>" }`. For a refused manifest,
 `details` lists each reason.
@@ -545,38 +548,6 @@ message that says what to do. Examples: `install-failed`, `edited-by-hand`,
 - `service-failed` also applies to a server or a worker that stops within ten
   seconds of its restart.
 - A schedule that systemd cannot read gives `invalid-manifest`, before any change.
-
-### Without the CLI, in one script
-
-[deploy.sh](../deploy.sh) makes these calls without the CLI. It is in this
-repository and in each release. It needs bash, curl, tar, gzip, find, mktemp, and
-one of jq, node, bun or python3. Download it outside the project, or the archive
-will contain it:
-
-```bash
-curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/deploy.sh -o ~/deploy.sh
-export SITESOLIDE_API=https://dashboard.<zone>
-read -rs SITESOLIDE_TOKEN && export SITESOLIDE_TOKEN   # typed, kept out of the history
-bash ~/deploy.sh --dry-run                   # the machine's plan, nothing built, sent nor changed
-bash ~/deploy.sh                             # from the project's folder, or name it
-bash ~/deploy.sh --force                     # over a unit or a block edited by hand, the owner's token alone
-bash ~/deploy.sh --archive bundle.tar.gz     # build and write the archive, send nothing
-bash ~/deploy.sh --status                    # the address, general access, each service's state
-bash ~/deploy.sh --logs --lines 100          # the journal, 500 lines at most
-```
-
-- It makes the same steps and refusals as `sitesolide deploy` with a token, and
-  the same archive. It exits 0 only when the machine says `succeeded`.
-- It refuses a manifest that declares `storage`: use the CLI.
-- `--dry-run` prints the units, the block and the manifest that the machine would
-  keep. `--status` and `--logs` only read the project. These need no build secret.
-- It prints the ports that the machine chose. Write them in `sitesolide.json`.
-- It reads build secrets only from the environment, not from the workstation's
-  file. If one is missing, it stops before it sends anything.
-- The token and the secrets never go on a command line. The build does not get
-  the token or another `SITESOLIDE_` variable.
-- **The build runs as you, with access to your files.** Deploy, and use
-  `--archive`, only for a project that you trust.
 
 ## When it goes wrong
 

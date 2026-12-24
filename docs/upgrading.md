@@ -220,6 +220,21 @@ Do these steps in this order:
 The ports 3128 and 3129 stay reserved. The units of the projects thus do not
 change.
 
+## `deploy.sh` removed
+
+**Release: the one after 0.22.0.** The CLI is the only client. If a script or a CI
+runs `deploy.sh`, install the CLI there and replace the command:
+
+| `deploy.sh` | The CLI |
+|---|---|
+| `bash deploy.sh` | `sitesolide deploy` |
+| `bash deploy.sh --dry-run` | `sitesolide deploy --dry-run` |
+| `bash deploy.sh --status` | `sitesolide status` |
+| `bash deploy.sh --logs --lines 100` | `sitesolide logs --lines 100` |
+
+The two variables, `SITESOLIDE_API` and `SITESOLIDE_TOKEN`, stay the same.
+`--archive` has no replacement.
+
 ## Post-quantum connections, several installations and agent keys
 
 **Release: 0.22.0.** This section is for a machine that runs 0.21.0. For an
@@ -249,8 +264,8 @@ the token, the folder of the secrets, and the options that the CLI accepts.
 - **SSH.** The workstation needs OpenSSH 8.5 or later (`ssh -V`).
 - **Browsers.** The dashboard and the portal refuse a browser without the
   hybrid, for example on an iPhone before iOS 26.
-- **`deploy.sh`.** It needs a `curl` built on OpenSSL 3.5 or later
-  (`curl -V`). The curl of macOS does not have the hybrid.
+- **`curl`, for a script that calls the API.** It must be built on OpenSSL 3.5 or
+  later (`curl -V`). The curl of macOS does not have the hybrid.
 - **The CLI from a checkout.** It needs Bun 1.4.5 or later on the workstation.
   Bun 1.3.14 does not have the hybrid. The binary contains its own Bun.
 

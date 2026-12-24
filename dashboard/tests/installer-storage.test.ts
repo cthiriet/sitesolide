@@ -162,7 +162,7 @@ describe("what the machine refuses, nothing served changed", () => {
     expect(existsSync(join(bench.sites, "library", ".incoming"))).toBe(false);
   };
 
-  test("an archive without storage.json: a client from before the storage folder, or deploy.sh", async () => {
+  test("an archive without storage.json: a client that does not know the storage folder", async () => {
     const bench = await withFirst();
     expect(await refused(bench, [file("public/index.html", "new"), file("public/files/a.pdf", A)])).toContain("carries no storage.json");
     untouched(bench);

@@ -784,7 +784,5 @@ If the configuration has a `server`, `--api` sends `deploy`, `status`, `logs`,
 `secrets` and `restart` through the dashboard. You then see what the holder of a
 token sees.
 
-**Without the CLI**, [deploy.sh](../deploy.sh) makes the same deployment with bash
-and curl. The curl must be built on OpenSSL 3.5 or later. It takes `--dry-run`,
-`--force`, `--archive <file>`, `--status` and `--logs [--lines n]`. It refuses a
-manifest that declares `storage`. See [access.md](access.md).
+**Without the CLI**, call the API. See
+[access.md](access.md#the-api-for-an-agent-without-the-cli).

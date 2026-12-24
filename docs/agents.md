@@ -1,11 +1,9 @@
 # Agents
 
-An agent (Claude Code, Codex, Cursor) deploys with one of these tools:
-
-- **the CLI with `--json`**, version 0.22.0 or later. An older CLI cannot
-  connect to a dashboard of 0.22.0;
-- **`deploy.sh`**, one script, if the CLI is not installed. See
-  [access.md](access.md#without-the-cli-in-one-script).
+An agent (Claude Code, Codex, Cursor) deploys with **the CLI and `--json`**,
+version 0.22.0 or later. An older CLI cannot connect to a dashboard of 0.22.0. If
+the agent cannot install the CLI, it can call
+[the API](access.md#the-api-for-an-agent-without-the-cli).
 
 **A skill**, `skills/sitesolide/SKILL.md`, teaches the workflow. See
 [The skill](#the-skill).
@@ -102,8 +100,7 @@ token gives access to no one. See
 
 The refusals of `share` are below. The codes in this page are those of the
 dashboard's API. The `error` event of the CLI does not contain the code: read its
-`message` and obey its `hint`. `deploy.sh` prints the code in parentheses at the
-end of its message.
+`message` and obey its `hint`.
 
 | Code | Meaning | What to do |
 |---|---|---|
@@ -157,8 +154,7 @@ generate the random keys, ask the user to set the others, then restart.
 **A missing build secret stops the deployment** before it sends anything. A name
 under `secrets.build` comes from the environment of the person who deploys, or
 from `~/.config/sitesolide/secrets/<zone>/<slug>.env` on the workstation. Never
-read that file. Tell the user which name to export. `deploy.sh` reads only the
-environment, and needs the value for a dry run too.
+read that file. Tell the user which name to export.
 
 The manifest never contains a secret value. An `env` name that looks like a
 secret is refused, and so is an `env` value that starts like the key of a
@@ -435,8 +431,8 @@ host key is not known, the connection fails at once. First load the key with
 
 ## The skill
 
-`skills/sitesolide/SKILL.md` teaches the workflow to an agent. It uses the CLI if
-it is installed, and `deploy.sh` if not. Claude Code finds it in
+`skills/sitesolide/SKILL.md` teaches the workflow to an agent. It uses the CLI.
+Claude Code finds it in
 `~/.claude/skills/`. The binary does not contain it. From a clone of this
 repository, link it:
 

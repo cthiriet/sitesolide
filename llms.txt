@@ -21,7 +21,7 @@ Only the owner makes tokens, on the Tokens page of the dashboard. There are two 
 **Choose the tool.**
 
 1. Run `sitesolide --version --json`. The last line is a `result` with `version`. The CLI must be 0.22.0 or later: an older CLI cannot connect to a dashboard of 0.22.0.
-2. If the CLI is absent or too old, use `deploy.sh` (below). Or ask the user to install the CLI, one binary in `~/.local/bin`: `curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh`.
+2. If the CLI is absent or too old, ask the user to install it, one binary in `~/.local/bin`: `curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh`.
 3. Run `sitesolide status --json`, from any folder, and read the last line:
    - A `result` with `api`, `identity` and `projects`: the CLI uses a token. If `identity.scope.all` is true, it is the owner's token.
    - A `result` with `projects`, `ports` and `memory`: this is the owner's workstation. The CLI uses SSH for all commands but `deploy`, which still needs a token.
@@ -80,7 +80,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 
 **The `--json` contract.** All commands but `init` and `run` take `--json`. Standard output then has one JSON object on each line. The last line is one `result` (`ok: true`, `command` and the data of the command) or one `error` (`message`, `details`, `hint`). If a command fails, its exit code is not zero.
 
-- The `error` event does not contain the codes in these pages, such as `out-of-scope`: they are those of the dashboard's API. Read `message` and obey `hint`. `deploy.sh` prints the code in parentheses.
+- The `error` event does not contain the codes in these pages, such as `out-of-scope`: they are those of the dashboard's API. Read `message` and obey `hint`.
 - The other events are `step`, `info` and `planned` (`message`); `warning` (`message`, `details`), which you tell the user; `output` (`stream`, `line`), a line of the build, of rsync or of a script; `file` (`name`, `content`); `inferred`; `log`; and `check` (`step`, `status`: `done`, `ok`, `skip`, `todo`, `fail`, `title`, `detail`), a line of setup or upgrade, or of the setup that restore runs.
 - Under `--json`, no command asks a question. SSH does not ask either: first load the key with `ssh-add`, and make sure that the host key is known.
 - The fields of each `result` are in docs/agents.md.
@@ -94,14 +94,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 
 **What changes something.** Ask the user before each of these: `deploy` without `--dry-run`, `share` with a name, `secrets generate`, `secrets set`, `secrets remove`, `secrets set-file`, `secrets remove-file` and `restart`. Do not add them to the commands that your client permits without a question. These only read: `detect`, `status`, `logs`, `secrets`, `deploy --dry-run`, and over SSH `share` alone and `lock --status`.
 
-**Without the CLI: deploy.sh.** [deploy.sh](deploy.sh) makes the same deployment. It needs bash, curl, GNU tar or bsdtar, gzip, find, mktemp, and one of jq, node, bun or python3. curl must use OpenSSL 3.5 or later, because the dashboard accepts only the X25519MLKEM768 key exchange: run `curl --version` to check. The curl of macOS does not. If curl is too old, use the CLI. Set `SITESOLIDE_API` and `SITESOLIDE_TOKEN`, then:
-
-1. Download it outside the project: `curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/deploy.sh -o ~/deploy.sh`. A copy in the project goes into the archive.
-2. From the folder of the project, run `bash ~/deploy.sh --dry-run`. It sends only the manifest, and prints the manifest that the machine would keep, with its ports. Show it to the user.
-3. When the user agrees, run `bash ~/deploy.sh`. It exits 0 only if the deployment succeeded. If it prints a port, write it into `sitesolide.json` (`"port"` after `start`) and commit the file.
-4. Run `bash ~/deploy.sh --status` for the address and the state of each service. Run `bash ~/deploy.sh --logs --lines 100` for the logs.
-
-`--force` is for the owner's token only. `--archive <file>` builds and writes the archive, and sends nothing. The script refuses a manifest with `storage`: only the CLI sends it. It reads build secrets from the environment only, and needs them for a dry run too. It does not read the secrets of the project: the log of the machine names the missing ones. The HTTP calls and the format of the archive are in docs/access.md, "The API, for an agent without the CLI".
+**Without the CLI.** If you cannot install it, use the HTTP calls and the format of the archive in docs/access.md, "The API, for an agent without the CLI".
 
 **Secrets.** The machine keeps the values. Only the owner can read one, in the dashboard. The commands need the owner's SSH, or a token with the *Manage secrets* permission.
 

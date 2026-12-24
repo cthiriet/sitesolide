@@ -562,8 +562,7 @@ export function projectEnv(): Record<string, string> {
  * carries would be its to read and send on. A build that needs one of the
  * deployer's variables names it under `secrets.build`. NODE_ENV is not
  * inherited either: the manifest sets it, and a workstation's `development`
- * must not leak into a production build. deploy.sh builds the same
- * environment.
+ * must not leak into a production build.
  *
  * Always an object, even an empty one: Bun.spawn given no `env` hands down
  * the environment the process started with, all of it.

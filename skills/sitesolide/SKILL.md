@@ -1,6 +1,6 @@
 ---
 name: sitesolide
-description: Deploy a project folder to the user's own sitesolide server, and check on it afterwards. Use when the user asks to deploy, publish, ship or put online a site, an app or a tool, to give someone access to it, to see whether it is up, or to read its logs. Needs a sitesolide token, and either the sitesolide CLI or deploy.sh, a script that uses bash and curl.
+description: Deploy a project folder to the user's own sitesolide server, and check on it afterwards. Use when the user asks to deploy, publish, ship or put online a site, an app or a tool, to give someone access to it, to see whether it is up, or to read its logs. Needs the sitesolide CLI and a token.
 when_to_use: Requests such as "deploy this", "put it online", "publish the site", "run this every hour on the server", "keep this bot running", "share this tool with a friend", "give alice access", "is it up?", "why does the site return 500?" or "show me the logs", and any folder holding a sitesolide.json.
 ---
 
@@ -12,42 +12,28 @@ project on this workstation and sends it to the dashboard over HTTPS with a
 token. The machine installs it and checks that the site answers. There is no
 staging: **a deployment is live for all visitors at once.**
 
-## Choose the tool
+## The CLI
 
-**The CLI.** Run `sitesolide --version`. Use the CLI if it is 0.22.0 or later.
-An older CLI cannot connect to a dashboard of 0.22.0. Add `--json` to each
-command: each line is then one JSON event, and the last line is a `result` or
-an `error` with a `hint`.
-
-**deploy.sh.** Use this script if the CLI is absent or too old:
+Run `sitesolide --version`. The CLI must be 0.22.0 or later: an older one cannot
+connect to a dashboard of 0.22.0. If it is absent or too old, ask the user to
+install it. It is one binary in `~/.local/bin`:
 
 ```bash
-curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/deploy.sh -o ~/deploy.sh
-cd <the project's folder>          # the folder with sitesolide.json
-bash ~/deploy.sh --dry-run         # the plan of the machine: nothing is built or changed
-bash ~/deploy.sh                   # after the user's yes: build, send, wait for the end
-bash ~/deploy.sh --status          # the address, and the state of each service
-bash ~/deploy.sh --logs --lines 100
+curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh
 ```
 
-- It needs bash, curl, GNU tar or bsdtar, gzip, find, mktemp, and one of jq,
-  node, bun or python3.
-- curl must use OpenSSL 3.5 or later: run `curl --version` to check. The curl of
-  macOS does not. If curl is too old, ask the user to install the CLI:
-  `curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh`.
-- Keep the script outside the project, or the archive contains it.
-- It exits 0 only if the deployment succeeded. If not, the last lines on
-  standard error say why.
+Add `--json` to each command: each line is then one JSON event, and the last line
+is a `result` or an `error` with a `hint`. Run the commands in the folder with
+`sitesolide.json`:
 
-| | deploy.sh | the CLI |
-|---|---|---|
-| dry run | `bash ~/deploy.sh --dry-run` | `sitesolide deploy --dry-run --json` |
-| deploy | `bash ~/deploy.sh` | `sitesolide deploy --json` |
-| state | `bash ~/deploy.sh --status` | `sitesolide status --json` |
-| logs | `bash ~/deploy.sh --logs --lines 100` | `sitesolide logs --json --lines 100` |
-| write `sitesolide.json` | by hand | `sitesolide detect --json`, `--write` |
-| a port that the machine chose | printed: write it into `sitesolide.json` | written by the CLI |
-| secrets, restart, access | the dashboard, or the CLI | `sitesolide secrets`, `restart`, `share` |
+| | |
+|---|---|
+| write `sitesolide.json` | `sitesolide detect --json`, then `--write` |
+| dry run | `sitesolide deploy --dry-run --json` |
+| deploy, after the user's yes | `sitesolide deploy --json` |
+| state | `sitesolide status --json` |
+| logs | `sitesolide logs --json --lines 100` |
+| secrets, restart, access | `sitesolide secrets`, `restart`, `share` |
 
 ## The token
 
@@ -58,8 +44,8 @@ variables, both:
 - `SITESOLIDE_TOKEN`
 
 The user puts the token there, for example from a password manager (`op run`),
-from the secrets of a CI, or with `read -rs`. With the CLI, the token can also
-be a 1Password reference in `~/.config/sitesolide/config.json`. To check it, run
+from the secrets of a CI, or with `read -rs`. The token can also be a 1Password
+reference in `~/.config/sitesolide/config.json`. To check it, run
 `sitesolide login --json`. If that file has several installations, ask the user
 which zone to use, and add `--on <zone>` to every command.
 
@@ -80,7 +66,7 @@ Only the owner makes tokens, on the Tokens page of the dashboard:
 1. **Write the manifest.** If the folder has no `sitesolide.json`, run
    `sitesolide detect --json`. It writes nothing. Its `notes` name the secrets
    that the code reads and the network calls that it makes. `sitesolide detect
-   --write` writes the file. Without the CLI, write it by hand:
+   --write` writes the file. The two usual forms:
    - a static site. Add `"build": "bun run build"` if a command makes the files:
 
      ```json
@@ -114,7 +100,9 @@ Only the owner makes tokens, on the Tokens page of the dashboard:
      machine.
    - The machine runs `install` to get the dependencies. Without `install`, it
      installs nothing. Put `node_modules` or `.venv` under `exclude`. If such a
-     folder is present and not excluded, the deployment is refused.
+     folder is present and not excluded, the deployment is refused. The token
+     needs the permission for the outbound network. Without it, move the step
+     into `build`.
    - `build` runs on this workstation, not on the machine.
    - `.git` and `.env*` files are never sent. Symbolic links are refused. An
      archive is 100 MiB at most, compressed.
@@ -148,7 +136,7 @@ Only the owner makes tokens, on the Tokens page of the dashboard:
    Read the section of the key in
    [manifest.md](https://github.com/cthiriet/sitesolide/blob/main/docs/manifest.md)
    before you use one of these:
-   - `storage`: large files of `publicDir` that seldom change. It needs the CLI;
+   - `storage`: large files of `publicDir` that seldom change;
    - `unsaved`: large files that the app writes and that no backup copies;
    - `backup`: necessary for a service that runs PostgreSQL or MongoDB in its
      data folder. Without it, the hourly backup refuses the project;
@@ -164,12 +152,10 @@ Only the owner makes tokens, on the Tokens page of the dashboard:
    needs `--yes`: it writes the inferred manifest.
 
 6. **Read the result.**
-   - Give the address to the user: `url` in the `result`, or
-     `-> deployed: https://...` in the log of `deploy.sh`. Then check the state
-     with `--status`. A 401 is normal for a Restricted site.
-   - If the machine chose a port, commit `sitesolide.json`. With `deploy.sh`,
-     first write the port into it. The CLI writes it and sets `manifestWritten`
-     to true.
+   - Give the address to the user: `url` in the `result`. Then check the state
+     with `sitesolide status --json`. A 401 is normal for a Restricted site.
+   - If the machine chose a port, commit `sitesolide.json`: the CLI writes the
+     port there and sets `manifestWritten` to true.
    - `missingSecrets`, or the log, names the runtime secrets without a value.
      The deployment continued without them. If only the project checks the key,
      such as a session secret, offer to run
@@ -202,8 +188,8 @@ Only the owner makes tokens, on the Tokens page of the dashboard:
 
 ## When it fails
 
-`deploy.sh` ends on a message with the error code in parentheses. An `error` of
-the CLI has a `message` and a `hint`, but no code. Obey the hint. For a case that
+An `error` has a `message` and a `hint`, but not the codes below, which are those
+of the API. Obey the hint. For a case that
 is not here, read
 [When it goes wrong](https://github.com/cthiriet/sitesolide/blob/main/docs/access.md#when-it-goes-wrong).
 
@@ -211,8 +197,7 @@ is not here, read
 
 - **`unauthenticated`, "SITESOLIDE_TOKEN is not set", "sitesolide deploy needs a
   token", "missing settings".** The token is missing, expired or revoked, or
-  nothing is configured here. Ask the user to set the two variables. With the
-  CLI, they can also give a 1Password reference: `sitesolide init --zone
+  nothing is configured here. Ask the user to set the two variables. They can also give a 1Password reference: `sitesolide init --zone
   <dns.zone> --token "op://<vault>/<item>/<field>"`. Never guess a zone or a
   machine. To install a new machine, read
   [setup.md](https://github.com/cthiriet/sitesolide/blob/main/docs/setup.md),
@@ -220,8 +205,7 @@ is not here, read
 - **"unreachable".** Check in this order:
   1. The network of this workstation.
   2. The version of the CLI: 0.22.0 or later.
-  3. The curl that `deploy.sh` uses: OpenSSL 3.5 or later.
-  4. The tailnet. The owner can close the dashboard to all devices but those of
+  3. The tailnet. The owner can close the dashboard to all devices but those of
      their tailnet. Tell the user, who decides if this workstation joins it.
 
   Never look for another address.
@@ -233,9 +217,7 @@ is not here, read
   changed. Correct each point that the message lists. Check a new schedule with
   the user.
 - **`build-secret-missing`.** Nothing was sent. Ask the user to export the value,
-  or, with the CLI, to add it to
-  `~/.config/sitesolide/secrets/<zone>/<slug>.env`. `deploy.sh` reads only the
-  environment, and needs the value for a dry run too.
+  or to add it to `~/.config/sitesolide/secrets/<zone>/<slug>.env`.
 - **A port is taken.** Delete `port` from `sitesolide.json`, then deploy again. The
   machine chooses a free port. If the second block of ports is closed
   (`second-block-closed`), set a free port from 3000 to 3099, or tell the user.

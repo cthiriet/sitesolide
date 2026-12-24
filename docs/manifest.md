@@ -174,7 +174,7 @@ Rules:
 - The name is a folder directly inside `publicDir`. Use letters, digits, `.`,
   `_` and `-`, 64 characters at most, with a letter or a digit first.
 - `storage` needs `publicDir`. It is refused with `fingerprint`.
-- Only the `sitesolide` CLI can send it. `deploy.sh` refuses it.
+- Only the `sitesolide` CLI can send it.
 - A link or a special file in the folder is refused.
 - A file named `.sitesolide-storage.json` is refused: the machine keeps its
   list of files under that name.

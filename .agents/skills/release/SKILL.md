@@ -82,8 +82,8 @@ dash, no machine, domain or address of an installation, no secret.
    gh run watch <run id> --exit-status
    ```
 
-   The release then has its seven files: four binaries, `SHA256SUMS`,
-   `install.sh`, `deploy.sh`, each with its provenance attested. A tag whose
+   The release then has its six files: four binaries, `SHA256SUMS`
+   and `install.sh`, each with its provenance attested. A tag whose
    release already carries files is refused rather than overwritten: a bad
    release is fixed by the next tag, never by replacing its files. Check one:
    `gh release download vX.Y.Z -p install.sh -D /tmp/check && gh attestation verify /tmp/check/install.sh --repo cthiriet/sitesolide`.
