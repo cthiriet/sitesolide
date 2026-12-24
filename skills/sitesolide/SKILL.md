@@ -22,6 +22,9 @@ install it. It is one binary in `~/.local/bin`:
 curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh
 ```
 
+If the shell does not find `sitesolide` after that, use
+`~/.local/bin/sitesolide`.
+
 Add `--json` to each command: each line is then one JSON event, and the last line
 is a `result` or an `error` with a `hint`. Run the commands in the folder with
 `sitesolide.json`:
@@ -101,8 +104,9 @@ Only the owner makes tokens, on the Tokens page of the dashboard:
    - The machine runs `install` to get the dependencies. Without `install`, it
      installs nothing. Put `node_modules` or `.venv` under `exclude`. If such a
      folder is present and not excluded, the deployment is refused. The token
-     needs the permission for the outbound network. Without it, move the step
-     into `build`.
+     needs the permission for the outbound network. Without it, bundle the
+     dependencies in `build` and remove `install`, for example `"build": "bun
+     build server.ts --target=bun --outdir dist"`.
    - `build` runs on this workstation, not on the machine.
    - `.git` and `.env*` files are never sent. Symbolic links are refused. An
      archive is 100 MiB at most, compressed.
@@ -197,9 +201,9 @@ is not here, read
 
 - **`unauthenticated`, "SITESOLIDE_TOKEN is not set", "sitesolide deploy needs a
   token", "missing settings".** The token is missing, expired or revoked, or
-  nothing is configured here. Ask the user to set the two variables. They can also give a 1Password reference: `sitesolide init --zone
-  <dns.zone> --token "op://<vault>/<item>/<field>"`. Never guess a zone or a
-  machine. To install a new machine, read
+  nothing is configured here. Ask the user to set the two variables. They can also give a 1Password reference:
+  `sitesolide init --zone <dns.zone> --token "op://<vault>/<item>/<field>"`.
+  Never guess a zone or a machine. To install a new machine, read
   [setup.md](https://github.com/cthiriet/sitesolide/blob/main/docs/setup.md),
   only when the user asks.
 - **"unreachable".** Check in this order:
@@ -209,11 +213,12 @@ is not here, read
      their tailnet. Tell the user, who decides if this workstation joins it.
 
   Never look for another address.
-- **`out-of-scope`.** The token cannot do this. A static site, `"network":
+- **`out-of-scope`, or `invalid-manifest` with "your token may not".** The token
+  cannot do this. A static site, `"network":
   "outbound"`, `install` and `domain` need their own permissions. `lock`, `memory`
   over 1G, more than 6 services, `--force` and `--adopt` need the owner's token.
   Ask the owner.
-- **`invalid-manifest`, or a schedule that systemd does not read.** Nothing
+- **Another `invalid-manifest`, or a schedule that systemd does not read.** Nothing
   changed. Correct each point that the message lists. Check a new schedule with
   the user.
 - **`build-secret-missing`.** Nothing was sent. Ask the user to export the value,
@@ -221,7 +226,8 @@ is not here, read
 - **A port is taken.** Delete `port` from `sitesolide.json`, then deploy again. The
   machine chooses a free port. If the second block of ports is closed
   (`second-block-closed`), set a free port from 3000 to 3099, or tell the user.
-- **The name already exists on the server.** Choose another name with `--slug`.
+- **The name already exists on the server.** Change `slug` in
+  `sitesolide.json`; `--slug` applies only when there is no `sitesolide.json`.
   Never deploy over the project of another person. If another token holds the
   name, only the owner can take it, with `sitesolide deploy --adopt`.
 - **`edited-by-hand`.** Someone changed a unit or a block on the machine. Tell the

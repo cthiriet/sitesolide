@@ -199,11 +199,17 @@ Do these steps in this order:
    sudo grep -l '"egress"' /srv/sites/*/sitesolide.json
    ```
 
-2. **Change each of them.** Replace `egress` with `"network": "outbound"`, and
-   deploy it. The project can then reach every public address. If you do not
-   change it, it loses its access to the outside when the proxy stops.
-3. **Check the tokens** that deploy a project with an `install`. Give them the
-   outbound permission, or move the step to `build`.
+2. **Change each of them before the upgrade.** Turn on a project that is off.
+   Replace `egress` with `"network": "outbound"`, and deploy it. The project can
+   then reach every public address. After the upgrade, the machine cannot read a
+   manifest that keeps the key: it refuses changes to the project, and a
+   deployment can stop with `edited-by-hand`. If this occurs, correct the
+   manifest, then run `sitesolide deploy --force` with your token for every
+   project.
+3. **Check the tokens** that deploy a project with an `install`. You cannot change
+   the permissions of a token: make a new one with the outbound network for the
+   same projects, replace the old one where it is used, then revoke it. Or bundle
+   the dependencies in `build` and remove `install`.
 4. **Upgrade the machine**: `sitesolide upgrade --dry-run`, then
    `sitesolide upgrade`.
 5. **Remove the proxy.** `upgrade` does not do this. The last command deletes
@@ -229,11 +235,13 @@ runs `deploy.sh`, install the CLI there and replace the command:
 |---|---|
 | `bash deploy.sh` | `sitesolide deploy` |
 | `bash deploy.sh --dry-run` | `sitesolide deploy --dry-run` |
+| `bash deploy.sh --force` | `sitesolide deploy --force` |
 | `bash deploy.sh --status` | `sitesolide status` |
 | `bash deploy.sh --logs --lines 100` | `sitesolide logs --lines 100` |
 
 The two variables, `SITESOLIDE_API` and `SITESOLIDE_TOKEN`, stay the same.
-`--archive` has no replacement.
+`--archive` has no replacement. The CLI takes no folder: run it in the folder of
+the project.
 
 ## Post-quantum connections, several installations and agent keys
 
@@ -733,7 +741,8 @@ Do these steps in this order:
    No `--force` is necessary. `systemctl cat <slug>` must then show an
    `IPAddressDeny=` line.
 5. **Correct the installs that now fail.** An `install` needs a token with the
-   outbound permission. Deploy with such a token, or move the step to `build`.
+   outbound permission. Deploy with such a token, or bundle the dependencies
+   in `build` and remove `install`.
 
 ### The bare domain, a project's domain
 

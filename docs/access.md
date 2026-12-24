@@ -299,7 +299,9 @@ secret stops it, and so does a store that the machine cannot make
 most. It cannot listen on a port of the machine.
 
 - The token must have the permission for the outbound network. If it does not,
-  move the step into `build`.
+  bundle the dependencies in `build` and remove `install`. For example:
+  `"build": "bun build server.ts --target=bun --outdir dist"`, with
+  `start` on `dist/server.js`. `node_modules` itself cannot be sent.
 - `install` reaches the internet, but not the loopback or the private networks.
 - The machine must already have the tools that it calls. `bun` is there. Ask the
   owner for others.
@@ -397,7 +399,8 @@ that can change the secrets can also deploy code that reads them.
   revoke it.
 - **A token without the public permission** changes the secrets of a project only
   if the project is Restricted and the token could deploy it as it is: no
-  exempted path, and no domain or network that the token may not declare. It can
+  exempted path, and no domain or network that the token may not declare. An
+  `install` does not count, because a change of secrets does not run it. It can
   also set the secrets of a project that it creates. In the other cases, it can
   only list the secrets and restart the service. These values still affect what the guests of
   the site see.
@@ -487,14 +490,18 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' \
   -d "{\"manifest\": $(cat sitesolide.json)}" $API/api/v1/deployments
 # -> 201 { "deployment": { "id": "...", "state": "awaiting-bundle", ... } }
 
-# 2. the archive: a gzip-compressed tar holding app/ and public/ only
-tar --format=ustar -czf bundle.tar.gz app public
+# 2. the archive: a gzip-compressed tar that holds app/ and public/ only.
+#    Name only the folders that the project has
+tar --format=pax -czf bundle.tar.gz app public
 curl -s -H "$AUTH" -X PUT --data-binary @bundle.tar.gz \
   $API/api/v1/deployments/<id>/bundle
 
-# 3. follow: `after` is the previous answer's `next`
+# 3. follow until `state` is succeeded, failed or expired: `after` is the
+#    previous answer's `next`
 curl -s -H "$AUTH" "$API/api/v1/deployments/<id>?after=0"
 ```
+
+Only the CLI can deploy a project with `storage`.
 
 | Route | What it does |
 |---|---|
@@ -502,8 +509,8 @@ curl -s -H "$AUTH" "$API/api/v1/deployments/<id>?after=0"
 | `POST /api/v1/deployments/plan` `{ manifest, force }` | makes the plan of a deployment and writes nothing. `{ plan }`: `slug`, `creating`, `existing`, `portal`, `allocated` (the ports that the machine would choose), `manifest` (the text that the machine would keep) and `placeholders` |
 | `POST /api/v1/deployments` `{ manifest, force }` | checks the manifest and opens a deployment for 15 minutes. A token can have three that wait for their archive; a fourth replaces the oldest. `force: true` replaces a unit or a block edited by hand, only with the owner's token for every project |
 | `DELETE /api/v1/projects/<slug>/claim` | only with the owner's token for every project: takes the name back from the token that holds it, and moves its store to the previous versions. `{ claim }`: `slug`, `released` (the token's id, or null), `dropped` (`variables`, `files`, names only). This is `sitesolide deploy --adopt` |
-| `PUT /api/v1/deployments/<id>/bundle` | receives the archive, 100 MiB compressed at most, and starts the installer |
-| `GET /api/v1/deployments/<id>?after=<n>` | state, log lines from `n`, `next`, `error`, `url`, `placeholders` (what `{zone}` and `{contact}` become, for the build). After the installer stops, `missingSecrets`: the declared `runtime` names and `files` that the store lacks, null for a static site |
+| `PUT /api/v1/deployments/<id>/bundle` | receives the archive and starts the installer. At most 100 MiB compressed, 512 MiB extracted and 20,000 entries. Symbolic links and hard links are refused |
+| `GET /api/v1/deployments/<id>?after=<n>` | state, log lines from `n`, `next`, `error`, `url`, `allocated` (the ports that the machine chose: write them in `sitesolide.json`), `placeholders` (what `{zone}` and `{contact}` become, for the build). `state` is `awaiting-bundle`, `running`, `succeeded`, `failed` or `expired`; the last three are final. After the installer stops, `missingSecrets`: the declared `runtime` names and `files` that the store lacks, null for a static site |
 | `GET /api/v1/projects` | the projects that the token reaches, with their status |
 | `GET /api/v1/projects/<slug>` | one of them |
 | `GET /api/v1/projects/<slug>/logs?lines=<n>&cursor=<c>` | the journal, 500 lines at most, and a cursor for the next call |
@@ -520,7 +527,7 @@ curl -s -H "$AUTH" "$API/api/v1/deployments/<id>?after=0"
 | `too-many-attempts` | 429 | too many wrong tokens from your address, or an hourly limit of the token. Wait `wait` seconds |
 | `out-of-scope` | 403 | the token may not do this. For secrets: the token has no *Manage secrets*, the name is `PASSWORD_HASH`, the site is static, or the token may not deploy public sites and the project is not Restricted. The message says whom to ask |
 | `reserved` | 403 | the name belongs to the platform, or starts with `dashboard-` or `portal-`, or belongs to a removed project whose snapshots or store the machine keeps. Use another name, or ask the owner to deploy it or to delete what remains |
-| `invalid-manifest` | 422 | correct each point of `details` |
+| `invalid-manifest` | 422 | correct each point of `details`. A key that needs a permission which the token does not have is here too: the point names it. Remove the key, or ask the owner |
 | `invalid` | 400 | the request is malformed. For secrets: an unexpected field, a name or a value that breaks the rules above, a name both set and removed, or a file past its limits. The message never contains a value |
 | `not-found` | 404 | this token has no such deployment or project, or the site is static and has no service to restart |
 | `busy` | 409 | a deployment of this project runs, or three deployments run on the machine. Send the archive again in a minute: the deployment waits until its 15 minutes end. For secrets and restarts: another restart or change is in progress. Try again |

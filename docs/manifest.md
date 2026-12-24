@@ -217,7 +217,9 @@ link-local addresses (the cloud's metadata service, 169.254.169.254, is one) or
 the private ranges that [`network`](#network) lists.
 
 A token needs the permission for outbound network to deploy an `install`. If the
-token does not have it, move the step into `build`.
+token does not have it, bundle the dependencies in `build` and remove `install`,
+for example `"build": "bun build server.ts --target=bun --outdir dist"`, with
+`start` on `dist/server.js`.
 
 Package managers also run the lifecycle scripts of the project and of the
 dependencies they trust. These scripts run as the project's account too.
