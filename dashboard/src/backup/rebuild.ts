@@ -42,7 +42,6 @@ import { doorPage } from "../../borrowed/page";
 import { ACCESS_LOG_NAME } from "../secrets/log";
 import { REGISTRY_NAME as ACCESS_NAME } from "../access/protocol";
 import { CLAIMS_NAME } from "../control/claims";
-import { readTeam } from "../control/tokens";
 import { INSTALLER_PREFIX, INSTALLER_RUN_FOLDER, RESTORED_NAME, type InstallerResult, type InstallRequest } from "../control/protocol";
 import { DASHBOARD_SLUG } from "../gatekeeper/rules";
 import { REGISTRY_NAME as PASSKEYS_NAME } from "../passkeys/registry";
@@ -710,31 +709,18 @@ function savedAt(folder: string, name: string): string {
   return `${new Date(readSnapshotName(folder, name)!.takenAt).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
-/**
- * May the project's `install` reach outside? As its last deployment could: a
- * token refused the outside network gets its shell run without it here too.
- */
-function mayReachOutside(places: RebuildPlaces, slug: string): boolean {
-  try {
-    const team = readTeam(readFileSync(join(places.steward, "team.json"), "utf8"));
-    if ("unreadable" in team) return false;
-    const owner = Object.hasOwn(team.owners, slug) ? team.tokens.find((token) => token.id === team.owners[slug]) : undefined;
-    return owner === undefined || owner.scope.outbound === true;
-  } catch {
-    return true;
-  }
-}
-
 /** One project through the installer, as the steward would ask for it: null, or why it failed. */
 async function install(deps: RebuildDependencies, slug: string, manifest: string): Promise<string | null> {
   const { places } = deps;
   const deployment = Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString("hex");
+  // The owner restores: what the lost machine served comes back whole, an
+  // `install` included, whatever the token that deployed it may do today.
   const request: InstallRequest = {
     deployment,
     slug,
     requestedAt: deps.now(),
     token: { id: "restore", email: "owner" },
-    scope: { slugs: [slug], create: true, outbound: mayReachOutside(places, slug), domain: true, public: true, secrets: true, all: true },
+    scope: { slugs: [slug], create: true, outbound: true, domain: true, public: true, secrets: true, all: true },
     creating: false,
     manifest,
     restored: true,

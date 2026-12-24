@@ -369,7 +369,7 @@ describe.skipIf(NO_RESTIC)("a lost server", () => {
     }
   });
 
-  test("every account is there before the first installation, and an install reaches no further than its token could", async () => {
+  test("every account is there before the first installation, and a restore may run every install, whatever the token that deployed the project", async () => {
     const it = fresh();
     const order: string[] = [];
     const scopes: Record<string, boolean> = {};
@@ -386,7 +386,7 @@ describe.skipIf(NO_RESTIC)("a lost server", () => {
     expect(await rebuild(it.deps, it.request)).toBe(true);
     expect(order.slice(0, 3)).toEqual(["site-asleep", "site-shop", "site-asleep"]);
     expect(order.filter((step) => step.startsWith("install"))).toEqual(["install asleep", "install blog", "install shop"]);
-    expect(scopes).toEqual({ asleep: true, blog: true, shop: false });
+    expect(scopes).toEqual({ asleep: true, blog: true, shop: true });
   });
 
   test("a manifest the owner changed between two runs is kept", async () => {
