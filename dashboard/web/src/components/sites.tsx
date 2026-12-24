@@ -12,7 +12,7 @@ import { StateLabel, When } from "@/components/page"
 import { SECTION_ICONS } from "@/components/sidebar"
 import { ABSENT, size } from "@/lib/format"
 import { siteKind } from "@/lib/legend"
-import { sectionsFor, siteUrl } from "@/lib/pages"
+import { SECTIONS, siteUrl } from "@/lib/pages"
 import { siteFolder } from "@/lib/site-card"
 import { PLATFORM_FACET, busyShare, figure, kindDetail, listedAccess, memoryUsage, type ListedSite, type RowState } from "@/lib/site-list"
 import { HEADLESS_NOTE, computeCpuShare, memoryReading, processorShare, processorTitle, siteAccess, siteAddress, siteWeight } from "@/lib/sites"
@@ -149,7 +149,7 @@ function SiteMenu({ site }: { site: ListedSite }) {
   const address = siteAddress(site)
   const access = siteAccess(site)
   const headless = site.headless && site.domain === null
-  const sections = sectionsFor(site).filter((entry) => entry.section !== "overview")
+  const sections = SECTIONS.filter((entry) => entry.section !== "overview")
   return (
     <RowMenu label={`Actions for ${site.slug}`}>
       <DropdownMenuGroup>

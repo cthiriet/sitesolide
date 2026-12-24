@@ -674,7 +674,6 @@ function reading(now: number) {
       ? [3040, 3041, 3022, 3043, 3044, 3045, 3026, 3047, 3048, 3049, 3050, 3128, 3129]
       : [3040, 3041, 3022, 3043, 3044, 3026, 3047, 3048, 3049, 3050, 3128, 3129]
     ).filter((port) => !(PLATFORM_DOWN && port === 3026)),
-    links: links(generatedAt),
     blocks,
     machine: {
       memoryTotal: 11.6 * GB,
@@ -688,30 +687,6 @@ function reading(now: number) {
     },
     previous: { generated: generatedAt - MINUTE, cpu, peaks },
   };
-}
-
-/**
- * The connections the collector would have seen on the loopback (src/links.ts):
- * Caddy reaching each public service, playground's services calling each
- * other, its database and the egress proxy, some open now, others seen
- * earlier and remembered; mailer's worker out through the proxy.
- */
-function links(generatedAt: number) {
-  const link = (from: string, port: number, open: number, agoMs = 0) => ({ from: `${from}.service`, port, open, seen: generatedAt - agoMs });
-  return [
-    link("caddy", 3040, 2),
-    link("caddy", 3043, 3),
-    link("caddy", 3047, 6),
-    link("caddy", 3048, 3),
-    link("playground", 3048, 2),
-    link("playground.api", 3049, 1),
-    link("playground.api", 3050, 4),
-    link("playground.api", 3128, 1),
-    link("playground.indexer", 3050, 1),
-    link("playground.indexer", 3128, 0, 40 * MINUTE),
-    link("playground.evals", 3048, 0, 19 * HOUR + 4 * MINUTE),
-    link("mailer", 3128, 1),
-  ];
 }
 
 /** The preview codes in force, which the bench's gatekeeper draws and takes away. */

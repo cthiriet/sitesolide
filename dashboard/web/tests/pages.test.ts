@@ -91,6 +91,7 @@ describe("older addresses", () => {
     expect(pageFromUrl("/people/")).toEqual({ name: "home" })
     // Connectors, removed: Activity, where the egress proxy's refusals are read.
     expect(pageFromUrl("/connectors/")).toEqual({ name: "activity" })
+    expect(pageFromUrl("/site/services/", "?s=playground")).toEqual({ name: "site", slug: "playground", section: "overview" })
     for (const old of ["/site/guests/", "/site/sharing/", "/site/members/"]) {
       expect(pageFromUrl(old, "?s=cms")).toEqual({ name: "site", slug: "cms", section: "access" })
       expect(pageFromUrl(old)).toEqual({ name: "home" })
@@ -202,7 +203,7 @@ describe("the address of a page", () => {
       ...SECTIONS.map((entry) => entry.path),
       ...Object.keys(LEGACY_PATHS),
     ]
-    expect(Object.keys(LEGACY_PATHS).sort()).toEqual(["/connectors/", "/guests/", "/members/", "/people/", "/secrets/", "/site/audience/", "/site/guests/", "/site/members/", "/site/sharing/", "/sites/", "/team/"])
+    expect(Object.keys(LEGACY_PATHS).sort()).toEqual(["/connectors/", "/guests/", "/members/", "/people/", "/secrets/", "/site/audience/", "/site/guests/", "/site/members/", "/site/services/", "/site/sharing/", "/sites/", "/team/"])
     expect(paths.sort()).toEqual(expected.sort())
   })
 })

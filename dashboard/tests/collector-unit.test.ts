@@ -53,7 +53,7 @@ describe("sitesolide-collector.service", () => {
   });
 
   test("keeps four capabilities, each for one reading or the one write, and gains none", () => {
-    expect(values("CapabilityBoundingSet")).toEqual(["CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_CHOWN CAP_SYS_PTRACE"]);
+    expect(values("CapabilityBoundingSet")).toEqual(["CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_CHOWN"]);
     expect(values("AmbientCapabilities")).toEqual([""]);
     expect(values("NoNewPrivileges")).toEqual(["true"]);
     expect(values("SystemCallFilter")).toEqual(["@system-service"]);

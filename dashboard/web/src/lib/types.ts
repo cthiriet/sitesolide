@@ -13,7 +13,6 @@ export type {
   RawMachine,
   Service,
   Site,
-  SiteLink,
   SiteService,
 } from "../../../src/state"
 

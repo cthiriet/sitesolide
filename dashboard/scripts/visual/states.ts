@@ -56,7 +56,6 @@ const FILES = [
   "/tokens/",
   "/server/",
   "/site/",
-  "/site/services/",
   "/site/secrets/",
   "/site/access/",
   "/site/backups/",
@@ -72,6 +71,7 @@ const FILES = [
   "/site/sharing/",
   "/site/members/",
   "/site/audience/",
+  "/site/services/",
   "/gallery/",
 ];
 
@@ -84,9 +84,9 @@ function withSite(path: string, slug: string): string {
   return path;
 }
 
-/** The nine pages, a site's sections on `slug`. */
+/** The eight pages, a site's sections on `slug`. */
 function pages(slug: string): State[] {
-  return FILES.slice(0, 9).map((path) => ({ name: slugOf(path), url: withSite(path, slug) }));
+  return FILES.slice(0, 8).map((path) => ({ name: slugOf(path), url: withSite(path, slug) }));
 }
 
 const DEFAULT: State[] = [
@@ -102,12 +102,9 @@ const DEFAULT: State[] = [
 
   // The pages.
   ...pages("cms"),
-  ...FILES.slice(9, 20).map((path): State => ({ name: `legacy-${slugOf(path)}`, url: withSite(path, "cms") })),
+  ...FILES.slice(8, 20).map((path): State => ({ name: `legacy-${slugOf(path)}`, url: withSite(path, "cms") })),
   { name: "gallery", url: "/gallery/" },
   { name: "overview-playground", url: "/site/?s=playground" },
-  { name: "services-playground", url: "/site/services/?s=playground" },
-  { name: "services-mailer", url: "/site/services/?s=mailer" },
-  { name: "services-hiring", url: "/site/services/?s=hiring" },
   { name: "overview-mailer", url: "/site/?s=mailer" },
   { name: "overview-reports", url: "/site/?s=reports" },
   { name: "overview-hiring", url: "/site/?s=hiring" },
@@ -142,7 +139,6 @@ const DEFAULT: State[] = [
   { name: "menu-export", url: "/activity/", steps: [["click", "[data-slot=dropdown-menu-trigger]", "Export"], ["wait", "[data-slot=dropdown-menu-content]"]] },
   { name: "sheet-activity", url: "/activity/", steps: [["click", "button", "Refused pastebin.com:443"], ["wait", "[data-slot=sheet-content]"]] },
   { name: "sheet-token", url: "/tokens/", steps: [["click", "button", "Laptop"], ["wait", "[data-slot=sheet-content]"]] },
-  { name: "sheet-service", url: "/site/services/?s=playground", steps: [["click", "button", "api, Server"], ["wait", "[data-slot=sheet-content]"]] },
   { name: "sheet-filters", url: "/", widths: PHONE, steps: [["click", "button", "Filter"], ["wait", "[data-slot=sheet-content]"]] },
   { name: "dialog-unlock", url: "/tokens/", steps: [["click", "button", "New token"], ["wait", "[data-slot=dialog-content]"]] },
   { name: "backups-details", url: "/site/backups/?s=cms", steps: [["click", "button", "Details"]] },

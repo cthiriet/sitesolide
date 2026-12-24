@@ -130,6 +130,5 @@ export function siteIndicators(sources: SiteSources): Record<Section, Indicator 
   // Who has access is a choice,
   // not a problem: Access only reports a disagreement. Backups neither: their
   // state is read by the section itself, and a failed run reaches the monitor.
-  // Services neither: a service in trouble is a discrepancy, which Overview already counts.
-  return { overview: discrepancyIndicator(discrepancies), services: null, secrets, access, backups: null }
+  return { overview: discrepancyIndicator(discrepancies), secrets, access, backups: null }
 }

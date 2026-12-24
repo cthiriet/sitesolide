@@ -293,7 +293,7 @@ Phone (< 768 px), inside a site
 +------------------------------------+
 |  content, px-4                     |
 +------------------------------------+
-| Overview  Services  ...  Backups   |  mobile tabs, fixed, h-16, one row
+| Overview  Secrets  ...  Backups    |  mobile tabs, fixed, h-16, one row
 +------------------------------------+
 ```
 
@@ -319,10 +319,10 @@ return, the current site on a raised card (its initial on a tile, its name,
 then its kind when fine, "App", "Static site", and its state in its tone with
 a dot when not, "Restarting, 3 errors", quiet when fine like the Overview's
 header), which opens the site switcher, every site by name, a dot on those in
-trouble alone; then its five sections, Overview, Services, Secrets, Access
-and Backups, Services only for an app. Collapsed, the site is just its initial, with its dot while in
-trouble. On a phone the tabs follow the level: four for the machine, five
-for an app, on one row.
+trouble alone; then its four sections, Overview, Secrets, Access
+and Backups. Collapsed, the site is just its initial, with its dot while in
+trouble. On a phone the tabs follow the level: four for the machine, four
+for a site, on one row.
 
 Indicators (`lib/sidebar.ts`). Machine: *Sites* the number of discrepancies (error
 if there is one, otherwise attention); *Server* a dot and no count, in
@@ -591,9 +591,8 @@ with one meaning everywhere and its words in its tooltip (`lib/legend.ts`):
 | `Server`, `Cloud` | where a snapshot lives: on this server, in the offsite copy | muted |
 | `Layers`, `History`, `KeySquare`, `SlidersHorizontal` | the machine's pages in the sidebar, the tabs and the Sites row menu: Sites, Activity, Tokens, Server | `secondary-foreground` |
 | `HeartPulse`, `BellRing`, `Cloud`, `UserKey`, `Asterisk` | the server's own settings, on the Server page and in the setup guide: the heartbeat, the backup alert, the offsite copy (the same `Cloud` as a snapshot's), the dashboard password, the portal password | muted |
-| `Gauge`, `Workflow`, `SquareAsterisk`, `ShieldCheck`, `DatabaseBackup` | a site's sections, there and in the Sites row menu: Overview, Services, Secrets, Access, Backups | `secondary-foreground` |
-| `AppWindow`, `Cog`, `CalendarClock`, `Database` | a service on the Services canvas and in its table: a server, a worker, a scheduled service, one that keeps a database live by its backup command | muted, on a tile |
-| `MousePointer2`, `Files`, `Waypoints`, `CircleDashed` | the canvas's other cards: visitors through Caddy, a site's static files, the egress proxy or any host, another process | muted, on a tile |
+| `Gauge`, `SquareAsterisk`, `ShieldCheck`, `DatabaseBackup` | a site's sections, there and in the Sites row menu: Overview, Secrets, Access, Backups | `secondary-foreground` |
+| `AppWindow`, `Cog`, `CalendarClock` | a service in the Services table: a server, a worker, a scheduled service | muted |
 
 Navigation borrows no row's icon: Sites is not a `Globe`, which says
 *Public*, nor Secrets a `KeyRound`, which says a code; a note under every
@@ -701,7 +700,6 @@ or a value never passes. Under the sign-in of an expired session, the page is
 | The server's own settings | Alerts, Passkeys, Passwords, Backups (the Server page's panels; Sign-in in the setup guide); Remove "Phone"?, Remove passkey, This device already holds one of your passkeys.; Heartbeat, Backup alert, Dashboard password, Portal password, Offsite copy; Not set, Set, Set, changed 12 days ago, Incomplete, 3 of 5 needed settings are set, Delivered, Failed, last ping did not go through, Off, On, Misconfigured, Unmanaged, See why, Restart pending, skipped; Set up, Change, Change the URL, See progress, Change password, Reveal for 30 s, Hide value, Hides in 24s, Hide now, Restart portal, Restart dashboard, Skip, Unskip, Remove; Set up this server, Why these are here, Open the Server page, Hide the setup guide, Show it again, Passwords, Change the dashboard password, Change the portal password; Advanced: the server's files, in the Secrets of the dashboard site | a file or a variable name, Configure, Enable, Disable, Settings, Wizard, Onboarding |
 | The guides | Step 2 of 3, Before you start, One command to run first, Check again, Next, Back, Save and continue, Save, Done; Create a check, Paste its ping URL, Ping URL, Wait for the first ping, Waiting for the monitor's next pass, Last pass 26s ago, Next pass; Create a bucket, Enter its details, Change its details, Endpoint, Bucket, Access key, Secret key, Region, Folder, Optional, Leave empty to keep it, Encryption passphrase, New passphrase, Generate, Copy, I saved it | Submit, Finish, Wizard, Prefix, Access key ID |
 | Toasts | Setup guide hidden. Every setting stays on the Server page., Undo, Offsite copy skipped. You can set it up on the Server page., The setup guide is back on Sites., The server is set up. The setup guide is gone., Heartbeat removed., Dismiss | Success, Done! |
-| The Services canvas | Visitors, Through Caddy, over HTTPS, Static files, Egress proxy, These hosts, and no other, Any host, Another process; Server, Internal server, Database, Background, Scheduled, main service; All other paths, Every path; Open now, Seen before, Routed by Caddy, Declared; 2 open, 19h ago (a lit line's badge); 3 connections open, Last seen 2h ago, Declared in API_URL, Every service gets INFERENCE_URL, Declared on its command line; Loopback only, Loopback, out through the proxy, Outbound network; Zoom in, Zoom out, Fit to view, Actual size, Reset layout; See how they connect; Connections, From, To | Graph, Node, Edge, Topology, Upstream, Downstream, Dependency |
 | The machine | Server | VM, host |
 | Discrepancy | Refusal, issues; Error, Warning | Alert, Critical |
 | Verdict | All clear, `N errors, N warnings`, Stale data, No data | OK, Healthy |
@@ -740,7 +738,6 @@ One page per served file, the site in `?s=`:
 | Tokens | `/tokens/` | `tokens/index.html` |
 | Server, the owner's alone | `/server/` | `server/index.html` |
 | A site's Overview | `/site/?s=cms` | `site/index.html` |
-| A site's Services | `/site/services/?s=cms` | `site/services/index.html` |
 | A site's Secrets | `/site/secrets/?s=cms` | `site/secrets/index.html` |
 | A site's Access | `/site/access/?s=cms` | `site/access/index.html` |
 | A site's Backups | `/site/backups/?s=cms` | `site/backups/index.html` |
@@ -1134,99 +1131,6 @@ the timer and the port in the tooltip), its memory while it runs, and its
 next run, or since when it runs. On two lines the unit goes, the name's
 tooltip keeping it.
 
-**A site's Services.** Each of an app's services, and who talks to whom,
-on a canvas: the one view of the dashboard that is drawn rather than
-listed, Railway's way, since what it shows is a graph. It takes the whole
-width beside the sidebar (`wide` on `SitePage`, the header aligned on it) and
-the height the page leaves under the header, a well (`sunk`, `shadow-well`)
-dotted with the `input` hairline every 22 px of the map, the dots moving and
-scaling with it. Behind the title's (i): what a solid and a dashed line say,
-and that the server reads its connections once a minute and remembers each
-for a week. The header counts the services. A static site, or a folder with
-no manifest, has no entry in the sidebar, the tabs or the row menu; reached
-by its address, it reads "blog runs no service" with *Open its Overview*. A
-reading from a collector older than connections says so in an attention
-banner: the map then holds what sitesolide.json declares.
-
-```
- [Visitors       ]  /v1/*   +- playground  Loopback, out through the proxy -------------+
- [cms.example.com] -------> | [platform] ----> [api] ----> [inference]                  | ->[Egress proxy]
- [Restricted     ] --All--> | [indexer ] ---------------> [db        ]                  |   [api.ex.com  ]
-                            | [evals   ] - - -^                                         |
-                            +-----------------------------------------------------------+
- [- Open now  - Seen before, or routed  - - Declared]                        [Reset layout | - 100% + | Fit]
-```
-
-- **What it draws** (`buildMap` in `lib/service-map.ts`): *Visitors*, when
-  the site serves pages, its address and its general access as the Access
-  section words it; *Static files* when Caddy serves a `publicDir` first; a
-  card per service; on the right, what leaves the machine, *Egress proxy*
-  with its hosts, *Any host* for outbound network; *Another process* when one that is none of the site's services
-  was seen calling one. The services and the files sit inside the project's
-  walls, a dashed frame titled by the slug in mono and how far the walls let
-  them go, *Loopback only*, *Loopback, out through the proxy*, *Outbound
-  network*.
-- **A service's card**, 236 px, a panel (`card`, the hairline,
-  `shadow-panel`): its kind on a 32 px tile, its name, the unit in the
-  name's tooltip, its kind in words under it, *main service* beside the
-  main one; its state only when not fine, in its tone, the card's hairline
-  red for an error; its port as a mono chip, red when nothing listens;
-  a scheduled one's schedule, words for systemd's shorthands and mono
-  otherwise; a database's kept folder; then one muted line, its memory as
-  everywhere (`MemoryUsage`), its CPU and uptime, or a scheduled one's last
-  run over its next. The card is a button that opens the service's sheet.
-- **The columns** (`assignLayers`, `columns`): visitors on the left, each
-  service right of its furthest caller, what calls nothing in the first
-  column of services beside the public ones, what leaves the machine last;
-  each column ordered near the middle of what reaches it. An edge crossing
-  a column takes a lane through it, between two cards rather than behind
-  one. Top to bottom instead when that shows the map at least 20 % larger,
-  and always under 640 px, the frame's title then under the services.
-- **The lines** (`routeEdges`). A line leaves a card from its side. It turns in a
-  channel between two columns, then enters the next card. Each bend has a 10 px
-  radius. Channels are 14 px apart. A line that crosses a column takes a lane
-  through it. The ends on one side of a card are 12 px apart, with an arrow at the
-  end that the line reaches. `columns` orders the cards of each column to reduce
-  the crossings. The line of a card that you dragged out of its column turns
-  once, halfway. A line that goes back, or that stays in one column, is a curve.
-  A route's label is on its first turn, and a lane's label is on the lane. *Open now*, connections open at
-  the last reading, a 2 px `secondary-foreground` line; *Seen before*, and
-  *Routed by Caddy* for visitors' routes no connection was seen on yet, a
-  1.5 px `tick` line; *Declared*, a sibling's port named in the manifest and
-  never seen used, dashed. A variable every service receives draws from each
-  only until one is seen using it, and never from a database. A route
-  carries its paths as a mono label, *All other paths*, or *Every path* for
-  the one service that takes them all; the other lines carry none until
-  their card is hovered, focused or open, when they take the accent and a
-  badge for what the line does not say, short enough for the room between
-  two columns (`edgeBadge`), "2 open", "19h ago"; none for a line only
-  declared, which its dashes say, the variable being the sheet's; and the
-  rest of the map fades. Every label slides along its own line to the place nearest its
-  middle that covers no card and no other label, 4 px of room kept around
-  each (`placeLabels`), the routes' first, so that a lit badge never moves
-  them; a lit badge with no free place is left out rather than laid over a
-  card or another badge, its sheet saying it whole.
-- **Gestures.** The ground drags the map, the wheel pans it, Ctrl and the
-  wheel or a pinch zooms, from 30 to 200 %; with the map focused, the arrows
-  move it, plus and minus zoom, zero fits it. A card drags where its reader
-  wants it, from 4 px, the frame and the lines following, kept in this
-  browser per site and per orientation (`service-map:<slug>`), with *Reset
-  layout* while any is moved; on a phone a finger on a card moves the map
-  instead. The map fits itself once its cards are measured, and again when
-  its shape changes, never at a refresh. *Fit to view*, the zoom's figure
-  (*Actual size*) and its buttons sit at the bottom right on the raised
-  surface, the legend at the bottom left, gone on a phone where the (i)
-  says it.
-- **The sheet** (`?service=<unit>`): the name, its state, its kind; its
-  facts, *Up*, *Memory*, *CPU*, *Restarts*, *Port*, *Paths*, *Keeps*,
-  *Schedule*, *Last run*, *Next run*, *Timeout*, *Unit*; *Connections*, one
-  line each, *From* or *To* the other end and a route's paths, what declares
-  it under it, how sure it is on the right, "3 open", "19h ago", *Routed*,
-  *Declared*, the surest first; *Logs*, `sitesolide logs --follow` to copy;
-  then the site's deployments under *Recent*.
-- The Overview's **Services** table carries *See how they connect* in its
-  header, a quiet link to this section.
-
 **A site's Secrets.** One object, the site's variables; their history is in
 Activity, behind the header's *History* (`type=secrets`), and the intro
 behind the (i): when a change applies, and that only the owner reveals a
@@ -1486,9 +1390,7 @@ screenshots of the bench, in light and in dark:
   skipped;
 - the home page, Activity and Tokens; the home page under Platform,
   on a fresh machine (`BENCH_FRESH=1`) and with the portal down
-  (`BENCH_PLATFORM_DOWN=1`); the five sections of a site, the Services
-  canvas of `playground`, its sheet, a card dragged, of `mailer` and of
-  `hiring`, light and dark,
+  (`BENCH_PLATFORM_DOWN=1`); the four sections of a site,
   the Overview of a service in a restart loop and of a locked static site,
   of `mailer` and of `reports`,
   the Secrets of a site with a store, and of the dashboard itself;

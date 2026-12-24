@@ -5,9 +5,8 @@
  *
  * Two levels. The machine's: the home page, where the machine, its
  * discrepancies and the list of sites live, the machine's audit, the Tokens
- * that deploy without SSH, and the server's own settings. A site's: five sections, Overview, Services, Secrets, Access
- * and Backups, the site as a parameter; Services only for an app, the one
- * kind that runs any.
+ * that deploy without SSH, and the server's own settings. A site's: four sections, Overview, Secrets, Access and
+ * Backups, the site as a parameter.
  *
  * Every page is a file of the build, `site/secrets/index.html` for
  * `/site/secrets/`: Caddy serves `public/` through `file_server`, with no
@@ -22,16 +21,16 @@
  * `/secrets/` and `/guests/` from before the per-site page, `/team/` from
  * before Tokens, `/people/` and `/members/`, removed with company sign-in,
  * which open the home page, a site's Guests, Sharing and Members from before
- * its one Access section, its Audience, removed, which opens its Overview,
+ * its one Access section, its Audience and its Services, removed, which open
+ * its Overview,
  * and `/connectors/`, removed, which opens Activity, where the egress
  * proxy's refusals are read. They are read like their
  * equivalent, and navigation replaces the address with the new one.
  */
-import type { Site } from "./types"
 import type { Verdict } from "./verdict"
 
 /** A site's sections, in the order of the sidebar and the tabs. */
-export type Section = "overview" | "services" | "secrets" | "access" | "backups"
+export type Section = "overview" | "secrets" | "access" | "backups"
 
 /** The pages of the machine level. */
 export type MachinePage = "home" | "activity" | "tokens" | "server"
@@ -49,19 +48,9 @@ export const MACHINE_PAGES: readonly MachineEntry[] = [
   { name: "server", title: "Server", path: "/server/" },
 ]
 
-/**
- * A site's sections, in the sidebar's order. Given the site, Services goes
- * for one that runs no service, a static site or a folder with no manifest:
- * a section with nothing in it disappears.
- */
-export function sectionsFor(site?: Pick<Site, "type"> | null): readonly SectionEntry[] {
-  return SECTIONS.filter((entry) => entry.section !== "services" || site == null || site.type === "app")
-}
-
 /** The order of the sidebar and the tabs, inside a site. */
 export const SECTIONS: readonly SectionEntry[] = [
   { section: "overview", title: "Overview", path: "/site/" },
-  { section: "services", title: "Services", path: "/site/services/" },
   { section: "secrets", title: "Secrets", path: "/site/secrets/" },
   { section: "access", title: "Access", path: "/site/access/" },
   { section: "backups", title: "Backups", path: "/site/backups/" },
@@ -98,6 +87,7 @@ export const LEGACY_PATHS: Readonly<Record<string, Legacy>> = {
   "/site/sharing/": { kind: "section", section: "access", param: SITE_PARAM },
   "/site/members/": { kind: "section", section: "access", param: SITE_PARAM },
   "/site/audience/": { kind: "section", section: "overview", param: SITE_PARAM },
+  "/site/services/": { kind: "section", section: "overview", param: SITE_PARAM },
 }
 
 /**

@@ -29,7 +29,6 @@ import { basename, dirname, join } from "node:path";
 import { $ } from "bun";
 import { copyMonitorStatus, monitorRefusal, statusFileRefusal } from "./src/monitor";
 import { readAccount, readBounded, readGroup, writeAtomically, type Examination } from "./src/secrets/system";
-import { countLinks, readEstablished, rememberLinks, unitOfCgroup, type RawLink } from "./src/links";
 import { keptSize, memoryStatPath, readInactiveFile, readMeminfo, readShowBlocks, type EarlierSize } from "./src/sizes";
 import { INACTIVE_FILE, samplePeak, unitOf, type Raw, type RawFolder, type RawMachine, type RawUnit, type SampledPeak } from "./src/state";
 import { readManifest, scheduledServices, servedTailnetOnly } from "./borrowed/manifest";
@@ -381,36 +380,6 @@ async function ports(): Promise<number[]> {
 }
 
 /**
- * The connections open on the loopback, by the unit that opened them and the
- * port they reach, merged with those the previous reading remembered: who
- * talks to whom, for a site's Services section. src/links.ts decides what the
- * lines say; this only reads them.
- *
- * `-p` names the process holding each socket, which only root may ask of
- * every process; its cgroup, read from /proc, names its unit. A process gone
- * between the two readings counts under no unit. A failed `ss` keeps what was
- * remembered: a blank reading would read as everything having stopped.
- */
-async function links(listening: readonly number[], previous: unknown, now: number): Promise<RawLink[]> {
-  const output = await $`ss -tnpH state established`.nothrow().quiet();
-  if (output.exitCode !== 0) return rememberLinks([], previous, now);
-  const ends = readEstablished(output.stdout.toString(), new Set(listening));
-  const current = countLinks(
-    ends,
-    (pid) => {
-      // readFileSync and not Bun.file: procfs announces a size of zero bytes, see readMachine.
-      try {
-        return unitOfCgroup(readFileSync(`/proc/${pid}/cgroup`, "utf8"));
-      } catch {
-        return null;
-      }
-    },
-    now,
-  );
-  return rememberLinks(current, previous, now);
-}
-
-/**
  * The fragments in service, one file per app project, content included.
  *
  * The content and not a boolean: it is src/state.ts that decides what must be
@@ -501,17 +470,15 @@ const STATE_MAX_BYTES = 32 * 1024 * 1024;
 
 /**
  * What must be kept from the previous reading to compute a CPU rate: its date
- * and each unit's counter; the highest working set seen of each unit since
- * it started, see samplePeak in src/state.ts; and the links it remembered, which this reading
- * remembers in turn. The file that is about to be replaced is the only place
- * where that state lives, which saves the collector from holding one of its
+ * and each unit's counter; and the highest working set seen of each unit since
+ * it started, see samplePeak in src/state.ts. The file that is about to be
+ * replaced is the only place where that state lives, which saves the collector from holding one of its
  * own: it is launched afresh every minute by the timer, and therefore has no
  * memory between two passes.
  *
  * A file that is missing, truncated or from an earlier version returns null,
  * and the rates are then displayed as blanks instead of lying, the peaks
- * starting again from the current reading; its links are
- * left as they stand, for rememberLinks to check one by one. Each folder's
+ * starting again from the current reading. Each folder's
  * size and manifest date come back too, as they stand, for keptSize of
  * src/sizes.ts to decide which sizes this pass carries over.
  *
@@ -524,15 +491,15 @@ const STATE_MAX_BYTES = 32 * 1024 * 1024;
  * without following a link, only if it is a regular file with a single name,
  * within a cap past which the rates simply start again from blank.
  */
-type Earlier = { previous: Raw["previous"]; links: unknown; sizes: Map<string, EarlierSize> };
+type Earlier = { previous: Raw["previous"]; sizes: Map<string, EarlierSize> };
 
 function previousReading(): Earlier {
   const content = readPlainText(STATE_FILE, STATE_MAX_BYTES);
-  if (content === null) return { previous: null, links: null, sizes: new Map() };
+  if (content === null) return { previous: null, sizes: new Map() };
 
   try {
     const previousRaw = JSON.parse(content) as Raw;
-    if (typeof previousRaw.generated !== "number" || !Array.isArray(previousRaw.folders)) return { previous: null, links: null, sizes: new Map() };
+    if (typeof previousRaw.generated !== "number" || !Array.isArray(previousRaw.folders)) return { previous: null, sizes: new Map() };
 
     const cpu: Record<string, number> = {};
     // The highest working set seen of each unit, that snapshot's reading
@@ -555,10 +522,9 @@ function previousReading(): Earlier {
       // a scheduled service between two runs, and neither is kept.
       for (const [unit, properties] of Object.entries(folder.units ?? {})) keep(unit, properties);
     }
-    // The links it remembered, checked one by one by rememberLinks.
-    return { previous: { generated: previousRaw.generated, cpu, peaks }, links: previousRaw.links ?? null, sizes };
+    return { previous: { generated: previousRaw.generated, cpu, peaks }, sizes };
   } catch {
-    return { previous: null, links: null, sizes: new Map() };
+    return { previous: null, sizes: new Map() };
   }
 }
 
@@ -654,7 +620,6 @@ async function collect(): Promise<Raw> {
   }
 
   const generated = Date.now();
-  const listening = await ports();
   return {
     generated,
     zone: ZONE,
@@ -663,8 +628,7 @@ async function collect(): Promise<Raw> {
     codes: await text(CODES_FILE, "{}"),
     domains: await text(DOMAINS_FILE),
     monitor: readMonitorStatus(),
-    ports: listening,
-    links: await links(listening, earlier.links, generated),
+    ports: await ports(),
     blocks: readBlocks(),
     machine: readMachine(),
     previous: earlier.previous,

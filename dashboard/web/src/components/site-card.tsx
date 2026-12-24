@@ -1,6 +1,5 @@
 import { useId, type ReactNode } from "react"
-import { AppWindow, CalendarClock, ChevronRight, Cog, Workflow, type LucideIcon } from "lucide-react"
-import { buttonVariants } from "@/components/ui/button"
+import { AppWindow, CalendarClock, ChevronRight, Cog, type LucideIcon } from "lucide-react"
 import { MemoryUsage } from "@/components/gauge"
 import { ExternalLink } from "@/components/link"
 import { InternalLink } from "@/components/navigation"
@@ -314,7 +313,7 @@ const SERVICE_COLUMNS: readonly Column<ServiceRow>[] = [
  * which the Service panel already describes whole, unless it is scheduled:
  * the Service panel then describes the project's anchor.
  */
-export function ServicesPanel({ site, now, map }: { site: Site; now: number; map?: string }) {
+export function ServicesPanel({ site, now }: { site: Site; now: number }) {
   const rows = serviceRows(site, now)
   if (rows.length === 0) return null
   const scheduled = rows.some((row) => row.runs !== null)
@@ -323,14 +322,6 @@ export function ServicesPanel({ site, now, map }: { site: Site; now: number; map
       title="Services"
       count={rows.length}
       full
-      actions={
-        map === undefined ? undefined : (
-          <InternalLink href={map} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-secondary-foreground")}>
-            <Workflow />
-            See how they connect
-          </InternalLink>
-        )
-      }
     >
       <DataTable
         label={`Services of ${site.slug}`}

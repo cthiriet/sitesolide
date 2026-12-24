@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { ChevronLeft, DatabaseBackup, Gauge, History, KeySquare, Layers, LogOut, PanelLeft, ShieldCheck, SlidersHorizontal, SquareAsterisk, Workflow, type LucideIcon } from "lucide-react"
+import { ChevronLeft, DatabaseBackup, Gauge, History, KeySquare, Layers, LogOut, PanelLeft, ShieldCheck, SlidersHorizontal, SquareAsterisk, type LucideIcon } from "lucide-react"
 import {
   Sidebar,
   SidebarContent,
@@ -21,7 +21,7 @@ import { SidebarSitePicker, useSite } from "@/components/site"
 import { useTheme } from "@/components/theme"
 import { serverSignal } from "@/lib/server-setup"
 import { machineIndicators, siteIndicators, sidebarShortcut, type Indicator } from "@/lib/sidebar"
-import { MACHINE_PAGES, ariaCurrent, pageUrl, sectionsFor, type MachinePage, type Page, type Section } from "@/lib/pages"
+import { MACHINE_PAGES, ariaCurrent, pageUrl, SECTIONS, type MachinePage, type Page, type Section } from "@/lib/pages"
 import { TONE_BADGE, TONE_DOT, TONE_HALO } from "@/lib/tones"
 import { cn } from "@/lib/utils"
 import { VERSION } from "@/lib/version"
@@ -41,7 +41,6 @@ const MACHINE_ICONS: Record<MachinePage, LucideIcon> = {
 /** The icon of each section of a site, shared by the sidebar, the tabs and the Sites row menu. */
 export const SECTION_ICONS: Record<Section, LucideIcon> = {
   overview: Gauge,
-  services: Workflow,
   secrets: SquareAsterisk,
   access: ShieldCheck,
   backups: DatabaseBackup,
@@ -75,7 +74,7 @@ function useNavEntries(): NavEntry[] {
       site,
       serverNow: now + offset,
     })
-    return sectionsFor(site).map((entry) => ({
+    return SECTIONS.map((entry) => ({
       key: entry.section,
       target: { name: "site", slug: page.slug, section: entry.section },
       title: entry.title,

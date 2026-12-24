@@ -59,15 +59,10 @@ UMask=0077
 # CAP_CHOWN: the snapshot is handed to site-dashboard on its descriptor, see
 #   writeOwned in collector.ts. The mode is set while root still owns it: no
 #   CAP_FOWNER.
-# CAP_SYS_PTRACE: `ss -tnp` names the process behind each loopback connection
-#   by reading /proc/<pid>/fd of every process, which the kernel opens to
-#   another account's processes only with it; without it the dashboard's
-#   Services section sees no link. Nothing here calls ptrace(2), and
-#   SystemCallFilter=@system-service below refuses it.
 #
 # systemctl asks for none: PID 1 judges the caller by its uid on its socket.
 NoNewPrivileges=true
-CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_CHOWN CAP_SYS_PTRACE
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_CHOWN
 AmbientCapabilities=
 
 # The whole system read-only but the dashboard's data directory. systemctl
