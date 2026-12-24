@@ -881,7 +881,8 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
     if (manifest === undefined || errors.length > 0) return false;
     const door = portalFromManifest(raw, slug);
     if (door.kind !== "read" || !door.portal) return false;
-    if (decideManifest(manifest, identity.scope, door.portal, options.zone).kind !== "allowed") return false;
+    // A change of secrets runs no `install`: its permission is not asked here.
+    if (decideManifest({ ...manifest, install: undefined }, identity.scope, door.portal, options.zone).kind !== "allowed") return false;
     return secrets !== null && (await secrets.restricted(slug));
   }
 

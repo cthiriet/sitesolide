@@ -272,6 +272,10 @@ describe("the steward: what a token's hour bounds", () => {
     expect(b.storeEnv("cms")).toBe("");
     writeFileSync(join(b.root, "caddy", "cms.caddy"), protectedBlock("cms"));
     expect((await patch(b, secret, "cms", { set: { API_KEY: "v" } })).status).toBeLessThan(300);
+    // An `install` needs the outbound network to deploy, and a change of secrets runs none.
+    const deposited = join(b.root, "sites", "cms", "sitesolide.json");
+    writeFileSync(deposited, JSON.stringify({ ...JSON.parse(readFileSync(deposited, "utf8")), install: "/usr/local/bin/bun install" }));
+    expect((await patch(b, secret, "cms", { set: { API_KEY: "w" } })).status).toBeLessThan(300);
     // With public, the token deploys both as they stand.
     const open = await b.ownerToken({ slugs: ["hooks"], secrets: true, public: true });
     expect((await patch(b, open.secret, "hooks", { set: { WEBHOOK_SECRET: "rotated" } })).status).toBeLessThan(300);
