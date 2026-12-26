@@ -3,7 +3,7 @@
 ## The operator's path: `sitesolide upgrade`
 
 The owner of the machine upgrades it from the workstation. First read the
-notes of the release [below](#post-quantum-connections-several-installations-and-agent-keys).
+notes of the release [below](#egress-proxy-removed).
 They say when a release needs more steps than these.
 
 1. **Install the new CLI.** From a checkout, run `git pull`, then
@@ -186,7 +186,7 @@ A program that runs keeps its Bun until its next restart or deployment.
 
 ## Egress proxy removed
 
-**Release: the one after 0.22.0.** The egress proxy and the `egress` key of the
+**Release: 0.23.0.** The egress proxy and the `egress` key of the
 manifest are removed. A project reaches the loopback only, or all the public
 addresses with `"network": "outbound"`. A token without the outbound permission
 cannot deploy a manifest with an `install`.
@@ -226,9 +226,24 @@ Do these steps in this order:
 The ports 3128 and 3129 stay reserved. The units of the projects thus do not
 change.
 
+**What `sitesolide upgrade` also brings:**
+
+- The dashboard no longer has the service map. The *Overview* of a site still
+  lists its services.
+- The backups save the deployed code of each project, and `sitesolide restore`
+  puts a lost server back, see [backups.md](backups.md#rebuild-a-lost-server).
+- The monitor can send a [backup alert](monitoring.md#the-backup-alert). It is
+  off until you set it.
+
+**Going back.** Before step 5, install the CLI 0.22.0 again
+(`SITESOLIDE_VERSION=v0.22.0`), then run `sitesolide upgrade`. The proxy is still
+on the machine and starts to serve again. This procedure is not tested. After
+step 5, deploy the proxy from a checkout of `v0.22.0` with
+`bin/deploy-egress.sh` first.
+
 ## `deploy.sh` removed
 
-**Release: the one after 0.22.0.** The CLI is the only client. If a script or a CI
+**Release: 0.23.0.** The CLI is the only client. If a script or a CI
 runs `deploy.sh`, install the CLI there and replace the command:
 
 | `deploy.sh` | The CLI |
