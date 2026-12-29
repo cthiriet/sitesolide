@@ -115,7 +115,7 @@ These problems stop a deployment:
 |---|---|---|
 | a build secret is missing | before the CLI reads the machine or sends anything | set it on your workstation |
 | the workstation's secrets file does not parse | the same | correct the line that the message names |
-| another token holds the name, and you did not use `--adopt` (the owner's token for every project) | at the plan, before the questions | that token could deploy code that reads your values, see [commands.md](commands.md) |
+| a live token of chosen projects holds the name, and you did not use `--adopt` (the owner's token for every project) | at the plan, before the questions | that token could deploy code that reads your values, see [commands.md](commands.md) |
 | the store's folder is a link, is not a folder, or does not belong to root | before the units and the code | systemd would read through it |
 | the store's folders cannot be made | the same | without `files/`, no service of the project starts |
 | the build, `install` or the stability check fails | at that step | read the log |

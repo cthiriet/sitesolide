@@ -67,7 +67,7 @@ export type Scope = {
   secrets?: boolean;
   /**
    * Every project, as the owner. It reaches every project the machine carries but the
-   * platform's own and those another token holds, creates any name the
+   * platform's own and those a live token of chosen projects holds, creates any name the
    * machine still keeps a removed project's snapshots or store under, takes a
    * name back from the token that holds it (`sitesolide deploy --adopt`),
    * replaces a unit or a block edited by hand (`--force`), keeps a manifest's

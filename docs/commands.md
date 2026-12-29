@@ -151,9 +151,15 @@ without a terminal, it only warns. The `result` lists the missing names in
 
 **`deploy --adopt`** takes back a name that another token holds. A token holds a
 name when it created the project, deployed it, or wrote its secrets first. The
-machine then refuses a deployment by any other token, the owner's included, with
-`out-of-scope`. `--adopt` needs the owner's token for every project. It removes
-the hold, keeps the old secrets as previous versions, asks for the secrets of
+machine then refuses a deployment by any other token with `out-of-scope`.
+
+The owner's token for every project deploys a project on the machine without
+`--adopt` when the token that holds it is another token for every project, or is
+revoked or expired. The secrets stay in place. It needs `--adopt` when that token
+is live and has chosen projects, because that token could deploy code that reads
+the owner's secrets. As an alternative, revoke that token.
+
+`--adopt` needs the owner's token for every project. It removes the hold, keeps the old secrets as previous versions, asks for the secrets of
 the manifest, then deploys. With `--dry-run`, it only says what it would do.
 
 **`deploy --dry-run --compare`** is for the folder of the dashboard or the

@@ -128,6 +128,7 @@ import {
   revokeToken,
   touch,
   views,
+  yieldsToOwner,
   type Team,
 } from "./tokens";
 
@@ -370,13 +371,15 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
   /**
    * The owner's token for every project, its projects read from the machine
    * at each request: every one the machine carries, but the platform's own
-   * and those another token holds, which `sitesolide deploy --adopt` takes
-   * back first (`claimRoute`). Read here, so that every judgement that
+   * and those a live token of chosen projects holds, which
+   * `sitesolide deploy --adopt` takes back first (`claimRoute`). A name that
+   * another token of the owner's or a dead one holds is reached as it is, its
+   * store untouched (tokens.ts, `yieldsToOwner`). Read here, so that every judgement that
    * follows, the deployment's, the logs', the store's, the restart's and the
    * access', finds them among the token's own slugs, as for a token granted
    * them one by one.
    */
-  async function everyProjectOf(identity: Identity, registry: Team, claims: Claims): Promise<Identity> {
+  async function everyProjectOf(identity: Identity, registry: Team, claims: Claims, now: number): Promise<Identity> {
     let folders: string[];
     try {
       folders = [...(await system.readManifests()).keys()];
@@ -388,7 +391,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
     for (const slug of folders) {
       if (reservedReason(slug, options.zone) !== null) continue;
       const holder = ownerOf(registry, slug);
-      if (holder !== null && holder !== identity.id && !(await releasedNow(claims, slug, holder, true))) continue;
+      if (holder !== null && holder !== identity.id && !yieldsToOwner(registry, holder, now) && !(await releasedNow(claims, slug, holder, true))) continue;
       slugs.add(slug);
     }
     return { ...identity, scope: { ...identity.scope, slugs: [...slugs].sort() } };
@@ -411,7 +414,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
     const claims = await claimsNow();
     if (claims === null) return failure("failure", "the tokens' claims on names do not read on the machine, and no token is served meanwhile: the owner must check /var/lib/sitesolide-steward/claims.json");
     holder = { identity: await heldNow(holder.identity, claims) };
-    if (everyProject(holder.identity)) holder = { identity: await everyProjectOf(holder.identity, registry, claims) };
+    if (everyProject(holder.identity)) holder = { identity: await everyProjectOf(holder.identity, registry, claims, now) };
     const touched = touching ? touch(registry, result.identity.id, now) : null;
     if (touched !== null) {
       // Out of the request's path: a registry that cannot be written does not

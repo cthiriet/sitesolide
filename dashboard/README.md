@@ -1289,8 +1289,8 @@ generators.
   bits leave nothing to guess, and a fast hash finds the token by lookup. The
   value is `sst_` and 43 characters of base64url.
 - **The owner's own, for every project** (`scope.all`): every project the
-  machine carries but the reserved ones and those another token holds
-  (src/control/steward.ts, `everyProjectOf`), every permission, creation
+  machine carries but the reserved ones and those a live token of chosen
+  projects holds (src/control/steward.ts, `everyProjectOf`), every permission, creation
   under a name a removed project left, the `lock` key kept, no token cap
   on memory or services, a new name on a domain switched on, `--force`,
   and `DELETE /control/claim`, which takes a name back from the token that

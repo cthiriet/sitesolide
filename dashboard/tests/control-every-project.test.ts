@@ -13,7 +13,7 @@ import { finalManifest, replaceable } from "../src/installer/pipeline";
 /**
  * The owner's own token for every project, `scope.all`: what the owner
  * deploys with now that no deployment goes over SSH. It reaches every project
- * the machine carries but the platform's and those another token holds,
+ * the machine carries but the platform's and those a live token of chosen projects holds,
  * creates under a name a removed project left, takes a name back, replaces a
  * file edited by hand, keeps a `lock` key, and is bounded by no token cap.
  */
@@ -150,6 +150,47 @@ describe("the steward", () => {
     expect(await (await call(s, "POST", "/control/preflight", { bearer: secret, slug: "shop" })).json()).toMatchObject({ creating: false });
     // Any other token is refused the take back.
     expect(await (await call(s, "DELETE", "/control/claim", { bearer: ci, slug: "blog" })).json()).toMatchObject({ error: "out-of-scope" });
+  });
+
+  test("a name another token of the owner's or a dead one holds is deployed without --adopt, its hold and its store as they were", async () => {
+    const s = setup();
+    const mint = async (label: string, scope: Scope, expiresAt: number | null = null) =>
+      (await (await call(s, "POST", "/tokens/create", { token: UNLOCK, label, holder: "owner", expiresAt, scope })).json()) as { secret: string; token: { id: string } };
+    const laptop = await mint("Laptop", { ...NONE, all: true });
+    const sessions = await mint("Sessions", { ...NONE, all: true });
+    const ci = await mint("CI", { ...NONE, create: true });
+    const path = join(s.root, "state", "team.json");
+    const registry = () => JSON.parse(readFileSync(path, "utf8")) as { tokens: { id: string; expiresAt: number | null }[]; owners: Record<string, string> };
+    const hold = (owners: Record<string, string>) => writeFileSync(path, JSON.stringify({ ...registry(), owners }), { mode: 0o600 });
+    const preflight = async (bearer: string, slug: string) => (await call(s, "POST", "/control/preflight", { bearer, slug })).json();
+    for (const slug of ["shop", "blog"]) deployed(s, slug, { start: "x", port: 3040 });
+    hold({ shop: laptop.token.id, blog: ci.token.id });
+
+    // The owner's other token holds shop: reached. The live CI token holds blog: --adopt.
+    expect(await preflight(sessions.secret, "shop")).toMatchObject({ creating: false });
+    expect(await preflight(sessions.secret, "blog")).toMatchObject({ error: "out-of-scope", message: expect.stringContaining("--adopt") });
+    // A token of chosen projects gains nothing.
+    expect(await preflight(ci.secret, "shop")).toMatchObject({ error: "out-of-scope" });
+
+    // Deployed, shop stays recorded as the laptop's, which still reaches it.
+    const manifest = JSON.stringify({ slug: "shop", start: "x" });
+    expect((await call(s, "POST", "/control/deploy", { bearer: sessions.secret, deployment: DEPLOYMENT, slug: "shop", manifest })).status).toBe(202);
+    expect(registry().owners).toEqual({ shop: laptop.token.id, blog: ci.token.id });
+    expect(await preflight(laptop.secret, "shop")).toMatchObject({ creating: false });
+
+    // Expired, then revoked: the CI token holds blog against nobody.
+    const live = registry();
+    writeFileSync(path, JSON.stringify({ ...live, tokens: live.tokens.map((one) => (one.id === ci.token.id ? { ...one, expiresAt: 1_799_999_999_999 } : one)) }), { mode: 0o600 });
+    expect(await preflight(sessions.secret, "blog")).toMatchObject({ creating: false });
+    writeFileSync(path, JSON.stringify(live), { mode: 0o600 });
+    expect(await preflight(sessions.secret, "blog")).toMatchObject({ error: "out-of-scope" });
+    expect((await call(s, "POST", "/tokens/revoke", { id: ci.token.id })).status).toBe(200);
+    expect(await preflight(sessions.secret, "blog")).toMatchObject({ creating: false });
+
+    // A holder the registry does not know keeps the name closed, and the platform's own stay out of reach.
+    hold({ shop: "0123456789ab" });
+    expect(await preflight(sessions.secret, "dashboard")).toMatchObject({ error: "reserved" });
+    expect(await preflight(sessions.secret, "shop")).toMatchObject({ error: expect.any(String) });
   });
 
   test("a project named after a property every object inherits is nobody's token's", async () => {

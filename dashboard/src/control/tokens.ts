@@ -329,6 +329,20 @@ function isLive(record: TokenRecord, now: number): boolean {
   return record.revokedAt === null && (record.expiresAt === null || now < record.expiresAt);
 }
 
+/**
+ * Does the token that holds a name leave it to the owner's token for every
+ * project? Yes when it is the owner's too, `scope.all`, or when nothing can
+ * deploy with it any more: revoked, expired, or a person's of before. A live
+ * token of chosen projects does not: it could deploy code that reads the
+ * values the owner sets, so its name is taken back first, `--adopt`. An id
+ * the registry does not know leaves nothing.
+ */
+export function yieldsToOwner(team: Team, id: string, now: number): boolean {
+  const record = team.tokens.find((candidate) => candidate.id === id);
+  if (record === undefined) return false;
+  return record.scope.all === true || record.member !== undefined || !isLive(record, now);
+}
+
 /** Newest first: the page lists them that way. */
 export function views(team: Team): TokenView[] {
   return [...team.tokens].sort((a, b) => b.createdAt - a.createdAt).map((record) => viewOf(team, record));

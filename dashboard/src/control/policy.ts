@@ -89,8 +89,10 @@ export function decideSlug(identity: Identity, slug: unknown, machine: { exists:
   const own = machine.owner === identity.id;
   const every = everyProject(identity);
   if (machine.owner !== null && !own && !granted) {
-    // The owner's token reaches every project but one another token holds:
-    // taking it back is a gesture of its own, as it was over SSH.
+    // The owner's token was granted every project it reaches, the steward's
+    // `everyProjectOf`: one still refused here is held by a live token of
+    // chosen projects, or is not on the machine yet. Taking it back is a
+    // gesture of its own, as it was over SSH.
     if (every) {
       return refused(
         "out-of-scope",
