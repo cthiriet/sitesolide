@@ -28,8 +28,6 @@ const REPO_ROOT = join(import.meta.dir, "..", "..");
 const UNITS: ReadonlyArray<readonly [unit: string, entryPoint: string, variant?: string]> = [
   ["infra/gatekeeper/sitesolide-gatekeeper@.service.in", "dashboard/src/gatekeeper/main.ts", "on"],
   ["infra/gatekeeper/sitesolide-gatekeeper@.service.in", "dashboard/src/gatekeeper/main.ts", "off"],
-  ["infra/gatekeeper/sitesolide-gatekeeper@.service.in", "dashboard/src/gatekeeper/main.ts", "code"],
-  ["infra/gatekeeper/sitesolide-gatekeeper@.service.in", "dashboard/src/gatekeeper/main.ts", "renew"],
   ["infra/collector/sitesolide-collector.service", "dashboard/collector.ts"],
   ["infra/steward/sitesolide-steward.service", "dashboard/steward.ts"],
   ["infra/installer/sitesolide-installer@.service", "dashboard/src/installer/main.ts"],

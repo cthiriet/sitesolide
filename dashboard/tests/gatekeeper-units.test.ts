@@ -4,18 +4,18 @@ import { join } from "node:path";
 import { readLaunch, gatekeeperUnit } from "../src/gatekeeper/instance";
 
 /**
- * The gatekeeper's four unit templates, rendered the way
+ * The gatekeeper's two unit templates, rendered the way
  * bin/deploy-gatekeeper.sh renders them from their one source, and read the
  * way systemd reads them. They
  * are only measured on the bench (see the laboratory report), but what makes them
  * safe is checked here: each one writes only into the directory of the site it
- * names, the blocks and the preview locks, with no capability too many, and the
- * four differ only by their action.
+ * names and the blocks, with no capability too many, and the
+ * two differ only by their action.
  */
 const ROOT = join(import.meta.dir, "..", "..");
 const SOURCE = join(ROOT, "infra", "gatekeeper", "sitesolide-gatekeeper@.service.in");
 const RENDER = join(ROOT, "infra", "render-unit.sh");
-const ACTIONS = ["on", "off", "code", "renew"] as const;
+const ACTIONS = ["on", "off"] as const;
 
 function render(action: string): { code: number; text: string } {
   const run = Bun.spawnSync(["bash", RENDER, SOURCE, action], { stdout: "pipe", stderr: "pipe" });
@@ -54,8 +54,8 @@ function values(text: string, key: string): string[] {
     .map(([, v]) => v);
 }
 
-describe("the gatekeeper's four units", () => {
-  test("one source, whose own lines are the four actions' and nothing else", () => {
+describe("the gatekeeper's two units", () => {
+  test("one source, whose own lines are the two actions' and nothing else", () => {
     const prefixed = readFileSync(SOURCE, "utf8")
       .split("\n")
       .flatMap((line) => /^([a-z]+)\| /.exec(line)?.[1] ?? []);
@@ -71,8 +71,6 @@ describe("the gatekeeper's four units", () => {
     const WORDS: Record<(typeof ACTIONS)[number], [string, string]> = {
       on: ["makes a site Restricted, one", "Restricted"],
       off: ["makes a site Public, one", "Public"],
-      code: ["opens a site to anyone with its code, one", "Anyone with the code"],
-      renew: ["gives a site a new code, one", "new code"],
     };
     const onLines = read("on").split("\n");
     for (const action of ACTIONS.slice(1)) {
@@ -103,13 +101,9 @@ describe("the gatekeeper's four units", () => {
         for (const other of ACTIONS.filter((one) => one !== action)) expect(readLaunch([name], other).ok).toBe(false);
       });
 
-      test("it writes only into the named site's directory, the blocks, the preview locks and its own directory", () => {
+      test("it writes only into the named site's directory, the blocks and its own directory", () => {
         expect(values(text, "ProtectSystem")).toEqual(["strict"]);
-        expect(values(text, "ReadWritePaths")).toEqual([
-          "/srv/sites/%i /etc/caddy/sites /run/sitesolide-gatekeeper",
-          // The codes file alone, never /etc/caddy: nothing else of it is written.
-          "-/etc/caddy/locks -/etc/caddy/locks-codes.json -/srv/garde",
-        ]);
+        expect(values(text, "ReadWritePaths")).toEqual(["/srv/sites/%i /etc/caddy/sites /run/sitesolide-gatekeeper"]);
         expect(values(text, "ReadOnlyPaths")).toEqual(["-/srv/sites/%i/app -/srv/sites/%i/public"]);
         const inaccessibles = values(text, "InaccessiblePaths").join(" ").split(" ");
         expect(inaccessibles).toContain("-/srv/sites/%i/data");
@@ -171,7 +165,7 @@ describe("the gatekeeper's four units", () => {
 describe("bin/deploy-gatekeeper.sh", () => {
   const script = readFileSync(join(ROOT, "bin", "deploy-gatekeeper.sh"), "utf8");
 
-  test("it installs and checks the four units", () => {
+  test("it installs and checks the two units", () => {
     for (const action of ACTIONS) {
       expect(script).toContain(`sitesolide-gatekeeper-${action}@.service`);
     }
@@ -179,10 +173,10 @@ describe("bin/deploy-gatekeeper.sh", () => {
     expect(script).toContain("systemd-analyze verify");
   });
 
-  test("it lays the preview locks' files the units open for writing, and never changes one that is there", () => {
-    for (const path of ['LOCKS_FOLDER="/etc/caddy/locks"', 'CODES_FILE="/etc/caddy/locks-codes.json"', 'DOOR_PAGES_FOLDER="/srv/garde"']) expect(script).toContain(path);
-    expect(script).toContain("sudo test -e $CODES_FILE || ");
-    expect(script).toContain("-m 0600 -o $DEPLOY_USER -g $DEPLOY_USER");
+  test("it removes the units of the code that 0.23 had, and refuses a machine where a site still opens with one", () => {
+    expect(script).toContain('FORMER_UNITS=("sitesolide-gatekeeper-code@.service" "sitesolide-gatekeeper-renew@.service")');
+    expect(script.indexOf('if [ -n "$code_doors" ]')).toBeGreaterThan(0);
+    expect(script.indexOf('if [ -n "$code_doors" ]')).toBeLessThan(script.indexOf('echo "-> sending"'));
   });
 
   test("it starts no transaction", () => {

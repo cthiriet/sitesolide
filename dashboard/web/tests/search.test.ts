@@ -47,7 +47,6 @@ const showcase = site({
   service: null,
   address: "wheels.test-zone.invalid",
   domain: { name: "sample-wheels.test", aliases: ["www.sample-wheels.test"], active: true, route: true },
-  lock: { closed: true, code: "K7PM4Q", url: "https://wheels.test-zone.invalid/?key=K7PM4Q" },
 })
 
 const SITES = [calendar, cms, dashboard, builder, showcase]
@@ -135,11 +134,9 @@ describe("fields covered", () => {
     expect(found(":3041")).toEqual(["builder"])
   })
 
-  test("general access: restricted, public, anyone with the code and its code", () => {
+  test("general access: restricted, public", () => {
     expect(found("restricted")).toEqual(["calendar", "cms"])
-    expect(found("public")).toEqual(["dashboard", "builder"])
-    expect(found("k7pm4q")).toEqual(["wheels"])
-    expect(found("with the code")).toEqual(["wheels"])
+    expect(found("public")).toEqual(["dashboard", "builder", "wheels"])
   })
 
   /** The service's state is shown on every row: a downed service is found again by its word. */
@@ -194,9 +191,7 @@ describe("fields covered", () => {
     expect(slugs(filterSites(all, "queue"))).toEqual([])
   })
 
-  /** The preview link carries the code as a parameter, but only the code is displayed. */
   test("what is not displayed is not searchable", () => {
-    expect(found("key=")).toEqual([])
     expect(found("https")).toEqual([])
   })
 })

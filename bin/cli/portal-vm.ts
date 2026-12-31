@@ -1,22 +1,19 @@
 /**
  * The general access of an already deployed site, as the VM carries it:
- * Restricted, the manifest's `portal`; Anyone with the code, its `lock`;
- * Public, neither. The manifest refuses the two together.
+ * Restricted, the manifest's `portal`; Public without it.
  *
- * The dashboard changes a site's general access on the machine, and so does
- * `sitesolide lock`: the gatekeeper rewrites
- * `/srv/sites/<slug>/sitesolide.json`, the block or the preview locks,
+ * The dashboard changes a site's general access on the machine: the
+ * gatekeeper rewrites `/srv/sites/<slug>/sitesolide.json` and the block,
  * validates and reloads Caddy. The repository knows nothing of it. Yet
  * `sitesolide deploy` re-deposits the repository's manifest and generates the
  * block from it, and bin/deploy-caddy.sh re-deposits every block in the
  * repository: without a guard, the next deployment of any project would
  * silently remove a door put up from the dashboard, and the site would be
- * served in the clear; or drop a code the dashboard set, the code left in
- * force for a manifest that no longer asks for it.
+ * served in the clear.
  *
  * The rule is the one for secrets: **the VM is the source of truth** for the
  * general access of an already deployed site. `deploy` reads the deposited
- * manifest, takes `portal` and `lock` back from it and rewrites the local
+ * manifest, takes `portal` back from it and rewrites the local
  * manifest so that the repository catches up with the machine;
  * bin/deploy-caddy.sh refuses to deposit a block whose door contradicts its
  * site's deposited manifest. A site never deployed takes the value from its
@@ -24,7 +21,7 @@
  *
  * Pure: returns commands, readings and decisions, touches nothing.
  */
-import { isValidSlug } from "./manifest";
+import { isValidSlug, LOCK_GONE } from "./manifest";
 
 /** Where `deploy` deposits each manifest, and where the gatekeeper rewrites it. */
 const SITES_ROOT = "/srv/sites";
@@ -130,33 +127,24 @@ export function readDepositedManifests(output: string): ManifestsRead {
   return unreadable("the server did not finish its answer");
 }
 
-/** A site's general access, as its manifest says it: `portal`, `lock`, or neither. */
-export type General = { portal: boolean; lock: boolean };
+/** A site's general access, as its manifest says it: `portal`, or nothing. */
+export type General = { portal: boolean };
 
-export type GeneralAccess = "public" | "restricted" | "code";
-
-/** The general access these two fields say, the portal first: the manifest refuses them together. */
-export function accessOf(general: General): GeneralAccess {
-  return general.portal ? "restricted" : general.lock ? "code" : "public";
+function wordOf(general: General): string {
+  return general.portal ? "Restricted" : "Public";
 }
 
-/** The two fields of a general access. */
-export function generalOf(access: GeneralAccess): General {
-  return { portal: access === "restricted", lock: access === "code" };
-}
-
-const WORDS: Readonly<Record<GeneralAccess, string>> = { public: "Public", restricted: "Restricted", code: "Anyone with the code" };
-
-export type PortalRead = { kind: "read"; portal: boolean; lock: boolean } | { kind: "unreadable"; reason: string };
+export type PortalRead = { kind: "read"; portal: boolean } | { kind: "unreadable"; reason: string };
 
 /**
  * What a deposited manifest says about its general access, and nothing more.
  *
- * `portal` and `lock` are each `true` or missing, as `validate()` requires and
- * as the gatekeeper writes them: any other value is unreadable rather than
+ * `portal` is `true` or missing, as `validate()` requires and as the
+ * gatekeeper writes it: any other value is unreadable rather than
  * guessed, a `false` or a `"yes"` being readable either way. The rest of the
  * manifest is not validated here: a key the CLI no longer knows says nothing
- * about the door.
+ * about the door. But `lock`, the code of an earlier release, does: whatever
+ * it holds, the door is unreadable rather than open.
  *
  * `slug`, when given, must be the one the manifest declares: a directory
  * carrying another site's manifest says nothing about this one.
@@ -176,13 +164,13 @@ export function portalFromManifest(raw: string, slug?: string): PortalRead {
     return unreadable(`it names another slug: ${String(fields.slug)}`);
   }
   if (fields.portal !== undefined && fields.portal !== true) return unreadable("portal is neither true nor absent");
-  if (fields.lock !== undefined && fields.lock !== true) return unreadable("lock is neither true nor absent");
-  return { kind: "read", portal: fields.portal === true, lock: fields.lock === true };
+  if (fields.lock !== undefined) return unreadable(LOCK_GONE);
+  return { kind: "read", portal: fields.portal === true };
 }
 
 export type DepositedRead =
   | { kind: "absent" }
-  | { kind: "present"; portal: boolean; lock: boolean; formerSlugs?: string[]; disabled?: boolean }
+  | { kind: "present"; portal: boolean; formerSlugs?: string[]; disabled?: boolean }
   | { kind: "unreadable"; reason: string };
 
 /** What the manifests read say of one site's general access. */
@@ -203,7 +191,7 @@ function doorIn(manifests: ReadonlyMap<string, string>, slug: string): Deposited
     former = undefined;
   }
   const formerSlugs = Array.isArray(former) && former.every((name) => typeof name === "string") ? (former as string[]) : undefined;
-  return { kind: "present", portal: general.portal, lock: general.lock, ...(formerSlugs === undefined ? {} : { formerSlugs }), ...(disabled ? { disabled } : {}) };
+  return { kind: "present", portal: general.portal, ...(formerSlugs === undefined ? {} : { formerSlugs }), ...(disabled ? { disabled } : {}) };
 }
 
 /** The reading of a single site's manifest, for `deploy`. */
@@ -228,8 +216,8 @@ export function readManifestAmongAll(output: string, slug: string): DepositedRea
 }
 
 /** Does the machine carry the same general access as these fields? */
-function agrees(reading: { portal: boolean; lock: boolean }, local: General): boolean {
-  return reading.portal === local.portal && reading.lock === local.lock;
+function agrees(reading: General, local: General): boolean {
+  return reading.portal === local.portal;
 }
 
 /** The refusal of a reading that failed, which decides nothing: `after` says what was therefore left undone. */
@@ -244,7 +232,7 @@ function unreadDoor(slug: string, reason: string, after: string[]): { kind: "rej
 export type PortalDecision =
   /** The repository's value: first deployment, or same value on both sides. */
   | ({ kind: "repository" } & General)
-  /** The dashboard, or `sitesolide lock`, changed it: its value wins, the repository catches up. */
+  /** The dashboard changed it: its value wins, the repository catches up. */
   | ({ kind: "dashboard" } & General)
   | { kind: "rejects"; message: string; details: string[] };
 
@@ -265,7 +253,7 @@ export function decidePortal(slug: string, local: General, reading: DepositedRea
   if (reading.kind === "absent" || agrees(reading, local)) {
     return { kind: "repository", ...local };
   }
-  return { kind: "dashboard", portal: reading.portal, lock: reading.lock };
+  return { kind: "dashboard", portal: reading.portal };
 }
 
 /**
@@ -295,7 +283,7 @@ export function confirmDoorUnderLock(slug: string, applied: General, reading: De
     kind: "rejects",
     message: `general access of ${slug} changed from the dashboard during this deploy: run \`sitesolide deploy\` again`,
     details: [
-      `this deploy was applying ${WORDS[accessOf(applied)]}, the server now has ${WORDS[accessOf(reading)]}`,
+      `this deploy was applying ${wordOf(applied)}, the server now has ${wordOf(reading)}`,
       "neither the manifest nor the Caddy block was deposited",
     ],
   };
@@ -305,13 +293,11 @@ export type Agreement = { kind: "agreed" } | { kind: "rejects"; message: string;
 
 /**
  * The guard of the one action that deposits the local manifest as is, without
- * going through `deploy`, before any write: `sitesolide domain`. `lock` and
- * `unlock` no longer deposit it: the gatekeeper writes the machine's, and the
- * repository follows.
+ * going through `deploy`, before any write: `sitesolide domain`.
  *
  * It does not take the VM's general access back the way `deploy` does:
  * depositing the local manifest would therefore erase a portal put up from
- * the dashboard, put one back that it removed, or drop a code it set, and
+ * the dashboard, or put one back that it removed, and
  * bin/deploy-caddy.sh would then see no divergence left to refuse. It refuses
  * instead, and points to `deploy`, which makes the repository catch up.
  *
@@ -334,7 +320,7 @@ export function guardDepositedManifest(slug: string, local: General, reading: De
       kind: "rejects",
       message: `general access of ${slug} changed from the dashboard: run \`sitesolide deploy\` in its folder first`,
       details: [
-        `depositing this sitesolide.json would apply ${WORDS[accessOf(local)]}, the server has ${WORDS[accessOf(reading)]}`,
+        `depositing this sitesolide.json would apply ${wordOf(local)}, the server has ${wordOf(reading)}`,
         "nothing was written",
       ],
     };

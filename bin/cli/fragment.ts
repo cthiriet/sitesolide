@@ -47,9 +47,6 @@ import { projectPaths } from "./unit";
 
 export const IMPORT_LOCKS = "import /etc/caddy/locks/*.caddy";
 
-/** The preview locks the gatekeeper writes, under the name the machine carries (CLAUDE.md). */
-export const LOCKS_FRAGMENT = "/etc/caddy/locks/verrous.caddy";
-
 /**
  * The matcher that decides what wakes the service up.
  *
@@ -116,8 +113,8 @@ export type FileGeneration = (typeof FILE_GENERATIONS)[number];
  *   table carries the domain for this site, and answering a 404 otherwise:
  *   a domain switched off stops answering at once, whatever certificate
  *   Caddy still holds for it. See `gate`;
- * - `closable`: the domain closes with the preview, the portal's guard or the
- *   preview locks in its block too, and every other name the table carries
+ * - `closable`: the domain closes with the preview, the portal's guard in its
+ *   block too, and every other name the table carries
  *   for it, its aliases and its `www`, sends there;
  * - `open`: the blocks deployed before, the domain's own name alone, always
  *   open, its other names left to the nameless block of static files.
@@ -156,7 +153,7 @@ export const TLS_GENERATIONS = ["split", "hybrid", "classic"] as const;
 
 export type TlsGeneration = (typeof TLS_GENERATIONS)[number];
 
-/** The variable that tells the preview locks whose site a block serves, see api/src/locks.ts. */
+/** The variable that says whose site a block serves, which a handle imported from /etc/caddy/locks can read. */
 export const SITE_VARIABLE = "sitesolide_site";
 
 function fileServer(files: FileGeneration): string[] {
@@ -490,10 +487,10 @@ export function generateFragment(
     const name = domain.name;
     const gated = domains === "gated";
     const site = [
-      "\t# The same site as the preview, closed when it is: the preview locks",
-      "\t# recognise it by this variable, and a site behind the portal is",
-      "\t# guarded here as there, judged on its preview's people. See",
-      "\t# api/src/locks.ts and announcedFor in bin/cli/portal.ts.",
+      "\t# The same site as the preview, closed when it is: a site behind the",
+      "\t# portal is guarded here as there, judged on its preview's people. See",
+      "\t# announcedFor in bin/cli/portal.ts. The variable names the site to",
+      "\t# the handles of /etc/caddy/locks, see bin/cli/dashboard-reach.ts.",
       `\tvars ${SITE_VARIABLE} ${slug}`,
       `\t${IMPORT_LOCKS}`,
       "",
@@ -531,8 +528,8 @@ export function generateFragment(
       ? ["\t# X-Robots-Tag comes from the manifest headers, laid in the snippet."]
       : ['\theader X-Robots-Tag "noindex, nofollow"']),
     "",
-    "\t# Without this import, this project would be the only one unable to",
-    "\t# open with a code: the gatekeeper would find it still open, and undo.",
+    "\t# The machine's own rules in front of every site, see",
+    "\t# bin/cli/dashboard-reach.ts.",
     `\t${IMPORT_LOCKS}`,
     "",
     ...portalStanza(manifest, generation),
@@ -576,7 +573,7 @@ export function isEarlierGeneration(block: string, manifest: Manifest): boolean 
 }
 
 /** What Caddy serves that decides whether a closed site's own domain closes with it. */
-export type Served = { block: string | null; caddyfile: string | null; locks: string | null };
+export type Served = { block: string | null; caddyfile: string | null };
 
 /**
  * Why what Caddy serves would not close a site's own domain with its preview,
@@ -589,11 +586,7 @@ export type Served = { block: string | null; caddyfile: string | null; locks: st
  *   one that predates a change of the domain's names claims none of the new
  *   ones, which the Caddyfile then refuses to serve;
  * - a static site's domain is served by the Caddyfile's nameless block, which
- *   must say whose site it serves;
- * - a site that opens with a code needs its stanza in the form that closes
- *   every address, the one api/src/locks.ts `stanza` writes now: an earlier
- *   one matches the preview's host alone. The line is read here as
- *   `stanzaClosesEveryAddress` reads it there.
+ *   must say whose site it serves.
  */
 export function domainLeftOpen(manifest: Manifest, served: Served): string | null {
   const generated = generateFragment(manifest);
@@ -613,11 +606,6 @@ export function domainLeftOpen(manifest: Manifest, served: Served): string | nul
   }
   if (generated === null && (served.caddyfile === null || !served.caddyfile.includes(`\tvars ${SITE_VARIABLE} {folder}\n`))) {
     return "the Caddyfile in service predates closing a static site's own domain";
-  }
-  if (manifest.lock === true) {
-    const matcher = `@lock_host_${manifest.slug} expression `;
-    const current = (served.locks ?? "").split("\n").some((line) => line.startsWith(matcher) && line.includes(`vars({'${SITE_VARIABLE}': '${manifest.slug}'})`));
-    if (!current) return "the code's stanza in service predates closing a site's own domain";
   }
   return null;
 }

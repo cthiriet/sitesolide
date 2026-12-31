@@ -199,7 +199,7 @@ afar: the verdict, the unlocked pill.
 **Hanken Grotesk** (`@fontsource-variable/hanken-grotesk`) for every word,
 titles included, and **IBM Plex Mono** (`@fontsource/ibm-plex-mono`, 400 and
 500) **for every machine string**: an address, a port, a version, a path, a
-unit, a variable or file name, a lock code, a command, a dotted action, an
+unit, a variable or file name, a command, a dotted action, an
 audit's raw fields; and for the labels. Both are served from `_assets/`, with
 no third-party request. A slug is a name and stays in Hanken, as are an email
 and a number; a key in a `kbd` is not monospace either. Hanken's figures are
@@ -221,7 +221,7 @@ tabular by default, so numbers that get compared line up.
 
 `text-title`, `text-figure` and `text-heading` are theme tokens, and
 `mono-label` a utility, in `styles/global.css`. Capitals and letter spacing
-only in a `mono-label` and a lock code, no single word in a different colour
+only in a `mono-label`, no single word in a different colour
 inside a title, nothing below 11 px, and nothing that carries meaning below
 12 px on a phone. A chart's figures and dates are text in the page beside its
 SVG, never text inside it: in the viewBox they would scale with the panel,
@@ -458,7 +458,7 @@ on screen.
 | `UnlockedPill` | the header's *Unlocked, 9 min* and its x, drawn by `PageHeader` |
 | `HistoryLink` | the header's *History*, Activity narrowed |
 | `Count` | the number beside a title, the landing page's mono chip: `cell`, the hairline, Plex Mono |
-| `CHIP`, `CodeChip` | a 20 or 24 px chip; the preview code in its well, with its copy and open buttons |
+| `CHIP` | a 20 or 24 px chip |
 | `ExternalLink` | a site address, underlined at rest, in a new tab; the address in mono |
 | `MachineStrip` | the strip, reserved for the home page: a status line, no panel, load, memory and disk on one 32 px line, each a mono label, a 56 px bar, its figure in its level's colour and, from 56 rem of the line (`@container/strip`), its caption ("1.3 on 6 cores"); each the button of a sort, Load of CPU |
 | `MemoryUsage`, `UsageRing` | the memory of a service, or of all the running services of a site. An 18 px ring shows the use against the limit, then the figure: "47 of 256 MB", or "47 MB" in the Sites list. The figure is amber from a peak at 80 % of the limit, and red above 90 %. It is the working set, without the file cache. The tooltip gives the limit, the share and the highest peak that the dashboard saw (`memoryReading` in `lib/sites.ts`) |
@@ -582,7 +582,6 @@ with one meaning everywhere and its words in its tooltip (`lib/legend.ts`):
 | `FileQuestion` | No manifest | muted |
 | `Globe` | Public, the quiet default | muted |
 | `Lock` | Restricted: the owner and the site's guests, once signed in; the tooltip names the exempt paths, "Open to anyone, guarded by the app alone" | foreground |
-| `KeyRound` | Anyone with the code; the tooltip shows the code to whoever may read it | foreground |
 | `ShieldAlert` | `sitesolide.json` and the server disagree on how it opens | destructive |
 | Tailscale's mark, the one icon that is not lucide's | Tailnet only (`setup --tailnet-only`): the server answers on its tailnet alone; beside the zone in the sidebar, 12 px, and before a site's address on its Overview | `secondary-foreground` |
 | `CircleX`, `TriangleAlert` | an error, a warning, in the gutter | their tone |
@@ -595,11 +594,11 @@ with one meaning everywhere and its words in its tooltip (`lib/legend.ts`):
 | `AppWindow`, `Cog`, `CalendarClock` | a service in the Services table: a server, a worker, a scheduled service | muted |
 
 Navigation borrows no row's icon: Sites is not a `Globe`, which says
-*Public*, nor Secrets a `KeyRound`, which says a code; a note under every
+*Public*; a note under every
 way a site opens is not a `Globe` either (`Link2`). The Server page is not a
 `Server`, which says where a snapshot lives, nor a `Cog`, which says
-Background; its two passwords are neither the Secrets section's
-`SquareAsterisk` nor the code's `KeyRound`.
+Background; its two passwords are not the Secrets section's
+`SquareAsterisk`.
 
 The facet menus show the same icons beside the same words: they are the
 legend. A sheet's facts use `LegendEntry`, the icon and its word.
@@ -706,13 +705,13 @@ or a value never passes. Under the sign-in of an expired session, the page is
 | Age | Updated 26s ago, just now | Last sync |
 | Service | Running, Starting, Restarting, Stopping, Down; Static files, No manifest; Unknown; Scheduled, for a project whose every service is | Up, Offline, Dead |
 | Workers and scheduled services | Background; Runs hourly, or the schedule as written; Waiting, Running, Last run failed, Schedule stopped, No timer, Not loaded; Last run 3h ago, Failed 3h ago: exit code 1, Started 2m ago, Last started 5h ago, No run yet, Next run in 42m; Main unit; Runs in the background, serves no page | Idle, Cron, Job, Daemon, Down for a scheduled service between its runs |
-| General access | General access, Public, Restricted, Anyone with the code, Current, Change; Make public, Restrict; in a disagreement, On the server, In sitesolide.json, Keep Public, Apply Restricted; Preview code, New code; Open to anyone, guarded by the app alone (the exempt paths) | Door, Gate, Portal on, Portal off, Turn on portal, Behind the portal, Private, Password protected, Enable, Disable |
+| General access | General access, Public, Restricted, Current, Change; Make public, Restrict; in a disagreement, On the server, In sitesolide.json, Keep Public, Apply Restricted; Open to anyone, guarded by the app alone (the exempt paths) | Door, Gate, Portal on, Portal off, Turn on portal, Behind the portal, Private, Password protected, Enable, Disable |
 | Guests | Guests, Give access, Name or email, Access lasts, No expiry, Until removed, Valid until, Remove, Password, Copy password, Copy message, Done, Close without copying | Sharing, Share, People with access, Member, Team, Invite, Permissions, ACL, Viewer, Developer, Admin |
 | Agent keys | Agent keys, New agent key, Replace key, Key lasts, Key, Example, Copy key, Valid until, Remove | API key, Bot, Service account |
 | Tokens | Tokens, New token, Create token, Name, Owner, Projects, Permissions, Last used, Expires; You, Never, No expiry, in 4d, Expired, Revoked; the chips Public sites, Secrets, Domain, Network, New projects, and their sentences Can deploy public sites, Can manage secrets, Can declare a domain, Can use outbound network, Can create projects; Created by it; Projects it may deploy, All projects (13), Filter projects, Permissions: None, Needed by cms, Deploys cms and brand, expires in 90 days, no extra permission.; Show 1 revoked or expired, View activity, Revoke token, Revoke "alice-ci"?, Copy message | Team, API key, Yours, Their own, Active, Public sites allowed, Restricted sites only, Write secrets, Secrets access, Recent deployments, Token activity |
 | The lock | Unlocked, 9 min, and its x, Lock changes now; in its dialog, Unlock changes, Unlock to create a token (the write that waits), Unlock, Sign in again; in Activity, Unlocked changes, Locked changes | Unlock the secrets, Locked, Unlock to add, Unlock to create, Unlock to allow, an Unlock changes button |
 | Kind | Static site, App, Background, Scheduled, No manifest; as facets, Static, Apps, Background, Scheduled, Platform; Runs in the background, serves no page | Worker, Service, Job, Cron, Daemon |
-| Lists | Search sites, Filter, Clear filters, Sort, Issues first, Name, Last deployed, Memory, Disk, 3 of 14, All, Show all, Show 1 revoked or expired; an access facet's Public, Restricted, Anyone with the code, Mismatch; Access mismatch beside a name | Reset, Filter by, Results, No results |
+| Lists | Search sites, Filter, Clear filters, Sort, Issues first, Name, Last deployed, Memory, Disk, 3 of 14, All, Show all, Show 1 revoked or expired; an access facet's Public, Restricted, Mismatch; Access mismatch beside a name | Reset, Filter by, Results, No results |
 | Secrets | Restart pending, Unmanaged, Missing, Restart service, Restore previous version, Add variable, Create file, Change, Change password; Reveal value, Hide value, Copy value, Hides in 24s; a store's: Variables, Files, Not set, Not declared, Empty, Set, Generate, Add (Variable, Generated value, File), Type a value, Type a new value, Generate a new value, Generate on the server, Upload, Replace, Copy path, Remove variable, Remove file, Read at, Build and public names (3), Build, kept by whoever deploys, Public, from the repository | Vault, Decrypt, Edit file, Rotate, Secret store, Environment |
 | Passwords | Change password, Dashboard password, Generate a strong one, Set my own, New password, Copy password | Set hash, Regenerate |
 | Backups | Snapshot, Before restore, Last snapshot 45m ago, Hourly, Offsite copy, No offsite copy, Verified 9h ago, Last run failed, Details, Keeps, Last check, Last restore; Taken, Size, Where, On this server, In the offsite copy, encrypted; Restore, Restore this snapshot, Restore cms to Oct 25, 19:02, What comes back, What is set aside, Restoring..., Restored; Show all 37, Show the newest 12 | Backup file, Revert, Rollback, Recover |
@@ -811,15 +810,15 @@ LOAD [##--------] 22% 1.3 on 6 cores   MEMORY [#####-----] 49% 5.7 of 12 GB used
   first, in its tone, "+2" for the others, every message whole in its
   tooltip; the address visitors use in muted mono, cut, its arrow on hover,
   *No page* for a project that serves none, the preview or a domain's
-  trouble in its title; the access icon (`AccessIcon`, the exempt paths and
-  the code in its tooltip), none for a project that serves no page, which
+  trouble in its title; the access icon (`AccessIcon`, the exempt paths
+  in its tooltip), none for a project that serves no page, which
   has no visitor to let in, unless its access is a mismatch; the memory
   its running services hold, an 18 px `UsageRing` of it against their
   limit and the figure beside it, muted while fine, amber from a peak at
   80 % of the limit and red past 90 %, the service's own bounds, empty when
   nothing runs: the one resource a site runs out of, killed and restarted
   at its limit; the deployment's age; the row menu (*Open site*,
-  *Copy address*, *Copy code*, *Copy link with code*, then the site's
+  *Copy address*, then the site's
   sections with the sidebar's icons). The whole row leads to the Overview. A restart pending, which no
   discrepancy says, is the state's word in attention with no gutter icon,
   after any issue, and in the tooltip.
@@ -829,7 +828,7 @@ LOAD [##--------] 22% 1.3 on 6 cores   MEMORY [#####-----] 49% 5.7 of 12 GB used
   tags, the access icon; then the state where the address goes, or the
   address, and the age. No menu and no link inside the row: it is one
   target.
-- **Filters**: Access (Public, Restricted, Anyone with the code, Mismatch)
+- **Filters**: Access (Public, Restricted, Mismatch)
   and Kind (Static, Apps, Background, Scheduled, No manifest, Platform),
   each offering only what some project is, with the rows' own icons and
   their counts; a project that serves no page is under no access. **Sort**: *Issues first* (errors, warnings, a restart
@@ -1206,18 +1205,15 @@ name.
 
 **A site's Access.** Who can open the site, in one place, laid out like a
 "Share" dialog, in one column. Behind the title's (i), one sentence, "Who
-can open cms: everyone, whoever has its preview code, or only you, the guests
+can open cms: everyone, or only you, the guests
 you give a password and your agent keys."; the header's *History* opens the log narrowed
 to the site's access changes (`/activity/?target=cms&type=access`). Banners:
 an unlock that failed; the portal on the server unable to read who has
 access (`sitesolide upgrade`).
 
 **General access** first, one row, the share dialog's: the way the site
-opens on its 32 px tile, its name and its sentence, the code and its link
-under them for *Anyone with the code*, to copy or open, with *New code*
-beside them, the paths "Open to anyone, guarded by the app alone" under
-*Restricted*. At the row's end, *Change*, a menu of the three ways, Public, Restricted and Anyone with the
-code, each with its icon and its sentence, the current one ticked, a way that
+opens on its 32 px tile, its name and its sentence, the paths "Open to anyone, guarded by the app alone" under
+*Restricted*. At the row's end, *Change*, a menu of the two ways, Public and Restricted, each with its icon and its sentence, the current one ticked, a way that
 lets more people in carrying the lock glyph while changes are locked; a way
 the steward refuses here is greyed, with its reason in place of its sentence, "a
 static site cannot be restricted yet".
@@ -1227,20 +1223,14 @@ instead. Choosing a way runs its confirmation, below, focus back on *Change*
 when it closes. A disagreement between `sitesolide.json` and the server is an
 error and earns the room: said above in red, "Restricted in sitesolide.json,
 public on the server. Anyone can open it right now. Choose one below.", the
-three ways laid out as rows, each side marked *On the server* or *In
+two ways laid out as rows, each side marked *On the server* or *In
 sitesolide.json*, *Keep Public* and *Apply Restricted*, or *Apply Public* and
-*Keep Restricted*, the third a plain choice; a code on the server that
-sitesolide.json no longer asks for reads *Apply Public* and *Keep Anyone with
-the code*.
+*Keep Restricted*.
 
-Restricting waits for no unlock; making public, using a code and a new code
-do, then open their confirmation once unlocked. Making public and using a
-code say first, in a red banner, what they open, "cms becomes public. Anyone
-with its address can open it without signing in." or "cms opens to anyone
-with its code. Anyone who has the code can open it, without signing in.",
-then what they keep, and retype the slug; a new code says "The current code
-stops working at once, and the link that carries it." and asks no typing;
-leaving a code says "Its code stops working." first. A site already as asked
+Restricting waits for no unlock; making public does, then opens its
+confirmation once unlocked. It says first, in a red banner, what it opens,
+"cms becomes public. Anyone with its address can open it without signing
+in.", then what it keeps, and retypes the slug. A site already as asked
 is left as it is, "already restricted: nothing to change". Restricting a site
 with no guest warns "blog has no guest yet: after this, only you can open
 it." All say "Takes up to a
@@ -1248,8 +1238,7 @@ minute. If anything fails, nothing changes."; the wait neither closes nor
 cancels and shows the time elapsed on a minute and a half's scale; the result
 says what the site now does, "blog.example.com now asks visitors to sign
 in. The 13 other sites still answer.", "calendar.example.com now opens
-without signing in." or "cms.example.com now asks for its code.", with the
-code and its link when there is one, then "Your next sitesolide deploy writes
+without signing in.", then "Your next sitesolide deploy writes
 this into sitesolide.json."
 
 Then **Guests**. The count is the number of rows. While the site is not
@@ -1391,7 +1380,7 @@ screenshots of the bench, in light and in dark:
 - the home page, Activity and Tokens; the home page under Platform,
   on a fresh machine (`BENCH_FRESH=1`) and with the portal down
   (`BENCH_PLATFORM_DOWN=1`); the four sections of a site,
-  the Overview of a service in a restart loop and of a locked static site,
+  the Overview of a service in a restart loop and of a static site,
   of `mailer` and of `reports`,
   the Secrets of a site with a store, and of the dashboard itself;
 - at 1440 px, at 1024 px with the sidebar expanded, and at 390 px;
@@ -1399,9 +1388,7 @@ screenshots of the bench, in light and in dark:
   unlocked, the new token dialog;
 - Access as the owner; *Give access*, locked and unlocked; the password
   dialog; making a site public, its confirmation, the wait and the success,
-  the restored failure; a site that opens with a code; *Use a code* and *New
-  code*, their confirmation, the wait and the code shown; a platform
-  project;
+  the restored failure; a platform project;
 - the outages, on a second bench with `BENCH_NO_STEWARD=1
   BENCH_NO_PORTAL=1`.
 

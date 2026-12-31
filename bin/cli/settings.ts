@@ -68,8 +68,8 @@ export function settings(
   // the machine certify on demand again, nor stop it doing so.
   output.SITESOLIDE_TAILNET_ONLY = tailnetOnlyFromConfig(file as Record<string, unknown>) ? TAILNET_ONLY_SET : "";
 
-  // The contact address is optional: left empty, it makes the line disappear
-  // from the door page rather than putting a stranger's address there.
+  // The contact address is optional: left empty, `{contact}` is
+  // empty too, rather than a stranger's address.
   output.SITESOLIDE_CONTACT = environment.SITESOLIDE_CONTACT ?? file.contact ?? "";
 
   // The projects repository has no default: it only exists for those who have

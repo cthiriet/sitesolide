@@ -3,7 +3,7 @@
  * share before touching Caddy's configuration.
  *
  * The gatekeeper changes a site's general access on the VM: it rewrites the
- * deposited manifest, the block or the preview locks, validates and reloads.
+ * deposited manifest and the block, validates and reloads.
  * `sitesolide deploy`, bin/deploy-caddy.sh and bin/generate-domains.sh read
  * the VM's door, then deposit
  * minutes later, and may restore a backup with `rsync --delete`. A gatekeeper
@@ -64,7 +64,7 @@ const STALE_MIN = STALE_MS / 60_000;
  * any name of the form `[a-z][a-z0-9-]{0,31}` reads: a holder unknown here is
  * still a holder, which we name in the refusal rather than take for unreadable.
  */
-export const HOLDERS = ["deploy-caddy", "lock", "deploy", "generate-domains", "deploy-gatekeeper", "refresh", "setup"] as const;
+export const HOLDERS = ["deploy-caddy", "deploy", "generate-domains", "deploy-gatekeeper", "refresh", "setup"] as const;
 export type Who = (typeof HOLDERS)[number];
 
 /** The name the dashboard's gatekeeper writes. */

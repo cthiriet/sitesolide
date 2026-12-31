@@ -213,9 +213,8 @@ describe("the scripts under bin/ read the same configuration", () => {
     // Run by hand, caddy validate reads neither the Cloudflare token nor the
     // zone, both of which systemd hands Caddy through EnvironmentFile: without
     // the zone every address is empty and the validation fails whatever was
-    // changed. generate-domains.sh and lock.sh loaded the token alone, and no
-    // domain could be activated on 5 October 2026. lock.sh no longer
-    // validates anything: the gatekeeper does, with the same two files.
+    // changed. generate-domains.sh loaded the token alone, and no
+    // domain could be activated on 5 October 2026.
     const root = join(import.meta.dir, "..");
     const calls: string[] = [];
     for await (const name of new Bun.Glob("*.sh").scan({ cwd: root })) {

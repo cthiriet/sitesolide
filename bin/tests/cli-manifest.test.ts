@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { knownManifests } from "./manifests";
 import {
+  LOCK_GONE,
+  withoutCode,
   isInternalPath,
   isApp,
   domainHosts,
@@ -10,7 +12,6 @@ import {
   readManifest,
   setDomainActive,
   setPortal,
-  setLock,
   isValidSlug,
   validate,
   buildEnvOf,
@@ -301,55 +302,41 @@ describe("exclusions", () => {
   });
 });
 
-/**
- * The preview lock, written by bin/lock.sh into the manifest and nowhere else.
- * These tests stand in for tests of the script itself, which do not run
- * without the VM: what it decides is here.
- */
-describe("setLock", () => {
-  const OPEN = JSON.stringify(
-    { slug: "acme", publicDir: "public", domain: { name: "acme.example", active: false } },
-    null,
-    2,
-  );
-
-  test("adds the field when the preview closes", () => {
-    expect(JSON.parse(setLock(OPEN, true)).lock).toBe(true);
+/** The code of an earlier release: refused by name, never read as an open site. */
+describe("the lock key, which a release up to 0.23 took", () => {
+  test("refused whatever its value, with where the choice is now", () => {
+    for (const lock of [true, false, "yes"]) {
+      const { errors } = readManifest(JSON.stringify({ slug: "acme", publicDir: "public", lock }));
+      expect({ lock, errors: errors.filter((error) => error.startsWith("lock:")) }).toEqual({ lock, errors: [LOCK_GONE] });
+    }
   });
 
-  test("removes the field when it reopens, instead of writing it false", () => {
-    // `false` and the absence say the same thing to the lock generator: two
-    // writings for a single state would end up diverging, and an open manifest
-    // does not have to carry the trace of a lifted lock.
-    const reopened = JSON.parse(setLock(setLock(OPEN, true), false));
-    expect("lock" in reopened).toBe(false);
+  const without = (manifest: object, codeSetSince?: boolean) => {
+    const { text, closed } = withoutCode(JSON.stringify(manifest), codeSetSince);
+    return { manifest: JSON.parse(text), closed };
+  };
+  const site = { slug: "acme", publicDir: "public" };
+  const app = { ...site, start: "bun run server.ts", port: 3040 };
+
+  test("a backup's site that opened with one stays closed: an app Restricted, a static site turned off", () => {
+    expect(without({ ...app, lock: true })).toEqual({ manifest: { ...app, portal: true }, closed: "Restricted" });
+    expect(without({ ...site, lock: true })).toEqual({ manifest: { ...site, disabled: true }, closed: "off" });
+    // A value nobody wrote closes too: in doubt, never open.
+    expect(without({ ...app, lock: "yes" }).closed).toBe("Restricted");
+    for (const manifest of [{ ...app, lock: true }, { ...site, lock: true }]) {
+      expect(readManifest(withoutCode(JSON.stringify(manifest)).text).errors).toEqual([]);
+    }
   });
 
-  test("touches nothing else, and a round trip gives back the original file", () => {
-    // The order of the keys matters as much as their value: the file is
-    // versioned, and a lock laid down must not read as a rewriting of the
-    // manifest.
-    expect(setLock(setLock(OPEN, true), false)).toBe(`${OPEN}\n`);
+  test("a code set after the manifest was saved closes its site, unless it was Restricted", () => {
+    expect(without(app, true)).toEqual({ manifest: { ...app, portal: true }, closed: "Restricted" });
+    expect(without(site, true).closed).toBe("off");
+    expect(without({ ...app, portal: true }, true)).toEqual({ manifest: { ...app, portal: true }, closed: null });
   });
 
-  test("gives back a manifest that the CLI still accepts", () => {
-    // The rewritten file is the one that bin/lock.sh deposits on the VM and
-    // that the lock generator reads there. A manifest turned invalid under
-    // `setLock`'s pen would close the repository without closing the site.
-    const { manifest, errors } = readManifest(setLock(OPEN, true));
-    expect(errors).toEqual([]);
-    expect(manifest?.lock).toBe(true);
-
-    const { manifest: reopened } = readManifest(setLock(OPEN, false));
-    expect(reopened?.lock).toBeUndefined();
-  });
-
-  test("refuses what is not a manifest", () => {
-    // An empty file or a list would otherwise pass silently, and the
-    // description deposited afterwards would have neither a domain nor a lock.
-    expect(() => setLock("[]", true)).toThrow();
-    expect(() => setLock("null", true)).toThrow();
-    expect(() => setLock("", true)).toThrow();
+  test("a site without one is left as it is, a lifted one loses the key, and what does not read is untouched", () => {
+    for (const raw of [JSON.stringify(app, null, 4), "[]", "{not json"]) expect(withoutCode(raw)).toEqual({ text: raw, closed: null });
+    expect(without({ ...site, lock: false })).toEqual({ manifest: site, closed: null });
   });
 });
 
@@ -427,13 +414,13 @@ describe("setPortal", () => {
 });
 
 /**
- * The switch of a site onto its domain, written by `sitesolide domain`. As for
- * the lock, what decides lives here: the command reads the DNS, deposits and
+ * The switch of a site onto its domain, written by `sitesolide domain`. What
+ * decides lives here: the command reads the DNS, deposits and
  * regenerates, but it is this function that touches the versioned file.
  */
 describe("setDomainActive", () => {
   const INACTIVE = JSON.stringify(
-    { slug: "acme", publicDir: "public", domain: { name: "acme.example", active: false }, lock: true },
+    { slug: "acme", publicDir: "public", start: "bun run server.ts", port: 3040, domain: { name: "acme.example", active: false }, portal: true },
     null,
     2,
   );
@@ -441,19 +428,17 @@ describe("setDomainActive", () => {
   test("switches the field without touching the rest", () => {
     const active = JSON.parse(setDomainActive(INACTIVE, true));
     expect(active.domain).toEqual({ name: "acme.example", active: true });
-    // The preview lock does not follow the domain: a site can serve its domain
-    // and keep its preview closed, which bin/lock.sh recalls by refusing to
-    // close a site that is already active.
-    expect(active.lock).toBe(true);
+    // General access does not follow the domain.
+    expect(active.portal).toBe(true);
   });
 
   test("a round trip gives back the original file", () => {
     expect(setDomainActive(setDomainActive(INACTIVE, true), false)).toBe(`${INACTIVE}\n`);
   });
 
-  test("writes the field even when false, unlike the lock", () => {
+  test("writes the field even when false, unlike the portal", () => {
     // A `domain` without `active` reads as a forgotten switch; a manifest
-    // without `lock` is simply an open site. The two absences do not say the
+    // without `portal` is simply an open site. The two absences do not say the
     // same thing, and neither do the two writings.
     const withoutField = JSON.stringify({ slug: "acme", domain: { name: "acme.example" } }, null, 2);
     expect(JSON.parse(setDomainActive(withoutField, false)).domain.active).toBe(false);
@@ -724,7 +709,6 @@ describe("portal", () => {
   test("refuses the combinations that would not hold", () => {
     for (const [manifest, expected] of [
       [{ ...STATIC, portal: true }, "start"],
-      [{ ...PROTECTED, lock: true }, "lock"],
       [{ ...PROTECTED, slug: "portal" }, "itself"],
     ] as const) {
       expect(validate(manifest)).toContainEqual(expect.stringContaining(expected));

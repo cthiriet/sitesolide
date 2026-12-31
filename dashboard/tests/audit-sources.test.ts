@@ -280,7 +280,6 @@ describe("GET /api/audit, against a portal and a steward that really listen", ()
       { slug: "cms", manifest: JSON.stringify({ slug: "cms", port: 3045, start: "bun run server.ts", portal: true }), unit: null, bytes: 1, deployed: T },
       { slug: "portal", manifest: JSON.stringify({ slug: "portal", port: 3026, start: "bun run server.ts" }), unit: null, bytes: 1, deployed: T },
     ],
-    codes: "{}",
     domains: null,
     ports: [],
     blocks: {},

@@ -1,5 +1,5 @@
 import { REACH_FILE, reachConditions, reachFragment, reachRun } from "../cli/dashboard-reach";
-import { IMPORT_LOCKS, LOCKS_FRAGMENT } from "../cli/fragment";
+import { IMPORT_LOCKS } from "../cli/fragment";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -93,8 +93,6 @@ const FINGERPRINTED: Record<string, string[]> = {
     "/usr/local/lib/sitesolide/gatekeeper.js",
     "/etc/systemd/system/sitesolide-gatekeeper-on@.service",
     "/etc/systemd/system/sitesolide-gatekeeper-off@.service",
-    "/etc/systemd/system/sitesolide-gatekeeper-code@.service",
-    "/etc/systemd/system/sitesolide-gatekeeper-renew@.service",
   ],
   "deploy-installer.sh": ["/usr/local/lib/sitesolide/installer.js", "/etc/systemd/system/sitesolide-installer@.service", "/etc/systemd/system/sitesolide-rename@.service", "/etc/systemd/system/sitesolide-lifecycle@.service", "/etc/sitesolide-installer.env", "/etc/tmpfiles.d/sitesolide-installer.conf"],
   "deploy-monitor.sh": ["/usr/local/lib/sitesolide/monitor.js", "/etc/systemd/system/sitesolide-monitor.service", "/etc/systemd/system/sitesolide-monitor.timer"],
@@ -163,6 +161,7 @@ function currentLabels(): string[] {
     ...ORDER,
     ...Object.values(COMPONENT_CONDITIONS).flatMap((conditions) => conditions.map((condition) => condition.label)),
     ...Object.values(RUN_LABELS).flat(),
+    "no-code-door",
     "override.conf",
     "portal-password",
     "dashboard-password",
@@ -334,7 +333,7 @@ describe("the components", () => {
   test("in docs/upgrading.md's order, each with one survey condition", () => {
     const components = upgradeComponents();
     expect(components.map((component) => component.id)).toEqual(ORDER);
-    expect(scriptLabels(surveyScript(components))).toEqual(ORDER);
+    expect(scriptLabels(surveyScript(components))).toEqual([...ORDER, "no-code-door"]);
     // The backup install before the steward; the
     // gatekeeper and the installer after the dashboard and the steward.
     const at = (id: string) => ORDER.indexOf(id);
@@ -567,6 +566,44 @@ describe("components the machine does not carry", () => {
     const print = printed();
     await runUpgrade({ dryRun: true, json: false }, { connect: () => w.machine, kit: w.kit.run, kitRoot: REPO, home: w.home, environment: { SITESOLIDE_CONFIG_DIR: config }, output: print.output });
     expect(print.results[0]!.next).toEqual([`SITESOLIDE_CONFIG_DIR=${config} sitesolide setup ${SERVER} --zone ${ZONE} --email ${EMAIL}`]);
+  });
+
+  test("a site that still opens with a code: refused before anything changes, dry run included", async () => {
+    for (const dryRun of [false, true]) {
+      const w = world({ absent: ["no-code-door"] });
+      const r = await upgrade(w, { dryRun });
+      expect(r.code).toBe(1);
+      expect(r.print.errors[0]!.message).toBe(`a site of ${SERVER} still opens with a code, which this release no longer has`);
+      expect(r.print.errors[0]!.details!.join("\n")).toContain("the site stays closed");
+      expect(r.print.errors[0]!.details!.join("\n")).toContain("a static site cannot be Restricted");
+      expect(w.machine.calls.map((call) => call.tag)).toEqual(["upgrade:survey:check"]);
+      expect(w.kit.tasks).toEqual([]);
+    }
+  });
+
+  /** The condition itself, run by a shell on a tree: a stanza in force or a manifest that asks counts, any value included. */
+  test("what the survey reads of a code", () => {
+    const root = mkdtempSync(join(tmpdir(), "no-code-door-"));
+    try {
+      const condition = /^\{ (.*); \} >\/dev\/null 2>&1 \|\| missing="\$missing no-code-door"$/m.exec(surveyScript([]))![1]!;
+      const local = condition.replace("/etc/caddy/locks", join(root, "locks")).replace("/srv/sites", join(root, "sites"));
+      const holds = () => Bun.spawnSync(["sh", "-c", local]).exitCode === 0;
+      mkdirSync(join(root, "locks"));
+      mkdirSync(join(root, "sites", "blog"), { recursive: true });
+      const manifest = (content: string) => writeFileSync(join(root, "sites", "blog", "sitesolide.json"), content);
+      // Neither file, then the empty table an earlier release leaves.
+      expect(holds()).toBe(true);
+      manifest('{ "slug": "blog", "publicDir": "public" }');
+      writeFileSync(join(root, "locks", "verrous.caddy"), "# Preview locks\n");
+      expect(holds()).toBe(true);
+      manifest('{ "slug": "blog", "lock" : true }');
+      expect(holds()).toBe(false);
+      manifest('{ "slug": "blog" }');
+      writeFileSync(join(root, "locks", "verrous.caddy"), "# Preview lock: blog\n@lock_host_blog host x\n");
+      expect(holds()).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("a machine with nothing of sitesolide: refused, setup named, nothing else read", async () => {
@@ -876,10 +913,9 @@ describe("the file that closes the dashboard", () => {
     expect(fragment).not.toContain(ZONE);
   });
 
-  test("sorts before the gatekeeper's preview locks, in the folder every block imports", () => {
+  test("lies in the folder every block imports", () => {
     expect(IMPORT_LOCKS).toBe("import /etc/caddy/locks/*.caddy");
     expect(REACH_FILE.startsWith("/etc/caddy/locks/")).toBe(true);
-    expect([LOCKS_FRAGMENT, REACH_FILE].sort()[0]).toBe(REACH_FILE);
   });
 
   test("the conditions: asked for, opened, or kept as found", () => {

@@ -31,8 +31,6 @@ describe("the gatekeeper's unit", () => {
   test("the action in the template's name, the slug alone as the instance", () => {
     expect(gatekeeperUnit("cms", "on")).toBe("sitesolide-gatekeeper-on@cms.service");
     expect(gatekeeperUnit("cms-tool", "off")).toBe("sitesolide-gatekeeper-off@cms-tool.service");
-    expect(gatekeeperUnit("cms", "code")).toBe("sitesolide-gatekeeper-code@cms.service");
-    expect(gatekeeperUnit("cms", "renew")).toBe("sitesolide-gatekeeper-renew@cms.service");
   });
 
   test("a name that is not a slug never enters a unit name", () => {

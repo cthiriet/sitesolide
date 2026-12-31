@@ -221,7 +221,6 @@ describe("a deployment, from the manifest to the site", () => {
           deployed: now,
         },
       ],
-      codes: "{}",
       domains: null,
       ports: [3002],
       blocks: { shop: "reverse_proxy 127.0.0.1:3002" },
@@ -277,13 +276,19 @@ describe("refusals an agent can act on", () => {
   test("a manifest the scope refuses: every reason in details, before any upload", async () => {
     const response = await api("/api/v1/deployments", {
       method: "POST",
-      body: JSON.stringify({ manifest: { slug: "blog", start: "x", publicDir: "public", network: "outbound", lock: true } }),
+      body: JSON.stringify({ manifest: { slug: "blog", start: "x", publicDir: "public", network: "outbound", memory: "2G" } }),
     });
     expect(response.status).toBe(422);
     const body = (await response.json()) as { error: string; details: string[] };
     expect(body.error).toBe("invalid-manifest");
     expect(body.details.join(" ")).toContain("network");
-    expect(body.details.join(" ")).toContain("lock:");
+    expect(body.details.join(" ")).toContain("memory:");
+  });
+
+  test("a manifest that still asks for a code: refused, with where the choice is now", async () => {
+    const response = await api("/api/v1/deployments", { method: "POST", body: JSON.stringify({ manifest: { slug: "blog", start: "x", publicDir: "public", lock: true } }) });
+    expect(response.status).toBe(422);
+    expect(((await response.json()) as { details: string[] }).details.join(" ")).toContain("lock: a site no longer opens with a code");
   });
 
   test("a manifest validate() refuses, as the CLI would", async () => {
@@ -306,7 +311,6 @@ describe("refusals an agent can act on", () => {
       generated: Date.now(),
       zone: ZONE,
       folders: [{ slug: "dashboard", manifest: JSON.stringify({ slug: "dashboard", port: 3022, start: "/usr/local/bin/bun server.ts" }), unit: null, bytes: 1024, deployed: Date.now() }],
-      codes: "{}",
       domains: null,
       ports: [],
       blocks: { dashboard: "reverse_proxy 127.0.0.1:3022" },
@@ -340,7 +344,6 @@ describe("refusals an agent can act on", () => {
       generated: Date.now(),
       zone: ZONE,
       folders: [{ slug: "crm", manifest: JSON.stringify(manifest), unit: null, bytes: 1024, deployed: Date.now() }],
-      codes: "{}",
       domains: null,
       ports: [],
       blocks: { crm: "reverse_proxy 127.0.0.1:3044" },

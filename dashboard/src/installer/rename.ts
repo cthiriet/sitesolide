@@ -34,9 +34,7 @@
  *
  * **What does not move.** The data snapshots stay in the backup repository
  * under the old name, and the next backup run starts the new one's; the
- * journals keep the old name in what they said before. A site that opens with
- * a code is refused (bin/cli/rename.ts): its stanza, cookie and door page
- * are the gatekeeper's.
+ * journals keep the old name in what they said before.
  *
  * **Interrupted.** The gatekeeper's backup of the old slug stays in
  * /run/sitesolide-gatekeeper for the whole run: killed in the middle, it

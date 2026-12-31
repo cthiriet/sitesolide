@@ -88,7 +88,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 **What a token can run.** `login`, `deploy`, `status`, `logs` (`--lines`, 500 at most), `secrets` and `restart`. `detect` needs no token.
 
 - `deploy` takes `--dry-run`, `--build`, `--yes` and `--slug`. The owner's token adds two options. `--force` replaces a unit or a block edited by hand. `--adopt` releases a name from the token that holds it.
-- These commands need the owner's SSH and are refused with a token (`needs-ssh`): `lock`, `unlock`, `domain`, `remove`, `rename`, `disable`, `enable`, `run`, `share`, `passkey`, `refresh`, `backups`.
+- These commands need the owner's SSH and are refused with a token (`needs-ssh`): `domain`, `remove`, `rename`, `disable`, `enable`, `run`, `share`, `passkey`, `refresh`, `backups`.
 - On the owner's workstation, add `--api` to use the token instead of SSH.
 - A new app is Restricted if its token cannot deploy public sites. Such a token cannot deploy a static site.
 
@@ -140,7 +140,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 - Do these only when the user asks for exactly that:
   - `upgrade`, `refresh`, and `setup --dns-replace`, which replaces records that point elsewhere;
   - `remove --confirm <slug>`: the data written since the last backup is lost;
-  - `rename`, `disable`, `enable`, `lock`, `unlock`, `domain --activate`, `domain --deactivate`;
+  - `rename`, `disable`, `enable`, `domain --activate`, `domain --deactivate`;
   - `--force` over a file edited on the machine, and `--adopt` over a name that another token holds;
   - a new token, or access for a person or an agent.
 - If a deployment says that the project is turned off on the machine, do not change `sitesolide.json`. Tell the user: the owner turns it on in the dashboard or with `sitesolide enable`.

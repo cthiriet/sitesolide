@@ -3,7 +3,7 @@
 ## The operator's path: `sitesolide upgrade`
 
 The owner of the machine upgrades it from the workstation. First read the
-notes of the release [below](#egress-proxy-removed).
+notes of the release [below](#access-with-a-code-removed).
 They say when a release needs more steps than these.
 
 1. **Install the new CLI.** From a checkout, run `git pull`, then
@@ -183,6 +183,60 @@ upgrades it automatically.
 3. **Check**: `ssh <server> '/usr/local/bin/bun --version'`.
 
 A program that runs keeps its Bun until its next restart or deployment.
+
+## Access with a code removed
+
+**Release: 0.24.0.** The general access *Anyone with the code* is removed, with
+`sitesolide lock`, `sitesolide unlock` and the `lock` key of the manifest. A site
+is Public or Restricted. For a client, use Restricted and give the client a
+password, see [access.md](access.md#who-may-open-a-site).
+
+**A static site cannot be Restricted.** If a code closed it, make it Public, or
+turn it off.
+
+Do these steps in this order. Do steps 1 and 2 **before you install the new CLI**:
+
+1. **Find the sites that open with a code**, on the machine:
+
+   ```bash
+   sudo grep -lE '"lock"[[:space:]]*:' /srv/sites/*/sitesolide.json
+   ```
+
+2. **Give each of them another access**, in its *Access* section:
+
+   - an app: choose *Restrict*, then give access to its guests. Or choose *Make
+     public*;
+   - a static site: choose *Make public*. If nobody must read it, run
+     `sitesolide disable` in its folder immediately after. Between the two, anyone
+     with the address can read it.
+
+   A project that is off must be on first: `sitesolide enable`.
+3. **Remove the `lock` key** from the `sitesolide.json` of these projects, in
+   their repositories. The new CLI refuses the key.
+4. **Install the new CLI, then upgrade the machine**:
+   `sitesolide upgrade --dry-run`, then `sitesolide upgrade`. If a site still opens
+   with a code, `upgrade` stops before it changes anything, and the site stays
+   closed.
+5. **Remove the files that nothing reads now.** This step is optional:
+
+   ```bash
+   sudo rm -f /etc/caddy/locks/verrous.caddy /etc/caddy/locks-codes.json
+   sudo rm -rf /srv/garde
+   sudo systemctl reload caddy
+   ```
+
+   Keep the folder `/etc/caddy/locks`: each site imports it, and it can hold the
+   file that closes the dashboard outside the tailnet.
+
+`upgrade` removes the two gatekeeper units `sitesolide-gatekeeper-code@.service`
+and `sitesolide-gatekeeper-renew@.service`.
+
+**An old backup.** `sitesolide restore` keeps closed each site that opened with a
+code: an app comes back Restricted, a static site comes back turned off.
+
+**Going back.** Before step 5, install the CLI 0.23.0 again
+(`SITESOLIDE_VERSION=v0.23.0`), then run `sitesolide upgrade`. This procedure is
+not tested.
 
 ## Egress proxy removed
 
@@ -690,22 +744,6 @@ sitesolide init --server deploy@<public address> --zone <your zone> --email <you
    `sitesolide upgrade --ssh-public`.
 
 See [ssh.md](ssh.md#the-way-back-in).
-
-### Preview codes of ten characters
-
-**Release: 0.21.0.** A new code of *Anyone with the code* has ten characters in
-place of six. A script could guess six in a few days. The old codes,
-links and cookies continue to work.
-
-Replace each old code when its owner can send a new link. Use *New code* in the
-*Access* section of the site, or run this in its folder:
-
-```bash
-sitesolide lock --new-code
-```
-
-The old link and the old cookies stop at once. Send the new link to the
-visitors.
 
 ### Installs and outbound projects stay off private networks
 

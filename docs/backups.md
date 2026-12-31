@@ -202,8 +202,8 @@ They need stock restic and the passphrase only.
 ## Rebuild a lost server
 
 One command puts everything back on a new server: the sites and their code,
-their data, their secrets, the access lists, the passwords, the passkeys and
-the preview codes. It needs the offsite copy.
+their data, their secrets, the access lists, the passwords and the
+passkeys. It needs the offsite copy.
 
 **If the server was compromised, not lost**, do not use its code or its secrets:
 see [After an attack](#after-an-attack).
@@ -273,6 +273,9 @@ sitesolide restore root@<address> --at 2026-12-20T14:00
 
 ### What does not come back
 
+- The code of a site that opened with one, in a backup of release 0.23.0 or
+  before. The site stays closed: an app comes back Restricted, a static site
+  comes back turned off.
 - The changes made after the last snapshot, one hour at most in normal
   operation.
 - The data of a project with `"backup": false`: the project starts empty. The

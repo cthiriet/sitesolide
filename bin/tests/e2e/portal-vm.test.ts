@@ -12,10 +12,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateFragment } from "../../cli/fragment";
 import type { Manifest } from "../../cli/manifest";
-import { buildFragment } from "../../../api/src/locks";
 import { REPO, run, TEST_EMAIL, TEST_ZONE } from "./run";
 import { createFakeVm, type FakeVm } from "./fake-vm";
-import { FAKE_CODE, FAKE_NEW_CODE, SWITCHES } from "./fake-ssh";
+import { SWITCHES } from "./fake-ssh";
 
 /**
  * The portal of a deployed site is laid down from the dashboard, and the VM is
@@ -339,109 +338,10 @@ describe("deploy-caddy.sh does not contradict the VM", () => {
 
 /**
  * The gestures that deposit the local manifest as it is. Without a guard, a
- * lock or a domain switch would erase the door laid from the dashboard, and
+ * domain switch would erase the door laid from the dashboard, and
  * bin/deploy-caddy.sh would then see nothing left to refuse.
  */
 const SHOWCASE: Manifest = { slug: "sample-static-door", publicDir: "public" };
-
-/**
- * `sitesolide lock` and `unlock` deposit no manifest any more: they ask the
- * steward on its owner socket, the gatekeeper behind it changes the machine,
- * and the local manifest follows what the machine now carries.
- */
-describe("sitesolide lock and unlock, through the steward", () => {
-  test("lock: one request, the code said once, the repository following, no Caddy lock taken here", async () => {
-    vm = createFakeVm();
-    vm.writeManifest(SHOWCASE.slug, text(SHOWCASE));
-    vm.acceptWrites();
-    const folder = project(SHOWCASE);
-
-    const r = await run(folder, ["lock"], { vm });
-    expect(r.code).toBe(0);
-    expect(r.output).toContain(`Code   : ${FAKE_CODE}`);
-    expect(r.output).toContain(`Link   : https://${SHOWCASE.slug}.${TEST_ZONE}/?key=${FAKE_CODE}`);
-    expect(r.output).toContain("commit sitesolide.json");
-    expect(vm.logs()).toEqual([`GENERAL {"slug":"${SHOWCASE.slug}","access":"code"}`]);
-    expect(JSON.parse(readFileSync(join(folder, "sitesolide.json"), "utf8"))).toEqual({ ...SHOWCASE, lock: true });
-    // Never written into a file of the workstation.
-    expect(readFileSync(join(folder, "sitesolide.json"), "utf8")).not.toContain(FAKE_CODE);
-  });
-
-  test("--json: the code and its link in the result, for an agent to hand over", async () => {
-    vm = createFakeVm();
-    vm.writeManifest(SHOWCASE.slug, text(SHOWCASE));
-    vm.acceptWrites();
-    const r = await run(project(SHOWCASE), ["lock", "--json"], { vm });
-    expect(r.code).toBe(0);
-    const result = JSON.parse(r.output.trim().split("\n").at(-1)!);
-    expect(result).toMatchObject({ type: "result", ok: true, command: "lock", slug: SHOWCASE.slug, access: "code", code: FAKE_CODE, url: `https://${SHOWCASE.slug}.${TEST_ZONE}/?key=${FAKE_CODE}`, manifestWritten: true });
-  });
-
-  test("--new-code asks for another one; unlock asks for Public, and the local lock goes", async () => {
-    vm = createFakeVm();
-    vm.writeManifest(SHOWCASE.slug, text({ ...SHOWCASE, lock: true }));
-    vm.acceptWrites();
-    const folder = project({ ...SHOWCASE, lock: true });
-    const renewed = await run(folder, ["lock", "--new-code"], { vm });
-    expect(renewed.code).toBe(0);
-    expect(renewed.output).toContain(`Code   : ${FAKE_NEW_CODE}`);
-    // Already asking for a code: nothing to commit.
-    expect(renewed.output).not.toContain("commit sitesolide.json");
-    const reopened = await run(folder, ["unlock"], { vm });
-    expect(reopened.code).toBe(0);
-    expect(reopened.output).toContain("is public again");
-    expect(vm.logs()).toEqual([
-      `GENERAL {"slug":"${SHOWCASE.slug}","access":"code","renew":true}`,
-      `GENERAL {"slug":"${SHOWCASE.slug}","access":"public"}`,
-    ]);
-    expect(JSON.parse(readFileSync(join(folder, "sitesolide.json"), "utf8"))).toEqual(SHOWCASE);
-  });
-
-  test("a restricted site switches to the code in one request, and the repository follows both fields", async () => {
-    vm = createFakeVm();
-    const app: Manifest = { slug: "sample-door", port: 3035, publicDir: "public", start: "bun run server.ts", portal: true };
-    vm.writeManifest(app.slug, text(app));
-    vm.acceptWrites();
-    const folder = project(app);
-    const r = await run(folder, ["lock"], { vm });
-    expect(r.code).toBe(0);
-    const { portal, ...rest } = app;
-    void portal;
-    expect(JSON.parse(readFileSync(join(folder, "sitesolide.json"), "utf8"))).toEqual({ ...rest, lock: true });
-  });
-
-  test("the steward's refusal comes back as it stands, and nothing is written on the workstation", async () => {
-    vm = createFakeVm();
-    vm.writeManifest(SHOWCASE.slug, text(SHOWCASE));
-    vm.acceptWrites();
-    vm.setGeneral(409, { error: "rejects", message: "the codes file on the server does not read (a symbolic link), nothing was changed: check /etc/caddy/locks-codes.json" });
-    const folder = project(SHOWCASE);
-    const r = await run(folder, ["lock"], { vm });
-    expect(r.code).toBe(1);
-    expect(r.error).toContain("the codes file on the server does not read (a symbolic link)");
-    expect(readFileSync(join(folder, "sitesolide.json"), "utf8")).toBe(text(SHOWCASE));
-  });
-
-  test("a steward from before the code: the command says to upgrade", async () => {
-    vm = createFakeVm();
-    vm.writeManifest(SHOWCASE.slug, text(SHOWCASE));
-    vm.acceptWrites();
-    vm.setGeneral(404, { error: "not-found", message: "no such route" });
-    const r = await run(project(SHOWCASE), ["lock", "--json"], { vm });
-    expect(r.code).toBe(1);
-    const error = JSON.parse(r.output.trim().split("\n").at(-1)!);
-    expect(error.message).toContain("cannot change a site's general access yet: run sitesolide upgrade first");
-    expect(error.hint).toContain("sitesolide upgrade");
-  });
-
-  test("a dry run asks the steward nothing", async () => {
-    vm = createFakeVm();
-    vm.writeManifest(SHOWCASE.slug, text(SHOWCASE));
-    const r = await run(project(SHOWCASE), ["lock", "--dry-run"], { vm });
-    expect(r.code).toBe(0);
-    expect(vm.logs()).toEqual([]);
-  });
-});
 
 describe("sitesolide domain does not deposit a stale door", () => {
   const ACTIVE: Manifest = { ...SHOWCASE, domain: { name: "sample-door.example", active: true } };
@@ -470,31 +370,6 @@ describe("sitesolide domain does not deposit a stale door", () => {
     expect(r.code).toBe(1);
     expect(r.error).toContain("changed from the dashboard: run `sitesolide deploy` in its folder first");
     expect(r.all).not.toContain("does not resolve");
-  });
-
-  test("a closed static site's domain waits for a Caddyfile that closes it too", async () => {
-    const inactive: Manifest = { ...SHOWCASE, lock: true, domain: { name: "sample-door.example", active: false } };
-    vm = createFakeVm();
-    vm.writeManifest(SHOWCASE.slug, text(inactive));
-    vm.writeFile("/etc/caddy/Caddyfile", "https:// {\n\troot * /srv/sites/{folder}/public\n}\n");
-    const r = await run(project(inactive), ["domain", "--activate", "--dry-run"], { vm });
-    expect(r.code).toBe(1);
-    expect(r.error).toContain(`${SHOWCASE.slug} is closed, and what Caddy serves would not close its domain`);
-    expect(r.all).toContain("sitesolide upgrade");
-
-    vm.writeFile("/etc/caddy/Caddyfile", "https:// {\n\tvars sitesolide_site {folder}\n\timport /etc/caddy/locks/*.caddy\n}\n");
-    // The Caddyfile now closes it, the code's stanza from before still does not.
-    const earlier = buildFragment([{ slug: SHOWCASE.slug, host: `${SHOWCASE.slug}.test-zone.invalid`, lock: true, code: "K7M2PQ" }]);
-    vm.writeFile("/etc/caddy/locks/verrous.caddy", earlier.replace(/^@lock_host_.* expression .*$/m, `@lock_host_${SHOWCASE.slug} host ${SHOWCASE.slug}.test-zone.invalid`));
-    const stale = await run(project(inactive), ["domain", "--activate", "--dry-run", "--force"], { vm });
-    expect(stale.code).toBe(1);
-    expect(stale.all).toContain("the code's stanza in service predates closing a site's own domain");
-    expect(stale.all).toContain("sitesolide lock");
-
-    vm.writeFile("/etc/caddy/locks/verrous.caddy", earlier);
-    const again = await run(project(inactive), ["domain", "--activate", "--dry-run", "--force"], { vm });
-    expect(again.code).toBe(0);
-    expect(again.output).toContain("generate-domains.sh");
   });
 
   test("a closed app's domain waits for a block that closes it too: an earlier release's does not", async () => {
@@ -602,23 +477,7 @@ describe("sitesolide remove also removes the block laid from the dashboard", () 
     expect(publicDir).toBeGreaterThan(-1);
     expect(block).toBeGreaterThan(publicDir);
     expect(folder).toBeGreaterThan(block);
-    // Read before the Caddy lock, for a code to take away first, and under it.
-    expect(vm.logs()).toEqual([`READ ${SHOWCASE.slug}`, `READ ${SHOWCASE.slug}`]);
-  });
-
-  test("a site that opens with a code goes back to Public through the steward first, then is removed", async () => {
-    vm = createFakeVm();
-    vm.writeManifest(SHOWCASE.slug, text({ ...SHOWCASE, lock: true }));
-    vm.acceptWrites();
-    const r = await run(project(SHOWCASE), ["remove", "--confirm", SHOWCASE.slug], { vm });
-    expect(r.code).toBe(0);
-    const logs = vm.logs();
-    const general = logs.indexOf(`GENERAL {"slug":"${SHOWCASE.slug}","access":"public"}`);
-    const lock = logs.indexOf("LOCK take deploy");
-    expect(general).toBeGreaterThan(-1);
-    // Before the Caddy lock, which the gatekeeper takes for its own transaction.
-    expect(lock).toBeGreaterThan(general);
-    expect(logs).toContain(`ACCEPTED sudo rm -rf /srv/sites/${SHOWCASE.slug}`);
+    expect(vm.logs()).toEqual([`READ ${SHOWCASE.slug}`]);
   });
 
   test("for real, an open static site: gone, then its name released from the token that created it", async () => {

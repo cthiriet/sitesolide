@@ -322,7 +322,7 @@ describe("both halves: the dashboard's routes over the steward's", () => {
     };
     const tokens = createTokens(() => NOW);
     const session = { hash: "h1", createdAt: NOW, seenAt: NOW, identity: "owner" };
-    const routes = createDashboardAccessRoutes({ publicUrl: PUBLIC_URL, stateFile: "/nonexistent/state.json", steward: relay, session: async () => session, tokens }, () => NOW);
+    const routes = createDashboardAccessRoutes({ publicUrl: PUBLIC_URL, steward: relay, session: async () => session, tokens }, () => NOW);
     const put = (body: object) => routes.put(new Request(`${PUBLIC_URL}/api/access/entry`, { method: "PUT", headers: { origin: PUBLIC_URL }, body: JSON.stringify(body) }));
     const putAgent = (body: object) => routes.putAgent(new Request(`${PUBLIC_URL}/api/access/agent`, { method: "PUT", headers: { origin: PUBLIC_URL }, body: JSON.stringify(body) }));
     const removeAgent = (body: object) => routes.removeAgent(new Request(`${PUBLIC_URL}/api/access/agent`, { method: "DELETE", headers: { origin: PUBLIC_URL }, body: JSON.stringify(body) }));

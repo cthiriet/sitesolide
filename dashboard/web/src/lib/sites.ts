@@ -54,22 +54,20 @@ export function siteAddress(site: Pick<Site, "address" | "domain" | "headless">)
 
 // --- General access ------------------------------------------------------------------
 
-/** The four possible disagreements between what the manifest asks for and what is running. */
-export type Mismatch = "portal-absent" | "portal-extra" | "code-without-lock" | "lock-without-code"
+/** The two possible disagreements between what the manifest asks for and what is running. */
+export type Mismatch = "portal-absent" | "portal-extra"
 
 export type Access =
-  | { kind: "code"; code: string; url: string | null }
   | { kind: "portal"; exemptions: string[] }
   | { kind: "open" }
   | { kind: "mismatch"; key: Mismatch; label: string }
 
 /**
- * How the site opens. A code and a restriction never coexist: the manifest
- * refuses "portal" and "lock" together. A disagreement between the manifest and
+ * How the site opens. A disagreement between the manifest and
  * what is running comes before everything else, because it is what leaves a
  * site open when its owner believes it closed.
  */
-export function siteAccess(site: Pick<Site, "portal" | "lock">): Access {
+export function siteAccess(site: Pick<Site, "portal">): Access {
   const { wanted, installed, exemptions } = site.portal
   if (wanted && !installed) {
     return { kind: "mismatch", key: "portal-absent", label: "Restricted in sitesolide.json, public on the server" }
@@ -78,11 +76,6 @@ export function siteAccess(site: Pick<Site, "portal" | "lock">): Access {
     return { kind: "mismatch", key: "portal-extra", label: "Restricted on the server, public in sitesolide.json" }
   }
   if (wanted) return { kind: "portal", exemptions }
-
-  const { closed, code, url } = site.lock
-  if (!closed && code !== null) return { kind: "mismatch", key: "code-without-lock", label: "A code on the server, none in sitesolide.json" }
-  if (closed && code === null) return { kind: "mismatch", key: "lock-without-code", label: "A code in sitesolide.json, none on the server" }
-  if (closed && code !== null) return { kind: "code", code, url }
   return { kind: "open" }
 }
 

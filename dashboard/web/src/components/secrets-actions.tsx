@@ -40,13 +40,12 @@ import {
   type Refusal,
 } from "@/lib/secrets"
 import { unrestartedSentence } from "@/lib/machine-settings"
-import type { ChangeTarget } from "@/lib/access"
 import type { GeneralAccess } from "@/lib/types"
 
 /**
  * The actions on a site's secrets and general access, and their dialogs,
  * shared by every section: unlock, read, set, remove, create, restore,
- * change a password, restart, change a site's general access: Public, Restricted, Anyone with the code, a new code.
+ * change a password, restart, change a site's general access: Public or Restricted.
  *
  * Everything that writes goes through the steward, which judges. The unlock
  * is asked for just in time: a write pressed while locked opens the unlock,
@@ -117,7 +116,7 @@ export type SecretsActions = {
    * `from`: how the site opens before the change. `warning`, said in the
    * confirmation: who still opens a site restricted with nobody on its list.
    */
-  changeAccess: (slug: string, target: ChangeTarget, from: GeneralAccess, warning?: string | null, addresses?: string[]) => void
+  changeAccess: (slug: string, target: GeneralAccess, warning?: string | null, addresses?: string[]) => void
   /** The common fate of a refusal: the session handed to the sign-in, the unlock asked again; the message to show otherwise. */
   refusal: OnRefusal
 }
@@ -556,28 +555,27 @@ export function SecretsActionsProvider({ children }: { children: ReactNode }) {
 
   // --- General access
 
-  function changeAccess(slug: string, target: ChangeTarget, from: GeneralAccess, warning: string | null = null, addresses: string[] = []) {
+  function changeAccess(slug: string, target: GeneralAccess, warning: string | null = null, addresses: string[] = []) {
     const open = () => {
       openings.current += 1
-      setAccessChange({ slug, target, from, warning, addresses, open: true, opening: openings.current })
+      setAccessChange({ slug, target, warning, addresses, open: true, opening: openings.current })
     }
     // Restricting lets nobody new in: it waits for no unlock. Making a site
-    // public, opening it with a code and a new code do.
+    // public does.
     if (target === "restricted") {
       rememberOrigin()
       return open()
     }
     // The unlock's title names what waits: "Unlock to make cms public".
-    const purpose = target === "public" ? `make ${slug} public` : target === "code" ? `open ${slug} with a code` : `replace ${slug}'s code`
-    require(open, { purpose })
+    require(open, { purpose: `make ${slug} public` })
   }
 
   function onAccessChanged() {
     afterAction()
     // The snapshot follows the Caddy block at the next reading: reading it again straight away costs nothing.
     // The gatekeeper starts the collector as it ends, which writes within a
-    // couple of seconds: read once more then, so that the panel, the code
-    // included, shows what the server now does without waiting for the
+    // couple of seconds: read once more then, so that the panel
+    // shows what the server now does without waiting for the
     // half-minute's reading.
     refresh()
     window.setTimeout(refresh, 2500)

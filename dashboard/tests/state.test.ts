@@ -6,7 +6,6 @@ import {
   LANDING_FOLDER,
   LANDING_UNIT,
   addressOf,
-  codeAddress,
   buildSnapshot,
   declaredSecrets,
   computeCpuShare,
@@ -22,7 +21,6 @@ import {
   type RawUnit,
 } from "../src/state";
 
-const CODE = "A7B2K9";
 
 /** The start every unit() carries, ActiveEnterTimestamp in milliseconds. */
 const SINCE = 1_756_400_000_000;
@@ -67,7 +65,6 @@ function raw(folders: RawFolder[], remaining: Partial<Raw> = {}): Raw {
     generated: 1_756_400_000_000,
     zone: "test-zone.invalid",
     folders,
-    codes: "{}",
     domains: null,
     ports: [],
     blocks: {},
@@ -114,56 +111,6 @@ describe("project type", () => {
     );
     expect(sites[0]?.service).toBeNull();
     expect(messages(buildSnapshot(raw([])), null)).toHaveLength(0);
-  });
-});
-
-describe("the lock", () => {
-  test("a closed lock yields the link to send, code included", () => {
-    const { sites, discrepancies } = buildSnapshot(
-      raw([folder("client", { slug: "client", publicDir: "public", lock: true })], {
-        codes: JSON.stringify({ client: CODE }),
-      }),
-    );
-    expect(sites[0]?.lock).toEqual({
-      closed: true,
-      code: CODE,
-      url: `https://client.test-zone.invalid/?key=${CODE}`,
-    });
-    expect(discrepancies).toHaveLength(0);
-  });
-
-  test("a lock asked for with no valid code is an error", () => {
-    const snapshot = buildSnapshot(
-      raw([folder("client", { slug: "client", publicDir: "public", lock: true })]),
-    );
-    expect(messages(snapshot, "client")).toHaveLength(1);
-    expect(snapshot.discrepancies[0]?.severity).toBe("error");
-    expect(snapshot.discrepancies[0]?.message).toContain("Choose one in its Access section");
-  });
-
-  test("a lower-case or too short code does not count as a code", () => {
-    const snapshot = buildSnapshot(
-      raw([folder("client", { slug: "client", publicDir: "public", lock: true })], {
-        codes: JSON.stringify({ client: "a7b2k9" }),
-      }),
-    );
-    expect(snapshot.sites[0]?.lock.code).toBeNull();
-    expect(messages(snapshot, "client")).toHaveLength(1);
-  });
-
-  test("a code in force with no lock asked for is an error, the other way round", () => {
-    const snapshot = buildSnapshot(
-      raw([folder("client", { slug: "client", publicDir: "public" })], {
-        codes: JSON.stringify({ client: CODE }),
-      }),
-    );
-    expect(snapshot.discrepancies[0]?.severity).toBe("error");
-    expect(snapshot.discrepancies[0]?.message).toContain("no longer asks for one. Choose one in its Access section");
-  });
-
-  test("an unreadable code table says so instead of keeping quiet", () => {
-    const snapshot = buildSnapshot(raw([], { codes: "{ not json" }));
-    expect(messages(snapshot, null)).toHaveLength(1);
   });
 });
 
@@ -651,14 +598,6 @@ describe("the machine's special cases", () => {
     expect(snapshot.sites[0]?.address).toBe("test-zone.invalid");
   });
 
-  test("the code's link leads to the site's own domain once it serves one, the preview otherwise", () => {
-    const manifest = { slug: "client", publicDir: "public" };
-    expect(codeAddress("client", "test-zone.invalid", manifest)).toBe("client.test-zone.invalid");
-    expect(codeAddress("client", "test-zone.invalid", { ...manifest, domain: { name: "client.example", active: false } })).toBe("client.test-zone.invalid");
-    expect(codeAddress("client", "test-zone.invalid", { ...manifest, domain: { name: "client.example", active: true } })).toBe("client.example");
-    expect(codeAddress("client", "test-zone.invalid", null)).toBe("client.test-zone.invalid");
-  });
-
   test("any other directory with no manifest is flagged", () => {
     const snapshot = buildSnapshot(raw([folder("forgotten", null)]));
     expect(snapshot.sites[0]?.type).toBe("no-manifest");
@@ -679,10 +618,10 @@ describe("the machine's special cases", () => {
 
   test("the sites come out sorted, and the errors before the warnings", () => {
     const snapshot = buildSnapshot(
-      raw([folder("zebra", null), folder("client", { slug: "client", publicDir: "public", lock: true })]),
+      raw([folder("zebra", null), { slug: "client", manifest: "{ oops", unit: null, bytes: null, deployed: null }]),
     );
     expect(snapshot.sites.map((site) => site.slug)).toEqual(["client", "zebra"]);
-    expect(snapshot.discrepancies.map((discrepancy) => discrepancy.severity)).toEqual(["error", "warning"]);
+    expect(snapshot.discrepancies.map((discrepancy) => discrepancy.severity)).toEqual(["error", "warning", "warning"]);
   });
 
   test("the secrets are named, never read", () => {
@@ -831,21 +770,18 @@ describe("each discrepancy's label", () => {
     const snapshot = buildSnapshot(
       raw(
         [
-          folder("client", { slug: "client", publicDir: "public", lock: true }),
           folder("forgotten", null),
           { slug: "broken", manifest: "{ oops", unit: null, bytes: null, deployed: null },
           folder("looping", app("looping", 3030), { unit: unit({ ActiveState: "activating", SubState: "auto-restart" }) }),
           folder("heavy", app("heavy", 3031), { unit: unit() }),
           folder("shop", { slug: "shop", publicDir: "public", domain: { name: "shop.example", active: true } }),
         ],
-        { blocks: { ghost: "" }, ports: [3031], codes: "{ oops", previous: sampled({ heavy: Math.round(268435456 * 0.86) }) },
+        { blocks: { ghost: "" }, ports: [3031], previous: sampled({ heavy: Math.round(268435456 * 0.86) }) },
       ),
     );
     const labels = snapshot.discrepancies.map((discrepancy) => [discrepancy.slug, discrepancy.label]);
     expect(labels).toEqual([
-      [null, "Codes unreadable"],
       ["broken", "Manifest unreadable"],
-      ["client", "Access mismatch"],
       ["looping", "Restarting"],
       ["looping", "Port not listening"],
       ["shop", "Not routed"],

@@ -158,7 +158,7 @@ export class FakeMachine implements Machine {
 /** What each script of the kit sets on the model machine, and what it needs there. */
 const EFFECTS: Record<string, string[]> = {
   "deploy-api.sh": ["api-active", "api-enabled"],
-  "deploy-gatekeeper.sh": ["gatekeeper-code", "gatekeeper-on", "gatekeeper-off", "gatekeeper-code-unit", "gatekeeper-renew", "locks-codes"],
+  "deploy-gatekeeper.sh": ["gatekeeper-code", "gatekeeper-on", "gatekeeper-off"],
   "dashboard-password.sh": ["dashboard-password"],
   "deploy dashboard": ["dashboard-active", "dashboard-block"],
   "deploy-steward.sh": ["steward-active", "steward-code"],

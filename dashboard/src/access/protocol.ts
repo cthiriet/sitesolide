@@ -8,10 +8,9 @@
  * Per project, one setting and one list:
  *
  * - **General access**, who may open the site at all: `public`, anyone;
- *   `restricted`, the owner and the guests below, the portal in front;
- *   `code`, anyone with the preview code. It is what the manifest's `portal`
- *   flag and the preview lock already say: the machine carries it, not this
- *   registry.
+ *   `restricted`, the owner and the guests below, the portal in front. It is
+ *   what the manifest's `portal` flag already says: the machine carries it,
+ *   not this registry.
  * - **Guests**, each a password access: an email, the password the steward
  *   draws for them and shows once, and an expiry chosen when it is given.
  *   A guest opens the site and nothing more: no dashboard, no token.
@@ -42,15 +41,14 @@
  *   DELETE /access/entry   { slug, who }            -> EntryResponse
  *   PUT    /access/agent   { slug, name, expiresInS? } -> AgentResponse, the key once
  *   DELETE /access/agent   { slug, name }           -> AgentResponse
- *   POST   /general        { slug, access, renew? } -> GeneralResponse, for `sitesolide lock` and `unlock`
  *
  * On the dashboard's socket, the same for the owner's session, `token` the
  * live unlock, which giving access and drawing an agent key need.
  *
  * General access, through the gatekeeper (src/secrets/steward.ts): the
- * owner's `POST /general { token?, slug, access, renew?, confirmation }`,
- * `access` one of `public`, `restricted` or `code`, `renew` a new code. All
- * but `restricted` take the unlock, and `public` and `code` the slug retyped.
+ * owner's `POST /general { token?, slug, access, confirmation }`, `access`
+ * one of `public` or `restricted`. `public` takes the unlock and the slug
+ * retyped.
  *
  * Every refusal is `{ error, message }`, the message in English, shown as it
  * stands.
@@ -87,22 +85,20 @@ export const OWNER_SOCKET = "/run/sitesolide-steward-owner/owner.sock";
 /** The folder where the steward lays what the portal reads: the access projection, the passkeys' projection. */
 export const PORTAL_FOLDER = "/etc/sitesolide-portal";
 
-export type GeneralAccess = "public" | "restricted" | "code";
+export type GeneralAccess = "public" | "restricted";
 
-/** The three, in the order they are shown. */
-export const GENERAL_ACCESSES: readonly GeneralAccess[] = ["public", "restricted", "code"];
+/** The two, in the order they are shown. */
+export const GENERAL_ACCESSES: readonly GeneralAccess[] = ["public", "restricted"];
 
 /** What the machine carries for a project's general access, as the steward reads it. */
 export type GeneralView = {
   access: GeneralAccess;
-  /** May it change from here to at least one of the other two, and why not. */
+  /** May it change from here to the other one, and why not. */
   modifiable: boolean;
   reason: string | null;
   /**
-   * Each of the three, null when the site may take it from here, otherwise
-   * why not: a static site cannot be restricted, a gatekeeper in flight
-   * stops all three. Absent from a
-   * steward that predates the code being chosen here.
+   * Each of the two, null when the site may take it from here, otherwise
+   * why not: a gatekeeper in flight stops both. Absent from an old steward.
    */
   choices?: Record<GeneralAccess, string | null>;
   /**
@@ -116,14 +112,12 @@ export type GeneralView = {
 
 /**
  * The steward's answer to a change of general access, `POST /general`: the
- * portal read back, the general access, the gatekeeper's verdict, and the
- * code in force when the site opens with one. Never written to a journal.
+ * portal read back, the general access and the gatekeeper's verdict.
  */
 export type GeneralResponse = {
   portal: { requested: boolean; installed: boolean; modifiable: boolean; reason: string | null };
   general: GeneralView;
   detail: string;
-  code: { code: string; url: string | null } | null;
 };
 
 /** A guest, as it is shown: never their password, its hash or its identifier. */
@@ -197,11 +191,9 @@ export type AgentResponse = {
 //   DELETE /api/access/entry    { slug, who }                    -> EntryResponse        never an unlock
 //   PUT    /api/access/agent    { slug, name, expiresInS? }      -> AgentResponse        423 when locked
 //   DELETE /api/access/agent    { slug, name }                   -> AgentResponse        never an unlock
-//   PUT    /api/access/general  { slug, access, renew?, confirmation } -> GeneralResponse; `public` and `code` retype the slug, all but `restricted` need the unlock
+//   PUT    /api/access/general  { slug, access, confirmation } -> GeneralResponse; `public` retypes the slug and needs the unlock
 
 export type AccessPageResponse = AccessResponse & {
-  /** The preview code and the address to send with it, when general access is `code`: the snapshot's. */
-  code: { code: string; url: string } | null;
   /** End of this session's unlock, null when locked: giving access asks for it. */
   until: number | null;
 };

@@ -29,7 +29,6 @@ import {
   inertNote,
   isExpired,
   isPlatform,
-  mayRenew,
   passwordMessage,
   planAgent,
   planGuest,
@@ -56,18 +55,14 @@ function guest(who: string, fields: Partial<EntryView> = {}): EntryView {
 }
 
 describe("general access", () => {
-  test("three ways a site opens, each with one plain sentence", () => {
-    expect(GENERAL_CHOICES.map((choice) => choice.title)).toEqual(["Public", "Restricted", "Anyone with the code"])
+  test("two ways a site opens, each with one plain sentence", () => {
+    expect(GENERAL_CHOICES.map((choice) => choice.title)).toEqual(["Public", "Restricted"])
     for (const choice of GENERAL_CHOICES) expect(choice.sentence).toMatch(/^[A-Z].*\.$/)
   })
 
-  test("read from the snapshot: restricted with its public paths, the code with its link, public otherwise", () => {
-    expect(generalState(site({ portal: { wanted: true, installed: true, exemptions: ["/api/*"] } }))).toEqual({ current: "restricted", requested: "restricted", problem: null, exemptions: ["/api/*"], code: null })
-    expect(generalState(site({ lock: { closed: true, code: "K7PX3M", url: "https://x.test-zone.invalid/?code=K7PX3M" } }))).toMatchObject({
-      current: "code",
-      code: { code: "K7PX3M", url: "https://x.test-zone.invalid/?code=K7PX3M" },
-    })
-    expect(generalState(site())).toEqual({ current: "public", requested: "public", problem: null, exemptions: [], code: null })
+  test("read from the snapshot: restricted with its public paths, public otherwise", () => {
+    expect(generalState(site({ portal: { wanted: true, installed: true, exemptions: ["/api/*"] } }))).toEqual({ current: "restricted", requested: "restricted", problem: null, exemptions: ["/api/*"] })
+    expect(generalState(site())).toEqual({ current: "public", requested: "public", problem: null, exemptions: [] })
   })
 
   test("a disagreement with sitesolide.json comes first, and says how the server serves the site and what it asks", () => {
@@ -75,71 +70,48 @@ describe("general access", () => {
     expect(absent).toMatchObject({ current: "public", requested: "restricted", problem: { title: "Restricted in sitesolide.json, public on the server" } })
     expect(absent.problem?.detail).toContain("Anyone can open it")
     expect(generalState(site({ portal: { wanted: false, installed: true, exemptions: [] } }))).toMatchObject({ current: "restricted", requested: "public" })
-    expect(generalState(site({ lock: { closed: false, code: "AB12CD", url: null } }))).toMatchObject({ current: "code", requested: "public", problem: { detail: expect.stringContaining("Choose one below.") } })
-    expect(generalState(site({ lock: { closed: true, code: null, url: null } }))).toMatchObject({ current: "public", requested: "code", problem: { detail: expect.stringContaining("Choose one below.") } })
     // No disagreement sends anyone to the command line any more.
-    for (const state of [absent, generalState(site({ lock: { closed: false, code: "AB12CD", url: null } })), generalState(site({ lock: { closed: true, code: null, url: null } }))]) {
-      expect(state.problem?.detail).not.toContain("folder")
-    }
+    expect(absent.problem?.detail).not.toContain("folder")
   })
 
-  const allowed = stewardChoices({ access: "public", modifiable: true, reason: null, choices: { public: null, restricted: null, code: null } })
+  const allowed = stewardChoices({ access: "public", modifiable: true, reason: null, choices: { public: null, restricted: null } })
 
-  test("any of the three may be chosen, the button naming the change", () => {
+  test("either may be chosen, the button naming the change", () => {
     const options = generalOptions(generalState(site()), allowed)
     expect(options.map((option) => [option.access, option.current, option.available, option.action])).toEqual([
       ["public", true, false, null],
       ["restricted", false, true, "Restrict"],
-      ["code", false, true, "Use a code"],
     ])
     expect(options.every((option) => option.side === null && option.reason === null)).toBe(true)
     expect(generalOptions(generalState(site({ portal: { wanted: true, installed: true, exemptions: [] } })), allowed)[0]).toMatchObject({ available: true, action: "Make public" })
   })
 
-  test("a site that opens with a code: Public and Restricted chosen from it, and a new code beside it", () => {
-    const coded = generalState(site({ lock: { closed: true, code: "K7PX3M", url: null } }))
-    const options = generalOptions(coded, allowed)
-    expect(options.map((option) => option.action)).toEqual(["Make public", "Restrict", null])
-    expect(mayRenew(coded, allowed)).toBe(true)
-    expect(mayRenew(coded, null)).toBe(false)
-    expect(mayRenew(generalState(site()), allowed)).toBe(false)
-  })
-
   test("a choice the steward refuses says why under it; a reason for every choice is said once", () => {
-    const staticSite = stewardChoices({ access: "public", modifiable: true, reason: null, choices: { public: null, restricted: "a static site cannot be restricted yet", code: null } })
+    const staticSite = stewardChoices({ access: "public", modifiable: true, reason: null, choices: { public: null, restricted: "a static site cannot be restricted yet" } })
     const options = generalOptions(generalState(site()), staticSite)
-    expect(options[1]).toMatchObject({ available: false, reason: "a static site cannot be restricted yet" })
-    expect(options[2]).toMatchObject({ available: true, action: "Use a code", reason: null })
-    expect(sharedReason(generalState(site()), staticSite)).toBeNull()
+    // The only other choice of the two: its reason is every other choice's, said once under them.
+    expect(options[1]).toMatchObject({ available: false, action: null, reason: null })
+    expect(sharedReason(generalState(site()), staticSite)).toBe("a static site cannot be restricted yet")
     const busy = "a portal change is in progress for this site"
-    const blocked = stewardChoices({ access: "public", modifiable: false, reason: busy, choices: { public: busy, restricted: busy, code: busy } })
+    const blocked = stewardChoices({ access: "public", modifiable: false, reason: busy, choices: { public: busy, restricted: busy } })
     expect(sharedReason(generalState(site()), blocked)).toBe(busy)
     expect(generalOptions(generalState(site()), blocked).every((option) => !option.available && option.reason === null)).toBe(true)
-    expect(mayRenew(generalState(site({ lock: { closed: true, code: "K7PX3M", url: null } })), blocked)).toBe(false)
   })
 
-  test("a steward from before the code chosen here: Public and Restricted as it said, the code pointed to the upgrade", () => {
+  test("an old steward, which names no choice: both as it said", () => {
     const older = stewardChoices({ access: "public", modifiable: true, reason: null })
     const options = generalOptions(generalState(site()), older)
-    expect(options.map((option) => option.available)).toEqual([false, true, false])
-    expect(options[2]!.reason).toContain("run sitesolide upgrade")
+    expect(options.map((option) => option.available)).toEqual([false, true])
   })
 
-  test("in disagreement, each side is marked and either may be chosen; the third stays a plain choice", () => {
+  test("in disagreement, each side is marked and either may be chosen", () => {
     const absent = generalOptions(generalState(site({ portal: { wanted: true, installed: false, exemptions: [] } })), allowed)
     expect(absent.map((option) => [option.access, option.side, option.action])).toEqual([
       ["public", "On the server", "Keep Public"],
       ["restricted", "In sitesolide.json", "Apply Restricted"],
-      ["code", null, "Use a code"],
     ])
     const extra = generalOptions(generalState(site({ portal: { wanted: false, installed: true, exemptions: [] } })), allowed)
-    expect(extra.map((option) => option.action)).toEqual(["Apply Public", "Keep Restricted", "Use a code"])
-    // A code in force that sitesolide.json no longer asks for: keep it, or apply Public.
-    const stale = generalOptions(generalState(site({ lock: { closed: false, code: "AB12CD", url: null } })), allowed)
-    expect(stale.map((option) => option.action)).toEqual(["Apply Public", "Restrict", "Keep Anyone with the code"])
-    // Asked for, and no code on the server: apply it, which draws one.
-    const missing = generalOptions(generalState(site({ lock: { closed: true, code: null, url: null } })), allowed)
-    expect(missing.map((option) => option.action)).toEqual(["Keep Public", "Restrict", "Apply Anyone with the code"])
+    expect(extra.map((option) => option.action)).toEqual(["Apply Public", "Keep Restricted"])
   })
 
   test("nothing to choose before the steward answers", () => {
@@ -152,26 +124,16 @@ describe("general access", () => {
     expect(platformText("portal")).toBe("portal is part of the platform. Only you open it when restricted; it takes no guest.")
   })
 
-  test("the change says what it does in plain words; making a site public or opening it with a code retypes its slug", () => {
+  test("the change says what it does in plain words; making a site public retypes its slug", () => {
     expect(changeTexts("cms", "restricted")).toMatchObject({ title: "Restrict cms?", action: "Restrict", succeeded: "cms is restricted", typed: false })
     expect(changeTexts("cms", "public")).toMatchObject({ title: "Make cms public?", action: "Make public", failure: "Couldn't make cms public", typed: true })
     expect(changeTexts("cms", "public").consequence).toBe("Guests' passwords stop mattering until it is restricted again.")
     expect(changeTexts("cms", "restricted").consequence).toBe("Only you and its guests will open cms. Anyone else is asked to sign in, and refused.")
     // What it opens is said first, in red; restricting says none.
     expect(changeTexts("cms", "public").warning).toBe("Anyone with its address can open it without signing in.")
-    expect(changeTexts("cms", "code")).toMatchObject({ title: "Use a code for cms?", action: "Use a code", succeeded: "cms opens with a code", typed: true })
-    expect(changeTexts("cms", "code").warning).toBe("Anyone who has the code can open it, without signing in.")
-    expect(changeTexts("cms", "code").consequence).toContain("shown here with a link that carries it")
     expect(changeTexts("cms", "restricted").warning).toBeNull()
-    // A new code: no typing, the old one stopping said first.
-    expect(changeTexts("cms", "renew")).toMatchObject({ title: "New code for cms?", action: "New code", warning: null, typed: false })
-    expect(changeTexts("cms", "renew").consequence).toStartWith("The current code stops working at once")
-    // Leaving a code says it stops working.
-    expect(changeTexts("cms", "restricted", "code").consequence).toStartWith("Its code stops working. ")
-    expect(changeTexts("cms", "public", "code").consequence).toStartWith("Its code is no longer asked. ")
-    const all = [changeTexts("cms", "public"), changeTexts("cms", "restricted"), changeTexts("cms", "code"), changeTexts("cms", "renew")]
+    const all = [changeTexts("cms", "public"), changeTexts("cms", "restricted")]
     expect(JSON.stringify(all)).not.toContain("Caddy")
-    expect(JSON.stringify(all)).not.toContain("sitesolide lock")
     expect(CHANGE_DURATION).toBe("Takes up to a minute. If anything fails, nothing changes.")
     expect(confirmationValid("  cms ", "cms")).toBe(true)
     expect(removalConfirmation("  cms ")).toBe("cms")
@@ -188,9 +150,8 @@ describe("general access", () => {
     expect(siteAddresses(own)).toEqual(["cms.test-zone.invalid", "cms.example"])
     const line = "Applies to every address it answers on: cms.test-zone.invalid and cms.example."
     expect(addressesLine(siteAddresses(own))).toBe(line)
-    for (const target of ["restricted", "public", "code"] as const) expect(changeTexts("cms", target, "public", siteAddresses(own)).consequence).toEndWith(` ${line}`)
-    expect(changeTexts("cms", "renew", "code", siteAddresses(own)).consequence).not.toContain(line)
-    expect(changeTexts("cms", "code", "public", siteAddresses(preview)).consequence).toBe(changeTexts("cms", "code").consequence)
+    for (const target of ["restricted", "public"] as const) expect(changeTexts("cms", target, siteAddresses(own)).consequence).toEndWith(` ${line}`)
+    expect(changeTexts("cms", "public", siteAddresses(preview)).consequence).toBe(changeTexts("cms", "public").consequence)
   })
 
   test("restricting a site with no guest says who will still open it", () => {
@@ -208,17 +169,8 @@ describe("general access", () => {
     expect(changeResult("public", "portal removed: validated, reloaded, a.example.com answers without the portal, 0 other site(s) still answer; already not answering before: b, c")).toBe(
       "a.example.com now opens without signing in. Already not answering before: b, c.",
     )
-    expect(changeResult("code", "code set: validated, reloaded, cms.example.com answers the door page's 401 and opens with its code, 4 other site(s) still answer")).toBe(
-      "cms.example.com now asks for its code. The 4 other sites still answer.",
-    )
-    expect(changeResult("renew", "new code set: validated, reloaded, cms.example.com answers the door page's 401 and opens with the new code, not the old one, 4 other site(s) still answer")).toBe(
-      "cms.example.com opens with the new code; the old one no longer does. The 4 other sites still answer.",
-    )
     expect(changeResult("restricted", "portal set: validated, reloaded, cms.example.com and cms.example answer the portal's 401, 4 other site(s) still answer")).toBe(
       "cms.example.com and cms.example now ask visitors to sign in. The 4 other sites still answer.",
-    )
-    expect(changeResult("code", "code set: validated, reloaded, cms.example.com and cms.example answer the door page's 401 and open with its code, 4 other site(s) still answer")).toBe(
-      "cms.example.com and cms.example now ask for its code. The 4 other sites still answer.",
     )
     expect(changeResult("restricted", "something else")).toBe("something else")
     expect(DEPLOY_NOTE).toBe("Your next sitesolide deploy writes this into sitesolide.json.")
@@ -230,7 +182,6 @@ describe("general access", () => {
     expect(transaction).toContain("`${words}: validated, reloaded, ${checked}, ${others} other site(s) still answer${tail}`")
     expect(transaction).toContain('const site = `${targets.join(" and ")} ${targets.length > 1 ? "answer" : "answers"}`;')
     expect(transaction).toContain("`${site} the portal's 401`")
-    expect(transaction).toContain("`${site} the door page's 401 and ${targets.length > 1 ? \"open\" : \"opens\"} with its code`")
     expect(transaction).toContain("already not answering before: ")
   })
 
@@ -250,10 +201,9 @@ describe("general access", () => {
     expect(CHANGE_SCALE_MS).toBeGreaterThanOrEqual(Number((found?.[1] ?? "").replaceAll("_", "")))
   })
 
-  test("guests change nothing while the site is public or opened by its code", () => {
+  test("guests change nothing while the site is public", () => {
     expect(inertNote("cms", "restricted")).toBeNull()
     expect(inertNote("wheels", "public")).toBe("wheels is public: guests' passwords only matter once it's restricted.")
-    expect(inertNote("cms", "code")).toBe("cms opens with its preview code: guests' passwords only matter once it's restricted.")
   })
 
   test("the platform's own projects are the steward's list, the landing included", async () => {
@@ -377,7 +327,6 @@ describe("agent keys", () => {
   test("keys only matter while the site is restricted, said as for guests", () => {
     expect(agentInertNote("cms", "restricted")).toBeNull()
     expect(agentInertNote("wheels", "public")).toBe("wheels is public: agent keys only matter once it's restricted.")
-    expect(agentInertNote("cms", "code")).toBe("cms opens with its preview code: agent keys only matter once it's restricted.")
   })
 
   test("the keys that still open the site first, then by name", () => {

@@ -2,8 +2,8 @@
 #
 # It is the only privileged component of the dashboard, and its reason for being
 # fits in two lines: the unit generated for a project forbids it from reading
-# the other sites, and /etc/caddy/locks-codes.json is in 0600 for the deployment
-# account, which no mount gets around. The web service therefore has none of
+# the other sites, and the monitor's status is in a 0700 folder of its account,
+# which no mount gets around. The web service therefore has none of
 # these rights: it reads only the file placed here, in its own data directory.
 #
 # Placed by bin/deploy-collector.sh, never by `sitesolide deploy`, like the
@@ -49,8 +49,7 @@ UMask=0077
 # Three capabilities, each for one reading or the one write, and nothing else:
 #
 # CAP_DAC_READ_SEARCH: the projects' folders, 0750 to their own accounts, which
-#   `du` walks; /etc/caddy/locks-codes.json, the deployment account's in 0600;
-#   the monitor's status in /var/lib/sitesolide-monitor, 0700 to its account.
+#   `du` walks; the monitor's status in /var/lib/sitesolide-monitor, 0700 to its account.
 #   Reading only, never writing.
 # CAP_DAC_OVERRIDE: the snapshot is written into /srv/sites/dashboard/data,
 #   site-dashboard's in 0750, where root is only another account. Writing is

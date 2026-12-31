@@ -198,13 +198,9 @@ export function scopeRefusals(manifest: Manifest, scope: Scope, slug: string): s
   if (manifest.portalExempt !== undefined && manifest.portalExempt.length > 0 && !scope.public) {
     refusals.push("portalExempt: exempted paths are public, and your token may only deploy private sites; remove them, or ask the owner of the machine to allow public sites");
   }
-  // The owner's token deploys what the owner's folder holds, as SSH did: a
-  // `lock` key `sitesolide lock` wrote there, which the machine's value
-  // overrides anyway, and no token's bounds.
+  // The owner's token deploys what the owner's folder holds, as SSH did, with
+  // no token's bounds.
   if (scope.all === true) return refusals;
-  if (manifest.lock !== undefined) {
-    refusals.push("lock: a preview code is chosen in the site's Access section, by the owner, never by a deployment; remove the key");
-  }
   const services = servicesOf(manifest);
   if (services.length > MAX_TOKEN_SERVICES) refusals.push(`services: ${MAX_TOKEN_SERVICES} at most for a token's project`);
   for (const service of services) {

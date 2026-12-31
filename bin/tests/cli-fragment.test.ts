@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { decideBlock, DOMAIN_GENERATIONS, DOMAIN_TABLE, domainLeftOpen, FILE_GENERATIONS, FORWARD_GENERATIONS, gatesDomain, generateFragment, HEADLESS_ANSWER, INACTIVE_ANSWER, INACTIVE_HEADER, INACTIVE_VALUE, isEarlierGeneration, isSwitchedOff, ZONE_HOST, IMPORT_LOCKS, matcher, SITE_VARIABLE, zoneTls } from "../cli/fragment";
-import { buildFragment, SITE_VARIABLE as LOCKS_SITE_VARIABLE, stanzaClosesEveryAddress } from "../../api/src/locks";
 import { PLATFORM_COMPONENTS, validate, type Manifest } from "../cli/manifest";
 import { fragmentPassesAgents, fragmentPassesIdentity, IDENTITY_STRIP, PORTAL_GENERATIONS, PORTAL_PORT, portalStanza } from "../cli/portal";
 import { block } from "./caddy-lab";
@@ -83,7 +82,7 @@ describe("a project that serves no page", () => {
     // that takes an agent key off.
     const manifest = { slug: "lab", publicDir: "public", services: { jobs: { start: "/y", port: 3051, internal: true } } } as const;
     const before = generateFragment(manifest, "identity")!;
-    expect(new Bun.CryptoHasher("sha256").update(before).digest("hex")).toBe("1a0e4ac82814d105fbe4906617aa14649af87f8a3c2e4812f479cc4604d2f640");
+    expect(new Bun.CryptoHasher("sha256").update(before).digest("hex")).toBe("fb125fb5ab4efe4b4e76cb66d4a6524f170b67d56fbddcb20178384350c6fb7c");
     expect(fragment).toBe(before.replace("\trequest_header -X_sitesolide*\n", "\trequest_header -X_sitesolide*\n\trequest_header -Sitesolide-Key\n"));
   });
 });
@@ -161,8 +160,8 @@ describe("the four non negotiable rules", () => {
     expect(fragment.split(preview).join("").split(domain).join("")).not.toInclude("/etc/caddy/locks");
   });
 
-  test("the variable is the one the preview locks match on", () => {
-    expect(SITE_VARIABLE).toBe(LOCKS_SITE_VARIABLE);
+  test("the variable is the one the deployed Caddyfile sets", () => {
+    expect(SITE_VARIABLE).toBe("sitesolide_site");
   });
 
   test("the site's own domain does not import tls-zone", () => {
@@ -533,10 +532,8 @@ describe("the site's own domain", () => {
     expect(block(fragment, `budget.${ZONE_HOST} {`)).not.toMatch(/\bhandle\b/);
   });
 
-  test("the gate's two handles are the block's only ones, beside the lock's", () => {
-    // The lock's handles, imported inside the first, form a group there with
-    // nothing of the site's: rule 3 of fragment.ts's header holds inside it.
-    const own = block(generateFragment({ ...OWN, lock: true })!, "sample-agency.example {");
+  test("the gate's two handles are the block's only ones", () => {
+    const own = block(generateFragment(OWN)!, "sample-agency.example {");
     const handles = own.split("\n").filter((line) => !line.trimStart().startsWith("#") && /\bhandle\b/.test(line));
     expect(handles.map((line) => line.trim())).toEqual(["handle @domain_active {", "handle {"]);
   });
@@ -548,7 +545,7 @@ describe("the site's own domain", () => {
 
   test("whether the block in service switches the domain off with the table, read on every block of its names", () => {
     const withAlias: Manifest = { ...OWN, domain: { ...OWN.domain!, aliases: ["sample-agency.test"] } };
-    for (const manifest of [OWN, withAlias, { ...withAlias, portal: true as const }, { ...withAlias, lock: true as const }]) {
+    for (const manifest of [OWN, withAlias, { ...withAlias, portal: true as const }]) {
       expect(gatesDomain(generateFragment(manifest), manifest)).toBe(true);
       // Generated before the gate, or with the proxies of before.
       expect(gatesDomain(generateFragment(manifest, "agent", "hidden", "gated", "peer"), manifest)).toBe(true);
@@ -576,12 +573,12 @@ describe("the site's own domain", () => {
       expect(edited).not.toBe(gated);
       expect(isEarlierGeneration(edited, withAlias)).toBe(false);
       expect(decideBlock({ manifest: withAlias, inService: edited, replace: false, doorConfirmed: true })).toBe("diverged");
-      expect(domainLeftOpen(withAlias, { block: edited, caddyfile: null, locks: null })).toBe("the Caddy block in service is not the one this sitesolide.json generates");
+      expect(domainLeftOpen(withAlias, { block: edited, caddyfile: null })).toBe("the Caddy block in service is not the one this sitesolide.json generates");
     }
   });
 
   test("no block of an earlier generation holds a handle: they compare as they did before handles counted whole", () => {
-    const manifests: Manifest[] = [MIXED, API, OWN, { ...OWN, portal: true }, { ...OWN, lock: true, domain: { ...OWN.domain!, aliases: ["sample-agency.test"] } }];
+    const manifests: Manifest[] = [MIXED, API, OWN, { ...OWN, portal: true }, { ...OWN, domain: { ...OWN.domain!, aliases: ["sample-agency.test"] } }];
     for (const manifest of manifests) {
       for (const generation of PORTAL_GENERATIONS) {
         for (const files of FILE_GENERATIONS) {
@@ -627,7 +624,7 @@ describe("the site's own domain", () => {
     expect(generateFragment(OWN)!).toInclude("\t\tcurves x25519mlkem768 x25519\n");
     expect(isEarlierGeneration(before, OWN)).toBe(true);
     expect(decideBlock({ manifest: OWN, inService: before, replace: false, doorConfirmed: false })).toBe("upgrades");
-    expect(domainLeftOpen({ ...OWN, portal: true }, { block: generateFragment({ ...OWN, portal: true }, "identity", "hidden", "gated", "visitor", "hybrid"), caddyfile: null, locks: null })).toBeNull();
+    expect(domainLeftOpen({ ...OWN, portal: true }, { block: generateFragment({ ...OWN, portal: true }, "identity", "hidden", "gated", "visitor", "hybrid"), caddyfile: null })).toBeNull();
     // A platform component: its preview block imported the zone's snippet.
     for (const slug of PLATFORM_COMPONENTS) {
       const component = { ...MIXED, slug };
@@ -664,13 +661,11 @@ describe("the site's own domain", () => {
 
 describe("a closed site's domain switched on: what Caddy serves must close it", () => {
   const OWN: Manifest = { ...MIXED, portal: true, domain: { name: "sample-agency.example", active: false } };
-  const STATIC: Manifest = { slug: "notes", publicDir: "dist", lock: true, domain: { name: "notes.example", active: false } };
+  const STATIC: Manifest = { slug: "notes", publicDir: "dist", domain: { name: "notes.example", active: false } };
   const CADDYFILE = "https:// {\n\tvars sitesolide_site {folder}\n\timport /etc/caddy/locks/*.caddy\n}\n";
-  const locks = (slug: string) => buildFragment([{ slug, host: `${slug}.test-zone.invalid`, lock: true, code: "K7M2PQ" }]);
-  const earlier = (slug: string) => locks(slug).replace(new RegExp(`^@lock_host_${slug} expression .*$`, "m"), `@lock_host_${slug} host ${slug}.test-zone.invalid`);
 
   test("an app: the block this manifest generates, nothing else", () => {
-    expect(domainLeftOpen(OWN, { block: generateFragment(OWN), caddyfile: null, locks: null })).toBeNull();
+    expect(domainLeftOpen(OWN, { block: generateFragment(OWN), caddyfile: null })).toBeNull();
     // A block whose proxies predate the visitor's address, or that predates
     // the gate, closes the domain all the same once switched on.
     for (const [domains, forwarded] of [
@@ -678,25 +673,16 @@ describe("a closed site's domain switched on: what Caddy serves must close it", 
       ["closable", "visitor"],
       ["closable", "peer"],
     ] as const) {
-      expect(domainLeftOpen(OWN, { block: generateFragment(OWN, "agent", "hidden", domains, forwarded), caddyfile: null, locks: null })).toBeNull();
+      expect(domainLeftOpen(OWN, { block: generateFragment(OWN, "agent", "hidden", domains, forwarded), caddyfile: null })).toBeNull();
     }
     for (const block of [null, generateFragment(OWN, "agent", "hidden", "open"), generateFragment({ ...OWN, domain: { ...OWN.domain!, aliases: ["shop.sample-agency.example"] } })]) {
-      expect(domainLeftOpen(OWN, { block, caddyfile: null, locks: null })).toBe("the Caddy block in service is not the one this sitesolide.json generates");
+      expect(domainLeftOpen(OWN, { block, caddyfile: null })).toBe("the Caddy block in service is not the one this sitesolide.json generates");
     }
   });
 
   test("a static site: a Caddyfile whose nameless block says whose site it serves", () => {
-    expect(domainLeftOpen(STATIC, { block: null, caddyfile: CADDYFILE, locks: locks("notes") })).toBeNull();
-    expect(domainLeftOpen(STATIC, { block: null, caddyfile: "https:// {\n}\n", locks: locks("notes") })).toBe("the Caddyfile in service predates closing a static site's own domain");
-  });
-
-  test("a code: its stanza in the form that closes every address, read as the gatekeeper reads it", () => {
-    expect(domainLeftOpen(STATIC, { block: null, caddyfile: CADDYFILE, locks: earlier("notes") })).toBe("the code's stanza in service predates closing a site's own domain");
-    expect(domainLeftOpen(STATIC, { block: null, caddyfile: CADDYFILE, locks: null })).toBe("the code's stanza in service predates closing a site's own domain");
-    expect(domainLeftOpen(STATIC, { block: null, caddyfile: CADDYFILE, locks: locks("other") })).toBe("the code's stanza in service predates closing a site's own domain");
-    for (const fragment of [locks("notes"), earlier("notes"), locks("other")]) {
-      expect(domainLeftOpen(STATIC, { block: null, caddyfile: CADDYFILE, locks: fragment }) === null).toBe(stanzaClosesEveryAddress(fragment, "notes"));
-    }
+    expect(domainLeftOpen(STATIC, { block: null, caddyfile: CADDYFILE })).toBeNull();
+    expect(domainLeftOpen(STATIC, { block: null, caddyfile: "https:// {\n}\n" })).toBe("the Caddyfile in service predates closing a static site's own domain");
   });
 });
 

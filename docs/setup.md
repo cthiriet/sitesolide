@@ -63,7 +63,7 @@ found missing. The output is a list:
 | caddy-unit | the drop-in present with `Restart=always`, the zone variables loaded, Caddy active | the drop-in, `daemon-reload`, `systemctl restart caddy` |
 | caddy-config | the Caddyfile is sitesolide's, Caddy active | `bin/deploy-caddy.sh` |
 | api | `sitesolide-api` active and enabled | `bin/deploy-api.sh` |
-| gatekeeper | its code, its four unit templates and `/etc/caddy/locks-codes.json` present | `bin/deploy-gatekeeper.sh` |
+| gatekeeper | its code and its two unit templates present | `bin/deploy-gatekeeper.sh` |
 | dashboard-password | `/etc/sitesolide/dashboard.env` exists | `bin/dashboard-password.sh`, which shows the password once |
 | dashboard | `dashboard` active | `sitesolide deploy` in `dashboard/` |
 | steward | `sitesolide-steward` active, its code present | `bin/deploy-steward.sh` |

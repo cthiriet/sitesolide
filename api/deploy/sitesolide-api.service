@@ -6,7 +6,7 @@
 # domain is issued. Hence Restart=always and a start before Caddy.
 
 [Unit]
-Description=Shared service (ask endpoint, preview locks)
+Description=Shared service (ask endpoint)
 After=network-online.target
 Wants=network-online.target
 Before=caddy.service

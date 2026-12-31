@@ -1,34 +1,26 @@
 on| # The gatekeeper, `on` action: makes a site Restricted, one
 off| # The gatekeeper, `off` action: makes a site Public, one
-code| # The gatekeeper, `code` action: opens a site to anyone with its code, one
-renew| # The gatekeeper, `renew` action: gives a site a new code, one
 # transaction per start. See dashboard/gatekeeper.ts and
 # dashboard/src/gatekeeper/.
 #
 on| #   systemctl start sitesolide-gatekeeper-on@cms.service
 off| #   systemctl start sitesolide-gatekeeper-off@cms.service
-code| #   systemctl start sitesolide-gatekeeper-code@cms.service
-renew| #   systemctl start sitesolide-gatekeeper-renew@cms.service
 #   cat /run/sitesolide-gatekeeper/cms.json
 #
-# Four templates, one per action, and the slug alone as the instance: each
+# Two templates, one per action, and the slug alone as the instance: each
 # unit writes only into the directory of the site it is named. `on` makes a
-# site Restricted, `off` Public, `code` opens it to anyone with its code, and
-# `renew` gives it a new one, each from whichever general access it had: a
-# switch between Restricted and the code is one transaction. The four files
-# differ only by the action, and dashboard/tests/gatekeeper-units.test.ts
-# checks it line by line.
+# site Restricted, `off` Public. The two files differ only by the action, and
+# dashboard/tests/gatekeeper-units.test.ts checks it line by line.
 #
 # The riskiest action of the platform: it rewrites /etc/caddy/sites/<slug>.caddy
-# or the preview locks, and reloads Caddy, which serves every site of the
+# and reloads Caddy, which serves every site of the
 # machine. All the judgement (plan, Caddy lock, refusal, restoration) lives in
 # dashboard/src/gatekeeper/, tried out without a VM, right up to facing a real
 # test Caddy; what follows bounds what a compromised gatekeeper would obtain
 # all the same.
 #
-# Only the steward launches it, for the dashboard and for `sitesolide lock`
-# over the owner's socket. It never activates by itself: no [Install], no
-# timer.
+# Only the steward launches it, for the dashboard. It never activates by
+# itself: no [Install], no timer.
 #
 # NEVER `caddy stop` nor `caddy start` in what it launches: only
 # `systemctl reload caddy` applies a configuration (CLAUDE.md, Production).
@@ -43,8 +35,6 @@ renew| #   systemctl start sitesolide-gatekeeper-renew@cms.service
 [Unit]
 on| Description=Gatekeeper, Restricted %i
 off| Description=Gatekeeper, Public %i
-code| Description=Gatekeeper, Anyone with the code %i
-renew| Description=Gatekeeper, new code %i
 # It reads and writes under /srv/sites and /etc/caddy: nothing to do before
 # they are mounted.
 RequiresMountsFor=/srv/sites /etc/caddy
@@ -56,13 +46,10 @@ Type=oneshot
 # copied without changing this line does nothing rather than the opposite.
 on| Environment=GATEKEEPER_ACTION=on
 off| Environment=GATEKEEPER_ACTION=off
-code| Environment=GATEKEEPER_ACTION=code
-renew| Environment=GATEKEEPER_ACTION=renew
 # The served zone, which the gatekeeper probes as `<slug>.<zone>` once Caddy is
 # reloaded. It has no default, an invented zone would fail the probe on every
 # site and roll back a sound transaction. The same file Caddy is given, so the
-# two can never disagree on what zone is served. The contact address the door
-# page of a site with a code offers comes from it too.
+# two can never disagree on what zone is served.
 EnvironmentFile=/etc/caddy/sitesolide.env
 # `%n`: the full name, from which the gatekeeper draws the slug and the action.
 # `%i` and not `%I` in the paths: the unescaped form would change the dashes of
@@ -86,15 +73,12 @@ TimeoutStopSec=5s
 # steward. Kept at the end of the unit, without which the result would disappear
 # before being read; tmpfs, it goes away when the machine reboots. The Caddy lock
 # (caddy.lock/, shared with the tools of the workstation) and the backups (0700)
-# live there too. Common to the four templates and to all their instances. The
-# result never carries a preview code: other accounts read it.
+# live there too. Common to the two templates and to all their instances.
 RuntimeDirectory=sitesolide-gatekeeper
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 # Everything it creates receives its mode explicitly: the manifest keeps its
-# own, the block is 0644, the locks' fragment 0640 to Caddy's group, the door
-# page 0644 in a 0755 folder, the codes file keeps its own, the result 0644,
-# the backups 0600.
+# own, the block is 0644, the result 0644, the backups 0600.
 UMask=0077
 
 # Two capabilities, for its sole job:
@@ -102,11 +86,10 @@ UMask=0077
 # CAP_DAC_OVERRIDE: /srv/sites/<slug> belongs to the deployment account in 0755.
 # Root is only another account there, and rewriting sitesolide.json by renaming
 # requires writing in it. The steward does without it because it owns its
-# directories; here that is not the case. The same for
-# /etc/caddy/locks-codes.json, the deployment account's in 0600.
+# directories; here that is not the case.
 #
 # CAP_CHOWN: the rewritten manifest is given back to its owner, the deployment
-# account, and so is a door page's folder. The mode is set before, while the
+# account. The mode is set before, while the
 # temporary still belongs to root: no CAP_FOWNER.
 #
 # No CAP_NET_BIND_SERVICE: /usr/bin/caddy carries no file capability on the VM
@@ -138,13 +121,6 @@ CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN
 # rewrite the block of any site, but no longer its files.
 ProtectSystem=strict
 ReadWritePaths=/srv/sites/%i /etc/caddy/sites /run/sitesolide-gatekeeper
-# The preview locks, which a change of general access rewrites with the rest:
-# the fragment's folder Caddy imports by glob, the codes file alone, rewritten
-# in place since nothing else of /etc/caddy may be written, and the door pages,
-# /srv/garde/<slug>/index.html. bin/deploy-gatekeeper.sh creates the three when
-# they are missing; the dash keeps a machine without them restricting and
-# opening its sites, the code alone refused.
-ReadWritePaths=-/etc/caddy/locks -/etc/caddy/locks-codes.json -/srv/garde
 ReadOnlyPaths=-/srv/sites/%i/app -/srv/sites/%i/public
 InaccessiblePaths=-/srv/sites/%i/data
 # The secrets of the sites and the state of the steward: nothing here needs

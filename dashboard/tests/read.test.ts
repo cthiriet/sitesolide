@@ -9,7 +9,6 @@ function rawJson(remaining: Partial<Raw> = {}): string {
     generated: NOW,
     zone: "test-zone.invalid",
     folders: [],
-    codes: "{}",
     domains: null,
     ports: [],
     blocks: {},

@@ -11,7 +11,7 @@ import { STALE_LOCK_MS, judgeLock, readHolder, holderText } from "../src/gatekee
  */
 describe("readLaunch", () => {
   test("the unit name (%n) and the file's action", () => {
-    for (const action of ["on", "off", "code", "renew"] as const) {
+    for (const action of ["on", "off"] as const) {
       expect(readLaunch([`sitesolide-gatekeeper-${action}@cms.service`], action)).toEqual({
         ok: true,
         instance: { slug: "cms", action },
@@ -29,12 +29,10 @@ describe("readLaunch", () => {
       reason: "GATEKEEPER_ACTION=on does not match the off unit",
     });
     expect(readLaunch(["sitesolide-gatekeeper-on@cms.service"], "off")).toMatchObject({ ok: false });
-    // A -renew@ copied from -code@: a new code where one wanted the code kept, refused.
-    expect(readLaunch(["sitesolide-gatekeeper-renew@cms.service"], "code")).toMatchObject({ ok: false });
   });
 
   test("a missing or malformed action is refused", () => {
-    for (const action of [undefined, "", "ON", "yes", "on\n", "on off", "lock", "public"]) {
+    for (const action of [undefined, "", "ON", "yes", "on\n", "on off", "code", "renew", "public"]) {
       expect({ action, ok: readLaunch(["sitesolide-gatekeeper-on@cms.service"], action).ok }).toEqual({ action, ok: false });
     }
   });
@@ -73,21 +71,18 @@ describe("readLaunch", () => {
   });
 
   test("gatekeeperUnit is the inverse of readLaunch", () => {
-    for (const [slug, action] of [["cms", "on"], ["sample-api", "off"], ["cms", "code"], ["sample-api", "renew"]] as const) {
+    for (const [slug, action] of [["cms", "on"], ["sample-api", "off"]] as const) {
       const unit = gatekeeperUnit(slug, action)!;
       expect(readLaunch([unit], action)).toEqual({ ok: true, instance: { slug, action } });
     }
     expect(gatekeeperUnit("cms", "on")).toBe("sitesolide-gatekeeper-on@cms.service");
-    expect(gatekeeperUnit("cms", "code")).toBe("sitesolide-gatekeeper-code@cms.service");
     expect(gatekeeperUnit("../etc", "on")).toBeNull();
   });
 
   test("each action leaves the general access it names, and each general access has its action", () => {
-    expect(ACTIONS.map(targetOf)).toEqual(["restricted", "public", "code", "code"]);
+    expect(ACTIONS.map(targetOf)).toEqual(["restricted", "public"]);
     expect(actionFor("restricted")).toBe("on");
     expect(actionFor("public")).toBe("off");
-    expect(actionFor("code")).toBe("code");
-    expect(actionFor("code", true)).toBe("renew");
   });
 
   test("the backup's path, stable for the steward", () => {

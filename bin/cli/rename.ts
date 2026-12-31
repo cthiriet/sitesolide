@@ -8,7 +8,7 @@
  * (dashboard/src/installer/rename.ts), asked for from the dashboard or by
  * `sitesolide rename`. The deposited manifest then carries the new slug and,
  * in `formerSlugs`, the old one: the machine is the source of truth, as for
- * `lock` and `portal`, and `deploy` from a checkout that still says the old
+ * `portal`, and `deploy` from a checkout that still says the old
  * name rewrites its sitesolide.json rather than create the project again
  * under it.
  *
@@ -63,11 +63,6 @@ export function renameRefusal(from: string, to: string, deposited: Deposited, zo
   }
   // Its block generated again would serve it: turned on first.
   if (manifest.disabled === true) return `${from} is turned off: turn it on first, from its Overview in the dashboard or with sitesolide enable, then rename it`;
-  // The code's stanza, its cookie and its door page are all named after the
-  // slug: the gatekeeper writes them, and the rename does not.
-  if (manifest.lock === true) {
-    return `${from} opens with a code: choose Public or Restricted in its Access section, rename it, then choose Anyone with the code again, which draws a new code`;
-  }
   return null;
 }
 

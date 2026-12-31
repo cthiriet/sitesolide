@@ -213,7 +213,6 @@ function long(
 // relayed with the session and its unlock. See src/access/.
 const accessRoutes = createAccessRoutes({
   publicUrl: PUBLIC_URL,
-  stateFile: STATE_FILE,
   steward: localAccessSteward(STEWARD_SOCKET),
   session: ownerReader,
   tokens: unlockTokens,

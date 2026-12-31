@@ -18,7 +18,7 @@ import type { Site } from "./types"
  */
 export type SearchableSite = Pick<
   Site,
-  "slug" | "description" | "type" | "port" | "address" | "headless" | "platform" | "domain" | "portal" | "lock" | "service"
+  "slug" | "description" | "type" | "port" | "address" | "headless" | "platform" | "domain" | "portal" | "service"
 > &
   Partial<Pick<Site, "services">> &
   Partial<SiteSecretsPanel>
@@ -53,11 +53,9 @@ export function queryWords(query: string): string[] {
 }
 
 /** What the Access column shows, spelled out, including what a screen reader reads. */
-function accessTexts(site: Pick<Site, "portal" | "lock">): string[] {
+function accessTexts(site: Pick<Site, "portal">): string[] {
   const access = siteAccess(site)
   switch (access.kind) {
-    case "code":
-      return access.code === null ? ["Anyone with the code"] : ["Anyone with the code", access.code]
     case "portal":
       return ["Restricted", ...access.exemptions]
     case "open":

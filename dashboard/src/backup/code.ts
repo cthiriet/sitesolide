@@ -6,8 +6,8 @@
  * **Why, when each project has its repository.** A lost machine is rebuilt by
  * deploying every project again, and two things were then missing. The code
  * itself, for a site whose folder on the workstation is gone, renamed or
- * ahead of what was deployed. And its general access: Restricted and Anyone
- * with the code are set from the dashboard and kept in the machine's manifest
+ * ahead of what was deployed. And its general access: Restricted is
+ * set from the dashboard and kept in the machine's manifest
  * alone, so a site deployed again from its repository came back Public, and
  * nothing said so (measured on 23 December 2026, on a rebuilt machine).
  *

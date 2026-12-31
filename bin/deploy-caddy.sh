@@ -14,10 +14,10 @@
 # blocks of the other projects are the machine's, and a deployment of one site
 # never rewrites another's.
 #
-# WHAT IS NOT DEPOSITED HERE: /etc/caddy/locks/*.caddy, written by the
-# dashboard's gatekeeper from the codes that live on the VM, and
+# WHAT IS NOT DEPOSITED HERE: /etc/caddy/locks/*.caddy, the machine's own
+# rules in front of every site (bin/cli/dashboard-reach.ts), and
 # /etc/caddy/domaines.map, produced by bin/generate-domains.sh. Overwriting
-# them from the workstation would reopen locked previews.
+# them from the workstation would open what they close.
 #
 # WHAT IS NEVER LAID HERE: /etc/caddy/tls-zone.caddy, the zone's TLS policy,
 # which the Caddyfile imports by name and `sitesolide setup` lays from the DNS
@@ -741,10 +741,10 @@ for address in ${ORDERED[@]+"${ORDERED[@]}"}; do
     esac
   fi
   case "$code" in
-    # 401 is the intended behaviour of a site that opens with a code, see
-    # api/src/locks.ts, and of a site behind the portal, see portal/README.md.
+    # 401 is the intended behaviour of a site behind the portal, see
+    # portal/README.md.
     200) printf "   %-44s %s\n" "$address" "$code" ;;
-    401) printf "   %-44s %s (closed: lock or portal)\n" "$address" "$code" ;;
+    401) printf "   %-44s %s (closed: portal)\n" "$address" "$code" ;;
     # A 404 at the root most often means nothing is served there: an app
     # that answers only its routes, a publicDir without its index.html. It
     # stays a failure, and says so plainly (docs/manifest.md, under start).

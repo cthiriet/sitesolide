@@ -167,8 +167,8 @@ describe.skipIf(CADDY === null)("the fragment of a protected site, in Caddy", ()
   });
 
   test("the login page served at the icon's address is not frozen for a year", async () => {
-    // (commun) lays an immutable cache on *.ico by default: it is the trap of
-    // the lock's door page, measured and documented in api/src/locks.ts.
+    // (commun) lays an immutable cache on *.ico by default: a page
+    // answered at an icon's address would keep it for a year.
     const response = await ask("/favicon.ico");
     expect(response.status).toBe(401);
     expect(response.headers.get("cache-control")).toBe("no-store");

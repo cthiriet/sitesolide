@@ -22,7 +22,7 @@
  *      steward starts: it takes back the name of a project the machine does
  *      not carry from the token that holds it (settleNames)
  *   3. who may enter: the steward's registries, the two passwords, the
- *      preview codes, the projects' own secrets
+ *      projects' own secrets
  *   4. project by project: its account, its data, and only then the
  *      installer, as for any deployment. The data before the first start, so
  *      that no app ever creates an empty database beside it
@@ -36,9 +36,7 @@
 import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { CODE_FOLDER, MACHINE_FOLDER, readSnapshotName } from "../../borrowed/backups";
-import { buildFragment, DOOR_PAGES_DIR, encodeCodes, FRAGMENT_NAME, generateCode, isValidCode, previewHost, readCodes } from "../../borrowed/locks";
-import { domainHosts, isApp, isBackedUp, isValidSlug, PORTAL_SLUG, readManifest, servicesOf, type Manifest } from "../../borrowed/manifest";
-import { doorPage } from "../../borrowed/page";
+import { domainHosts, isApp, isBackedUp, isValidSlug, PORTAL_SLUG, readManifest, servicesOf, withoutCode, withoutCodeNote, type Manifest } from "../../borrowed/manifest";
 import { ACCESS_LOG_NAME } from "../secrets/log";
 import { REGISTRY_NAME as ACCESS_NAME } from "../access/protocol";
 import { CLAIMS_NAME } from "../control/claims";
@@ -46,7 +44,7 @@ import { INSTALLER_PREFIX, INSTALLER_RUN_FOLDER, RESTORED_NAME, type InstallerRe
 import { DASHBOARD_SLUG } from "../gatekeeper/rules";
 import { REGISTRY_NAME as PASSKEYS_NAME } from "../passkeys/registry";
 import { siteAccount } from "../secrets/scope";
-import { readAccount, writeAtomically } from "../secrets/system";
+import { readAccount } from "../secrets/system";
 import type { BackupConfig } from "./config";
 import { extractData } from "./extract";
 import { gather, type Gathered } from "./gather";
@@ -71,7 +69,7 @@ export type RebuildRequest = {
 export type SiteOutcome = {
   slug: string;
   ok: boolean;
-  /** `Public`, `Restricted`, `Anyone with the code`, `off`: who opens it now, as before. */
+  /** `Public`, `Restricted`, `off`: who opens it now, as before. */
   door: string | null;
   /** What was done, or why not. */
   detail: string;
@@ -86,17 +84,15 @@ export type RebuildEvent =
   | { type: "done"; ok: boolean; sites: SiteOutcome[]; notes: string[]; backups: boolean };
 
 /** The machine's folders outside the backup's own, which the tests move. */
-export type RebuildPlaces = { secrets: string; steward: string; caddy: string; doorPages: string; installerRun: string };
+export type RebuildPlaces = { secrets: string; steward: string; caddy: string; installerRun: string };
 
-export const PLACES: RebuildPlaces = { secrets: "/etc/sitesolide", steward: "/var/lib/sitesolide-steward", caddy: "/etc/caddy", doorPages: DOOR_PAGES_DIR, installerRun: INSTALLER_RUN_FOLDER };
+export const PLACES: RebuildPlaces = { secrets: "/etc/sitesolide", steward: "/var/lib/sitesolide-steward", caddy: "/etc/caddy", installerRun: INSTALLER_RUN_FOLDER };
 
 export type RebuildDependencies = {
   config: BackupConfig;
   places: RebuildPlaces;
   /** The account that owns the served files; null when owners are not checked. */
   deployAccount: string | null;
-  /** The group Caddy reads the preview codes through; null when owners are not checked. */
-  caddyGroup: number | null;
   now: () => number;
   log: (line: string) => void;
   emit: (event: RebuildEvent) => void;
@@ -147,8 +143,10 @@ const PLATFORM = [DASHBOARD_SLUG, PORTAL_SLUG];
 /** The steward's files put back: who may enter, and its journals. Its requests, limits and results are the lost machine's own business. */
 const STEWARD_FILES = new Set([ACCESS_NAME, "team.json", CLAIMS_NAME, PASSKEYS_NAME, ACCESS_LOG_NAME, "journal.jsonl"]);
 const STEWARD_FOLDERS = ["precedents/"];
-/** Caddy's files that hold a choice of the owner: the codes, whose locks are made again, the clients' domains. The rest is the release's, or this machine's. */
-const CADDY_FILES = ["locks-codes.json", "domaines.map"];
+/** The preview codes of a machine up to 0.23, see closeCoded. */
+const CODES_FILE = "locks-codes.json";
+/** Caddy's files that hold a choice of the owner: the clients' domains, and the codes. The rest is the release's, or this machine's. */
+const CADDY_FILES = [CODES_FILE, "domaines.map"];
 const TAILNET_LOCK = "locks/00-dashboard-tailnet.caddy";
 
 /** Nothing can go on; the message says what to do. */
@@ -180,8 +178,7 @@ export function readRebuildRequest(text: string): RebuildRequest | null {
 /** Who opens a site, in the dashboard's words. */
 export function doorOf(manifest: Manifest): string {
   if (manifest.disabled === true) return "off";
-  if (manifest.portal === true) return "Restricted";
-  return manifest.lock === true ? "Anyone with the code" : "Public";
+  return manifest.portal === true ? "Restricted" : "Public";
 }
 
 function readState(config: BackupConfig): State | null {
@@ -332,9 +329,11 @@ async function everything(deps: RebuildDependencies, request: RebuildRequest, re
     // --- 3. Who may enter
     deps.emit({ type: "phase", text: "Reading the server's settings and secrets" });
     const machine = await fromSnapshot(deps, repository, snapshots.get(MACHINE_FOLDER)!, (stream) => gather(stream, isMachineFile));
+    // On every run: the code above was extracted again.
+    closeCoded(aside, folders, machine, snapshots, note);
     if (!going.access) {
       for (const folder of folders) layManifest(deps, aside, folder);
-      deps.emit({ type: "phase", text: "Putting back who may enter: passwords, passkeys, guests, tokens, codes" });
+      deps.emit({ type: "phase", text: "Putting back who may enter: passwords, passkeys, guests, tokens" });
       await putAccessBack(deps, machine, repository, snapshots, note);
       going.access = true;
       await save(going);
@@ -436,35 +435,22 @@ async function putAccessBack(deps: RebuildDependencies, machine: Gathered, repos
     await unit(deps, "start", "sitesolide-steward.service");
   }
 
-  // The codes and the clients' domains, all of them or none: Caddy refuses a
-  // configuration whole, and goes on with the one it has.
-  const locks = locksOf(deps, machine, snapshots, note);
+  // The clients' domains: Caddy refuses a configuration whole, and goes on
+  // with the one it has.
   const domains = machine.files.get("etc/caddy/domaines.map");
-  const before = new Map<string, Uint8Array | null>();
-  const keep = (path: string) => before.set(path, existsSync(path) ? new Uint8Array(readFileSync(path)) : null);
-  // In place: the file keeps the owner and the mode this release gave it.
-  const codesPath = join(places.caddy, "locks-codes.json");
-  keep(codesPath);
-  writeFileSync(codesPath, locks.codes, { mode: 0o600 });
   if (domains !== undefined) {
+    // In place: the file keeps the owner and the mode this release gave it.
     const path = join(places.caddy, "domaines.map");
-    keep(path);
+    const before = existsSync(path) ? new Uint8Array(readFileSync(path)) : null;
     writeFileSync(path, domains.bytes);
     // Made here: Caddy reads the table as its own account.
-    if (before.get(path) === null) chmodSync(path, 0o644);
-  }
-  // As the gatekeeper writes it (writeLocksFragment): it holds every code in
-  // the clear, and the projects' services read /etc/caddy.
-  keep(join(places.caddy, "locks", FRAGMENT_NAME));
-  mkdirSync(join(places.caddy, "locks"), { recursive: true });
-  writeAtomically(join(places.caddy, "locks"), FRAGMENT_NAME, new TextEncoder().encode(locks.fragment), { owner: deps.caddyGroup === null ? null : { uid: 0, gid: deps.caddyGroup }, mode: 0o640 });
-  if ((await deps.systemctl(["reload", "caddy.service"], SYSTEMCTL_TIMEOUT_MS)).code !== 0) {
-    for (const [path, bytes] of before) {
-      if (bytes === null) unlinkSync(path);
-      else writeFileSync(path, bytes);
+    if (before === null) chmodSync(path, 0o644);
+    if ((await deps.systemctl(["reload", "caddy.service"], SYSTEMCTL_TIMEOUT_MS)).code !== 0) {
+      if (before === null) unlinkSync(path);
+      else writeFileSync(path, before);
+      await unit(deps, "reload", "caddy.service");
+      throw new Refused("Caddy refused the domains of the lost server: its own are back, and no site was put back. Read journalctl -u caddy");
     }
-    await unit(deps, "reload", "caddy.service");
-    throw new Refused("Caddy refused the preview codes of the lost server: its own are back, and no site was put back, for one that opened with a code would be Public. Read journalctl -u caddy");
   }
 
   // The platform's own data, its audits and the key the portal signs its
@@ -493,43 +479,33 @@ async function putAccessBack(deps: RebuildDependencies, machine: Gathered, repos
 }
 
 /**
- * The preview codes and the stanzas that close their sites, made again from
- * the manifests laid, never copied. A manifest comes from one snapshot and its
- * code from another: a site whose manifest asks for a code the other lacks
- * would be served open, and said to be closed. It gets a new code. The other
- * way around, the later of the two snapshots says what the owner last chose.
+ * A site that opened with a code, in a backup of 0.23 or before, comes back
+ * closed, Restricted or turned off (withoutCode). The manifest comes from one snapshot
+ * and the codes from another: a code set after the manifest was saved closes
+ * its site too, unless it was Restricted. Written in the extracted copy, before
+ * anything reads it.
  */
-function locksOf(deps: RebuildDependencies, machine: Gathered, snapshots: Map<string, Stored>, note: (text: string) => void): { codes: string; fragment: string } {
-  const { config, places } = deps;
-  const saved = machine.files.get("etc/caddy/locks-codes.json");
-  let codes: Record<string, unknown>;
+function closeCoded(aside: string, folders: string[], machine: Gathered, snapshots: Map<string, Stored>, note: (text: string) => void): void {
+  let codes: Record<string, unknown> = {};
+  if (snapshots.get(MACHINE_FOLDER)!.takenAt > snapshots.get(CODE_FOLDER)!.takenAt) codes = objectIn(machine.files.get(`etc/caddy/${CODES_FILE}`)?.bytes) ?? {};
+  for (const slug of folders) {
+    const path = join(aside, slug, "sitesolide.json");
+    if (PLATFORM.includes(slug) || !existsSync(path)) continue;
+    const saved = readFileSync(path, "utf8");
+    const { text, closed } = withoutCode(saved, Object.hasOwn(codes, slug));
+    if (text !== saved) writeFileSync(path, text);
+    if (closed !== null) note(withoutCodeNote(slug, closed));
+  }
+}
+
+/** The JSON object these bytes hold, or null. */
+function objectIn(bytes: Uint8Array | undefined): Record<string, unknown> | null {
   try {
-    codes = readCodes(saved === undefined ? null : new TextDecoder().decode(saved.bytes));
+    const value = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
   } catch {
-    codes = {};
+    return null;
   }
-  const machineIsLater = snapshots.get(MACHINE_FOLDER)!.takenAt > snapshots.get(CODE_FOLDER)!.takenAt;
-  const kept: Record<string, unknown> = {};
-  const sites = [];
-  for (const slug of projectFolders(config.sitesDir)) {
-    if (PLATFORM.includes(slug)) continue;
-    const manifest = manifestAt(join(config.sitesDir, slug));
-    if (manifest === null) continue;
-    let lock = manifest.lock === true;
-    if (!lock && machineIsLater && isValidCode(codes[slug]) && manifest.portal !== true) {
-      const path = join(config.sitesDir, slug, "sitesolide.json");
-      // In place: the file keeps its owner.
-      writeFileSync(path, `${JSON.stringify({ ...(JSON.parse(readFileSync(path, "utf8")) as object), lock: true }, null, 2)}\n`);
-      note(`${slug} opens with its code, set after the saved copy of its code was taken: check its Access in the dashboard`);
-      lock = true;
-    }
-    if (lock) {
-      kept[slug] = isValidCode(codes[slug]) ? codes[slug] : generateCode();
-      if (!isValidCode(codes[slug])) note(`${slug}'s code was not in the backup: a new one closes it, which its Access in the dashboard gives`);
-    }
-    sites.push({ slug, host: previewHost(slug, config.zone), lock, code: kept[slug] });
-  }
-  return { codes: encodeCodes(kept), fragment: buildFragment(sites, { doorPagesDir: places.doorPages }) };
 }
 
 function accountIds(config: BackupConfig, account: string): { uid: number; gid: number } | null {
@@ -664,17 +640,6 @@ async function putProjectBack(deps: RebuildDependencies, plan: ProjectPlan): Pro
     const refused = await makeAccount(deps, folder);
     if (refused !== null) return outcome(false, refused);
   }
-  const deploy = deps.deployAccount === null ? null : accountIds(config, deps.deployAccount);
-  if (manifest.lock === true) {
-    // The page that asks for the code, which the gatekeeper writes when it
-    // sets one: without it the site is closed, and nobody can open it.
-    const page = join(deps.places.doorPages, folder);
-    mkdirSync(page, { recursive: true });
-    chmodSync(page, 0o755);
-    if (deploy !== null) chownSync(page, deploy.uid, deploy.gid);
-    writeAtomically(page, "index.html", new TextEncoder().encode(doorPage(config.contact)), { owner: deploy, mode: 0o644 });
-  }
-
   if (stored !== null && !state.data.includes(folder)) {
     // A failure here leaves the project unstarted: on an empty folder, it
     // would make itself a new database.

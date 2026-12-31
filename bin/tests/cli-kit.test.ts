@@ -454,7 +454,6 @@ describe("what the kit carries", () => {
   test("the scripts, their configuration reader, and the sources of every component they deploy", () => {
     for (const path of [
       "bin/config.sh",
-      "bin/lock.sh",
       "bin/deploy-caddy.sh",
       "bin/deploy-api.sh",
       "bin/portal-guard.ts",
@@ -469,14 +468,14 @@ describe("what the kit carries", () => {
       "dashboard/scripts/fingerprint.ts",
       "dashboard/web/package.json",
       "portal/sitesolide.json",
-      "portal/scripts/lock-page.ts",
+      "portal/scripts/borrow.ts",
       "monitor/monitor.ts",
       "infra/caddy/Caddyfile",
       "infra/caddy/caddy.service.d/override.conf",
     ]) {
       expect({ path, carried: carried.has(path) }).toEqual({ path, carried: true });
     }
-    expect(scripts.length).toBeGreaterThan(12);
+    expect(scripts.length).toBeGreaterThan(11);
   });
 
   test("no test, no documentation, no Terraform, not the CLI itself, nothing that may hold a secret", () => {
@@ -539,7 +538,7 @@ describe("what the kit carries", () => {
     }
     // The executable bit as git keeps it, so that the hash does not depend on
     // the umask of whoever builds.
-    expect(entries.find((entry) => entry.path === "bin/lock.sh")?.mode).toBe(0o755);
+    expect(entries.find((entry) => entry.path === "bin/deploy-caddy.sh")?.mode).toBe(0o755);
     expect(entries.find((entry) => entry.path === "bin/config.sh")?.mode).toBe(0o644);
   });
 });
@@ -563,7 +562,7 @@ describe("the release's kit, its components built", () => {
       ["dashboard", "bun run build"],
       ["portal", "bun scripts/borrow.ts"],
     ]);
-    for (const path of ["dashboard/public/index.html", "dashboard/borrowed/manifest.ts", "dashboard/borrowed/locks.ts", "portal/borrowed/auth.ts"]) {
+    for (const path of ["dashboard/public/index.html", "dashboard/borrowed/manifest.ts", "dashboard/borrowed/config.ts", "portal/borrowed/auth.ts"]) {
       expect({ path, there: existsSync(join(kit, path)) }).toEqual({ path, there: true });
     }
     expect(manifest("dashboard").build).toBeUndefined();

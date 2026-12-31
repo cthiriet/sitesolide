@@ -370,17 +370,6 @@ describe("the reading commands, as data", () => {
     expect(vm!.logs()).toEqual([]);
   });
 
-  test("lock --status --json hands over the project's row, never a code", async () => {
-    const machine = fakeVm();
-    machine.acceptWrites();
-    const r = await run("projects/simple-site", ["lock", "--status", "--json"], { vm: machine });
-    expect(r.code).toBe(0);
-    const result = ended(r, "result");
-    expect(result).toMatchObject({ command: "lock", slug: "sample-static" });
-    // The zone resolves nowhere: curl's 000, read as no answer at all.
-    expect(result.lock).toEqual({ wanted: false, installed: false, withoutCode: 0, withCode: null, domain: null });
-  });
-
   test("domain --json: what the manifest wants, the table holds, the DNS says", async () => {
     const machine = fakeVm();
     machine.acceptWrites();

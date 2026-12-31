@@ -419,9 +419,6 @@ const ANOMALY_DETAILS: Record<Mismatch, string> = {
     "sitesolide.json asks for Restricted, but the live Caddy block doesn't apply it: anyone can open the site.",
   "portal-extra":
     "The live Caddy block restricts the site, but sitesolide.json no longer asks for it. The site stays restricted.",
-  "code-without-lock": "A preview code is in effect, but sitesolide.json no longer asks for one.",
-  "lock-without-code":
-    "sitesolide.json asks for a preview code, but the server has no valid one: choose one in Access to mend it.",
 }
 
 /**
@@ -429,9 +426,9 @@ const ANOMALY_DETAILS: Record<Mismatch, string> = {
  * and each setting at play from both sides, so that a disagreement reads without having to
  * go back to the discrepancy's message.
  */
-export function readAccess(site: Pick<Site, "type" | "portal" | "lock" | "headless">): AccessReading {
+export function readAccess(site: Pick<Site, "type" | "portal" | "headless">): AccessReading {
   const access = siteAccess(site)
-  const { portal, lock } = site
+  const { portal } = site
   const checks: Check[] = []
   if (portal.wanted || portal.installed) {
     checks.push({
@@ -441,16 +438,6 @@ export function readAccess(site: Pick<Site, "type" | "portal" | "lock" | "headle
       tone: portal.wanted === portal.installed ? "ok" : "error",
     })
   }
-  if (lock.closed || lock.code !== null) {
-    const inForce = lock.code !== null
-    checks.push({
-      setting: "Preview code",
-      requested: lock.closed ? "Requested" : "Not requested",
-      applied: inForce ? "Code in effect" : "No code on the server",
-      tone: lock.closed === inForce ? "ok" : "error",
-    })
-  }
-
   switch (access.kind) {
     case "portal":
       return {
@@ -458,14 +445,6 @@ export function readAccess(site: Pick<Site, "type" | "portal" | "lock" | "headle
         title: "Restricted",
         tone: "neutral",
         detail: "Only you and the guests with a password can open the site.",
-        checks,
-      }
-    case "code":
-      return {
-        access,
-        title: "Anyone with the code",
-        tone: "neutral",
-        detail: "Visitors enter the preview code once, then their browser remembers it.",
         checks,
       }
     case "open":

@@ -260,11 +260,6 @@ describe("a site's addresses", () => {
 
 describe("a site's door", () => {
   const portal = (wanted: boolean, installed: boolean, exemptions: string[] = []) => ({ wanted, installed, exemptions })
-  const lock = (closed: boolean, code: string | null) => ({
-    closed,
-    code,
-    url: code === null ? null : `https://a.test-zone.invalid/?key=${code}`,
-  })
 
   test("public: no check, and what that means depending on the type", () => {
     expect(readAccess(site())).toMatchObject({ title: "Public", tone: "neutral", checks: [] })
@@ -282,14 +277,6 @@ describe("a site's door", () => {
     })
   })
 
-  test("the preview code, requested and in effect", () => {
-    expect(readAccess(site({ lock: lock(true, "K7PX3M") }))).toMatchObject({
-      access: { kind: "code", code: "K7PX3M" },
-      title: "Anyone with the code",
-      checks: [{ setting: "Preview code", requested: "Requested", applied: "Code in effect", tone: "ok" }],
-    })
-  })
-
   /** The worst state: the manifest says closed, Caddy serves in the clear. The check shows which side. */
   test("a disagreement reads as an error, with the side that is missing", () => {
     const expose = readAccess(site({ portal: portal(true, false) }))
@@ -304,26 +291,14 @@ describe("a site's door", () => {
       applied: "In the live Caddy block",
       tone: "error",
     })
-    expect(readAccess(site({ lock: lock(false, "K7PX3M") })).checks[0]).toMatchObject({
-      requested: "Not requested",
-      applied: "Code in effect",
-      tone: "error",
-    })
-    expect(readAccess(site({ lock: lock(true, null) })).checks[0]).toMatchObject({
-      requested: "Requested",
-      applied: "No code on the server",
-      tone: "error",
-    })
   })
 
   test("every disagreement has its explanation", () => {
     const details = [
       readAccess(site({ portal: portal(true, false) })).detail,
       readAccess(site({ portal: portal(false, true) })).detail,
-      readAccess(site({ lock: lock(false, "K7PX3M") })).detail,
-      readAccess(site({ lock: lock(true, null) })).detail,
     ]
-    expect(new Set(details).size).toBe(4)
+    expect(new Set(details).size).toBe(2)
   })
 })
 

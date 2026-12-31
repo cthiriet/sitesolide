@@ -71,10 +71,10 @@ describe("the hints", () => {
     );
     const unreadable = { kind: "unreadable", reason: "no answer" } as const;
     for (const decision of [
-      decidePortal("shop", { portal: false, lock: false }, unreadable),
-      confirmDoorUnderLock("shop", { portal: true, lock: false }, { kind: "present", portal: false, lock: false }),
-      guardDepositedManifest("shop", { portal: false, lock: false }, { kind: "present", portal: true, lock: false }),
-      guardDepositedManifest("shop", { portal: true, lock: false }, { kind: "present", portal: false, lock: false }),
+      decidePortal("shop", { portal: false }, unreadable),
+      confirmDoorUnderLock("shop", { portal: true }, { kind: "present", portal: false }),
+      guardDepositedManifest("shop", { portal: false }, { kind: "present", portal: true }),
+      guardDepositedManifest("shop", { portal: true }, { kind: "present", portal: false }),
     ]) {
       if (decision.kind === "rejects") messages.push(decision.message);
     }

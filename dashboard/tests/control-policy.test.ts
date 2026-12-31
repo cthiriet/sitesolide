@@ -154,8 +154,7 @@ describe("scopeRefusals", () => {
     }
   });
 
-  test("the preview lock is the owner's, a slug mix-up is named, memory and services are capped", () => {
-    expect(scopeRefusals(app({ lock: true }), NONE, "shop")[0]).toContain("lock");
+  test("a slug mix-up is named, memory and services are capped", () => {
     expect(scopeRefusals(app(), NONE, "cms")[0]).toContain("slug");
     expect(scopeRefusals(app({ memory: "2G" }), NONE, "shop")[0]).toContain("1G");
     expect(scopeRefusals(app({ memory: "1G" }), NONE, "shop")).toEqual([]);

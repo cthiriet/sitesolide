@@ -70,8 +70,8 @@ export type Scope = {
    * platform's own and those a live token of chosen projects holds, creates any name the
    * machine still keeps a removed project's snapshots or store under, takes a
    * name back from the token that holds it (`sitesolide deploy --adopt`),
-   * replaces a unit or a block edited by hand (`--force`), keeps a manifest's
-   * `lock` key, and is bounded by none of a token's caps on memory and
+   * replaces a unit or a block edited by hand (`--force`),
+   * and is bounded by none of a token's caps on memory and
    * services. Minted, it carries every other permission too (tokens.ts,
    * `readScope`): it is what the owner deploys with, now that no deployment
    * goes over SSH.
@@ -452,7 +452,7 @@ export type PreflightResponse = { creating: boolean; placeholders: { zone: strin
  * A deployment judged without deploying, `sitesolide deploy --dry-run`: the
  * slug, the scope and the leftovers as the deployment itself would be judged,
  * then the manifest the installer would deposit, its missing ports chosen and
- * the machine's general access, preview lock, former names, switch of a
+ * the machine's general access, former names, switch of a
  * domain and turning off applied (src/installer/pipeline.ts, `finalManifest`).
  * Nothing is written and nothing is started. The ports are those free now:
  * the deployment chooses again when it runs.
@@ -573,8 +573,8 @@ export type ProjectStatus = {
   deployed: boolean;
   type: "static" | "app" | null;
   url: string | null;
-  /** Who may open the site at all: public, restricted to the owner and its guests, or anyone with the preview code; null when not deployed. */
-  general: "public" | "restricted" | "code" | null;
+  /** Who may open the site at all: public, or restricted to the owner and its guests; null when not deployed. */
+  general: "public" | "restricted" | null;
   portal: { wanted: boolean; installed: boolean } | null;
   services: ServiceStatus[];
   deployedAt: number | null;

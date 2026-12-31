@@ -81,7 +81,7 @@ const SPECIMENS: readonly Specimen[] = [
   {
     slug: "wheels",
     kind: "static",
-    access: { kind: "code", code: "K7Q2-W9DM", url: "https://wheels.example.com/?code=K7Q2-W9DM" },
+    access: { kind: "open" },
     address: "wheels.example.com",
     deployedAgo: 26 * HOUR,
     severity: null,

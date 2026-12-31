@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { signInPage, doorPage, portalPage, homePage, DOOR_PAGE_MARKER } from "../src/page";
+import { signInPage, portalPage, homePage } from "../src/page";
 
 /** The chunk of page between two markers, bounds included. */
 function between(page: string, start: string, end: string): string {
@@ -9,39 +9,6 @@ function between(page: string, start: string, end: string): string {
   expect({ start, found: i !== -1 && j !== -1 }).toEqual({ start, found: true });
   return page.slice(i, j + end.length);
 }
-
-describe("the door page of the previews", () => {
-  test("is enough on its own: no external resource", () => {
-    // Every URL of the locked host is rewritten towards it, including those
-    // of a stylesheet or an image: what it would ask of the server would come
-    // back to it as HTML, and the page would be displayed bare. The icon in
-    // `data:` and the inline CSS are precisely what spares it that.
-    const page = doorPage("");
-    for (const external of ['href="http', 'src="http', "url(http", "<script src", "<link rel=\"stylesheet"]) {
-      expect(page).not.toInclude(external);
-    }
-  });
-
-  test("names the contact address it is given, escaped, and none without one", () => {
-    const page = doorPage('owner+"x"@test-zone.invalid');
-    expect(page).toInclude("No code?");
-    expect(page).toInclude("mailto:owner+&quot;x&quot;@test-zone.invalid?subject=Access%20code");
-    expect(doorPage("")).not.toInclude("No code?");
-  });
-
-  test("carries the marker the gatekeeper recognises a generated page by", () => {
-    expect(doorPage("")).toInclude(DOOR_PAGE_MARKER);
-  });
-
-  test("sends the code with a GET to the root, which the Caddy stanza compares", () => {
-    const page = doorPage("");
-    expect(page).toInclude('<form method="get" action="/">');
-    expect(page).toInclude('name="key"');
-    // Ten characters, and the six of a code drawn before, which still opens its site.
-    expect(page).toInclude('pattern="[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10}|[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}"');
-    expect(page).toInclude("this.value = this.value.toUpperCase()");
-  });
-});
 
 describe("the portal login page", () => {
   test("escapes the return path and the message, which come from the visitor", () => {
@@ -131,13 +98,11 @@ describe("the pages of the portal's own host", () => {
     expect({ upToDate: committed === (await render()), fix: "bun portal/scripts/page-fonts.ts" }).toEqual({ upToDate: true, fix: "bun portal/scripts/page-fonts.ts" });
   });
 
-  test("a page carries its faces in data:, the mono only where it sets something in it", () => {
+  test("a page carries its face in data:", () => {
     const signIn = signInPage("/");
     expect(signIn).toContain('font-family: "Hanken Grotesk"');
     expect(signIn).toContain("url(data:font/woff2;base64,");
     expect(signIn.match(/@font-face/g)?.length).toBe(1);
-    const door = doorPage("owner@example.com");
-    expect(door.match(/@font-face/g)?.length).toBe(3);
   });
 
   test("the root's page is the committed public/index.html, from the same template", async () => {
@@ -148,21 +113,21 @@ describe("the pages of the portal's own host", () => {
   });
 });
 
-describe("a single template for both", () => {
+describe("a single template for every page", () => {
   test("same stylesheet, same icon, same brand", () => {
-    const lockPage = doorPage("");
+    const home = homePage();
     const signIn = signInPage("/");
     for (const [start, end] of [
       ["<style>", "</style>"],
       ['<link rel="icon"', ">"],
       ['<p class="brand">', "</p>"],
     ] as const) {
-      expect(between(signIn, start, end)).toBe(between(lockPage, start, end));
+      expect(between(signIn, start, end)).toBe(between(home, start, end));
     }
   });
 
   test("the brand is the landing page's: the slotted block in its petrol gradient, then the name", () => {
-    for (const page of [doorPage(""), signInPage("/"), homePage()]) {
+    for (const page of [signInPage("/"), homePage()]) {
       const brand = between(page, '<p class="brand">', "</p>");
       expect(brand).toInclude('<svg viewBox="0 0 32 32" aria-hidden="true">');
       expect(brand).toInclude('<stop offset="0" stop-color="#14899A" /><stop offset="1" stop-color="#0A5560" />');
@@ -182,8 +147,8 @@ describe("a single template for both", () => {
     expect(page).toInclude('"Hanken Grotesk", ui-sans-serif, system-ui');
   });
 
-  test("no external resource: the door page would serve itself in a loop", () => {
-    for (const page of [doorPage(""), signInPage("/"), homePage()]) {
+  test("no external resource: behind a closed door, what it asks for would come back as the page itself", () => {
+    for (const page of [signInPage("/"), homePage()]) {
       expect(page).not.toMatch(/\ssrc=/);
       expect(page).not.toMatch(/href="https?:/);
       expect(page).not.toInclude("@import");

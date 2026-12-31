@@ -38,12 +38,11 @@ import type {
 import { storeMissing } from "../../borrowed/store-protocol";
 import { fragmentIsProtected, fragmentPassesAgents } from "../../borrowed/portal";
 import { createClientLimiter, isPasswordValid, isAcceptableSubmission } from "../auth";
-import { addressOf, codeAddress, unitOf } from "../state";
+import { addressOf, unitOf } from "../state";
 import { reservedReason } from "../control/policy";
 import { generatePassword } from "../password";
 import { portalModifiable, generalChoices, DASHBOARD_SLUG, type Choices } from "../gatekeeper/rules";
 import { actionFor, gatekeeperUnit, type GeneralAccess } from "../gatekeeper/instance";
-import { installedCode, isValidCode, readCodes as readLockCodes, stanzaClosesEveryAddress } from "../../borrowed/locks";
 import type { RandomSource } from "../sessions";
 import {
   INITIAL_STATE,
@@ -907,33 +906,8 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     return { requested: site.manifest !== null && isProtected(site.manifest), installed, modifiable, reason };
   }
 
-  /**
-   * The preview code in force for a site, and whether the fragment in service
-   * applies it: read from the files the gatekeeper writes, never kept here.
-   * Unreadable reads as no code, said in the journal.
-   */
-  async function codeOf(slug: string): Promise<{ code: string | null; applied: boolean }> {
-    try {
-      const raw = readLockCodes(await system.readCodes())[slug];
-      const code = isValidCode(raw) ? raw : null;
-      // Applied in the form that closes the site's own domain too: one an
-      // earlier release wrote is no reason to say there is nothing to change.
-      const fragment = await system.readLocksFragment();
-      return { code, applied: code !== null && installedCode(fragment, slug) === code && stanzaClosesEveryAddress(fragment, slug) };
-    } catch (e) {
-      console.error(`general: preview code unreadable for ${slug} (${errorName(e)})`);
-      return { code: null, applied: false };
-    }
-  }
+  type GeneralState = { view: GeneralView; choices: Choices; portal: PortalView };
 
-  type GeneralState = { view: GeneralView; choices: Choices; portal: PortalView; code: string | null; applied: boolean };
-
-  /**
-   * A site's general access as the machine carries it, Public, Restricted or
-   * Anyone with the code, and for each of the three whether it may be chosen
-   * from here: the gatekeeper's rule (src/gatekeeper/rules.ts), and a
-   * gatekeeper in flight or interrupted, which stops all three.
-   */
   /** Does the site's running block let agent keys in? Unreadable reads as yes: no warning is made up. */
   async function passesAgents(site: Site): Promise<boolean> {
     try {
@@ -944,6 +918,12 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     }
   }
 
+  /**
+   * A site's general access as the machine carries it, Public or Restricted,
+   * and for each of the two whether it may be chosen from here: the
+   * gatekeeper's rule (src/gatekeeper/rules.ts), and a gatekeeper in flight or
+   * interrupted, which stops both.
+   */
   async function generalState(site: Site): Promise<GeneralState> {
     const blocker = await blockerOf(site);
     const portal = await portalView(site, blocker);
@@ -953,23 +933,16 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     } catch (e) {
       console.error(`general: rule unreadable for ${site.folder} (${errorName(e)})`);
       const unknown = "sitesolide.json could not be checked";
-      choices = { public: unknown, restricted: unknown, code: unknown };
+      choices = { public: unknown, restricted: unknown };
     }
-    if (blocker !== null) choices = { public: blocker, restricted: blocker, code: blocker };
-    const access: GeneralAccess = portal.requested && portal.installed ? "restricted" : site.manifest?.lock === true ? "code" : "public";
-    const { code, applied } = await codeOf(site.folder);
+    if (blocker !== null) choices = { public: blocker, restricted: blocker };
+    const access: GeneralAccess = portal.requested && portal.installed ? "restricted" : "public";
     const others = GENERAL_ACCESSES.filter((one) => one !== access);
     const open = others.some((one) => choices[one] === null);
     const reason = open ? null : (blocker ?? choices[others[0]!] ?? null);
     // Said for a restricted site alone: elsewhere no key is asked for.
     const agents = access === "restricted" ? { passesAgents: await passesAgents(site) } : {};
-    return { view: { access, modifiable: open, reason, choices, ...agents }, choices, portal, code, applied };
-  }
-
-  /** The code and the link that carries it, for whoever may see them. */
-  function codeView(site: Site, code: string | null): { code: string; url: string | null } | null {
-    if (code === null) return null;
-    return { code, url: zone === "" ? null : `https://${codeAddress(site.folder, zone, site.manifest)}/?key=${code}` };
+    return { view: { access, modifiable: open, reason, choices, ...agents }, choices, portal };
   }
 
   // --- The routes ------------------------------------------------------------
@@ -1543,89 +1516,60 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   }
 
   /**
-   * A site's general access, any of the three, or a new code, for the owner's
-   * session: the unlock for everything but Restricted, which lets nobody new
-   * in, and is never refused for want of a password.
+   * A site's general access, Public or Restricted, for the owner's session:
+   * the unlock for Public. Restricted lets nobody new in, and is never refused for want of a password.
    */
   async function setGeneral(req: Request): Promise<Response> {
-    const body = await readBody(req, ["token", "slug", "access", "renew", "confirmation"]);
+    const body = await readBody(req, ["token", "slug", "access", "confirmation"]);
     if (body instanceof Response) return body;
     if (body.access === "restricted") return underLockWith(req, async () => null, () => generalTask(req, body));
     if (!(await isValidToken(state, body.token, system.now()))) return error("locked", "locked, unlock again");
     return underLock(req, body, () => generalTask(req, body));
   }
 
-  /**
-   * The same over the owner's socket, which only root opens: `sitesolide lock`
-   * and `sitesolide unlock`, over the owner's SSH. Root has asked for it:
-   * neither the dashboard's unlock nor the slug retyped, and the bound of the
-   * owner over SSH (src/access/steward.ts, `widen`).
-   */
-  async function ownerGeneral(req: Request): Promise<Response> {
-    const body = await readBody(req, ["slug", "access", "renew"]);
-    if (body instanceof Response) return body;
-    return underLockWith(req, async () => null, () => generalTask(req, body, "ssh"));
-  }
-
-  async function generalTask(req: Request, body: Body, channel: "dashboard" | "ssh" = "dashboard"): Promise<Response> {
-    const changed = await generalChange(req, body, channel);
+  async function generalTask(req: Request, body: Body): Promise<Response> {
+    const changed = await generalChange(req, body);
     return changed instanceof Response ? changed : Response.json(changed);
   }
 
   /**
    * A change of general access through the gatekeeper, under the exclusion
-   * lock: two actions on Caddy never cross. Making a site public, opening it
-   * with a code, and a new code each let someone in who was not: they take
-   * the unlock (the callers'), are bounded as every change that lets more
-   * people in (src/access/steward.ts, `widen`), and the first two take the
-   * slug retyped. Restricting takes none of it: less exposure is never refused
+   * lock: two actions on Caddy never cross. Making a site public lets
+   * someone in who was not: it takes the unlock (the caller's) and the slug
+   * retyped, and is bounded as every change that lets more people in
+   * (src/access/steward.ts, `widen`). Restricting takes none of it: less exposure is never refused
    * for want of a password, nor for the access log's room. A site already as
    * asked is left as it is: nothing started, nothing logged, so that what
    * nothing refuses never fills the access log.
    *
-   * The journal says `portal` and the general access chosen, `on`, `off` or
-   * `code`, or `code` and `renew` for a new code: never the code itself, which
-   * the gatekeeper draws on the machine. The answer carries it, for the owner and
-   * read back from the codes file.
+   * The journal says `portal` and the general access chosen, `on` or `off`.
    */
-  async function generalChange(req: Request, body: Body, channel: "dashboard" | "ssh"): Promise<GeneralResponse | Response> {
-    if (body.access !== "public" && body.access !== "restricted" && body.access !== "code") return error("invalid", "access: public, restricted or code");
-    if (body.renew !== undefined && typeof body.renew !== "boolean") return error("invalid", "renew must be a boolean");
+  async function generalChange(req: Request, body: Body): Promise<GeneralResponse | Response> {
+    if (body.access !== "public" && body.access !== "restricted") return error("invalid", "access: public or restricted");
     if (typeof body.slug !== "string") return error("invalid", "slug must be a string");
     if (body.confirmation !== undefined && typeof body.confirmation !== "string") return error("invalid", "confirmation must be a string");
     const target: GeneralAccess = body.access;
-    const renew = body.renew === true;
-    if (renew && target !== "code") return error("invalid", "a new code is asked with access: code");
-    const action = actionFor(target, renew);
-    const operation: Operation = renew ? "code" : "portal";
+    const action = actionFor(target);
+    const operation: Operation = "portal";
 
     const found = checkSite(await sites(), body.slug);
     if ("refusal" in found) return refuse(operation, body, found.refusal);
     const { site } = found;
 
     const current = await generalState(site);
-    if (!renew && target === "restricted" && current.portal.requested && current.portal.installed) {
-      return { portal: current.portal, general: current.view, detail: `${site.folder} is already restricted: nothing to change`, code: null };
-    }
-    if (!renew && target === "code" && current.view.access === "code" && current.applied) {
-      return { portal: current.portal, general: current.view, detail: `${site.folder} already opens with a code: nothing to change`, code: codeView(site, current.code) };
-    }
-    if (renew && current.view.access !== "code") {
-      return refuse(operation, body, { error: "invalid", message: `${site.folder} does not open with a code: choose Anyone with the code first` });
+    if (target === "restricted" && current.portal.requested && current.portal.installed) {
+      return { portal: current.portal, general: current.view, detail: `${site.folder} is already restricted: nothing to change` };
     }
     const reason = current.choices[target];
     const unit = gatekeeperUnit(site.folder, action);
     if (reason !== null || unit === null) {
       return refuse(operation, body, { error: "out-of-scope", message: reason ?? "the general access of this site cannot be changed" });
     }
-    // Making a site public, or opening it to anyone who holds a code: the name
-    // is retyped. Root over its own socket has typed the command itself.
-    if (channel !== "ssh" && !renew && target !== "restricted" && body.confirmation !== site.folder) {
-      const what = target === "public" ? "making it public" : "opening it with a code";
-      return refuse(operation, body, { error: "invalid", message: `type ${site.folder} to confirm ${what}` });
+    if (target === "public" && body.confirmation !== site.folder) {
+      return refuse(operation, body, { error: "invalid", message: `type ${site.folder} to confirm making it public` });
     }
-    if (target !== "restricted" && access !== null) {
-      const bounded = await access.widen(channel);
+    if (target === "public" && access !== null) {
+      const bounded = await access.widen("dashboard");
       if (bounded !== null) return bounded;
     }
     // Checked again just before the launch: re-reading the site and its block
@@ -1660,7 +1604,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     if (result === "failure") return error("failure", message);
     const reread = (await sites()).get(site.folder) ?? site;
     const after = await generalState(reread);
-    return { portal: after.portal, general: after.view, detail: message, code: target === "code" ? codeView(site, after.code) : null };
+    return { portal: after.portal, general: after.view, detail: message };
   }
 
   /**
@@ -2585,7 +2529,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
           },
         });
 
-  /** A project's general access as the machine carries it: the preview lock, the portal, or neither, and what may change. */
+  /** A project's general access as the machine carries it: the portal or nothing, and what may change. */
   async function generalOf(slug: string): Promise<GeneralView | null> {
     const found = checkSite(await sites(), slug);
     if ("refusal" in found) return null;
@@ -2700,7 +2644,6 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     owner: serve({
       ...(access?.owner ?? {}),
       ...storeRoutes(true),
-      "/general": { POST: ownerGeneral },
       "/restart": { POST: ownerRestart },
       ...(passkeys?.owner ?? {}),
     }),

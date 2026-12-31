@@ -6,13 +6,12 @@ import { domainHosts, type Manifest } from "../../bin/cli/manifest";
 import { knownManifests } from "../../bin/tests/manifests";
 
 /**
- * The locks fragment only has an effect if Caddy imports it, in every block
- * that serves a site that may open with a code: the previews, and the sites'
- * own domains, which say whose site they serve. This test therefore re-reads
- * the repository's configuration: a deleted import line, one moved into the
- * wrong block or turned into a named import, would open every preview, or
- * leave a domain open behind its closed preview, without anything flagging
- * it, generation carrying on producing a correct fragment.
+ * A file of `/etc/caddy/locks` only has an effect if Caddy imports it, in
+ * every block that serves a site: the previews, and the sites' own domains.
+ * The dashboard's tailnet lock (bin/cli/dashboard-reach.ts) is one. This test
+ * therefore re-reads the repository's configuration: a deleted import line,
+ * one moved into the wrong block or turned into a named import, would open
+ * the dashboard to everyone without anything flagging it.
  */
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -55,7 +54,7 @@ describe("infra/caddy/Caddyfile", () => {
   test("the import is a glob, never a named file", () => {
     // A named import of an absent file makes the entire adaptation fail, so
     // every site on the machine; a glob with no match is only a warning. The
-    // folder is empty as long as no site is locked, which is the normal state.
+    // folder is empty as long as no lock is asked for, which is the normal state.
     for (const line of caddyfile.split("\n")) {
       if (!line.includes("/etc/caddy/locks")) continue;
       expect(line.trim()).toBe(IMPORT_LOCKS);
@@ -180,13 +179,12 @@ describe.each(APPS)("generated block: %s", (slug, file, servesFiles, names) => {
   test("imports the locks in the preview block", () => {
     // This block is more specific than the zone's wildcard and goes ahead of
     // it: without this import, the application site would be the only one
-    // unable to lock itself, and bin/lock.sh enable would fail on its 401
-    // check.
+    // that a file of the locks' folder cannot close.
     expect(block(file, PREVIEW)).toInclude(IMPORT_LOCKS);
   });
 
   test("imports the locks in the domain's block, which says whose site it serves, and nowhere else", () => {
-    // The domain closes with the preview: the stanza recognises it by the
+    // The domain closes with the preview: a rule recognises it by the
     // variable, never by its name. Its other names only redirect, and no
     // stanza could match there anyway.
     let elsewhere = file.split(block(file, PREVIEW)).join("");

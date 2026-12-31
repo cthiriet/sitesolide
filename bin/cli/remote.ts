@@ -57,7 +57,7 @@
  */
 import { closeSync, constants, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { bundle, excludedBy, type BundleEntry } from "./bundle";
 import {
   chooseInstallation,
@@ -93,7 +93,6 @@ import {
   secretsOf,
   servicesOf,
   setFormerSlugs,
-  setLock,
   setPortal,
   type Manifest,
   type SecretsDeclaration,
@@ -817,7 +816,7 @@ function inferredManifest(folder: string, chosen: string | undefined): { raw: st
 
 /**
  * The local manifest once it follows what the machine keeps of it: the door
- * set from the dashboard (`portal`, `lock`) and the former names a rename
+ * set from the dashboard (`portal`) and the former names a rename
  * left, read from the plan's final manifest. The SSH path wrote them back the
  * same way, so that the next deployment from any checkout keeps them. null
  * when nothing differs.
@@ -833,8 +832,8 @@ export function followedManifest(raw: string, final: string): { raw: string; cha
   }
   let next = raw;
   const changed: string[] = [];
-  if ((local.portal === true) !== (machine.portal === true) || (local.lock === true) !== (machine.lock === true)) {
-    next = setLock(setPortal(next, machine.portal === true), machine.lock === true);
+  if ((local.portal === true) !== (machine.portal === true)) {
+    next = setPortal(next, machine.portal === true);
     changed.push("the general access set from the dashboard");
   }
   const former = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
@@ -1008,9 +1007,6 @@ async function deploy(remote: Remote, dependencies: RemoteDependencies, options:
   };
   if (inferred !== null) write(inferred, "the inferred manifest");
 
-  // A new project whose manifest says Anyone with the code, from a machine
-  // that is gone for one: no deployment sets a code, so it comes out Public.
-  const opened = plan !== null && plan.creating && project.manifest.lock === true && !project.manifest.portal;
   // The door and the former names, as the machine keeps them.
   const followed = plan === null ? null : followedManifest(project.raw, plan.manifest);
   if (followed !== null) {
@@ -1021,14 +1017,6 @@ async function deploy(remote: Remote, dependencies: RemoteDependencies, options:
     project = { ...project, manifest: checked.manifest, raw: followed.raw };
   }
 
-  const sayOpened = () => {
-    if (!opened) return;
-    warnOn(output, `${slug} is new on this machine, and its manifest says Anyone with the code, which no deployment sets: the site is Public`, [
-      "close it again, from its folder: sitesolide lock",
-    ]);
-  };
-
-  if (dryRun && plan !== null) sayOpened();
   if (dryRun && plan !== null) return dryRunReport(remote, dependencies, project, plan, resolved, { json, build: options.build, inferred: inferredKind });
 
   // The runtime secrets the store lacks, before anything is sent: asked for
@@ -1178,7 +1166,6 @@ async function deploy(remote: Remote, dependencies: RemoteDependencies, options:
   const main = view.allocated.find((entry) => entry.service === null) ?? view.allocated[0];
   const status = await (dependencies.probe ?? ((url: string | null) => probe(url, dependencies.fetcher ?? fetch)))(view.url);
   if (status !== null) output.say(`   ${view.url} ${status}, as this workstation sees it`);
-  sayOpened();
   output.succeeded("deploy", {
     slug,
     kind: isApp(manifest) ? (hasServices(manifest) ? "services" : "service") : "static",
@@ -1348,7 +1335,7 @@ type ProjectStatus = {
   type: string | null;
   url: string | null;
   /** Absent from a dashboard from before it: read from `portal` then. */
-  general?: "public" | "restricted" | "code" | null;
+  general?: "public" | "restricted" | null;
   portal: { wanted: boolean; installed: boolean } | null;
   services: ServiceState[];
 };
@@ -1371,7 +1358,8 @@ export function serviceWord(services: readonly ServiceState[]): string {
 function generalWord(project: Pick<ProjectStatus, "general" | "portal" | "deployed">): string {
   const general = project.general !== undefined ? project.general : project.portal === null ? null : project.portal.installed ? "restricted" : "public";
   if (!project.deployed || general === null) return "-";
-  return { public: "Public", restricted: "Restricted", code: "Anyone with the code" }[general];
+  // A dashboard of an earlier release can still say `code`: shown as it stands.
+  return ({ public: "Public", restricted: "Restricted" } as Record<string, string>)[general] ?? general;
 }
 
 async function status(remote: Remote, dependencies: RemoteDependencies): Promise<number> {
@@ -1746,7 +1734,7 @@ export function deploysOverSsh(folder: string): boolean {
 }
 
 /** The commands only the owner's SSH access carries. */
-export const SSH_COMMANDS = ["lock", "unlock", "domain", "remove", "rename", "disable", "enable", "run", "share", "passkey", "refresh", "backups"];
+export const SSH_COMMANDS = ["domain", "remove", "rename", "disable", "enable", "run", "share", "passkey", "refresh", "backups"];
 
 export const REMOTE_USAGE = [
   "usage, with a token:",

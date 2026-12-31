@@ -6,8 +6,6 @@ import { generateFragment } from "../cli/fragment";
 import type { Manifest } from "../cli/manifest";
 import { fragmentIsProtected } from "../cli/portal";
 import {
-  accessOf,
-  generalOf,
   readManifestsCommand,
   confirmDoorUnderLock,
   decidePortal,
@@ -77,14 +75,14 @@ describe("the remote reading", () => {
     expect(reading.kind).toBe("read");
     if (reading.kind !== "read") return;
     expect([...reading.manifests.keys()]).toEqual(["cms", "vineyard"]);
-    expect(portalFromManifest(reading.manifests.get("cms")!)).toEqual({ kind: "read", portal: true, lock: false });
-    expect(portalFromManifest(reading.manifests.get("vineyard")!)).toEqual({ kind: "read", portal: false, lock: false });
+    expect(portalFromManifest(reading.manifests.get("cms")!)).toEqual({ kind: "read", portal: true });
+    expect(portalFromManifest(reading.manifests.get("vineyard")!)).toEqual({ kind: "read", portal: false });
   });
 
   test("a single site: present, or absent when the machine does not know it", () => {
     const root = join(TMP_ROOT, "one");
     deposit(root, "cms", JSON_CMS);
-    expect(readDepositedManifest(readIn(root, "cms"), "cms")).toEqual({ kind: "present", portal: true, lock: false });
+    expect(readDepositedManifest(readIn(root, "cms"), "cms")).toEqual({ kind: "present", portal: true });
     expect(readDepositedManifest(readIn(root, "fresh"), "fresh")).toEqual({ kind: "absent" });
   });
 
@@ -118,10 +116,9 @@ describe("an answer we do not recognise authorises nothing", () => {
 });
 
 describe("what a deposited manifest says about its general access", () => {
-  test("the portal restricts, the lock asks for a code, the absence of both opens", () => {
-    expect(portalFromManifest('{"slug":"cms","portal":true}')).toEqual({ kind: "read", portal: true, lock: false });
-    expect(portalFromManifest('{"slug":"cms","lock":true}')).toEqual({ kind: "read", portal: false, lock: true });
-    expect(portalFromManifest('{"slug":"cms"}')).toEqual({ kind: "read", portal: false, lock: false });
+  test("the portal restricts, its absence opens", () => {
+    expect(portalFromManifest('{"slug":"cms","portal":true}')).toEqual({ kind: "read", portal: true });
+    expect(portalFromManifest('{"slug":"cms"}')).toEqual({ kind: "read", portal: false });
   });
 
   test("another value is unreadable rather than guessed", () => {
@@ -129,13 +126,15 @@ describe("what a deposited manifest says about its general access", () => {
     // ways: neither of the two decides to open a site.
     for (const value of [false, "yes", 1, null, "true"]) {
       expect(portalFromManifest(JSON.stringify({ slug: "cms", portal: value })).kind).toBe("unreadable");
-      expect(portalFromManifest(JSON.stringify({ slug: "cms", lock: value })).kind).toBe("unreadable");
     }
   });
 
-  test("the three general accesses and their two fields, one way and back", () => {
-    for (const access of ["public", "restricted", "code"] as const) expect(accessOf(generalOf(access))).toBe(access);
-    expect(generalOf("code")).toEqual({ portal: false, lock: true });
+  test("the code of an earlier release is unreadable, whatever its value: never taken for an open site", () => {
+    for (const value of [true, false, "yes"]) {
+      const read = portalFromManifest(JSON.stringify({ slug: "cms", lock: value }));
+      expect(read.kind).toBe("unreadable");
+      expect(read.kind === "unreadable" && read.reason).toContain("no longer opens with a code");
+    }
   });
 
   test("what is not a JSON object is unreadable", () => {
@@ -147,25 +146,23 @@ describe("what a deposited manifest says about its general access", () => {
   test("another site's manifest, deposited in this folder, is unreadable for deploy", () => {
     expect(portalFromManifest('{"slug":"other","portal":true}', "cms").kind).toBe("unreadable");
     // The guard only knows the folder, and reads the door as it is.
-    expect(portalFromManifest('{"slug":"other","portal":true}')).toEqual({ kind: "read", portal: true, lock: false });
+    expect(portalFromManifest('{"slug":"other","portal":true}')).toEqual({ kind: "read", portal: true });
   });
 
   test("the rest of the manifest is not judged: an unknown key says nothing about the door", () => {
     expect(portalFromManifest('{"slug":"cms","portal":true,"newKey":1}', "cms")).toEqual({
       kind: "read",
       portal: true,
-      lock: false,
     });
   });
 });
 
-/** The two fields of each general access. */
+/** The field of each general access. */
 const G = {
-  public: { portal: false, lock: false },
-  restricted: { portal: true, lock: false },
-  code: { portal: false, lock: true },
+  public: { portal: false },
+  restricted: { portal: true },
 } as const;
-const ACCESSES = ["public", "restricted", "code"] as const;
+const ACCESSES = ["public", "restricted"] as const;
 const present = (access: (typeof ACCESSES)[number]) => ({ kind: "present" as const, ...G[access] });
 
 describe("the general access that deploy applies", () => {
@@ -181,7 +178,7 @@ describe("the general access that deploy applies", () => {
     }
   });
 
-  test("changed on the machine, from the dashboard or with sitesolide lock: the VM wins, whichever way", () => {
+  test("changed on the machine, from the dashboard: the VM wins, whichever way", () => {
     for (const local of ACCESSES) {
       for (const machine of ACCESSES.filter((one) => one !== local)) {
         expect(decidePortal("cms", G[local], present(machine))).toEqual({ kind: "dashboard", ...G[machine] });
@@ -206,8 +203,8 @@ describe("the general access that deploy applies", () => {
  * not take back the VM's general access, so it would erase it.
  */
 describe("the guard of the domain", () => {
-  test("same general access on both sides, site open or with a code: the gesture goes through", () => {
-    for (const access of ["public", "code"] as const) {
+  test("same general access on both sides, the gesture goes through", () => {
+    for (const access of ACCESSES) {
       expect(guardDepositedManifest("vineyard", G[access], present(access))).toEqual({ kind: "agreed" });
     }
   });
@@ -217,7 +214,7 @@ describe("the guard of the domain", () => {
   });
 
   test("changed from the dashboard, the deposit would undo it: refusal that points to deploy", () => {
-    for (const [local, machine] of [["restricted", "public"], ["public", "code"], ["code", "public"]] as const) {
+    for (const [local, machine] of [["restricted", "public"], ["public", "restricted"]] as const) {
       const agreement = guardDepositedManifest("vineyard", G[local], present(machine));
       expect(agreement.kind).toBe("rejects");
       if (agreement.kind !== "rejects") return;
@@ -357,7 +354,7 @@ describe("the door read again under the lock", () => {
   test("a site's manifest is read within the reading of them all, even if another one is unreadable", () => {
     // The other one will be refused by the guard of the blocks, not by this
     // one's door.
-    expect(readManifestAmongAll(ALL, "cms")).toEqual({ kind: "present", portal: true, lock: false });
+    expect(readManifestAmongAll(ALL, "cms")).toEqual({ kind: "present", portal: true });
     expect(readManifestAmongAll(ALL, "tool")).toEqual({ kind: "absent" });
     expect(readManifestAmongAll(ALL, "stale").kind).toBe("unreadable");
     expect(readManifestAmongAll("MANIFEST cms\n", "cms").kind).toBe("unreadable");
@@ -377,13 +374,7 @@ describe("the door read again under the lock", () => {
       message: "general access of cms changed from the dashboard during this deploy: run `sitesolide deploy` again",
       details: ["this deploy was applying Public, the server now has Restricted", "neither the manifest nor the Caddy block was deposited"],
     });
-    // A code set meanwhile: the manifest leaving would drop it, the code left in force.
-    expect(confirmDoorUnderLock("cms", G.public, present("code"))).toMatchObject({
-      kind: "rejects",
-      details: ["this deploy was applying Public, the server now has Anyone with the code", "neither the manifest nor the Caddy block was deposited"],
-    });
     expect(confirmDoorUnderLock("cms", G.restricted, present("public")).kind).toBe("rejects");
-    expect(confirmDoorUnderLock("cms", G.code, present("restricted")).kind).toBe("rejects");
   });
 
   test("an unreadable reading authorises nothing", () => {

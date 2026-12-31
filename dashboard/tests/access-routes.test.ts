@@ -1,7 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { createAccessRoutes, ACCESS_LOCKED } from "../src/access/routes";
 import type { AccessSteward } from "../src/access/client";
 import { createTokens } from "../src/secrets/tokens";
@@ -26,28 +23,7 @@ const ACCESS = {
   portal: { reading: "steward", writtenAt: 1 },
 };
 
-/** A snapshot whose blog opens with a code, as the collector would drop it. */
-function snapshotWithCode(): string {
-  const folder = mkdtempSync(join(tmpdir(), "access-routes-"));
-  const file = join(folder, "state.json");
-  writeFileSync(
-    file,
-    JSON.stringify({
-      generated: NOW,
-      zone: "test-zone.invalid",
-      folders: [{ slug: "blog", manifest: JSON.stringify({ slug: "blog", publicDir: "public", lock: true }), unit: null, bytes: 1, deployed: NOW }],
-      codes: '{"blog":"K7M2PQ"}',
-      domains: null,
-      ports: [],
-      blocks: {},
-      machine: null,
-      previous: null,
-    }),
-  );
-  return file;
-}
-
-function setup(who: "owner" | "none", answers: { status?: number; body?: Record<string, unknown> } = {}, more: { stateFile?: string } = {}) {
+function setup(who: "owner" | "none", answers: { status?: number; body?: Record<string, unknown> } = {}) {
   const calls: Call[] = [];
   const answer = (method: string, path: string, body: Record<string, unknown> | null) => {
     calls.push({ method, path, body });
@@ -66,7 +42,6 @@ function setup(who: "owner" | "none", answers: { status?: number; body?: Record<
   const routes = createAccessRoutes(
     {
       publicUrl: PUBLIC_URL,
-      stateFile: more.stateFile ?? "/nonexistent/state.json",
       steward,
       session: async () => (who === "owner" ? session : null),
       tokens,
@@ -83,15 +58,8 @@ describe("reading a project's access", () => {
     const { routes, calls, request } = setup("owner");
     const response = await routes.list(request("GET", "/api/access?slug=blog"));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ...ACCESS, until: null, code: null });
+    expect(await response.json()).toEqual({ ...ACCESS, until: null });
     expect(calls).toEqual([{ method: "GET", path: "/access?slug=blog", body: null }]);
-  });
-
-  test("the preview code, from the snapshot, when the site opens with one", async () => {
-    const coded = { body: { ...ACCESS, general: { access: "code", modifiable: true, reason: null } } };
-    const { routes, request } = setup("owner", coded, { stateFile: snapshotWithCode() });
-    const body = (await (await routes.list(request("GET", "/api/access?slug=blog"))).json()) as { code: unknown };
-    expect(body.code).toEqual({ code: "K7M2PQ", url: "https://blog.test-zone.invalid/?key=K7M2PQ" });
   });
 
   test("no session, no answer; one project at a time", async () => {
@@ -176,16 +144,10 @@ describe("changing it", () => {
     expect(await response.json()).toEqual(answer);
   });
 
-  test("general access: public and the code with the unlock and the slug retyped, a new code with the unlock, restricted with neither", async () => {
+  test("general access: public with the unlock and the slug retyped, restricted with neither", async () => {
     const { routes, calls, tokens, request } = setup("owner");
-    // Public, the code or a new one without the unlock: the page's 423, the steward not even asked.
-    for (const body of [
-      { slug: "blog", access: "public", confirmation: "blog" },
-      { slug: "blog", access: "code", confirmation: "blog" },
-      { slug: "blog", access: "code", renew: true },
-    ]) {
-      expect((await routes.general(request("PUT", "/api/access/general", body))).status).toBe(423);
-    }
+    // Public without the unlock: the page's 423, the steward not even asked.
+    expect((await routes.general(request("PUT", "/api/access/general", { slug: "blog", access: "public", confirmation: "blog" }))).status).toBe(423);
     expect(calls).toEqual([]);
     // Restricted without the unlock: less exposure is never refused for want of one.
     expect((await routes.general(request("PUT", "/api/access/general", { slug: "blog", access: "restricted" }))).status).toBe(200);
@@ -193,23 +155,19 @@ describe("changing it", () => {
     tokens.set("h1", { token: "unlock-1234567890ab", expiresAt: NOW + 1000 });
     expect((await routes.general(request("PUT", "/api/access/general", { slug: "blog", access: "public", confirmation: "blog" }))).status).toBe(200);
     expect(calls.at(-1)).toEqual({ method: "POST", path: "/general", body: { token: "unlock-1234567890ab", slug: "blog", access: "public", confirmation: "blog" } });
-    expect((await routes.general(request("PUT", "/api/access/general", { slug: "blog", access: "code", confirmation: "blog" }))).status).toBe(200);
-    expect(calls.at(-1)).toEqual({ method: "POST", path: "/general", body: { token: "unlock-1234567890ab", slug: "blog", access: "code", confirmation: "blog" } });
-    expect((await routes.general(request("PUT", "/api/access/general", { slug: "blog", access: "code", renew: true }))).status).toBe(200);
-    expect(calls.at(-1)).toEqual({ method: "POST", path: "/general", body: { token: "unlock-1234567890ab", slug: "blog", access: "code", renew: true, confirmation: "" } });
-    // Malformed: refused before the steward.
+    // Malformed, or the code of an earlier release: refused before the steward.
     const before = calls.length;
-    for (const body of [{ slug: "blog", access: "open" }, { slug: "blog", access: "public", renew: true }, { slug: "blog", access: "code", renew: "yes" }, { access: "code" }]) {
+    for (const body of [{ slug: "blog", access: "open" }, { slug: "blog", access: "code", confirmation: "blog" }, { access: "public" }]) {
       expect((await routes.general(request("PUT", "/api/access/general", body))).status).toBe(400);
     }
     expect(calls).toHaveLength(before);
   });
 
-  test("the steward's answer, the code inside, goes back to the page as it stands", async () => {
-    const answer = { portal: { requested: false, installed: false, modifiable: true, reason: null }, general: { access: "code", modifiable: true, reason: null }, detail: "code set", code: { code: "K7M2PQ", url: "https://blog.test-zone.invalid/?key=K7M2PQ" } };
+  test("the steward's answer goes back to the page as it stands", async () => {
+    const answer = { portal: { requested: false, installed: false, modifiable: true, reason: null }, general: { access: "public", modifiable: true, reason: null }, detail: "off: validated, reloaded" };
     const { routes, tokens, request } = setup("owner", { body: answer });
     tokens.set("h1", { token: "unlock-1234567890ab", expiresAt: NOW + 1000 });
-    const response = await routes.general(request("PUT", "/api/access/general", { slug: "blog", access: "code", confirmation: "blog" }));
+    const response = await routes.general(request("PUT", "/api/access/general", { slug: "blog", access: "public", confirmation: "blog" }));
     expect(await response.json()).toEqual(answer);
   });
 });

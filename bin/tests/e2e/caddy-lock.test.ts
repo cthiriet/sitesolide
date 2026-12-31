@@ -26,8 +26,7 @@ import { configFile } from "../config-file";
  * gatekeeper, put to the test where it serves: `sitesolide deploy`, `remove`,
  * bin/deploy-caddy.sh, bin/generate-domains.sh and bin/deploy-gatekeeper.sh,
  * really run in front of a simulated VM whose fake ssh executes the lock's
- * scripts on its own tree. `sitesolide lock` takes none: the gatekeeper it
- * reaches through the steward takes it for its own transaction.
+ * scripts on its own tree.
  *
  * For each gesture: taken before the reading that decides, given back on every
  * path (success, failure, interruption), refused when the gatekeeper holds it,
@@ -693,11 +692,10 @@ describe("sitesolide remove of a site behind the portal", () => {
     const logs = vm.logs();
     const lockLines = logs.filter((line) => line.startsWith("LOCK"));
     expect(lockLines).toEqual(["LOCK take deploy", "LOCK verify deploy", "LOCK release deploy"]);
-    // A first reading, before the lock, says whether a code must go first; the
-    // one under the lock decides the order.
-    expect(logs.slice(0, 3)).toEqual(["READ vineyard", "LOCK take deploy", "READ vineyard"]);
+    // The reading under the lock decides the order.
+    expect(logs.slice(0, 2)).toEqual(["LOCK take deploy", "READ vineyard"]);
     const publicDir = logs.indexOf("ACCEPTED sudo rm -rf /srv/sites/vineyard/public");
-    expect(publicDir).toBeGreaterThan(2);
+    expect(publicDir).toBeGreaterThan(logs.indexOf("READ vineyard"));
     expect(publicDir).toBeLessThan(logs.indexOf("CONNECT"));
     // The rest of the folder waits for a block that was removed, and it was
     // not.

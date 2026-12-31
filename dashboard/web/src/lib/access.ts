@@ -21,11 +21,10 @@ import type { AccessPageResponse, AgentView, EntryView, GeneralAccess, GeneralVi
 
 export type GeneralChoice = { access: GeneralAccess; title: string; sentence: string }
 
-/** The three ways a site opens, in the order shown. */
+/** The two ways a site opens, in the order shown. */
 export const GENERAL_CHOICES: readonly GeneralChoice[] = [
   { access: "public", title: "Public", sentence: "Anyone with the address can open the site." },
   { access: "restricted", title: "Restricted", sentence: "Only you, your guests and your agent keys can open it." },
-  { access: "code", title: "Anyone with the code", sentence: "Anyone who has the preview code can open it." },
 ]
 
 /** sitesolide.json and the server disagree: what it means, in words. */
@@ -39,26 +38,21 @@ export type GeneralState = {
   problem: GeneralProblem | null
   /** The paths a restricted site leaves to the app alone, `portalExempt` in sitesolide.json. */
   exemptions: string[]
-  /** The preview code and the link that carries it, when the site opens with one. */
-  code: { code: string; url: string | null } | null
 }
 
 /**
  * A site's general access from the snapshot: what the server does, and a
  * disagreement with sitesolide.json said first, since it is what leaves a
- * site open when you believe it restricted, or with a code nobody asked for.
+ * site open when you believe it restricted.
  */
-export function generalState(site: Pick<Site, "portal" | "lock">): GeneralState {
+export function generalState(site: Pick<Site, "portal">): GeneralState {
   const access = siteAccess(site)
   const exemptions = site.portal.exemptions
-  const code = site.lock.code === null ? null : { code: site.lock.code, url: site.lock.url }
   switch (access.kind) {
     case "portal":
-      return { current: "restricted", requested: "restricted", problem: null, exemptions, code: null }
-    case "code":
-      return { current: "code", requested: "code", problem: null, exemptions: [], code }
+      return { current: "restricted", requested: "restricted", problem: null, exemptions }
     case "open":
-      return { current: "public", requested: "public", problem: null, exemptions: [], code: null }
+      return { current: "public", requested: "public", problem: null, exemptions: [] }
     case "mismatch":
       switch (access.key) {
         case "portal-absent":
@@ -67,7 +61,6 @@ export function generalState(site: Pick<Site, "portal" | "lock">): GeneralState 
             requested: "restricted",
             problem: { title: "Restricted in sitesolide.json, public on the server", detail: "Anyone can open it right now. Choose one below." },
             exemptions,
-            code: null,
           }
         case "portal-extra":
           return {
@@ -75,23 +68,6 @@ export function generalState(site: Pick<Site, "portal" | "lock">): GeneralState 
             requested: "public",
             problem: { title: "Restricted on the server, public in sitesolide.json", detail: "Choose one below." },
             exemptions,
-            code: null,
-          }
-        case "code-without-lock":
-          return {
-            current: "code",
-            requested: "public",
-            problem: { title: "A code on the server, none in sitesolide.json", detail: "A preview code is in effect, but sitesolide.json no longer asks for one. Choose one below." },
-            exemptions: [],
-            code,
-          }
-        case "lock-without-code":
-          return {
-            current: "public",
-            requested: "code",
-            problem: { title: "A code in sitesolide.json, none on the server", detail: "sitesolide.json asks for a preview code, but the server has no valid one. Choose one below." },
-            exemptions: [],
-            code: null,
           }
       }
   }
@@ -102,7 +78,7 @@ export type ChoiceOption = GeneralChoice & {
   current: boolean
   /** It may be chosen here, now. */
   available: boolean
-  /** What its button says when it may: Make public, Restrict, Use a code; in a disagreement, Keep or Apply. */
+  /** What its button says when it may: Make public, Restrict; in a disagreement, Keep or Apply. */
   action: string | null
   /** In a disagreement between the server and sitesolide.json, which side this choice is. */
   side: "On the server" | "In sitesolide.json" | null
@@ -111,21 +87,20 @@ export type ChoiceOption = GeneralChoice & {
 }
 
 /** What a choice's button says it will do, outside a disagreement. */
-const ACTIONS: Record<GeneralAccess, string> = { public: "Make public", restricted: "Restrict", code: "Use a code" }
+const ACTIONS: Record<GeneralAccess, string> = { public: "Make public", restricted: "Restrict" }
 
 /** What the steward says may change, as the page reads it: each choice and its refusal, or nothing yet. */
 export type StewardChoices = { choices: Readonly<Record<GeneralAccess, string | null>> } | null
 
 /**
  * The steward's view, read for the page: its choices when it says them, or,
- * from a steward that predates the code being chosen here, Public and
- * Restricted as `modifiable` said, and the code as the CLI's.
+ * from an old steward, both as `modifiable` said.
  */
 export function stewardChoices(view: GeneralView | null): StewardChoices {
   if (view === null) return null
   if (view.choices !== undefined) return { choices: view.choices }
   const shared = view.modifiable ? null : (view.reason ?? "It can't change from here.")
-  return { choices: { public: shared, restricted: shared, code: "This server sets a code with sitesolide lock: run sitesolide upgrade to choose it here." } }
+  return { choices: { public: shared, restricted: shared } }
 }
 
 /**
@@ -141,7 +116,7 @@ export function sharedReason(state: GeneralState, steward: StewardChoices): stri
 }
 
 /**
- * What each choice offers: the three change here, through the steward and
+ * What each choice offers: both change here, through the steward and
  * the gatekeeper. `steward` is null until the steward has said whether
  * the site may change; a refusal it gives for one choice is said under it,
  * one it gives for all once under the choices (`sharedReason`). In a
@@ -164,14 +139,6 @@ export function generalOptions(state: GeneralState, steward: StewardChoices): Ch
   })
 }
 
-/** May the site that opens with a code be given a new one, here, now? */
-export function mayRenew(state: GeneralState, steward: StewardChoices): boolean {
-  return state.current === "code" && state.problem === null && steward !== null && steward.choices.code === null
-}
-
-/** What changing general access may aim at: one of the three, or a new code. */
-export type ChangeTarget = GeneralAccess | "renew"
-
 export type ChangeTexts = {
   title: string
   /** Said first, in red, before letting more people in: what it opens. */
@@ -182,7 +149,7 @@ export type ChangeTexts = {
   runningTitle: string
   succeeded: string
   failure: string
-  /** The slug retyped before it goes: making a site public, or opening it with a code. */
+  /** The slug retyped before it goes: making a site public. */
   typed: boolean
 }
 
@@ -201,24 +168,22 @@ export function addressesLine(addresses: readonly string[]): string | null {
 
 /**
  * What the confirmation, the wait and the result of a change of general
- * access say. `from`, how the site opens now: leaving a code says the code
- * stops working. `addresses`, every address the site answers on, named when
+ * access say. `addresses`, every address the site answers on, named when
  * there is more than the preview.
  */
-export function changeTexts(slug: string, target: ChangeTarget, from: GeneralAccess = "public", addresses: readonly string[] = []): ChangeTexts {
-  const texts = changeWords(slug, target, from)
-  const line = target === "renew" ? null : addressesLine(addresses)
+export function changeTexts(slug: string, target: GeneralAccess, addresses: readonly string[] = []): ChangeTexts {
+  const texts = changeWords(slug, target)
+  const line = addressesLine(addresses)
   return line === null ? texts : { ...texts, consequence: `${texts.consequence} ${line}` }
 }
 
-function changeWords(slug: string, target: ChangeTarget, from: GeneralAccess): ChangeTexts {
-  const leavingCode = from === "code" && target !== "code" && target !== "renew"
+function changeWords(slug: string, target: GeneralAccess): ChangeTexts {
   switch (target) {
     case "restricted":
       return {
         title: `Restrict ${slug}?`,
         warning: null,
-        consequence: `${leavingCode ? "Its code stops working. " : ""}Only you and its guests will open ${slug}. Anyone else is asked to sign in, and refused.`,
+        consequence: `Only you and its guests will open ${slug}. Anyone else is asked to sign in, and refused.`,
         action: "Restrict",
         actionInProgress: "Restricting…",
         runningTitle: `Restricting ${slug}…`,
@@ -230,37 +195,13 @@ function changeWords(slug: string, target: ChangeTarget, from: GeneralAccess): C
       return {
         title: `Make ${slug} public?`,
         warning: "Anyone with its address can open it without signing in.",
-        consequence: `${leavingCode ? "Its code is no longer asked. " : ""}Guests' passwords stop mattering until it is restricted again.`,
+        consequence: "Guests' passwords stop mattering until it is restricted again.",
         action: "Make public",
         actionInProgress: "Making public…",
         runningTitle: `Making ${slug} public…`,
         succeeded: `${slug} is public`,
         failure: `Couldn't make ${slug} public`,
         typed: true,
-      }
-    case "code":
-      return {
-        title: `Use a code for ${slug}?`,
-        warning: "Anyone who has the code can open it, without signing in.",
-        consequence: "The server draws a ten-character code, shown here with a link that carries it. Guests' passwords stop mattering until it is restricted again.",
-        action: "Use a code",
-        actionInProgress: "Setting a code…",
-        runningTitle: `Setting a code for ${slug}…`,
-        succeeded: `${slug} opens with a code`,
-        failure: `Couldn't set a code for ${slug}`,
-        typed: true,
-      }
-    case "renew":
-      return {
-        title: `New code for ${slug}?`,
-        warning: null,
-        consequence: "The current code stops working at once, and the link that carries it. Send the new one to whoever should still open the site.",
-        action: "New code",
-        actionInProgress: "Drawing a new code…",
-        runningTitle: `Drawing a new code for ${slug}…`,
-        succeeded: `${slug} has a new code`,
-        failure: `Couldn't give ${slug} a new code`,
-        typed: false,
       }
   }
 }
@@ -274,17 +215,15 @@ export const CHANGE_DURATION = "Takes up to a minute. If anything fails, nothing
  * <host> answers the portal's 401, 13 other site(s) still answer`, is shown
  * as it stands when it does not read that way.
  */
-export function changeResult(target: ChangeTarget, detail: string): string {
+export function changeResult(target: GeneralAccess, detail: string): string {
   // One address, or the preview and the site's own domain, checked together.
   const found = /: validated, reloaded, (\S+)(?: and (\S+))? answers? /.exec(detail)
   if (found === null) return detail
   const host = found[2] === undefined ? found[1]! : `${found[1]} and ${found[2]}`
   const one = found[2] === undefined
-  const first: Record<ChangeTarget, string> = {
+  const first: Record<GeneralAccess, string> = {
     restricted: `${host} now ${one ? "asks" : "ask"} visitors to sign in.`,
     public: `${host} now ${one ? "opens" : "open"} without signing in.`,
-    code: `${host} now ${one ? "asks" : "ask"} for its code.`,
-    renew: `${host} ${one ? "opens" : "open"} with the new code; the old one no longer does.`,
   }
   const lines = [first[target]]
   const others = Number(/(\d+) other site\(s\) still answer/.exec(detail)?.[1] ?? 0)
@@ -299,7 +238,7 @@ export function changeResult(target: ChangeTarget, detail: string): string {
 export const DEPLOY_NOTE = "Your next sitesolide deploy writes this into sitesolide.json."
 
 /**
- * The slug retyped to make a site public or open it with a code, without the
+ * The slug retyped to make a site public, without the
  * blanks of a thumb-typed entry. The button only acts on an exact match; the
  * steward checks it anyway, and it is this text that is sent.
  */
@@ -454,8 +393,7 @@ export function closeOutcome(copied: boolean, warned: boolean): "close" | "warn"
 /** What guests change while the site is not restricted: nothing yet. Null when it is restricted. */
 export function inertNote(slug: string, current: GeneralAccess): string | null {
   if (current === "restricted") return null
-  const how = current === "public" ? "is public" : "opens with its preview code"
-  return `${slug} ${how}: guests' passwords only matter once it's restricted.`
+  return `${slug} is public: guests' passwords only matter once it's restricted.`
 }
 
 // --- Agent keys ----------------------------------------------------------------------
@@ -519,8 +457,7 @@ export function agentBlockWarning(portal: Pick<Portal, "installed" | "passesAgen
 /** What agent keys change while the site is not restricted: nothing yet. Null when it is restricted. */
 export function agentInertNote(slug: string, current: GeneralAccess): string | null {
   if (current === "restricted") return null
-  const how = current === "public" ? "is public" : "opens with its preview code"
-  return `${slug} ${how}: agent keys only matter once it's restricted.`
+  return `${slug} is public: agent keys only matter once it's restricted.`
 }
 
 /** The access service on the server did not answer: what the page says, and what to do. */

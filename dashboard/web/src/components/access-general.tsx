@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react"
-import { ChevronDown, CircleCheck, CircleX, Globe, Info, KeyRound, Link2, Lock, RefreshCw, type LucideIcon } from "lucide-react"
+import { ChevronDown, CircleCheck, CircleX, Globe, Info, Link2, Lock, type LucideIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useAnnounce } from "@/components/copy"
 import { Banner, FormError, INPUT_DIALOG, Panel, Tile } from "@/components/page"
-import { CodeChip } from "@/components/access-word"
 import { Track, useClock, type FocusReturn, type OnRefusal } from "@/components/secrets-dialogs"
 import { LockGlyph } from "@/components/unlock"
 import { setGeneralAccess } from "@/lib/api"
@@ -27,7 +26,6 @@ import {
   confirmationValid,
   GENERAL_CHOICES,
   removalConfirmation,
-  type ChangeTarget,
   type ChoiceOption,
   type GeneralState,
 } from "@/lib/access"
@@ -38,14 +36,13 @@ import { cn } from "@/lib/utils"
 
 /**
  * General access, the first thing a site's Access section says: how the site
- * opens, the three ways it may, and the change from one to another. All three
- * change here, through the steward and the gatekeeper; a site that opens with
- * a code shows it, its link to copy, and a new one to draw.
+ * opens, the two ways it may, and the change from one to the other, through
+ * the steward and the gatekeeper.
  */
 
 // --- The panel ---------------------------------------------------------------------
 
-const ICONS: Record<GeneralAccess, LucideIcon> = { public: Globe, restricted: Lock, code: KeyRound }
+const ICONS: Record<GeneralAccess, LucideIcon> = { public: Globe, restricted: Lock }
 
 /** The paths a restricted site leaves to the app alone, in the words used everywhere. */
 function Exemptions({ paths }: { paths: readonly string[] }) {
@@ -60,12 +57,6 @@ function Exemptions({ paths }: { paths: readonly string[] }) {
       ))}
     </p>
   )
-}
-
-/** The code in force, to copy or open. */
-function Code({ slug, state }: { slug: string; state: GeneralState }) {
-  if (state.code === null) return null
-  return <CodeChip slug={slug} code={state.code.code} url={state.code.url} large />
 }
 
 /** A quiet line under the choices: the addresses a change applies to, why nothing may change, a read that failed. */
@@ -83,23 +74,18 @@ function Note({ icon: Icon, label, children }: { icon?: LucideIcon; label?: stri
 
 /**
  * How the site opens, in one row, the share dialog's: the way's icon on its
- * tile, its name and its sentence, then what it carries, the code and its
- * link for a site that opens with one, the exempt paths of a restricted one.
+ * tile, its name and its sentence, then the exempt paths of a restricted
+ * one.
  * `action`, at the row's end: *Change*. `note`, under the sentence: why
  * nobody changes it, for a project of the platform.
  */
 export function GeneralAccessLine({
-  slug,
   state,
   action,
-  extra,
   note,
 }: {
-  slug: string
   state: GeneralState
   action?: ReactNode
-  /** Beside the code in force: *New code*. */
-  extra?: ReactNode
   note?: string
 }) {
   const choice = GENERAL_CHOICES.find((one) => one.access === state.current)!
@@ -109,12 +95,6 @@ export function GeneralAccessLine({
       <div className="grid min-w-0 flex-1 gap-0.5">
         <p className="font-medium text-strong">{choice.title}</p>
         <p className="text-pretty text-muted-foreground">{choice.sentence}</p>
-        {state.current === "code" && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <Code slug={slug} state={state} />
-            {extra}
-          </div>
-        )}
         {state.current === "restricted" && state.exemptions.length > 0 && (
           <div className="mt-1">
             <Exemptions paths={state.exemptions} />
@@ -128,7 +108,7 @@ export function GeneralAccessLine({
 }
 
 /**
- * *Change*: the three ways a site opens, in a menu, each with its sentence,
+ * *Change*: the two ways a site opens, in a menu, each with its sentence,
  * the current one ticked. A way the steward refuses here is offered greyed
  * with its reason in place of its sentence. Choosing one runs its
  * confirmation, after the unlock for a way that lets more people in, which
@@ -146,7 +126,7 @@ function ChangeMenu({
   options: ChoiceOption[]
   current: GeneralAccess
   locked: boolean
-  onChoose: (target: ChangeTarget) => void
+  onChoose: (target: GeneralAccess) => void
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
   return (
@@ -201,9 +181,9 @@ function ChangeMenu({
 }
 
 /**
- * In a disagreement between sitesolide.json and the server, the three ways
- * stay laid out, each side marked, *Keep* one and *Apply* the other, the
- * third a plain choice: it is an error, and it earns the room.
+ * In a disagreement between sitesolide.json and the server, the two ways
+ * stay laid out, each side marked, *Keep* one and *Apply* the other: it is an
+ * error, and it earns the room.
  */
 function Chooser({
   slug,
@@ -216,7 +196,7 @@ function Chooser({
   state: GeneralState
   options: ChoiceOption[]
   locked: boolean
-  onChoose: (target: ChangeTarget) => void
+  onChoose: (target: GeneralAccess) => void
 }) {
   return (
     <ul className="divide-y divide-divider" aria-label={`How ${slug} opens`}>
@@ -235,11 +215,6 @@ function Chooser({
                 {option.side !== null && <span className="text-xs font-normal text-muted-foreground">{option.side}</span>}
               </p>
               <p className="text-pretty text-muted-foreground">{option.sentence}</p>
-              {option.current && option.access === "code" && (
-                <div className="mt-1.5">
-                  <Code slug={slug} state={state} />
-                </div>
-              )}
               {option.current && option.access === "restricted" && state.exemptions.length > 0 && (
                 <div className="mt-1">
                   <Exemptions paths={state.exemptions} />
@@ -262,9 +237,9 @@ function Chooser({
 
 /**
  * General access, the first thing a site's Access section says: how the site
- * opens, in one row, with *Change*, a menu of the three ways, each with its
- * sentence; the code in force has *New code* beside it. A disagreement with
- * sitesolide.json is said above in red and lays the three ways out with Keep
+ * opens, in one row, with *Change*, a menu of the two ways, each with its
+ * sentence. A disagreement with
+ * sitesolide.json is said above in red and lays the two ways out with Keep
  * and Apply. What the steward refuses for one way is said in the menu, for
  * all of them once under the row. Nothing changes until the confirmation.
  */
@@ -272,7 +247,6 @@ export function GeneralAccessPanel({
   slug,
   state,
   options,
-  renewable,
   stewardReason,
   failedNote,
   addresses,
@@ -284,15 +258,13 @@ export function GeneralAccessPanel({
   options: ChoiceOption[]
   /** Every address the site answers on: named when there is more than the preview. */
   addresses: string[]
-  /** *New code* is offered beside the code in force. */
-  renewable: boolean
   /** The steward's reason when no other choice may be taken from here, said once under the row. */
   stewardReason: string | null
   /** When the guests could not be read: the choices wait for the server. */
   failedNote: string | null
   /** Changes are locked: a way that lets more people in carries the lock glyph, and asks for the unlock when pressed. */
   locked?: boolean
-  onChoose: (target: ChangeTarget) => void
+  onChoose: (target: GeneralAccess) => void
 }) {
   const problem =
     state.problem === null ? null : (
@@ -312,20 +284,10 @@ export function GeneralAccessPanel({
         <Chooser slug={slug} state={state} options={options} locked={locked} onChoose={onChoose} />
       ) : (
         <GeneralAccessLine
-          slug={slug}
           state={state}
           action={
             options.some((option) => option.available) ? (
               <ChangeMenu slug={slug} options={options} current={state.current} locked={locked} onChoose={onChoose} />
-            ) : undefined
-          }
-          extra={
-            renewable ? (
-              <Button variant="outline" size="sm" data-general="renew" onClick={() => onChoose("renew")} className="max-md:h-10">
-                <RefreshCw aria-hidden="true" />
-                New code
-                {locked && <LockGlyph />}
-              </Button>
             ) : undefined
           }
         />
@@ -346,9 +308,7 @@ export function GeneralAccessPanel({
 
 export type ChangeState = {
   slug: string
-  target: ChangeTarget
-  /** How the site opens before the change: leaving a code says the code stops working. */
-  from: GeneralAccess
+  target: GeneralAccess
   /** Said before restricting a site with no guest: who will still open it. */
   warning: string | null
   /** Every address the site answers on, which the change applies to together. */
@@ -360,15 +320,14 @@ export type ChangeState = {
 type Phase =
   | { phase: "confirmation" }
   | { phase: "in-progress"; start: number }
-  | { phase: "succeeded"; detail: string; code: { code: string; url: string | null } | null }
+  | { phase: "succeeded"; detail: string }
   | { phase: "failure"; message: string }
 
 /**
  * A change of general access: a confirmation stating what is about to
- * happen, the slug retyped to make a site public or open it with a code,
- * then the wait, which neither closes nor cancels, and finally the
- * gatekeeper's result in plain words, the code when there is one, and the
- * repository reminder. The form remounts on every opening.
+ * happen, the slug retyped to make a site public, then the wait, which
+ * neither closes nor cancels, and finally the gatekeeper's result in plain
+ * words and the repository reminder. The form remounts on every opening.
  */
 export function GeneralAccessDialog({
   state,
@@ -379,12 +338,12 @@ export function GeneralAccessDialog({
 }: {
   state: ChangeState | null
   onClose: () => void
-  onChanged: (target: ChangeTarget) => void
+  onChanged: (target: GeneralAccess) => void
   onRefusal: OnRefusal
   focusReturn: FocusReturn
 }) {
   const busy = useRef(false)
-  const typed = state !== null && changeTexts(state.slug, state.target, state.from, state.addresses).typed
+  const typed = state !== null && changeTexts(state.slug, state.target, state.addresses).typed
   return (
     <Dialog
       open={state?.open ?? false}
@@ -407,12 +366,12 @@ function ChangeFlow({
 }: {
   state: ChangeState
   busy: { current: boolean }
-  onChanged: (target: ChangeTarget) => void
+  onChanged: (target: GeneralAccess) => void
   onRefusal: OnRefusal
 }) {
   const announce = useAnnounce()
   const { slug, target } = state
-  const texts = changeTexts(slug, target, state.from, state.addresses)
+  const texts = changeTexts(slug, target, state.addresses)
   const typed = texts.typed
   const [phase, setPhase] = useState<Phase>({ phase: "confirmation" })
   const [entry, setEntry] = useState("")
@@ -441,13 +400,10 @@ function ChangeFlow({
     setError("")
     setPhase({ phase: "in-progress", start: Date.now() })
     announce(texts.runningTitle)
-    const access = target === "renew" ? "code" : target
-    const { status, body } = await setGeneralAccess(slug, access, typed ? removalConfirmation(entry) : "", target === "renew")
+    const { status, body } = await setGeneralAccess(slug, target, typed ? removalConfirmation(entry) : "")
     if (succeeded(status) && body !== null && typeof body.detail === "string") {
       const detail = changeResult(target, body.detail)
-      const code = body.code !== undefined && body.code !== null ? body.code : null
-      setPhase({ phase: "succeeded", detail, code })
-      // Never through the live region: the code is on screen for whoever asked.
+      setPhase({ phase: "succeeded", detail })
       announce(`${texts.succeeded}. ${detail}`)
       return onChanged(target)
     }
@@ -469,16 +425,7 @@ function ChangeFlow({
           </DialogTitle>
           <DialogDescription className="text-pretty">{success ? phase.detail : phase.message}</DialogDescription>
         </DialogHeader>
-        {success && phase.code !== null && (
-          <div className="grid gap-1.5">
-            <p className="text-sm font-medium">The code</p>
-            <div>
-              <CodeChip slug={slug} code={phase.code.code} url={phase.code.url} large />
-            </div>
-            <p className="text-xs text-pretty text-muted-foreground">Send the link: it opens the site and remembers the code for thirty days. It stays shown in Access.</p>
-          </div>
-        )}
-        {success && target !== "renew" && <p className="text-sm text-pretty text-muted-foreground">{DEPLOY_NOTE}</p>}
+        {success && <p className="text-sm text-pretty text-muted-foreground">{DEPLOY_NOTE}</p>}
         <DialogFooter>
           <DialogClose render={<Button ref={closeButton} className="max-sm:h-11" />}>Close</DialogClose>
         </DialogFooter>
@@ -487,7 +434,6 @@ function ChangeFlow({
   }
 
   const inProgress = phase.phase === "in-progress"
-  const lead = target === "public" ? `${slug} becomes public.` : `${slug} opens to anyone with its code.`
   return (
     <form noValidate onSubmit={confirm} className="grid gap-5" aria-busy={inProgress || undefined}>
       <DialogHeader>
@@ -495,7 +441,7 @@ function ChangeFlow({
         {/* What it opens, first and in red, before what it keeps. */}
         {texts.warning !== null && !inProgress && (
           <Banner tone="error">
-            <span className="font-medium">{lead}</span> {texts.warning}
+            <span className="font-medium">{slug} becomes public.</span> {texts.warning}
           </Banner>
         )}
         <DialogDescription className="text-pretty">{texts.consequence}</DialogDescription>

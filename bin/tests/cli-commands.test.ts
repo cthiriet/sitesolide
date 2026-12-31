@@ -80,17 +80,14 @@ describe("a command the CLI does not run", () => {
 describe("an option a command does not take over SSH", () => {
   test("a mistyped --dry-run is refused rather than passed over, naming what the command takes", () => {
     for (const [command, option] of [
-      ["lock", "--dryrun"],
+      ["domain", "--dryrun"],
       ["remove", "--dry-ru"],
-      ["unlock", "--status"],
       ["domain", "--active"],
       ["disable", "-n"],
     ] as const) {
       const refused = sshOptionRefusal(command, [command, option]);
       expect({ command, message: refused?.message }).toEqual({ command, message: `${option}: not an option of sitesolide ${command}: nothing was changed` });
     }
-    expect(sshOptionRefusal("lock", ["lock", "--dryrun"])?.details).toEqual(["sitesolide lock takes --dry-run, --status, --new-code"]);
-    expect(sshOptionRefusal("unlock", ["unlock", "-x"])?.details).toEqual(["sitesolide unlock takes --dry-run"]);
   });
 
   test("what each command documents passes, a value that starts with a dash included", () => {
@@ -98,7 +95,6 @@ describe("an option a command does not take over SSH", () => {
       ["deploy", "--dry-run", "--compare", "--json"],
       ["deploy", "--yes", "--slug", "notes", "--force"],
       ["logs", "--follow", "--lines", "200"],
-      ["lock", "--new-code", "--dry-run"],
       ["domain", "--activate", "--force", "--dry-run"],
       ["remove", "--confirm", "-odd-", "--dry-run"],
       ["rename", "new-name", "--dry-run", "--json"],

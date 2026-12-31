@@ -43,7 +43,7 @@ particular:
 - a project's service that reads the files or the secrets of another project,
   reaches the service of another project over the loopback, or listens on a
   port reserved to Caddy or the portal;
-- a way past the portal, a preview code or a site's general access;
+- a way past the portal or a site's general access;
 - a forged `X-Sitesolide-Role` or `X-Sitesolide-Agent` header that a
   restricted site receives, or an agent key that reaches the site behind a
   block of the current generation;
@@ -156,11 +156,6 @@ These are known limits of the design. Do not report them as vulnerabilities.
 
 ### Access
 
-- **A preview code has 50 bits, and nothing limits the attempts.** It has ten
-  characters. An old code of six characters has about 30 bits and stays valid
-  until its owner uses *New code*. A code stops a casual visitor, not an
-  attacker. Use *Restricted* for a site that needs authentication, see
-  [api/src/locks.ts](api/src/locks.ts).
 - **Root's passkey link is valid for 15 minutes, once.** A person who reads it
   from the terminal before its use can register a passkey and sign in as the
   owner. Root over SSH already controls the machine.

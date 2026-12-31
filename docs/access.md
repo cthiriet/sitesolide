@@ -24,19 +24,16 @@ In the dashboard, the *Access* section of a site shows who may open it. The
 |---|---|
 | Public | anyone |
 | Restricted | the owner and the site's guests, on the portal's sign-in page, and its agents, with a key |
-| Anyone with the code (the preview code) | anyone with the code, and the owner |
 
 **The owner** opens every site and signs in to the dashboard, with a passkey, or
 with the dashboard's password while no passkey exists
 ([below](#the-owners-passkeys)). Only the owner chooses the general access. In
-the dashboard, use *Make public*, *Restrict* or *Use a code* in the site's
-*Access* section. Over SSH, use `sitesolide lock` and `unlock`
-([commands.md](commands.md)).
+the dashboard, use *Make public* or *Restrict* in the site's *Access* section.
 
-- The machine makes the code: ten characters, without O, I, 0 or 1. *New code*
-  stops the old code immediately.
 - A site with its own domain has one general access for all its addresses. The
-  code and the portal both close the preview and the domain together.
+  portal closes the preview and the domain together.
+- A static site cannot be Restricted. If nobody must read it, turn it off with
+  `sitesolide disable` ([commands.md](commands.md#turning-a-project-off-and-deleting-it)).
 
 **A guest** gets a password for one site. The machine makes it and shows it once
 to the owner, who sends it to the guest.
@@ -81,7 +78,7 @@ dashboard's password while no passkey is registered. It lasts ten minutes.
 | Needs the unlock | Does not need it |
 |---|---|
 | write or show a secret, except with a token that has *Manage secrets* | restrict a site |
-| make a site public, open it with a code, or make a new code | remove a guest or an agent key |
+| make a site public | remove a guest or an agent key |
 | give a password access or an agent key | revoke a token |
 | restore data | restart a service |
 | make a token | |
@@ -123,7 +120,7 @@ token's page shows its last ten lines, and *All activity* shows the others.
 
 The owner's token is for every project (`scope.all`). It reaches every project of
 the machine, except the dashboard, the portal and the projects that another token
-holds. It has every permission of a token, keeps a `lock` key, and has no limit
+holds. It has every permission of a token, and has no limit
 on memory or services. It can use the name of a removed project. Only this token
 can use two options:
 
@@ -201,7 +198,7 @@ environment that you trust.
 
 `deploy` always uses the dashboard. If the entry has no `server`, `status`,
 `logs`, `secrets` and `restart` use it too. The other commands need the owner's
-SSH access: `share`, `lock`, `unlock`, `domain`, `remove`, `rename`, `disable`,
+SSH access: `share`, `domain`, `remove`, `rename`, `disable`,
 `enable`, `run`, `passkey`, `refresh` and `backups` answer `needs-ssh`, and
 `upgrade` stops.
 
@@ -278,7 +275,6 @@ nothing, and refuses what a deployment would refuse.
 | `install` | the token may use the outbound network | the command runs on the machine and reaches the internet |
 | `privateNetworks` | the owner's token for every project | only the owner opens a private network |
 | `domain` | the token may declare a domain | only the owner switches a domain on or off. The machine keeps its own `active`. A new name or alias stays inactive. If the domain is on, a new name or alias is refused, because it would switch the domain off |
-| `lock` | the owner's token for every project | only the owner chooses a preview code |
 | `memory` above 1G, more than 6 services | the owner's token for every project | all the projects share one machine |
 
 **Without the public permission**, a token creates only Restricted projects, even
@@ -562,8 +558,8 @@ message that says what to do. Examples: `install-failed`, `edited-by-hand`,
   machine, see [The control API](../dashboard/README.md#the-control-api).
 - **`needs-ssh` on `share`**: a token gives no access. Ask the owner.
 - **Too many changes, or the access log is full** (for the owner). The steward
-  counts each change that gives access: a guest, an agent key, *Make public*,
-  *Use a code* or *New code*. The limit is 120 an hour from the dashboard and
+  counts each change that gives access: a guest, an agent key or *Make
+  public*. The limit is 120 an hour from the dashboard and
   2000 over SSH. Wait, then try again. The steward keeps each change for 180
   days. When the log is full, the dashboard cannot give access until old changes
   expire. You can still remove access, and `sitesolide share` over SSH still

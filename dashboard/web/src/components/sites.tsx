@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { ArrowUpRight, Copy, Link2 } from "lucide-react"
+import { ArrowUpRight, Copy } from "lucide-react"
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CHIP } from "@/components/access-word"
@@ -147,7 +147,6 @@ function FigureCell({ site, which, cores }: { site: ListedSite; which: "cpu" | "
 function SiteMenu({ site }: { site: ListedSite }) {
   const { copy } = useCopy("Copied")
   const address = siteAddress(site)
-  const access = siteAccess(site)
   const headless = site.headless && site.domain === null
   const sections = SECTIONS.filter((entry) => entry.section !== "overview")
   return (
@@ -163,18 +162,6 @@ function SiteMenu({ site }: { site: ListedSite }) {
           <Copy />
           Copy address
         </DropdownMenuItem>
-        {access.kind === "code" && access.code !== null && (
-          <DropdownMenuItem className="h-9" onClick={() => void copy(access.code ?? "")}>
-            <Copy />
-            Copy code
-          </DropdownMenuItem>
-        )}
-        {access.kind === "code" && access.url !== null && (
-          <DropdownMenuItem className="h-9" onClick={() => void copy(access.url ?? "")}>
-            <Link2 />
-            Copy link with code
-          </DropdownMenuItem>
-        )}
       </DropdownMenuGroup>
       {sections.length > 0 && (
         <>

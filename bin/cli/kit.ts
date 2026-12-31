@@ -46,7 +46,7 @@
  * change it under the next one: its files and its folders lose their write
  * bits once checked, so that a stray write fails at once instead of altering
  * the cache. What writes into a component's folder, a deployment that follows
- * the door the dashboard set, `lock` rewriting the manifest, works on a
+ * the door the dashboard set, works on a
  * writable copy of that component instead (`kitComponent`, `workingFolder`),
  * thrown away when the process ends. Removing a kit, or what a dead run left,
  * gives the write bits back first (`removeTree`); so must whoever deletes the

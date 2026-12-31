@@ -374,7 +374,7 @@ export type AccessRoutes = {
   dashboard: Routes;
   /**
    * A change of access made elsewhere that lets more people in: a site made
-   * public, opened with a code, given a new code (src/secrets/steward.ts).
+   * public (src/secrets/steward.ts).
    * Bounded as the registry's own changes are, the access log's room and the
    * hour, and counted; the owner over SSH generously, and past a full access
    * log. Null: go ahead.

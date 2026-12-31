@@ -245,8 +245,8 @@
 	# missing, on a machine from before, the redirect stands.
 	#
 	# The 404 is respond, which comes after the locks' handles: none of them can
-	# match this name, a stanza naming a preview's host or a site variable this
-	# block never sets (stanza() in api/src/locks.ts), and respond still comes
+	# match this name, a stanza naming the dashboard's host or a site variable
+	# this block never sets (bin/cli/dashboard-reach.ts), and respond still comes
 	# before the file server, so nothing of a folder is served here either.
 	@www_redirect {
 		host www.{$SITESOLIDE_ZONE}
@@ -266,8 +266,8 @@
 	respond @not_slug 404
 
 	# Nor is an app's folder ever served here, by whatever name reaches this
-	# block: an app's names are its own block's, guarded there by its portal
-	# or its code, as in the nameless block below. An app is a folder with a
+	# block: an app's names are its own block's, guarded there by its
+	# portal, as in the nameless block below. An app is a folder with a
 	# block in /etc/caddy/sites.
 	@app file {
 		root /etc/caddy/sites
@@ -289,10 +289,8 @@
 	# Without noindex, the two would compete with each other in Google.
 	header X-Robots-Tag "noindex, nofollow"
 
-	# Preview locks, written by the dashboard's gatekeeper from the sitesolide.json files.
-	# Each stanza closes a subdomain behind a code, and the header above covers
-	# its door page too: it is set before the imported handles, hence on every
-	# branch.
+	# The machine's own rules in front of every site, laid there by
+	# `sitesolide upgrade --dashboard-tailnet` (bin/cli/dashboard-reach.ts).
 	#
 	# It is a glob and not a named import because this directory is empty most
 	# of the time. A named import of a missing file makes the whole adaptation
@@ -301,10 +299,9 @@
 	# be created, filled and emptied without risk.
 	#
 	# The imported file does not need to be read after file_server: in the
-	# standard order of directives, handle comes before file_server. The lock is
-	# therefore evaluated first, and the file_server above serves only what the
-	# handle lets through, that is to say visitors holding the right cookie and
-	# the hosts that are not locked.
+	# standard order of directives, handle comes before file_server. A rule is
+	# therefore evaluated first, and the file_server above serves only what it
+	# lets through.
 	import /etc/caddy/locks/*.caddy
 }
 
@@ -354,16 +351,14 @@ https:// {
 	# (commun), which names the zone's hosts alone: a client's domain gets
 	# none.
 
-	# A site that opens with a code closes on its own domain too: the
-	# preview locks recognise the site this block serves by this variable,
-	# which no stanza names for an unknown domain. See stanza() in
-	# api/src/locks.ts. The same glob as the wildcard block's, with the same
-	# reason for being one.
+	# A rule of the locks' folder recognises the site this block serves by this
+	# variable, which none names for an unknown domain. The same glob as the
+	# wildcard block's, with the same reason for being one.
 	vars sitesolide_site {folder}
 	import /etc/caddy/locks/*.caddy
 
 	# Never an app's folder: an app's names are its own block's, guarded there
-	# by its portal or its code. One that reaches this block is one the table
+	# by its portal. One that reaches this block is one the table
 	# still carries and the block in service does not claim, a name taken out
 	# of the manifest or one switched on ahead of its deployment, and serving
 	# its public/ here would skip the portal. The block is how an app is told

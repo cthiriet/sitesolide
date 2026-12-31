@@ -120,8 +120,7 @@ function folder(slug: string, manifest: string | null, rawUnit: Record<string, s
 
 /**
  * Every copied rule in both directions: portal wanted and in place, wanted
- * alone, in place alone, neither; lock with and without a code; domain active
- * or routed; services active, looping, starting, fallen, incomplete; peak below and
+ * alone, in place alone, neither; domain active or routed; services active, looping, starting, fallen, incomplete; peak below and
  * above the threshold; the landing, which serves the bare domain.
  */
 const RAW: Raw = {
@@ -133,9 +132,6 @@ const RAW: Raw = {
     folder("installed-only", JSON.stringify({ slug: "installed-only", publicDir: "public" })),
     folder("no-gate", JSON.stringify({ slug: "no-gate", publicDir: "public" })),
     folder("static-gate", JSON.stringify({ slug: "static-gate", portal: true })),
-    folder("lock", JSON.stringify({ slug: "lock", lock: true })),
-    folder("lock-without-code", JSON.stringify({ slug: "lock-without-code", lock: true })),
-    folder("code-without-lock", JSON.stringify({ slug: "code-without-lock" })),
     folder(
       "domain-active",
       JSON.stringify({ slug: "domain-active", domain: { name: "active.test", aliases: ["www.active.test"], active: true } }),
@@ -155,7 +151,6 @@ const RAW: Raw = {
     folder("cache-full", app("cache-full", 3017), unit("active", "running", { current: 250, peak: 256, limit: 256, cache: 205 })),
     folder(LANDING_FOLDER, null, unit("active", "running", repos)),
   ],
-  codes: JSON.stringify({ "lock": "K7PX3M", "code-without-lock": "H4RT9Q" }),
   domains: "\tactive-other.test other\n\trouted.test domain-routed\n\tok.test domain-ok\n",
   ports: [3001, 3002, 3010, 3011, 3012, 3013, 3014, 3015, 3016, 3017],
   blocks: {
@@ -199,8 +194,6 @@ describe("the page and the server say the same thing", () => {
     const rules: Record<Mismatch, string> = {
       "portal-absent": "Restricted in sitesolide.json, public on the server",
       "portal-extra": "Restricted on the server, public in sitesolide.json",
-      "code-without-lock": "Preview code in effect although",
-      "lock-without-code": "Preview code requested but none is valid",
     };
     let anomalies = 0;
     for (const site of SITES) {
@@ -213,7 +206,7 @@ describe("the page and the server say the same thing", () => {
         expect([site.slug, server]).toEqual([site.slug, []]);
       }
     }
-    expect(anomalies).toBe(4);
+    expect(anomalies).toBe(2);
   });
 
   test("an app service that is not running is red on its row and in the discrepancies", () => {
@@ -311,7 +304,6 @@ describe("a project's services, on their rows and in the discrepancies", () => {
       { ...folder("armed", anchoredManifest("armed"), anchor("active")), units: { "armed.report": run("inactive", "success", "0"), "armed.report.timer": timer() } },
       { ...folder("disarmed", anchoredManifest("disarmed"), anchor("inactive")), units: { "disarmed.report": run("inactive", "success", "0"), "disarmed.report.timer": timer("inactive") } },
     ],
-    codes: "{}",
     domains: null,
     ports: [3050],
     blocks: {},
@@ -499,7 +491,6 @@ describe("the server's settings and the services that read them", () => {
       generated: NOW,
       zone: ZONE,
       folders: [],
-      codes: "{}",
       domains: null,
       ports: [],
       blocks: {},
@@ -526,7 +517,7 @@ describe("the server's settings and the services that read them", () => {
     const projects = [{ slug: "dashboard", service: null, files: [file(["HEARTBEAT_URL"])], portal: { requested: false, installed: false, modifiable: false, reason: null }, store: null }];
     const monitor = (heartbeat: "ok" | "failed" | "unconfigured") => JSON.stringify(buildStatus({ now: NOW - 30_000, zone: ZONE, checks: {}, heartbeat, unchecked: 0 }));
     const stand = (monitorText: string) => {
-      const snapshot = buildSnapshot({ generated: NOW, zone: ZONE, folders: [], codes: "{}", domains: null, ports: [], blocks: {}, machine: null, previous: null, monitor: monitorText });
+      const snapshot = buildSnapshot({ generated: NOW, zone: ZONE, folders: [], domains: null, ports: [], blocks: {}, machine: null, previous: null, monitor: monitorText });
       const withField = settingState(projects, snapshot.discrepancies, snapshot.alerting);
       const withoutField = settingState(projects, snapshot.discrepancies, undefined);
       return { withField, withoutField };
