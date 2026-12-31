@@ -36,7 +36,7 @@ export type Deployed = {
 
 type BlockAction =
   | { kind: "write"; text: string }
-  /** A static site that loses its door: `installerFragment` puts no block in place for it. */
+  /** A static site that loses its door: Public, it is served by the shared blocks and has none of its own. */
   | { kind: "remove" }
   | { kind: "none" };
 
@@ -128,10 +128,9 @@ export function planGeneral(slug: string, action: Action, deployed: Deployed, op
   }
 
   // The last lock: a manifest that asks for the door must generate a block
-  // that carries it. The day `validate()` would admit a static site behind
-  // the portal without the generator knowing how to close it, the gatekeeper
-  // would write `portal: true` for a site served in the clear, the worst
-  // possible state.
+  // that carries it. If `validate()` admitted a site the generator does not
+  // know how to close, the gatekeeper would write `portal: true` for a site
+  // served in the clear, the worst possible state.
   const block = generate(newManifest);
   if (fragmentIsProtected(block ?? "") !== (target === "restricted")) {
     return {

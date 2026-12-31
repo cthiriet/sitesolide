@@ -113,8 +113,8 @@ Only the owner makes tokens, on the Tokens page of the dashboard:
 
 3. **Show the manifest to the user.** The user decides:
    - `slug`: the address is `https://<slug>.<zone>/`;
-   - who can open the site. `"portal": true` makes a new app Restricted. A
-     static site cannot be Restricted;
+   - who can open the site. `"portal": true` makes a new
+     project Restricted;
    - `"network": "outbound"`: necessary if the code calls another server.
      Without it, a service reaches only the loopback, and DNS does not work;
    - where each value goes:
@@ -214,7 +214,7 @@ is not here, read
 
   Never look for another address.
 - **`out-of-scope`, or `invalid-manifest` with "your token may not".** The token
-  cannot do this. A static site, `"network":
+  cannot do this. A Public site, `"network":
   "outbound"`, `install` and `domain` need their own permissions. `memory`
   over 1G, more than 6 services, `--force` and `--adopt` need the owner's token.
   Ask the owner.

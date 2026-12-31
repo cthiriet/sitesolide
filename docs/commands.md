@@ -319,8 +319,7 @@ secrets, the account and the block. The guests lose their access, the token that
 created the project loses it, and its domains stop. The backup snapshots stay.
 
 The machine first reloads Caddy without the project and checks every other site.
-If this fails, it deletes nothing. Before you delete a site that opens with a
-code, choose Public or Restricted. Remove the folder from your repository
+If this fails, it deletes nothing. Remove the folder from your repository
 yourself.
 
 ## Upgrading the machine
@@ -489,8 +488,8 @@ carries `reason`.
 
 ## Access to a project
 
-General access says who can open a site: Public, Restricted or Anyone with the
-code. When a site is Restricted, the owner can also let these in:
+General access says who can open a site: Public or Restricted.
+When a site is Restricted, the owner can also let these in:
 
 - **guests**, people with **password access**. They open the site and nothing
   more;
@@ -574,7 +573,7 @@ until the portal can read it.
 
 With `--json`, the `result` carries:
 
-- `slug`, `url`, `changed`, and `general`: `public`, `restricted`, `code`, or null
+- `slug`, `url`, `changed`, and `general`: `public`, `restricted`, or null
   for a project that is not deployed;
 - `entries`, the guests: `who`, `by`, `createdAt`, `updatedAt`, `expiresAt`,
   `expired`;
@@ -645,7 +644,7 @@ name. If an app declares no `port`, `deploy` chooses a free one and writes it in
 `--json` prints one JSON event per line on standard output, and nothing else. The
 last event is a `result`, or an `error` with a `hint`.
 
-An agent can run `detect`, `deploy`, `status`, `logs`, `share`, `lock --status`,
+An agent can run `detect`, `deploy`, `status`, `logs`, `share`,
 `secrets` and `secrets generate` itself. It must not set a secret value that comes
 from the conversation. It runs `setup`, `upgrade` and `refresh` only when the user
 asks, because they change the machine or every app. See [agents.md](agents.md).

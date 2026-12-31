@@ -318,25 +318,25 @@ describe("the lock key, which a release up to 0.23 took", () => {
   const site = { slug: "acme", publicDir: "public" };
   const app = { ...site, start: "bun run server.ts", port: 3040 };
 
-  test("a backup's site that opened with one stays closed: an app Restricted, a static site turned off", () => {
-    expect(without({ ...app, lock: true })).toEqual({ manifest: { ...app, portal: true }, closed: "Restricted" });
-    expect(without({ ...site, lock: true })).toEqual({ manifest: { ...site, disabled: true }, closed: "off" });
+  test("a backup's site that opened with one stays closed, Restricted, an app and a static site alike", () => {
+    expect(without({ ...app, lock: true })).toEqual({ manifest: { ...app, portal: true }, closed: true });
+    expect(without({ ...site, lock: true })).toEqual({ manifest: { ...site, portal: true }, closed: true });
     // A value nobody wrote closes too: in doubt, never open.
-    expect(without({ ...app, lock: "yes" }).closed).toBe("Restricted");
+    expect(without({ ...app, lock: "yes" }).closed).toBe(true);
     for (const manifest of [{ ...app, lock: true }, { ...site, lock: true }]) {
       expect(readManifest(withoutCode(JSON.stringify(manifest)).text).errors).toEqual([]);
     }
   });
 
   test("a code set after the manifest was saved closes its site, unless it was Restricted", () => {
-    expect(without(app, true)).toEqual({ manifest: { ...app, portal: true }, closed: "Restricted" });
-    expect(without(site, true).closed).toBe("off");
-    expect(without({ ...app, portal: true }, true)).toEqual({ manifest: { ...app, portal: true }, closed: null });
+    expect(without(app, true)).toEqual({ manifest: { ...app, portal: true }, closed: true });
+    expect(without(site, true).closed).toBe(true);
+    expect(without({ ...app, portal: true }, true)).toEqual({ manifest: { ...app, portal: true }, closed: false });
   });
 
   test("a site without one is left as it is, a lifted one loses the key, and what does not read is untouched", () => {
-    for (const raw of [JSON.stringify(app, null, 4), "[]", "{not json"]) expect(withoutCode(raw)).toEqual({ text: raw, closed: null });
-    expect(without({ ...site, lock: false })).toEqual({ manifest: site, closed: null });
+    for (const raw of [JSON.stringify(app, null, 4), "[]", "{not json"]) expect(withoutCode(raw)).toEqual({ text: raw, closed: false });
+    expect(without({ ...site, lock: false })).toEqual({ manifest: site, closed: false });
   });
 });
 
@@ -498,9 +498,9 @@ describe("environment variables", () => {
 });
 
 describe("the site's headers", () => {
-  test("refused on a static site, which has no Caddy block to carry them, rather than ignored", () => {
+  test("refused on a static site, whose shared blocks add none, rather than ignored", () => {
     expect(validate({ ...STATIC, headers: { "X-Frame-Options": "DENY" } })).toEqual([
-      expect.stringContaining("headers: only an app has a Caddy block of its own"),
+      expect.stringContaining("headers: only an app carries them"),
     ]);
     expect(validate({ ...APP, headers: { "X-Frame-Options": "DENY" } })).toEqual([]);
   });
@@ -702,13 +702,17 @@ describe("portal", () => {
     expect(validate({ ...PROTECTED, portalExempt: ["/webhooks/*", "/callbacks/state"] })).toEqual([]);
   });
 
+  test("a static site passes behind the portal too, its domain and its exemptions with it", () => {
+    expect(validate({ ...STATIC, portal: true })).toEqual([]);
+    expect(validate({ ...STATIC, portal: true, portalExempt: ["/press/*"], domain: { name: "example.test", active: true } })).toEqual([]);
+  });
+
   test("portal is written true or is not written at all", () => {
     expect(validate({ ...APP, portal: false })).toContainEqual(expect.stringContaining("portal"));
   });
 
   test("refuses the combinations that would not hold", () => {
     for (const [manifest, expected] of [
-      [{ ...STATIC, portal: true }, "start"],
       [{ ...PROTECTED, slug: "portal" }, "itself"],
     ] as const) {
       expect(validate(manifest)).toContainEqual(expect.stringContaining(expected));

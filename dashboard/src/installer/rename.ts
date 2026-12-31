@@ -352,7 +352,7 @@ export async function runRename(host: RenameHost, request: RenameRequest, option
     // is laid before the folder moves: the wildcard serves /srv/sites/<to>/public
     // to anyone as long as no <to>.caddy exists, and the moved folder would
     // otherwise be there first. Caddy reads it at the reload of step 6 only.
-    const block = application || isProtected(after) ? generateFragment(after) : null;
+    const block = generateFragment(after);
     if (block !== null || oldBlock !== null) {
       undos.push({
         what: "Caddy blocks put back",

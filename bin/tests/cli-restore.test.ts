@@ -156,8 +156,8 @@ describe("the plan", () => {
     expect(await runRestore(parsed("--dry-run"), it.deps)).toBe(0);
     const said = it.print.lines.join("\n");
     expect(said).toMatch(/shop +Restricted +data of 2026-12-20 05:00 UTC, 2 KB/);
-    expect(said).toMatch(/blog +off +a static site/);
-    expect(said).toContain("blog opened with a code, which this release no longer has: it comes back turned off");
+    expect(said).toMatch(/blog +Restricted +a static site/);
+    expect(said).toContain("blog opened with a code, which this release no longer has: it comes back Restricted");
     expect(said).toMatch(/empty +Public +NO DATA in the backup/);
     expect(said).toContain("data with no deployed code, of projects removed or deployed just before: gone.");
     expect(said).toContain("the last backup is 30 minutes old: if the lost server still runs, turn it off first");

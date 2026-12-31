@@ -163,7 +163,7 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/is not a workstation lock holder line/, "unset CADDY_LOCK_HELD in this environment, then run the command again"],
   [/changed from the dashboard during this deploy/, "the server changed while deploy ran: run `sitesolide deploy` again"],
   [/^general access of .* changed from the dashboard/, "run `sitesolide deploy` in the project's folder first, so that sitesolide.json follows the server, then run this command again"],
-  [/is closed, and what Caddy serves would not close its domain/, "the owner brings what Caddy serves up to date first, `sitesolide deploy` in this folder for an app or `sitesolide upgrade` for a static site, as the message says, then runs this command again; never switch the domain by hand"],
+  [/is closed, and what Caddy serves would not close its domain/, "the owner brings what Caddy serves up to date first, `sitesolide deploy` in this folder, as the message says, then runs this command again; never switch the domain by hand"],
   [/^the portal is not ready/, "the portal has to be deployed before a site can sit behind it: ask the owner, or remove `portal` from sitesolide.json"],
   [/^interrupted by /, "the run was interrupted between two steps: run the same command again"],
 

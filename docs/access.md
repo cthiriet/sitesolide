@@ -1,7 +1,6 @@
 # Access and tokens
 
-Each project has one general access: Public, Restricted or Anyone with the
-code. It can also have guests, each with a password for this one site, and
+Each project has one general access: Public or Restricted. It can also have guests, each with a password for this one site, and
 agent keys. A token deploys projects. A token never gives a person access.
 
 Every deployment goes through the dashboard's API with a token, the owner's
@@ -32,8 +31,8 @@ the dashboard, use *Make public* or *Restrict* in the site's *Access* section.
 
 - A site with its own domain has one general access for all its addresses. The
   portal closes the preview and the domain together.
-- A static site cannot be Restricted. If nobody must read it, turn it off with
-  `sitesolide disable` ([commands.md](commands.md#turning-a-project-off-and-deleting-it)).
+- An app and a static site have the same two choices. The portal closes the files
+  of a static site as it closes an app.
 
 **A guest** gets a password for one site. The machine makes it and shows it once
 to the owner, who sends it to the guest.
@@ -270,7 +269,6 @@ nothing, and refuses what a deployment would refuse.
 | In the manifest | Refused unless | Why |
 |---|---|---|
 | `portalExempt` | the token may deploy public sites | exempted paths are public |
-| a static site (no `start`) | the token may deploy public sites | a static site cannot be restricted yet |
 | `"network": "outbound"` | the token may use the outbound network | services reach only the loopback otherwise |
 | `install` | the token may use the outbound network | the command runs on the machine and reaches the internet |
 | `privateNetworks` | the owner's token for every project | only the owner opens a private network |

@@ -43,12 +43,6 @@ export function fixedRefusal(slug: string, manifest: Manifest | null): string | 
 }
 
 /**
- * The refusals from `validate()` that a general access can trigger, said as
- * the page must say them: what would have to be changed, not the rule broken.
- */
-const REASONS: [prefix: string, reason: string][] = [["portal: only a project with `start`", "a static site cannot be restricted yet"]];
-
-/**
  * The manifest a general access leaves, judged on the object: `portal` as the
  * target wants it, the same key `setPortal` writes or removes.
  */
@@ -68,9 +62,7 @@ export function targetManifest(manifest: Manifest, target: GeneralAccess): Manif
 export function targetRefusal(manifest: Manifest, target: GeneralAccess): string | null {
   const errors = validate(targetManifest(manifest, target));
   if (errors.length === 0) return null;
-  const first = errors[0]!;
-  const known = REASONS.find(([prefix]) => first.startsWith(prefix));
-  return known?.[1] ?? `sitesolide.json would be invalid: ${first}`;
+  return `sitesolide.json would be invalid: ${errors[0]!}`;
 }
 
 /** The two general accesses, each with why the site may not take it, null when it may. */

@@ -390,8 +390,8 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
 
     // --- 2. the machine, read before anything is written -----------------------
     host.log("-> the machine");
-    // An application's block, as `deploy` writes one for applications alone.
-    const block = off ? disabledFragment(manifest) : application ? generateFragment(manifest) : null;
+    // Null for a Public static site, which the shared blocks serve.
+    const block = off ? disabledFragment(manifest) : generateFragment(manifest);
     if (block !== null) {
       const inService = await host.machine.readBlock(slug);
       const before = previous === null ? null : attempt(() => generateFragment(previous), null);

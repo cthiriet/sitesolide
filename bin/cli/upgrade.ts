@@ -832,7 +832,7 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
     return refuse(`a site of ${config.server} still opens with a code, which this release no longer has`, [
       "nothing was changed, and the site stays closed",
       "on the dashboard the machine runs now, choose Public or Restricted in the Access section of each such site, then upgrade again",
-      "a static site cannot be Restricted: make it Public, and turn it off with sitesolide disable if nobody must read it",
+      "that release cannot restrict a static site: remove it, upgrade, then deploy it again with \"portal\": true",
       `to list them: ssh ${config.server} "grep -lE '\\"lock\\"[[:space:]]*:' /srv/sites/*/sitesolide.json"`,
       "see docs/upgrading.md",
     ]);

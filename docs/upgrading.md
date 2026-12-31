@@ -191,8 +191,8 @@ A program that runs keeps its Bun until its next restart or deployment.
 is Public or Restricted. For a client, use Restricted and give the client a
 password, see [access.md](access.md#who-may-open-a-site).
 
-**A static site cannot be Restricted.** If a code closed it, make it Public, or
-turn it off.
+**A static site can now be Restricted.** An app and a static site have the same
+two choices.
 
 Do these steps in this order. Do steps 1 and 2 **before you install the new CLI**:
 
@@ -206,9 +206,11 @@ Do these steps in this order. Do steps 1 and 2 **before you install the new CLI*
 
    - an app: choose *Restrict*, then give access to its guests. Or choose *Make
      public*;
-   - a static site: choose *Make public*. If nobody must read it, run
-     `sitesolide disable` in its folder immediately after. Between the two, anyone
-     with the address can read it.
+   - a static site: the old release cannot restrict it. If everyone can read it,
+     choose *Make public*. If not, run `sitesolide remove` in its folder. After
+     step 4, write `"portal": true` in its `sitesolide.json` and deploy it again.
+     The site is off between the two, and never open. `remove` deletes its guests
+     and its [storage folder](manifest.md#storage): save the files of that folder first.
 
    A project that is off must be on first: `sitesolide enable`.
 3. **Remove the `lock` key** from the `sitesolide.json` of these projects, in
@@ -232,10 +234,11 @@ Do these steps in this order. Do steps 1 and 2 **before you install the new CLI*
 and `sitesolide-gatekeeper-renew@.service`.
 
 **An old backup.** `sitesolide restore` keeps closed each site that opened with a
-code: an app comes back Restricted, a static site comes back turned off.
+code: it comes back Restricted.
 
 **Going back.** Before step 5, install the CLI 0.23.0 again
-(`SITESOLIDE_VERSION=v0.23.0`), then run `sitesolide upgrade`. This procedure is
+(`SITESOLIDE_VERSION=v0.23.0`), then run `sitesolide upgrade`. First make each
+Restricted static site Public or remove it: 0.23.0 does not accept it. This procedure is
 not tested.
 
 ## Egress proxy removed

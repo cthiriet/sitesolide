@@ -21,6 +21,16 @@ describe("the three shapes", () => {
     expect(generateFragment({ ...SHOWCASE, domain: { name: "x.test", active: true } })).toBeNull();
   });
 
+  test("a Restricted static site has one: its files behind the portal, on its domain too, no service", () => {
+    const text = generateFragment({ ...SHOWCASE, portal: true, domain: { name: "x.test", active: true } })!;
+    expect(text.split("forward_auth @portal_guard").length - 1).toBe(2);
+    expect(text).toInclude("\troot * /srv/sites/notes/public");
+    expect(text).toInclude("\tfile_server {\n\t\thide .git .env*\n\t}");
+    // The portal alone is proxied to.
+    expect(text.split("\n").filter((line) => /^\s*reverse_proxy /.test(line) && !line.includes("/_portal/*"))).toEqual([]);
+    expect(() => generateFragment({ slug: "notes", portal: true })).toThrow("nothing to serve");
+  });
+
   test("an API without files goes entirely to the service", () => {
     const routes = block(generateFragment(API) ?? "", "(my-api-routes) {");
     expect(routes).toInclude("reverse_proxy 127.0.0.1:3041");
@@ -573,7 +583,7 @@ describe("the site's own domain", () => {
       expect(edited).not.toBe(gated);
       expect(isEarlierGeneration(edited, withAlias)).toBe(false);
       expect(decideBlock({ manifest: withAlias, inService: edited, replace: false, doorConfirmed: true })).toBe("diverged");
-      expect(domainLeftOpen(withAlias, { block: edited, caddyfile: null })).toBe("the Caddy block in service is not the one this sitesolide.json generates");
+      expect(domainLeftOpen(withAlias, edited)).toBe("the Caddy block in service is not the one this sitesolide.json generates");
     }
   });
 
@@ -624,7 +634,7 @@ describe("the site's own domain", () => {
     expect(generateFragment(OWN)!).toInclude("\t\tcurves x25519mlkem768 x25519\n");
     expect(isEarlierGeneration(before, OWN)).toBe(true);
     expect(decideBlock({ manifest: OWN, inService: before, replace: false, doorConfirmed: false })).toBe("upgrades");
-    expect(domainLeftOpen({ ...OWN, portal: true }, { block: generateFragment({ ...OWN, portal: true }, "identity", "hidden", "gated", "visitor", "hybrid"), caddyfile: null })).toBeNull();
+    expect(domainLeftOpen({ ...OWN, portal: true }, generateFragment({ ...OWN, portal: true }, "identity", "hidden", "gated", "visitor", "hybrid"))).toBeNull();
     // A platform component: its preview block imported the zone's snippet.
     for (const slug of PLATFORM_COMPONENTS) {
       const component = { ...MIXED, slug };
@@ -662,10 +672,9 @@ describe("the site's own domain", () => {
 describe("a closed site's domain switched on: what Caddy serves must close it", () => {
   const OWN: Manifest = { ...MIXED, portal: true, domain: { name: "sample-agency.example", active: false } };
   const STATIC: Manifest = { slug: "notes", publicDir: "dist", domain: { name: "notes.example", active: false } };
-  const CADDYFILE = "https:// {\n\tvars sitesolide_site {folder}\n\timport /etc/caddy/locks/*.caddy\n}\n";
 
   test("an app: the block this manifest generates, nothing else", () => {
-    expect(domainLeftOpen(OWN, { block: generateFragment(OWN), caddyfile: null })).toBeNull();
+    expect(domainLeftOpen(OWN, generateFragment(OWN))).toBeNull();
     // A block whose proxies predate the visitor's address, or that predates
     // the gate, closes the domain all the same once switched on.
     for (const [domains, forwarded] of [
@@ -673,16 +682,17 @@ describe("a closed site's domain switched on: what Caddy serves must close it", 
       ["closable", "visitor"],
       ["closable", "peer"],
     ] as const) {
-      expect(domainLeftOpen(OWN, { block: generateFragment(OWN, "agent", "hidden", domains, forwarded), caddyfile: null })).toBeNull();
+      expect(domainLeftOpen(OWN, generateFragment(OWN, "agent", "hidden", domains, forwarded))).toBeNull();
     }
     for (const block of [null, generateFragment(OWN, "agent", "hidden", "open"), generateFragment({ ...OWN, domain: { ...OWN.domain!, aliases: ["shop.sample-agency.example"] } })]) {
-      expect(domainLeftOpen(OWN, { block, caddyfile: null })).toBe("the Caddy block in service is not the one this sitesolide.json generates");
+      expect(domainLeftOpen(OWN, block)).toBe("the Caddy block in service is not the one this sitesolide.json generates");
     }
   });
 
-  test("a static site: a Caddyfile whose nameless block says whose site it serves", () => {
-    expect(domainLeftOpen(STATIC, { block: null, caddyfile: CADDYFILE })).toBeNull();
-    expect(domainLeftOpen(STATIC, { block: null, caddyfile: "https:// {\n}\n" })).toBe("the Caddyfile in service predates closing a static site's own domain");
+  test("a static site: its own block, never the shared one", () => {
+    const closed: Manifest = { ...STATIC, portal: true };
+    expect(domainLeftOpen(closed, generateFragment(closed))).toBeNull();
+    expect(domainLeftOpen(closed, null)).toBe("the Caddy block in service is not the one this sitesolide.json generates");
   });
 });
 

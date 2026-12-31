@@ -158,7 +158,7 @@ describe.skipIf(NO_RESTIC)("a lost server", () => {
     expect(await rebuild(it.deps, it.request)).toBe(true);
     expect(outcomes(it.events)).toEqual([
       { type: "site", slug: "asleep", ok: true, door: "off", detail: "data of 2026-12-20 10:00 UTC" },
-      { type: "site", slug: "blog", ok: true, door: "off", detail: "a static site" },
+      { type: "site", slug: "blog", ok: true, door: "Restricted", detail: "a static site" },
       { type: "site", slug: "shop", ok: true, door: "Restricted", detail: "data of 2026-12-20 10:00 UTC" },
     ]);
     // Who may enter.
@@ -170,8 +170,8 @@ describe.skipIf(NO_RESTIC)("a lost server", () => {
     expect(read(it.places.etc, "projects", "shop", "files", "cert.pem")).toContain("bench-fake-cert");
     expect(statSync(join(it.places.etc, "projects", "shop", "env")).mode & 0o777).toBe(0o600);
     expect(statSync(join(it.places.etc, "projects", "shop")).mode & 0o777).toBe(0o700);
-    // A static site that opened with a code has no other closed door: turned off, and it is said.
-    expect(JSON.parse(read(it.sites, "blog", "sitesolide.json"))).toEqual({ slug: "blog", publicDir: "public", disabled: true });
+    // A static site that opened with a code comes back Restricted, and it is said.
+    expect(JSON.parse(read(it.sites, "blog", "sitesolide.json"))).toEqual({ slug: "blog", publicDir: "public", portal: true });
     expect(existsSync(join(it.places.caddy, "locks-codes.json"))).toBe(false);
     expect(existsSync(join(it.places.caddy, "locks", "verrous.caddy"))).toBe(false);
     // This machine's own stays: its release's configuration, its DNS token.

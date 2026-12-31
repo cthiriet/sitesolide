@@ -136,7 +136,7 @@ import {
 import { backupsReport } from "./cli/backups";
 import { linksOut, publicRefusal, sourceRefusal } from "./cli/source";
 import { excludedBy } from "./cli/bundle";
-import { decideBlock, DOMAIN_TABLE, domainLeftOpen, gatesDomain, generateFragment, type Served } from "./cli/fragment";
+import { decideBlock, DOMAIN_TABLE, domainLeftOpen, gatesDomain, generateFragment } from "./cli/fragment";
 import { machineAddresses } from "./cli/machine-addresses";
 import { hintFor } from "./cli/hints";
 import { inferManifest, renderManifest, slugFromFolder, type Inference } from "./cli/infer";
@@ -2548,7 +2548,7 @@ async function switchDomain(
 
 /**
  * Whether the app's block in service switches its domain off with the table,
- * read only: gatesDomain in bin/cli/fragment.ts. Null for a static site,
+ * read only: gatesDomain in bin/cli/fragment.ts. Null for a Public static site,
  * which the Caddyfile's nameless block serves from the table alone, and for
  * an app with no block in service, which serves its domain nowhere.
  */
@@ -2587,31 +2587,23 @@ function sayGate(gate: "gated" | "ungated" | "unreadable" | null, slug: string, 
 
 /**
  * A closed site's domain switched on must close with its preview. It does
- * when what Caddy serves says whose site the domain's block serves: an app's
- * block as this release writes it, the Caddyfile for a static site. A block
- * from before would serve the site there without its door, and nothing would
- * say so: the switch waits for the deployment or the upgrade that brings it.
+ * when its block in service is the one this release writes. A block from
+ * before would serve the site there without its door, and nothing would say
+ * so: the switch waits for the deployment that brings it.
  * An open site has nothing to close, and switches as it always did.
  */
 async function requireClosingDomain(manifest: Manifest, config: Config, executor: Executor): Promise<void> {
   if (!isProtected(manifest)) return;
-  const app = generateFragment(manifest) !== null;
-  const read = async (path: string): Promise<string | null> => {
-    const reading = await readRemoteFile(config, executor, path);
-    if (reading.kind === "unreadable") {
-      die(`cannot tell whether ${path} closes the domain`, ["nothing was written: a closed site's domain is never switched on unread"]);
-    }
-    return reading.kind === "present" ? reading.content : null;
-  };
-  const served: Served = {
-    block: app ? await read(blockPath(manifest.slug)) : null,
-    caddyfile: app ? null : await read("/etc/caddy/Caddyfile"),
-  };
-  const open = domainLeftOpen(manifest, served);
+  const path = blockPath(manifest.slug);
+  const reading = await readRemoteFile(config, executor, path);
+  if (reading.kind === "unreadable") {
+    die(`cannot tell whether ${path} closes the domain`, ["nothing was written: a closed site's domain is never switched on unread"]);
+  }
+  const open = domainLeftOpen(manifest, reading.kind === "present" ? reading.content : null);
   if (open === null) return;
   die(`${manifest.slug} is closed, and what Caddy serves would not close its domain`, [
     open,
-    app ? "deploy the site first:  sitesolide deploy" : "upgrade the machine first:  sitesolide upgrade",
+    "deploy the site first:  sitesolide deploy",
     "then switch again:  sitesolide domain --activate",
   ]);
 }

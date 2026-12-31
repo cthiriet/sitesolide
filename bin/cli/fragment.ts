@@ -1,7 +1,7 @@
 /**
- * Generates the Caddy fragment of an application project, deposited to
- * `/etc/caddy/sites/<slug>.caddy` and loaded by the import at the end of the
- * Caddyfile.
+ * Generates the Caddy fragment of a project that needs one, an app or a
+ * Restricted static site, deposited to `/etc/caddy/sites/<slug>.caddy` and
+ * loaded by the import at the end of the Caddyfile.
  *
  * Four rules are non-negotiable there, each one paid for by a bug or checked by
  * api/tests/caddyfile.test.ts:
@@ -184,7 +184,12 @@ export function generateRoutes(manifest: Manifest, files: FileGeneration = "hidd
     lines.push("");
   }
 
-  if (hasServices(manifest)) {
+  if (!isApp(manifest)) {
+    // A Restricted static site: the portal's guard is in the blocks that
+    // import this snippet, and sorts before the file server.
+    if (manifest.publicDir === undefined) throw new Error("publicDir: a static site without one has nothing to serve, no Caddy block is written for it");
+    lines.push(`\troot * ${paths.publicDir}`, "", ...fileServer(files));
+  } else if (hasServices(manifest)) {
     lines.push(...servicesRoutes(manifest, files, forwarded));
   } else if (manifest.publicDir === undefined) {
     lines.push(
@@ -408,10 +413,12 @@ function gate(name: string, slug: string, served: string[]): string[] {
 }
 
 /**
- * The complete fragment, or `null` when the project does not need one: a static
- * showcase site is already served by the zone's wildcard block and, if it has a
- * customer domain, by the nameless block that reads `domaines.map`. Writing a
- * fragment for it would add a file to validate without changing anything.
+ * The complete fragment, or `null` when the project does not need one: a
+ * Public static site is already served by the zone's wildcard block and, if it
+ * has a customer domain, by the nameless block that reads `domaines.map`.
+ * Writing a fragment for it would add a file to validate without changing
+ * anything. Restricted, it needs one: those two blocks serve every static
+ * site, and the portal's guard goes in the block of one.
  *
  * **The fragment does not name the zone**, it writes `{$SITESOLIDE_ZONE}`,
  * which Caddy substitutes while reading the configuration. A zone written in
@@ -431,7 +438,7 @@ export function generateFragment(
   forwarded: ForwardGeneration = "visitor",
   tls: TlsGeneration = "split",
 ): string | null {
-  if (!isApp(manifest)) return null;
+  if (!isApp(manifest) && !isProtected(manifest)) return null;
 
   const slug = manifest.slug;
   const onDemand = ON_DEMAND_TLS_BY_GENERATION[tls];
@@ -479,10 +486,11 @@ export function generateFragment(
       "",
     );
   } else if (domain !== undefined) {
-    // An application site must not land in the nameless block of customer
-    // domains: that one only serves static files and would never wake the
-    // service up. Neither may any of its names, which is why the others are
-    // claimed here too, to send them to the first.
+    // Neither an app nor a Restricted site may land in the nameless block of
+    // customer domains: that one only serves static files, would never wake
+    // the service up, and asks the portal nothing. Neither may any of
+    // its names, which is why the others are claimed here too, to send them to
+    // the first.
     const [, ...others] = domainHosts(domain);
     const name = domain.name;
     const gated = domains === "gated";
@@ -572,24 +580,17 @@ export function isEarlierGeneration(block: string, manifest: Manifest): boolean 
   );
 }
 
-/** What Caddy serves that decides whether a closed site's own domain closes with it. */
-export type Served = { block: string | null; caddyfile: string | null };
-
 /**
  * Why what Caddy serves would not close a site's own domain with its preview,
  * null when it would. `sitesolide domain --activate` asks it of a closed site,
  * before the table certifies a single name: a domain switched on behind any of
- * these would serve without its door what the preview closes.
- *
- * - an app's block in service must be one this manifest generates, in a
- *   generation that closes the domain: the `open` one leaves it open, and
- *   one that predates a change of the domain's names claims none of the new
- *   ones, which the Caddyfile then refuses to serve;
- * - a static site's domain is served by the Caddyfile's nameless block, which
- *   must say whose site it serves.
+ * these would serve without its door what the preview closes. `block` is the
+ * one in service, null when there is none. It must be one this manifest
+ * generates, in a generation that closes the domain: the `open` one leaves it
+ * open, and one that predates a change of the domain's names claims none of
+ * the new ones, which the Caddyfile then refuses to serve.
  */
-export function domainLeftOpen(manifest: Manifest, served: Served): string | null {
-  const generated = generateFragment(manifest);
+export function domainLeftOpen(manifest: Manifest, block: string | null): string | null {
   // The same block with the proxies of before, which hand the service the
   // peer's address rather than the visitor's, from before the gate, which
   // decides whether the domain is served at all, or from before agent keys:
@@ -600,14 +601,8 @@ export function domainLeftOpen(manifest: Manifest, served: Served): string | nul
       FORWARD_GENERATIONS.flatMap((forwarded) => TLS_GENERATIONS.map((tls) => generateFragment(manifest, portal, "hidden", domains, forwarded, tls))),
     ),
   );
-  const current = (block: string) => closing.some((one) => one !== null && sameDirectives(block, one));
-  if (generated !== null && (served.block === null || !current(served.block))) {
-    return "the Caddy block in service is not the one this sitesolide.json generates";
-  }
-  if (generated === null && (served.caddyfile === null || !served.caddyfile.includes(`\tvars ${SITE_VARIABLE} {folder}\n`))) {
-    return "the Caddyfile in service predates closing a static site's own domain";
-  }
-  return null;
+  const current = block !== null && closing.some((one) => one !== null && sameDirectives(block, one));
+  return current ? null : "the Caddy block in service is not the one this sitesolide.json generates";
 }
 
 /**

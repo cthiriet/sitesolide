@@ -575,7 +575,7 @@ describe("components the machine does not carry", () => {
       expect(r.code).toBe(1);
       expect(r.print.errors[0]!.message).toBe(`a site of ${SERVER} still opens with a code, which this release no longer has`);
       expect(r.print.errors[0]!.details!.join("\n")).toContain("the site stays closed");
-      expect(r.print.errors[0]!.details!.join("\n")).toContain("a static site cannot be Restricted");
+      expect(r.print.errors[0]!.details!.join("\n")).toContain("that release cannot restrict a static site");
       expect(w.machine.calls.map((call) => call.tag)).toEqual(["upgrade:survey:check"]);
       expect(w.kit.tasks).toEqual([]);
     }

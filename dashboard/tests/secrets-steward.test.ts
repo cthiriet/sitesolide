@@ -1935,8 +1935,8 @@ describe("POST /general", () => {
     const bench = await mount();
     bench.simulatedGatekeeper.current = gatekeeperThatDoes(bench);
     const token = await unlock(bench);
-    const general = (await (await bench.call("POST", "/general", { token, slug: "showcase", access: "restricted", confirmation: "" })).json()) as Failure;
-    expect(general).toEqual({ error: "out-of-scope", message: "a static site cannot be restricted yet" });
+    const general = (await (await bench.call("POST", "/general", { token, slug: "portal", access: "restricted", confirmation: "" })).json()) as Failure;
+    expect(general).toEqual({ error: "out-of-scope", message: "the portal cannot sit behind itself" });
     // The dashboard and the portal take neither.
     for (const slug of ["dashboard", "portal"]) {
       expect((await bench.call("POST", "/general", { token, slug, access: "public", confirmation: slug })).status).toBe(403);

@@ -230,13 +230,6 @@ export function decideDoor(manifest: Manifest, scope: Scope, onMachine: boolean 
   if (!portal && !scope.public) {
     return { refusal: "this site is public on the machine, and your token may only deploy private sites: ask the owner of the machine" };
   }
-  if (portal && !isApp(manifest)) {
-    return {
-      refusal: scope.public
-        ? "a static site cannot be restricted yet: it is restricted on the machine, ask the owner of the machine"
-        : "a static site cannot be restricted yet, and your token may only deploy restricted sites: add a start command, or ask the owner of the machine to allow public sites",
-    };
-  }
   return { portal };
 }
 

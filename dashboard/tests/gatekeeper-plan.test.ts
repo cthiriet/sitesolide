@@ -148,9 +148,14 @@ describe("planPortal, on the manifests from the sites repository", () => {
     expect(planPortal("vineyard", false, { manifest: VINEYARD, block: null }).kind).toBe("nothing");
   });
 
-  test("a static site does not go behind the portal as long as validate() refuses it", () => {
-    const plan = planPortal("vineyard", true, { manifest: VINEYARD, block: null });
-    expect(plan).toEqual({ kind: "rejects", message: "a static site cannot be restricted yet" });
+  test("a static site gets a block for its door, and loses it with the door", () => {
+    const closed = change(planPortal("vineyard", true, { manifest: VINEYARD, block: null }));
+    const text = (closed.block as { text: string }).text;
+    expect(fragmentIsProtected(text)).toBe(true);
+    expect(text).toBe(blockOf(closed.manifest!)!);
+    const opened = change(planPortal("vineyard", false, { manifest: closed.manifest!, block: text }));
+    expect(opened.block).toEqual({ kind: "remove" });
+    expect(JSON.parse(opened.manifest!)).toEqual(JSON.parse(VINEYARD));
   });
 });
 
@@ -208,11 +213,10 @@ describe("planPortal refuses what the rules refuse", () => {
   });
 });
 
-describe("planPortal and a generator yet to come", () => {
+describe("planPortal and another generator", () => {
   test("a site that loses its door and no longer needs a block: the block is removed", () => {
-    // The day a static site can go behind the portal, its block will exist
-    // only for the door. Simulated by a generator that yields a block only to
-    // a protected site.
+    // As for a static site, simulated by a generator that yields a block
+    // only to a protected site.
     const protectedOnly = (m: Manifest) => (isProtected(m) ? generateFragment(m) : null);
     const plan = change(planPortal("cms", false, { manifest: CMS, block: blockOf(CMS) }, protectedOnly));
     expect(plan.block).toEqual({ kind: "remove" });

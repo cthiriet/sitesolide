@@ -302,8 +302,8 @@ backup.js rebuild                    root, over the owner's SSH and sudo, the bu
    `-- the bucket's settings and the heartbeats last, then a backup
 ```
 
-A site that opened with a code, in a backup of 0.23 or before, comes back closed:
-an app Restricted, a static site turned off. `rebuild` says so for each one.
+A site that opened with a code, in a backup of 0.23 or before, comes back
+Restricted. `rebuild` says so for each one.
 
 `rebuild` keeps its progress in `/var/lib/sitesolide-backup/rebuild.json`: the
 same command goes on where it stopped ([rebuild.ts](rebuild.ts)).

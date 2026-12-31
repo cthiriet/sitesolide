@@ -1055,8 +1055,8 @@ the steward accepts, *Make public* or *Restrict*: restricted is
 the portal turned on in front of the site, without an unlock; public is
 without the portal, under the unlock, which retypes the slug to confirm.
 A site with its own domain can take
-either: the domain and the preview open the same way. A static site cannot be
-restricted. If the steward refuses a choice, the page gives the reason under it;
+either: the domain and the preview open the same way. A static site can take
+either too. If the steward refuses a choice, the page gives the reason under it;
 a reason that stops both, a change in progress, is said once under them.
 The confirmation says it "Takes up to a minute. If anything fails, nothing
 changes.", and the result what the site now does, "blog.example.com now asks
@@ -1333,8 +1333,7 @@ earlier by the steward and the dashboard: see
 - **Private by default**: a new project is restricted unless the token may
   deploy public sites and the manifest asks for it; an existing project keeps
   the general access the machine carries. `portalExempt`, which opens paths,
-  needs the public permission; a static site cannot be restricted yet, so a
-  token without it cannot deploy one.
+  needs the public permission.
 - **Secrets**: names, judged as names, which the service reads from its own
   project's store, whose folder the slug names: a manifest names no file.
 - **Outbound network**: `network: outbound`, and an `install`, which runs with

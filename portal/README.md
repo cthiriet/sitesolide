@@ -90,7 +90,6 @@ still answers. If not, it restores the previous state. See
 - the portal, which cannot guard itself;
 - the dashboard, which must answer if the portal fails;
 - the landing project, which has no `sitesolide.json`;
-- a static site, for *Restricted* only;
 - a site that is turned off: turn it on first;
 - a site whose `sitesolide.json` on the machine is absent, invalid or names
   another slug;

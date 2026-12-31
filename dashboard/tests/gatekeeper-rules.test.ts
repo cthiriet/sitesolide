@@ -71,11 +71,8 @@ describe("portalModifiable", () => {
     });
   });
 
-  test("a static site cannot take the door, and says so", () => {
-    expect(portalModifiable("vineyard", staticSite)).toEqual({
-      modifiable: false,
-      reason: "a static site cannot be restricted yet",
-    });
+  test("a static site takes the door as an app does", () => {
+    expect(portalModifiable("vineyard", staticSite)).toEqual({ modifiable: true, reason: null });
   });
 
   test("a site on its own domain can be restricted", () => {
@@ -87,7 +84,7 @@ describe("portalModifiable", () => {
     expect(portalModifiable("tool", guarded)).toEqual({ modifiable: true, reason: null });
     expect(targetRefusal(guarded, "public")).toBeNull();
     expect(targetRefusal(staticSite, "public")).toBeNull();
-    expect(targetRefusal(staticSite, "restricted")).toBe("a static site cannot be restricted yet");
+    expect(targetRefusal(staticSite, "restricted")).toBeNull();
   });
 
   test.skipIf(!existsSync(SITES))("the manifests from the sites repository", () => {
@@ -95,7 +92,7 @@ describe("portalModifiable", () => {
     // sites this machine serves, and would go stale at the next one deployed.
     // What is checked here is that no real manifest is refused for being
     // invalid, the only verdict that would mean the repository, not the rule,
-    // is wrong. A static site refused the door is the rule working.
+    // is wrong.
     let seen = 0;
     for (const entry of readdirSync(SITES, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
@@ -135,7 +132,7 @@ describe("the two general accesses", () => {
     const domain = { name: "example.test", active: true };
     for (const own of [{}, { domain }]) {
       expect(generalChoices("tool", { ...appSite, ...own })).toEqual({ public: null, restricted: null });
-      expect(generalChoices("vineyard", { ...staticSite, ...own })).toEqual({ public: null, restricted: "a static site cannot be restricted yet" });
+      expect(generalChoices("vineyard", { ...staticSite, ...own })).toEqual({ public: null, restricted: null });
     }
   });
 

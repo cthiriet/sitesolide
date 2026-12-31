@@ -32,6 +32,7 @@ const REPO_ROOT = join(import.meta.dir, "..", "..");
 const CADDY = Bun.which("caddy");
 const PASSWORD = "sample-portal-password";
 const HOST = "sample.localhost";
+const STATIC_HOST = "leaflet.localhost";
 
 describe.skipIf(CADDY === null)("the fragment of a protected site, in Caddy", () => {
   const folder = mkdtempSync(join(tmpdir(), "portal-caddy-"));
@@ -130,10 +131,22 @@ describe.skipIf(CADDY === null)("the fragment of a protected site, in Caddy", ()
       .replaceAll("/srv/sites/sample/public", join(folder, "public"))
       .replaceAll(`127.0.0.1:${PORTAL_PORT}`, `127.0.0.1:${portalPort}`);
 
+    // A static site beside it, closed by the same portal.
+    mkdirSync(join(folder, "leaflet"));
+    writeFileSync(join(folder, "leaflet", "index.html"), "<h1>leaflet</h1>");
+    writeFileSync(join(folder, "leaflet", ".env"), "KEY=bench-fake");
+    mkdirSync(join(folder, "leaflet", "press"));
+    writeFileSync(join(folder, "leaflet", "press", "kit.txt"), "press kit");
+    const leaflet = generateFragment({ slug: "leaflet", publicDir: "public", portal: true, portalExempt: ["/press/*"] })!
+      .replace(`leaflet.${ZONE_HOST} {`, `http://${STATIC_HOST}:${caddyPort} {`)
+      .replace("import /etc/caddy/locks/*.caddy", `import ${folder}/locks/*.caddy`)
+      .replaceAll("/srv/sites/leaflet/public", join(folder, "leaflet"))
+      .replaceAll(`127.0.0.1:${PORTAL_PORT}`, `127.0.0.1:${portalPort}`);
+
     const caddyfile = readFileSync(join(REPO_ROOT, "infra", "caddy", "Caddyfile"), "utf8");
     writeFileSync(
       join(folder, "Caddyfile"),
-      ["{", "\tadmin off", "\tauto_https off", "}", "(tls-zone) {", "}", block(caddyfile, "(commun) {"), fragment].join(
+      ["{", "\tadmin off", "\tauto_https off", "}", "(tls-zone) {", "}", block(caddyfile, "(commun) {"), fragment, leaflet].join(
         "\n",
       ),
     );
@@ -385,7 +398,30 @@ describe.skipIf(CADDY === null)("the fragment of a protected site, in Caddy", ()
     expect((await raw("/_portal/%2e%2e/admin/guests", cookie)).code).toBe("400");
   });
 
-    test("a restart of the portal makes it wait, it does not cut", async () => {
+    test("a static site: its files closed without a cookie, opened by the password, its exempted paths open", async () => {
+    const visit = (path: string, init: RequestInit = {}) =>
+      fetch(`${address}${path}`, { ...init, headers: { ...(init.headers as Record<string, string>), Host: `${STATIC_HOST}:${caddyPort}` }, redirect: "manual" });
+    for (const path of ["/", "/index.html", "/missing", "/.env", "/pressing"]) {
+      const response = await visit(path);
+      expect({ path, status: response.status, door: response.headers.get("x-portal") }).toEqual({ path, status: 401, door: "connexion" });
+      expect(await response.text()).not.toInclude("leaflet</h1>");
+    }
+    expect(await (await visit("/press/kit.txt")).text()).toBe("press kit");
+
+    const entry = await visit("/_portal/connexion", {
+      method: "POST",
+      headers: { Origin: `http://${STATIC_HOST}:${caddyPort}`, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ motdepasse: PASSWORD, retour: "/" }),
+    });
+    expect(entry.status).toBe(303);
+    const cookie = (entry.headers.get("set-cookie") ?? "").split(";")[0]!;
+    expect(await (await visit("/", { headers: { Cookie: cookie } })).text()).toBe("<h1>leaflet</h1>");
+    expect((await visit("/.env", { headers: { Cookie: cookie } })).status).toBe(404);
+    // The cookie of the site beside it opens nothing here.
+    expect((await visit("/", { headers: { Cookie: await signIn() } })).status).toBe(401);
+  });
+
+  test("a restart of the portal makes it wait, it does not cut", async () => {
     const cookie = await signIn();
     portal!.kill();
     await portal!.exited;

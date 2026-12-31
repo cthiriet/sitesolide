@@ -274,8 +274,7 @@ sitesolide restore root@<address> --at 2026-12-20T14:00
 ### What does not come back
 
 - The code of a site that opened with one, in a backup of release 0.23.0 or
-  before. The site stays closed: an app comes back Restricted, a static site
-  comes back turned off.
+  before. The site stays closed: it comes back Restricted.
 - The changes made after the last snapshot, one hour at most in normal
   operation.
 - The data of a project with `"backup": false`: the project starts empty. The

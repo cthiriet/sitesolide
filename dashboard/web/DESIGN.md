@@ -1215,8 +1215,8 @@ access (`sitesolide upgrade`).
 opens on its 32 px tile, its name and its sentence, the paths "Open to anyone, guarded by the app alone" under
 *Restricted*. At the row's end, *Change*, a menu of the two ways, Public and Restricted, each with its icon and its sentence, the current one ticked, a way that
 lets more people in carrying the lock glyph while changes are locked; a way
-the steward refuses here is greyed, with its reason in place of its sentence, "a
-static site cannot be restricted yet".
+the steward refuses here is greyed, with its reason in place of its sentence, "the
+portal cannot sit behind itself".
 *Change* appears once the steward has said what may change, and a reason
 that stops every way, a change in progress, is said once under the row
 instead. Choosing a way runs its confirmation, below, focus back on *Change*

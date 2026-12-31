@@ -87,11 +87,11 @@ describe("general access", () => {
   })
 
   test("a choice the steward refuses says why under it; a reason for every choice is said once", () => {
-    const staticSite = stewardChoices({ access: "public", modifiable: true, reason: null, choices: { public: null, restricted: "a static site cannot be restricted yet" } })
-    const options = generalOptions(generalState(site()), staticSite)
+    const refused = stewardChoices({ access: "public", modifiable: true, reason: null, choices: { public: null, restricted: "the portal is not ready" } })
+    const options = generalOptions(generalState(site()), refused)
     // The only other choice of the two: its reason is every other choice's, said once under them.
     expect(options[1]).toMatchObject({ available: false, action: null, reason: null })
-    expect(sharedReason(generalState(site()), staticSite)).toBe("a static site cannot be restricted yet")
+    expect(sharedReason(generalState(site()), refused)).toBe("the portal is not ready")
     const busy = "a portal change is in progress for this site"
     const blocked = stewardChoices({ access: "public", modifiable: false, reason: busy, choices: { public: busy, restricted: busy } })
     expect(sharedReason(generalState(site()), blocked)).toBe(busy)

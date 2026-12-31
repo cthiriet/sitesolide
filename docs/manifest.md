@@ -39,7 +39,8 @@ A job that runs every night and serves no page:
 
 A project that declares `start` or `services` is an **app**. It gets a systemd
 unit and a Caddy block. A project without either is a **static site**: Caddy
-serves its folder, and no process runs.
+serves its folder, and no process runs. It gets a Caddy block only when it is
+Restricted.
 
 You can use any language. `start` runs your server, and the server listens on
 `port`. Examples: `/usr/bin/node server.js`, the `uvicorn` of a virtualenv
@@ -732,7 +733,8 @@ A deployment with any other token is refused.
 When the domain is active:
 
 - An app redirects its other names to `name` and keeps the path.
-- A static site serves the same files on each name.
+- A Public static site serves the same files on each name. A Restricted one
+  redirects its other names to `name`, as an app does.
 - The domain has the same general access as the preview.
 
 When the domain is not active, each of its names answers 404. An app deployed

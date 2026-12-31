@@ -184,10 +184,12 @@ describe("decideDoor", () => {
     expect(decideDoor(app(), NONE, false)).toHaveProperty("refusal");
   });
 
-  test("a static site cannot sit behind the portal, so a private token cannot deploy one", () => {
-    const refusal = decideDoor(site(), NONE, null);
-    expect("refusal" in refusal && refusal.refusal).toContain("static");
+  test("a static site as an app: private for a private token, and it keeps the machine's door", () => {
+    expect(decideDoor(site(), NONE, null)).toEqual({ portal: true });
+    expect(decideDoor(site(), NONE, true)).toEqual({ portal: true });
+    expect(decideDoor(site(), NONE, false)).toHaveProperty("refusal");
     expect(decideDoor(site(), { ...NONE, public: true }, null)).toEqual({ portal: false });
+    expect(decideDoor(site(), { ...NONE, public: true }, true)).toEqual({ portal: true });
   });
 });
 

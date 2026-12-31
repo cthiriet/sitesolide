@@ -480,7 +480,7 @@ async function putAccessBack(deps: RebuildDependencies, machine: Gathered, repos
 
 /**
  * A site that opened with a code, in a backup of 0.23 or before, comes back
- * closed, Restricted or turned off (withoutCode). The manifest comes from one snapshot
+ * closed, Restricted (withoutCode). The manifest comes from one snapshot
  * and the codes from another: a code set after the manifest was saved closes
  * its site too, unless it was Restricted. Written in the extracted copy, before
  * anything reads it.
@@ -494,7 +494,7 @@ function closeCoded(aside: string, folders: string[], machine: Gathered, snapsho
     const saved = readFileSync(path, "utf8");
     const { text, closed } = withoutCode(saved, Object.hasOwn(codes, slug));
     if (text !== saved) writeFileSync(path, text);
-    if (closed !== null) note(withoutCodeNote(slug, closed));
+    if (closed) note(withoutCodeNote(slug));
   }
 }
 

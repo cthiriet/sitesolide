@@ -311,7 +311,7 @@ export function makePlan(input: { zone: string; chosen: Map<string, Snapshot>; l
         warnings.push(`${folder} has no manifest that reads: it is not put back, deploy it from its own folder`);
         continue;
       }
-      if (saved !== null && saved.closed !== null) warnings.push(withoutCodeNote(folder, saved.closed));
+      if (saved !== null && saved.closed) warnings.push(withoutCodeNote(folder));
       const lacking = [...(isApp(manifest) ? ["app"] : []), ...(manifest.publicDir === undefined ? [] : ["public"])].filter((part) => !code!.seen.has(`${folder}/${part}`));
       if (lacking.length > 0) warnings.push(`${folder}'s code is not in this backup, its settings alone: it does not come back; give an earlier date with --at, or deploy it from its own folder afterwards`);
       const data = isApp(manifest) && isBackedUp(manifest) ? take(folder) : null;

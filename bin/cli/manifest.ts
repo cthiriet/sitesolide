@@ -1291,9 +1291,9 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
   if (headers !== undefined && !headersObject) {
     errors.push('headers: an object naming each header, such as { "X-Robots-Tag": "noindex" }');
   } else if (headers !== undefined && !isApplication) {
-    // A static site has no block of its own: the Caddyfile's shared blocks
+    // A Public static site has no block of its own: the Caddyfile's shared blocks
     // serve its folder, and nothing would ever write these headers there.
-    errors.push("headers: only an app has a Caddy block of its own to carry them; a static site is served by the machine's shared blocks, which add none");
+    errors.push("headers: only an app carries them; a Public static site is served by the machine's shared blocks, which add none");
   }
   for (const [name, value] of headersObject ? Object.entries(headers) : []) {
     if (!isValidHeaderName(name)) {
@@ -1359,9 +1359,6 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
       // Its absence is already the shape of an open site.
       errors.push("portal: true, or absent");
     } else {
-      if (!isApplication) {
-        errors.push("portal: only a project with `start` can sit behind the portal for now");
-      }
       if (manifest.slug === PORTAL_SLUG) {
         errors.push("portal: the portal cannot sit behind itself");
       }
@@ -2005,30 +2002,27 @@ export function setPortal(raw: string, active: boolean): string {
 /**
  * A deployed manifest as this release puts it back from a backup. Up to 0.23,
  * `lock` made a site open with a code. This release has no code to close it
- * with, and Public would open to anyone what its owner had closed: an app
- * comes back Restricted, and a static site, which cannot be, turned off.
- * `closed` says which, null for a site that had no code. `codeSetSince`: the
- * machine's table of codes names it, a later word than the manifest's. A text
- * that is no object comes back as it is.
+ * with, and Public would open to anyone what its owner had closed: the site
+ * comes back Restricted, and `closed` says so. `codeSetSince`: the machine's
+ * table of codes names it, a later word than the manifest's. A text that is
+ * no object comes back as it is.
  */
-export function withoutCode(raw: string, codeSetSince = false): { text: string; closed: "Restricted" | "off" | null } {
+export function withoutCode(raw: string, codeSetSince = false): { text: string; closed: boolean } {
   let parsed: Record<string, unknown>;
   try {
     parsed = readObject(raw);
   } catch {
-    return { text: raw, closed: null };
+    return { text: raw, closed: false };
   }
   const { lock, ...rest } = parsed;
   const coded = (lock !== undefined && lock !== false) || (codeSetSince && rest.portal !== true);
-  if (!coded) return { text: lock === undefined ? raw : `${JSON.stringify(rest, null, 2)}\n`, closed: null };
-  const text = JSON.stringify(rest);
-  return isApp(rest as Manifest) ? { text: setPortal(text, true), closed: "Restricted" } : { text: setDisabled(text, true), closed: "off" };
+  if (!coded) return { text: lock === undefined ? raw : `${JSON.stringify(rest, null, 2)}\n`, closed: false };
+  return { text: setPortal(JSON.stringify(rest), true), closed: true };
 }
 
 /** What `withoutCode` did to a site, for its owner. */
-export function withoutCodeNote(slug: string, closed: "Restricted" | "off"): string {
-  const how = closed === "Restricted" ? "it comes back Restricted, change it in its Access section" : "it comes back turned off, a static site having no other closed door: turning it on makes it Public";
-  return `${slug} opened with a code, which this release no longer has: ${how}`;
+export function withoutCodeNote(slug: string): string {
+  return `${slug} opened with a code, which this release no longer has: it comes back Restricted, change it in its Access section`;
 }
 
 /**

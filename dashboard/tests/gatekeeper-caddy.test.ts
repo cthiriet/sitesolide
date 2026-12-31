@@ -398,6 +398,22 @@ describe.skipIf(CADDY === null || OPENSSL === null || !PORTAL_FREE || SITE_PORT 
     expect(fragmentIsProtected(readBlock())).toBe(false);
   }, 60_000);
 
+  test("a static site: closed by a block of its own, then served by the wildcard again", async () => {
+    const path = join(blocksFolder, "showcase.caddy");
+    const closed = await run(machine, { slug: "showcase", action: "on", zone: ZONE });
+    expect(closed).toMatchObject({ result: "ok", requested: true, installed: true });
+    expect(fragmentIsProtected(readFileSync(path, "utf8"))).toBe(true);
+    for (const file of ["/", "/index.html"]) {
+      const response = await machine.probe(`showcase.${ZONE}`, file, 5000);
+      expect(response).toMatchObject({ code: 401, door: true });
+      expect(JSON.stringify(response)).not.toContain("<p>showcase</p>");
+    }
+    const opened = await run(machine, { slug: "showcase", action: "off", zone: ZONE });
+    expect(opened).toMatchObject({ result: "ok", requested: false, installed: false });
+    expect(existsSync(path)).toBe(false);
+    expect(await machine.probe(`showcase.${ZONE}`, "/", 5000)).toMatchObject({ code: 200, door: false });
+  }, 60_000);
+
   test("an invalid block: caddy validate refuses it, everything is restored, Caddy never reloaded", async () => {
     const blockBefore = readBlock();
     const pidBefore = caddy!.pid;
