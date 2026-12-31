@@ -15,6 +15,8 @@ import type { CreateTokenRequest, DeployRequest, LogsRequest, PlanRequest } from
 export type ControlSteward = {
   listTokens: () => Promise<Response>;
   createToken: (requested: CreateTokenRequest) => Promise<Response>;
+  /** A live token's label changed by the owner, unlocked. */
+  renameToken: (requested: { token: string; id: string; label: string }) => Promise<Response>;
   revokeToken: (id: string) => Promise<Response>;
   authenticate: (bearer: string) => Promise<Response>;
   preflight: (bearer: string, slug: string) => Promise<Response>;
@@ -65,6 +67,7 @@ export function localControlSteward(socket: string, timeoutMs = CONTROL_TIMEOUT_
   return {
     listTokens: () => call("GET", "/tokens/list"),
     createToken: (requested) => call("POST", "/tokens/create", requested),
+    renameToken: (requested) => call("POST", "/tokens/rename", requested),
     revokeToken: (id) => call("POST", "/tokens/revoke", { id }),
     authenticate: (bearer) => call("POST", "/control/authenticate", { bearer }),
     preflight: (bearer, slug) => call("POST", "/control/preflight", { bearer, slug }),

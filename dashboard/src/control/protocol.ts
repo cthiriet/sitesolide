@@ -360,6 +360,7 @@ export const CONTROL_STATUSES: Record<ControlErrorCode, number> = {
 //
 //   GET    /tokens/list                            -> TeamResponse
 //   POST   /tokens/create   CreateTokenRequest     -> CreatedTokenResponse   (unlocked)
+//   POST   /tokens/rename   { token, id, label }   -> { token: TokenView }   (unlocked)
 //   POST   /tokens/revoke   { id }                 -> { token: TokenView }
 //   POST   /control/authenticate  { bearer }       -> { identity: Identity }
 //   POST   /control/preflight     { bearer, slug } -> PreflightResponse
@@ -495,6 +496,7 @@ export type RestartOutcome = { verdict: Verdict } | { error: ControlErrorCode; m
 //
 //   GET    /api/tokens                             -> TeamPageResponse
 //   POST   /api/tokens        { label, expiresAt, scope }  -> CreatedTokenResponse   (unlocked)
+//   POST   /api/tokens/rename { id, label }        -> { token: TokenView }   (unlocked)
 //   POST   /api/tokens/revoke { id }               -> { token: TokenView }
 
 /** One line of the dashboard's audit, in the shape every component shares. */

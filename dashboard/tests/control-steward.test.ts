@@ -131,6 +131,20 @@ describe("the registry", () => {
     expect((await call(s, "POST", "/tokens/revoke", { id: "000000000000" })).status).toBe(404);
   });
 
+  test("renamed under the unlock alone, and the same value still opens it", async () => {
+    const s = setup();
+    const { token, secret } = await newToken(s);
+    const locked = await call(s, "POST", "/tokens/rename", { token: "stale", id: token.id, label: "Agent" });
+    expect(locked.status).toBe(401);
+    expect(await locked.json()).toMatchObject({ error: "locked" });
+    const renamed = await call(s, "POST", "/tokens/rename", { token: UNLOCK, id: token.id, label: "Agent" });
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toEqual({ token: { ...token, label: "Agent" } });
+    expect(await (await call(s, "POST", "/control/authenticate", { bearer: secret })).json()).toMatchObject({ identity: { id: token.id, label: "Agent" } });
+    expect((await call(s, "POST", "/tokens/rename", { token: UNLOCK, id: token.id, label: "" })).status).toBe(400);
+    expect((await call(s, "POST", "/tokens/rename", { token: UNLOCK, id: "000000000000", label: "Agent" })).status).toBe(404);
+  });
+
   test("a registry that does not read refuses every token, and says where to look", async () => {
     const s = setup();
     const { secret } = await newToken(s);

@@ -152,13 +152,20 @@ export function readScope(value: unknown, zone: string): Scope | Refusal {
 
 export type TokenRequest = { label: string; expiresAt: number | null; scope: Scope };
 
-/** What is asked for, judged: label, expiry, scope. */
-export function readTokenRequest(body: Record<string, unknown>, now: number, zone: string): TokenRequest | Refusal {
-  const { label, expiresAt, scope } = body;
+/** A token's name, judged and trimmed, at its creation and at each rename. */
+function readLabel(label: unknown): { label: string } | Refusal {
   // The C1 controls too, CSI and OSC in one character each: a terminal prints the labels.
   if (typeof label !== "string" || label.trim() === "" || label.length > LABEL_MAX || /[\u0000-\u001f\u007f-\u009f]/.test(label)) {
     return { refusal: `label: one line of text, ${LABEL_MAX} characters at most` };
   }
+  return { label: label.trim() };
+}
+
+/** What is asked for, judged: label, expiry, scope. */
+export function readTokenRequest(body: Record<string, unknown>, now: number, zone: string): TokenRequest | Refusal {
+  const { expiresAt, scope } = body;
+  const named = readLabel(body.label);
+  if ("refusal" in named) return named;
   if (expiresAt !== null) {
     if (typeof expiresAt !== "number" || !Number.isFinite(expiresAt)) return { refusal: "expiresAt: a date in milliseconds, or null" };
     if (expiresAt <= now) return { refusal: "expiresAt: the expiry must be in the future" };
@@ -166,7 +173,7 @@ export function readTokenRequest(body: Record<string, unknown>, now: number, zon
   }
   const readScopeResult = readScope(scope, zone);
   if ("refusal" in readScopeResult) return readScopeResult;
-  return { label: label.trim(), expiresAt, scope: readScopeResult };
+  return { label: named.label, expiresAt, scope: readScopeResult };
 }
 
 // --- the registry -------------------------------------------------------------------
@@ -397,6 +404,23 @@ export function revokeToken(team: Team, id: unknown, now: number): { team: Team;
   const revoked = { ...record, revokedAt: now };
   const next: Team = { version: team.version, tokens: team.tokens.map((candidate) => (candidate.id === id ? revoked : candidate)), owners: team.owners };
   return { team: next, view: viewOf(next, revoked) };
+}
+
+/**
+ * Gives a live token another name. Its id, value, scope and projects stay as
+ * they are. A dead token keeps the name it was used under.
+ */
+export function renameToken(team: Team, id: unknown, label: unknown, now: number): { team: Team; view: TokenView } | Refusal {
+  if (typeof id !== "string" || !ID_SHAPE.test(id)) return { refusal: "not a token id" };
+  const named = readLabel(label);
+  if ("refusal" in named) return named;
+  const record = team.tokens.find((candidate) => candidate.id === id);
+  if (record === undefined) return { refusal: "no such token" };
+  if (!isLive(record, now)) return { refusal: "this token is revoked or expired: only a live token is renamed" };
+  if (record.label === named.label) return { team, view: viewOf(team, record) };
+  const renamed = { ...record, label: named.label };
+  const next: Team = { version: team.version, tokens: team.tokens.map((candidate) => (candidate.id === id ? renamed : candidate)), owners: team.owners };
+  return { team: next, view: viewOf(next, renamed) };
 }
 
 export type Authentication =

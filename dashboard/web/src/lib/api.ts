@@ -269,6 +269,11 @@ export function createToken(request: { label: string; expiresAt: number | null; 
   })
 }
 
+/** Another name for a live token, under the unlock. */
+export function renameToken(id: string, label: string) {
+  return send<{ token: TokenView } & SecretsRefusal>("POST", "/api/tokens/rename", { id, label })
+}
+
 export function revokeToken(id: string) {
   return send<{ token: TokenView } & SecretsRefusal>("POST", "/api/tokens/revoke", { id })
 }

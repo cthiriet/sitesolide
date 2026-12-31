@@ -372,6 +372,7 @@ The actor is one of these:
 | Event | Source | Actor | Target | What it records |
 |---|---|---|---|---|
 | `token.create`, `token.revoke` | dashboard | `owner` | none | a token created or revoked, with its label and scope |
+| `token.rename` | dashboard | `owner` | none | a token renamed, with its new label |
 | `project.remove` | steward | `owner` | slug | a project removed with `sitesolide remove`, with the token that owned its name; the name is free again when the machine has none of its snapshots |
 | `project.rename` | steward | `owner` | slug | a project renamed, with the new slug |
 | `deploy.start` | dashboard | `token:<id>` | slug | a deployment given to the installer |

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
-import { ChevronDown, ChevronUp, History, KeySquare, Plus, SearchX, Trash2 } from "lucide-react"
+import { ChevronDown, ChevronUp, History, KeySquare, Pencil, Plus, SearchX, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import { CHIP } from "@/components/access-word"
@@ -12,7 +12,7 @@ import { ProjectLink } from "@/components/project-link"
 import { Banner, Count, ErrorState, InlineEmpty, PageBody, PageHeader, Panel, PanelSkeleton, StateLabel } from "@/components/page"
 import { WriteButton, WriteMenuItem } from "@/components/unlock"
 import { useSecretsActions } from "@/components/secrets-actions"
-import { CreateTokenDialog, RevokeTokenDialog } from "@/components/token-dialogs"
+import { CreateTokenDialog, RenameTokenDialog, RevokeTokenDialog } from "@/components/token-dialogs"
 import { readTokens, revokeToken } from "@/lib/api"
 import { ago, dateTime, fromNow } from "@/lib/format"
 import { historyUrl } from "@/lib/history"
@@ -44,8 +44,8 @@ import { cn } from "@/lib/utils"
  * table, its details in a sheet. Machine level.
  *
  * The page reads `/api/tokens` itself: the tokens are the steward's, and change
- * only through this page. Creating one asks for the unlock when *New token*
- * is pressed; revoking does not, so that a stolen token is closed without
+ * only through this page. Creating and renaming ask for the unlock when their
+ * button is pressed; revoking does not, so that a stolen token is closed without
  * looking for a password first.
  *
  * Every token is the owner's, for themselves and their agents. A token
@@ -186,11 +186,13 @@ function TokenSheet({
   token,
   now,
   onClose,
+  onRename,
   onRevoke,
 }: {
   token: TokenView | null
   now: number
   onClose: () => void
+  onRename: (token: TokenView) => void
   onRevoke: (token: TokenView) => void
 }) {
   const status = token === null ? null : tokenStatus(token, now)
@@ -201,12 +203,22 @@ function TokenSheet({
       title={token?.label ?? ""}
       state={status === null ? undefined : <StateLabel tone={status.tone}>{status.label}</StateLabel>}
     >
-      {token !== null && <TokenDetails token={token} now={now} onRevoke={onRevoke} />}
+      {token !== null && <TokenDetails token={token} now={now} onRename={onRename} onRevoke={onRevoke} />}
     </DetailSheet>
   )
 }
 
-function TokenDetails({ token, now, onRevoke }: { token: TokenView; now: number; onRevoke: (token: TokenView) => void }) {
+function TokenDetails({
+  token,
+  now,
+  onRename,
+  onRevoke,
+}: {
+  token: TokenView
+  now: number
+  onRename: (token: TokenView) => void
+  onRevoke: (token: TokenView) => void
+}) {
   const reach = liveReach(token)
   const permissions = tokenPermissions(token)
   const made = madeFor(token)
@@ -268,11 +280,17 @@ function TokenDetails({ token, now, onRevoke }: { token: TokenView; now: number;
 
       {live && (
         <div className="grid justify-items-start gap-2 border-t pt-4">
-          <Button variant="outline" onClick={() => onRevoke(token)} className="text-destructive hover:text-destructive max-md:h-10">
-            <Trash2 />
-            Revoke token
-          </Button>
-          <p className="text-xs text-muted-foreground">Needs no unlock, so that a token that leaked is closed at once.</p>
+          <div className="flex flex-wrap gap-2">
+            <WriteButton variant="outline" purpose="rename a token" onPress={() => onRename(token)} className="max-md:h-10">
+              <Pencil />
+              Rename token
+            </WriteButton>
+            <Button variant="outline" onClick={() => onRevoke(token)} className="text-destructive hover:text-destructive max-md:h-10">
+              <Trash2 />
+              Revoke token
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">Revoking needs no unlock, so that a token that leaked is closed at once.</p>
         </div>
       )}
     </>
@@ -289,6 +307,7 @@ export function TokensPage() {
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" })
   const [creating, setCreating] = useState<{ open: boolean; opening: number }>({ open: false, opening: 0 })
   const [showEnded, setShowEnded] = useState(false)
+  const [renaming, setRenaming] = useState<{ token: TokenView | null; open: boolean; opening: number }>({ token: null, open: false, opening: 0 })
   const [revoking, setRevoking] = useState<{ token: TokenView | null; open: boolean; inProgress: boolean; error: string }>({
     token: null,
     open: false,
@@ -333,6 +352,7 @@ export function TokensPage() {
     void reload()
   }
 
+  const askRename = (token: TokenView) => setRenaming((previous) => ({ token, open: true, opening: previous.opening + 1 }))
   const askRevoke = (token: TokenView) => setRevoking({ token, open: true, inProgress: false, error: "" })
 
   const projects = tokenProjects(snapshot?.sites ?? [], snapshot?.zone ?? null)
@@ -448,6 +468,10 @@ export function TokensPage() {
                     </RowMenuLink>
                     {isLive(token, serverNow) && (
                       <>
+                        <WriteMenuItem purpose="rename a token" onPress={() => askRename(token)}>
+                          <Pencil />
+                          Rename token
+                        </WriteMenuItem>
                         <DropdownMenuSeparator />
                         <WriteMenuItem variant="destructive" unlock={false} onPress={() => askRevoke(token)}>
                           <Trash2 />
@@ -482,6 +506,7 @@ export function TokensPage() {
         token={opened}
         now={serverNow}
         onClose={sheet.close}
+        onRename={askRename}
         onRevoke={askRevoke}
       />
       <CreateTokenDialog
@@ -497,6 +522,19 @@ export function TokensPage() {
           // The service forgot the unlock: the page forgets it too, or the unlock would not be asked.
           secrets.setUnlockedUntil(null)
           actions.unlock({ purpose: "create a token" })
+        }}
+        onSessionExpired={sessionExpired}
+      />
+      <RenameTokenDialog
+        key={`rename-${renaming.opening}`}
+        token={renaming.token}
+        open={renaming.open}
+        takenLabels={live.filter((token) => token.id !== renaming.token?.id).map((token) => token.label)}
+        onClose={() => setRenaming((previous) => ({ ...previous, open: false }))}
+        onRenamed={() => void reload()}
+        onLocked={() => {
+          secrets.setUnlockedUntil(null)
+          actions.unlock({ purpose: "rename a token" })
         }}
         onSessionExpired={sessionExpired}
       />
