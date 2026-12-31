@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Command, CopyFallback, useAnnounce, useCopy } from "@/components/copy"
 import { Banner, FormError, INPUT_DIALOG, SEGMENTED } from "@/components/page"
-import { createToken } from "@/lib/api"
+import { createToken, renameToken } from "@/lib/api"
 import {
   DEFAULT_EXPIRY_DAYS,
   EXPIRY_CHOICES,
@@ -24,6 +24,7 @@ import {
   PERMISSION_WORDS,
   expiryFrom,
   firstTokenField,
+  labelError,
   messageText,
   loginCommand,
   neededLine,
@@ -41,8 +42,8 @@ import type { Scope, TokenView } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 /**
- * The Tokens page's two dialogs: creating a token, up to the screen that
- * shows it once, and confirming a revocation.
+ * The Tokens page's dialogs: creating a token, up to the screen that shows
+ * it once, renaming one, and confirming a revocation.
  *
  * Creating needs the dashboard unlocked, as reading a secret does: the page
  * asks for the password first, and a 423 from the service closes this dialog
@@ -567,6 +568,111 @@ function TokenScreen({ created, origin, warned, onCopied, onDone }: { created: C
         </Button>
       </DialogFooter>
     </>
+  )
+}
+
+/** Another name for a token. Its key is the opening's, so that the field starts at the current name. */
+export function RenameTokenDialog({
+  token,
+  open,
+  takenLabels,
+  onClose,
+  onRenamed,
+  onLocked,
+  onSessionExpired,
+}: {
+  token: TokenView | null
+  open: boolean
+  /** The names of the other live tokens. */
+  takenLabels: readonly string[]
+  onClose: () => void
+  onRenamed: () => void
+  /** The steward forgot the unlock: close, and ask for the password again. */
+  onLocked: () => void
+  onSessionExpired: () => void
+}) {
+  const announce = useAnnounce()
+  const [label, setLabel] = useState(token?.label ?? "")
+  const [fieldError, setFieldError] = useState<string | null>(null)
+  const [formError, setFormError] = useState("")
+  const [inProgress, setInProgress] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  const id = useId()
+
+  function refuse(message: string) {
+    setFieldError(message)
+    field.current?.focus()
+  }
+
+  async function rename(event: SyntheticEvent) {
+    event.preventDefault()
+    if (inProgress || token === null) return
+    setFormError("")
+    const fault = labelError(label, takenLabels)
+    if (fault !== null) return refuse(fault)
+    if (label.trim() === token.label) return onClose()
+    setInProgress(true)
+    try {
+      const { status, body } = await renameToken(token.id, label.trim())
+      if (status === 401) {
+        onClose()
+        return onSessionExpired()
+      }
+      if (status === 423) {
+        onClose()
+        return onLocked()
+      }
+      if (status !== 200) {
+        const refusal = tokenRefusal(status, body)
+        return refusal.field === "label" ? refuse(refusal.message) : setFormError(refusal.message)
+      }
+      announce(`${token.label} renamed ${label.trim()}.`)
+      onClose()
+      onRenamed()
+    } finally {
+      setInProgress(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !inProgress) onClose()
+      }}
+    >
+      <DialogContent className={INPUT_DIALOG} initialFocus={() => field.current}>
+        <form noValidate onSubmit={rename} className="grid gap-4">
+          <DialogHeader>
+            <DialogTitle className="pr-8 wrap-anywhere">Rename "{token?.label}"</DialogTitle>
+            <DialogDescription className="text-pretty">The token keeps working: its value, its projects and its permissions don't change.</DialogDescription>
+          </DialogHeader>
+          <Field id={id} labelText="Name" error={fieldError ?? undefined}>
+            <Input
+              ref={field}
+              id={id}
+              value={label}
+              maxLength={64}
+              autoComplete="off"
+              onChange={(event) => {
+                setLabel(event.target.value)
+                setFieldError(null)
+              }}
+              aria-invalid={fieldError !== null || undefined}
+              aria-describedby={fieldError !== null ? `${id}-error` : undefined}
+              className="h-10 sm:h-9"
+            />
+          </Field>
+          <FormError>{formError}</FormError>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" disabled={inProgress} className="max-sm:h-10" />}>Cancel</DialogClose>
+            <Button type="submit" disabled={inProgress} className="max-sm:h-10">
+              {inProgress ? "Renaming…" : "Rename token"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

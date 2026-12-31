@@ -125,6 +125,7 @@ import {
   readTokenRequest,
   recordOwnership,
   refusalMessage,
+  renameToken,
   revokeToken,
   touch,
   views,
@@ -539,6 +540,27 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
       console.log(`control: token ${created.view.id} created for the owner`);
       const response: CreatedTokenResponse = { token: created.view, secret: created.secret };
       return Response.json(response, { status: 201 });
+    });
+  }
+
+  /** The owner's route, under the owner's unlock: the label names the token in Activity. */
+  async function relabel(req: Request): Promise<Response> {
+    const body = await readBody(req, ["token", "id", "label"]);
+    if (body instanceof Response) return body;
+    if (!(await options.isUnlocked(body.token))) return failure("locked", "locked, unlock again");
+    return serially(async () => {
+      // Checked again once its turn has come, as a creation does.
+      if (!(await options.isUnlocked(body.token))) return failure("locked", "locked, unlock again");
+      const registry = await team();
+      if (registry instanceof Response) return registry;
+      const result = renameToken(registry, body.id, body.label, system.now());
+      if ("refusal" in result) return failure(result.refusal === "no such token" ? "not-found" : "invalid", result.refusal);
+      if (result.team !== registry) {
+        const refused = await save(result.team);
+        if (refused !== null) return refused;
+        console.log(`control: token ${result.view.id} renamed`);
+      }
+      return Response.json({ token: result.view });
     });
   }
 
@@ -1683,6 +1705,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
   const routes: Record<string, Record<string, Handler>> = {
     "/tokens/list": { GET: listTokens },
     "/tokens/create": { POST: newToken },
+    "/tokens/rename": { POST: relabel },
     "/tokens/revoke": { POST: revoke },
     "/control/authenticate": { POST: authenticateRoute },
     "/control/preflight": { POST: preflight },

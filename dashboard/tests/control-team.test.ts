@@ -40,6 +40,10 @@ function setup(options: { signedIn?: boolean; old?: boolean; stewardLocked?: boo
       if (options.stewardLocked) return Response.json({ error: "locked", message: "locked, unlock again" }, { status: 401 });
       return Response.json({ token: view, secret: "sst_the-value-shown-once" }, { status: 201 });
     },
+    renameToken: async (requested: { label: string }) => {
+      sent.push(requested);
+      return Response.json({ token: { ...view, label: requested.label } });
+    },
     revokeToken: async () => Response.json({ token: { ...view, revokedAt: 5 } }),
   } as unknown as ControlSteward;
   const session: SessionReader = async () => (options.signedIn === false ? null : { hash: SESSION, createdAt: 0, seenAt: 0, identity: "owner" });
@@ -81,6 +85,24 @@ describe("the Team page's routes", () => {
     s.tokens.set(SESSION, { token: "stale", expiresAt: Date.now() + 60_000 });
     expect((await s.routes.createToken(post("/api/tokens", REQUEST))).status).toBe(423);
     expect(s.tokens.read(SESSION)).toBeNull();
+  });
+
+  test("renaming: the exact origin, the dashboard unlocked, and audited without the unlock", async () => {
+    const s = setup();
+    const asked = { id: view.id, label: "Agent" };
+    expect((await s.routes.renameToken(post("/api/tokens/rename", asked, "null"))).status).toBe(403);
+    expect((await s.routes.renameToken(post("/api/tokens/rename", asked))).status).toBe(423);
+    expect((await s.routes.renameToken(post("/api/tokens/rename", { id: view.id }))).status).toBe(400);
+    expect(s.sent).toEqual([]);
+
+    s.tokens.set(SESSION, { token: "unlock-token", expiresAt: Date.now() + 60_000 });
+    const response = await s.routes.renameToken(post("/api/tokens/rename", asked));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ token: { ...view, label: "Agent" } });
+    expect(s.sent).toEqual([{ token: "unlock-token", ...asked }]);
+    const [entry] = s.store.readAudit(null, 5);
+    expect(entry).toMatchObject({ actor: "owner", action: "token.rename" });
+    expect(JSON.parse(entry!.detail!)).toEqual({ id: view.id, label: "Agent" });
   });
 
   test("revoking needs a session and the origin, not the unlock, and is audited", async () => {

@@ -17,6 +17,7 @@ import {
   viewOf,
   recordOwnership,
   refusalMessage,
+  renameToken,
   revokeToken,
   touch,
   views,
@@ -159,6 +160,22 @@ describe("the registry", () => {
     expect("refusal" in twice ? null : twice.team).toBe(once.team);
     expect(revokeToken(team, "000000000000", NOW)).toEqual({ refusal: "no such token" });
     expect(revokeToken(team, "../etc", NOW)).toEqual({ refusal: "not a token id" });
+  });
+
+  test("a rename changes the label alone, a dead token and a bad label are refused", async () => {
+    const { team, id } = await teamWith();
+    const renamed = renameToken(team, id, "  Agent VM ", NOW);
+    if ("refusal" in renamed) throw new Error(renamed.refusal);
+    expect(renamed.view.label).toBe("Agent VM");
+    expect(renamed.team).toEqual({ ...team, tokens: team.tokens.map((record) => ({ ...record, label: "Agent VM" })) });
+    const same = renameToken(renamed.team, id, "Agent VM", NOW);
+    expect("refusal" in same ? null : same.team).toBe(renamed.team);
+    for (const label of ["", "   ", "x".repeat(65), "two\nlines", 5, undefined]) expect(renameToken(team, id, label, NOW)).toMatchObject({ refusal: expect.stringContaining("label") });
+    expect(renameToken(team, "000000000000", "Agent", NOW)).toEqual({ refusal: "no such token" });
+    expect(renameToken(team, "../etc", "Agent", NOW)).toEqual({ refusal: "not a token id" });
+    const revoked = revokeToken(team, id, NOW);
+    if ("refusal" in revoked) throw new Error(revoked.refusal);
+    expect(renameToken(revoked.team, id, "Agent", NOW + 1)).toMatchObject({ refusal: expect.stringContaining("revoked or expired") });
   });
 
   test("ownership is recorded once, and shows in the token's projects", async () => {

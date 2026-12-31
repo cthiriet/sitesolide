@@ -122,6 +122,7 @@ describe("a row in words", () => {
     // Every token is the owner's: its name says which, never "owner" as if it were someone.
     expect(auditWords(row({ source: "dashboard", actor: "owner", action: "token.create", detail: { email: "owner", label: "shop-ci" } })).summary).toBe("Created the token shop-ci")
     expect(auditWords(row({ source: "dashboard", actor: "owner", action: "token.create", detail: { email: "ada@test-zone.invalid", label: "Ada" } })).summary).toBe("Created the token Ada")
+    expect(auditWords(row({ source: "dashboard", action: "token.rename", detail: { label: "shop-ci" } })).summary).toBe("Renamed a token to shop-ci")
     expect(auditWords(row({ source: "dashboard", action: "token.revoke", detail: { email: "owner", label: "shop-ci" } })).summary).toBe("Revoked the token shop-ci")
     expect(auditWords(row({ source: "dashboard", action: "token.revoke", detail: { email: "ada@test-zone.invalid" } })).summary).toBe("Revoked a token")
     expect(auditWords(row({ source: "dashboard", action: "deploy.start", detail: { creating: true } })).summary).toBe("Started deploying a new project")

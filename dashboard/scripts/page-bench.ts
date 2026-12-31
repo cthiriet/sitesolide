@@ -1267,6 +1267,16 @@ const steward =
               return Response.json({ slug, action, log: [`-> ${slug} ${action}, for owner`] });
             },
           },
+          "/tokens/rename": {
+            POST: async (req) => {
+              const requested = await readBody(req);
+              if (!isValidToken(requested)) return refusal(401, "locked", "locked, unlock again");
+              const found = teamTokens.find((candidate) => candidate.id === requested.id);
+              if (found === undefined) return refusal(404, "not-found", "no such token");
+              found.label = text(requested.label).trim();
+              return Response.json({ token: found });
+            },
+          },
           "/tokens/revoke": {
             POST: async (req) => {
               const requested = await readBody(req);

@@ -267,6 +267,7 @@ type StewardOperation = Exclude<
   | "guest.revoke"
   | "backup.restore"
   | "token.create"
+  | "token.rename"
   | "token.revoke"
   | "project.create"
   | "project.remove"
@@ -564,6 +565,10 @@ export function auditWords(row: AuditRow, timeZone?: string): AuditWords {
       const label = text(detail.label)
       if (row.action === "token.create") return { summary: label === null ? "Created a token" : `Created the token ${label}`, note: null, tone: "neutral" }
       return { summary: label === null ? "Revoked a token" : `Revoked the token ${label}`, note: null, tone: "neutral" }
+    }
+    case "token.rename": {
+      const label = text(detail.label)
+      return { summary: label === null ? "Renamed a token" : `Renamed a token to ${label}`, note: null, tone: "neutral" }
     }
     // Old lines alone: a project is created by its first deployment now.
     case "project.create":

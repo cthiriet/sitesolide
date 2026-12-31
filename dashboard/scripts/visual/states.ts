@@ -149,6 +149,7 @@ const DEFAULT: State[] = [
   { name: "secrets-unlocked", url: "/site/secrets/?s=cms", steps: [["click", "button", "Set DATABASE_KEY"], ["unlock"], ["wait", "[data-slot=dialog-content]"]] },
   { name: "select", url: "/site/secrets/?s=cms", steps: [["click", "button", "Set DATABASE_KEY"], ["unlock"], ["click", "button", "Generate on the server"], ["click", "[data-slot=select-trigger]"], ["wait", "[data-slot=select-content]"]] },
   { name: "alert-remove-guest", url: "/site/access/?s=cms", steps: [["click", "button", "Remove client@example.org"], ["unlock"], ["wait", "[data-slot=alert-dialog-content]"]] },
+  { name: "dialog-rename-token", url: "/tokens/", steps: [["click", "[data-slot=dropdown-menu-trigger]", "Actions for Laptop"], ["click", "[role=menuitem]", "Rename"], ["unlock"], ["wait", "[data-slot=dialog-content]"]] },
   { name: "alert-revoke-token", url: "/tokens/", steps: [["click", "[data-slot=dropdown-menu-trigger]", "Actions for Laptop"], ["click", "[role=menuitem]", "Revoke"], ["unlock"], ["wait", "[data-slot=alert-dialog-content]"]] },
 ];
 

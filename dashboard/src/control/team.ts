@@ -38,7 +38,7 @@ export type TeamDependencies = {
 
 type Handler = (req: Request) => Promise<Response>;
 
-export type TeamRoutes = { team: Handler; createToken: Handler; revokeToken: Handler; renameProject: Handler; projectLifecycle: Handler };
+export type TeamRoutes = { team: Handler; createToken: Handler; renameToken: Handler; revokeToken: Handler; renameProject: Handler; projectLifecycle: Handler };
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -184,6 +184,22 @@ export function createTeamRoutes(dependencies: TeamDependencies, clock: () => nu
       if (ran instanceof Response) return ran;
       store.recordAudit({ at: clock(), actor: "owner", action: `project.${body.action}`, target: body.slug as string, detail: {} });
       return json(ran);
+    },
+
+    /** The owner gives a token another name, under the session's unlock. */
+    async renameToken(req) {
+      const open = await check(req, true);
+      if (open instanceof Response) return open;
+      const body = await readBody(req);
+      if (body === null || typeof body.id !== "string" || typeof body.label !== "string") return error(400, "invalid", "Missing or non-text field: id, label.");
+      const reached = await underUnlock(open, "Unlock first: renaming a token needs the dashboard password.", (token) =>
+        steward.renameToken({ token, id: body.id as string, label: body.label as string }),
+      );
+      if (reached instanceof Response) return reached;
+      if (reached.kind !== "received" || reached.status !== 200) return relayRefusal(reached);
+      const renamed = reached.body.token as TokenView;
+      store.recordAudit({ at: clock(), actor: "owner", action: "token.rename", target: null, detail: { id: renamed.id, label: renamed.label } });
+      return json({ token: renamed });
     },
 
     async revokeToken(req) {

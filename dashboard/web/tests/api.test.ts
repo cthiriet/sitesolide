@@ -13,6 +13,7 @@ import {
   restartService,
   restoreStore,
   revealStoreValue,
+  renameToken,
   revokeToken,
   setGeneralAccess,
   setStoreFile,
@@ -80,12 +81,14 @@ describe("the tokens and the restart", () => {
     await readTokens()
     await createToken({ label: "laptop", expiresAt: null, scope: { slugs: ["blog"], create: false, outbound: false, domain: false, public: false } })
     await createToken({ label: "agent", expiresAt: null, scope: { slugs: [], create: true, outbound: false, domain: false, public: false } })
+    await renameToken("abc", "agent")
     await revokeToken("abc")
     await restartService({ slug: "blog" })
     expect(requests).toEqual([
       "GET /api/tokens same-origin",
       'POST /api/tokens {"label":"laptop","expiresAt":null,"scope":{"slugs":["blog"],"create":false,"outbound":false,"domain":false,"public":false}} same-origin',
       'POST /api/tokens {"label":"agent","expiresAt":null,"scope":{"slugs":[],"create":true,"outbound":false,"domain":false,"public":false}} same-origin',
+      'POST /api/tokens/rename {"id":"abc","label":"agent"} same-origin',
       'POST /api/tokens/revoke {"id":"abc"} same-origin',
       'POST /api/secrets/restart {"slug":"blog"} same-origin',
     ])

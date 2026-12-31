@@ -280,8 +280,9 @@ const server = Bun.serve({
     "/api/secrets/store/restore": { POST: (req, server) => long(req, server, secrets.restoreStore) },
     "/api/secrets/store/value": { POST: (req, server) => long(req, server, secrets.revealStoreValue) },
 
-    // The owner sees, mints and revokes every token.
+    // The owner sees, mints, renames and revokes every token.
     "/api/tokens": { GET: team.team, POST: team.createToken },
+    "/api/tokens/rename": { POST: team.renameToken },
     "/api/tokens/revoke": { POST: team.revokeToken },
     // A project renamed: the machine's run stops, moves, reloads, starts and
     // probes, which the longest delay Bun allows covers. A project turned
