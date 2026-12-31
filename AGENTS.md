@@ -191,8 +191,8 @@ correctly in a URL. Do not remove the accents.
 - If the configuration has more than one installation, give `--on <zone>` with
   every command. Do this for `--dry-run` too, because it reads the machine over
   SSH. Read the zone in the first line of the output before you continue.
-- `setup` prints passwords to stderr, and `share` prints a password. Never read
-  these outputs. Send stderr to a file that nobody opens.
+- `setup` prints passwords to stderr. Never read this output. Send stderr to a
+  file that nobody opens.
 - A deployment from a checkout sends the working tree, committed or not. Commit
   before you deploy. Make a risky change of several steps in a worktree.
 

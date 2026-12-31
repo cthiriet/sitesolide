@@ -143,7 +143,7 @@ alerts you when the machine itself stops. It takes five minutes, see
   page, for some projects or for all. Send its holder to [access.md](access.md). A
   token never gives access to a site.
 - **A guest who opens a restricted site**: give password access in the *Access*
-  section of the site, or with `sitesolide share <name|email>` in its folder. The
+  section of the site, in the dashboard. The
   password appears once, and opens that site only.
 
 ## Troubleshooting

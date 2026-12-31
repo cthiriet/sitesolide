@@ -19,7 +19,7 @@ that the agent helps, who can be the owner.
 
 **For the owner.** Give an agent a token for its own projects, not your token for
 every project. Anything outside that token is refused (`out-of-scope`). In the
-settings of your agent, keep `sitesolide deploy`, `sitesolide share` and
+settings of your agent, keep `sitesolide deploy` and
 `sitesolide secrets generate` among the commands that need your approval.
 
 ## What an agent can do, and what it cannot
@@ -30,89 +30,39 @@ settings of your agent, keep `sitesolide deploy`, `sitesolide share` and
 | make a dry run, and deploy | lock or unlock a site, change a domain, rename a project, turn it off or on |
 | read the state of the machine, the logs of a project and its lock | use `--force` over a file edited on the machine |
 | report that another token holds a name (`out-of-scope`, which names `--adopt`) | release the name with `deploy --adopt`, unless the user asked for it. Only the owner's token for every project can do it |
-| over the owner's SSH, give password access to the persons that the user named, and read who has access | give access to another person, or make a site Public: the owner changes the general access in the dashboard |
-| over the owner's SSH, make a key for the agent that the user named (`share --agent`) | make a key that the user did not ask for |
+| read the general access of a site (`status`) | give a person or an agent access, or make a site Public: the owner does it in the dashboard |
 | check a machine with `setup --dry-run`, and install it when the user asks | replace DNS records that point elsewhere (`setup --dns-replace`), unless the user decided it |
 | list what a release changes with `upgrade --dry-run` and `refresh --all --dry-run`, and run them when the user asks | deploy a component by hand, or replace a file edited on the machine |
 | list the passkeys of the owner with `passkey` | make a passkey link or remove a passkey: the link signs in as the owner. Only the owner unlocks the dashboard |
-| with a token, restart the service of a project | read or guess a secret or the token of a provider. Only the owner can read a value, in the dashboard |
-| list the names of the secrets, the missing ones, the files and the names for the build, over the owner's SSH or with a token that has *Manage secrets* | set a value from the conversation, or write one on a command line |
+| restart the service of a project | read or guess a secret or the token of a provider. Only the owner can read a value, in the dashboard |
+| list the names of the secrets, the missing ones, the files and the names for the build, with a token that has *Manage secrets* | set a value from the conversation, or write one on a command line |
 | make a random key on the machine for a name that only the project checks (`secrets generate`), and remove the names that the user named | replace a secret in use with `secrets generate --replace`: the user decides |
 
 ## Giving access to what was deployed
 
-`share` gives access to a Restricted site. It needs the owner's SSH.
+**Only the owner gives access, in the dashboard**, in the *Access* section of the
+site. No command and no token does it. If someone must open a Restricted site,
+tell the user which site it is, and that the owner can add there:
 
-- `sitesolide share --json` reads the general access (Public or Restricted),
-  the guests and the agent keys, with their expiry.
-- `sitesolide share <name|email>... --json` gives **password access** to each
-  guest. It opens the site and nothing more: no dashboard and no token.
-- `--expires` sets the duration: `24h`, `7d` (the default), `30d` or `never`.
-- `--remove <name|email>...` removes the access. One command gives or removes,
-  not both.
+- **a guest**: a name or an email. The dashboard shows the password once. It opens
+  this site only;
+- **an agent key**, for a script or an AI agent. The dashboard shows it once.
 
-**Access lets real persons into the app and its data**, from their next request.
-Before every change, ask the user and name the exact persons. Give access to no
-one else. Run `sitesolide share --json` before and after, and show the user who
-has access.
+`sitesolide status --json` gives the general access of each project, `general`.
+Never ask the user to paste a password in the conversation.
 
-**The password comes back once.** The machine makes it and keeps only its hash.
-The password is in an `info` event and in the `changes` of the result. Give it
-to the user, who sends it. Never store it, log it or repeat it elsewhere.
+**To call a Restricted site with a key** that the user gives you, keep it in
+`SITESOLIDE_KEY` and send it in the `Sitesolide-Key` header of each request. Never
+print it, and never write it in a file or on a command line.
 
-```console
-$ sitesolide share alice@example.com --json
-{"type":"step","message":"access to notes, https://notes.example.com/, over SSH, as the owner"}
-{"type":"step","message":"alice@example.com: password access until 2026-10-15 09:00 UTC on notes"}
-{"type":"info","message":"password for alice@example.com: Xith-G4r4-nRJs-uDMV"}
-...
-{"type":"result","ok":true,"command":"share","slug":"notes","url":"https://notes.example.com/","general":"restricted","entries":[{"who":"alice@example.com","by":"owner","createdAt":1791450000000,"updatedAt":1791450000000,"expiresAt":1792054800000,"expired":false}],"agents":[],"changed":true,"changes":[{"who":"alice@example.com","change":"add","password":"Xith-G4r4-nRJs-uDMV"}]}
-```
-
-`entries` lists every guest after the change. `expiresAt` is null if the access
-does not expire. `changes` lists what this command did: `add`, `none` or
-`remove` for each guest. `none` means that the guest already has access: there
-is no new password. To make a new one, remove the guest first.
-
-**An agent key** lets a script or an AI agent open a Restricted site without a
-browser. `sitesolide share --agent <name>... --json` makes one key for each name,
-and `--expires` applies. `sitesolide share --remove --agent <name>... --json`
-removes it. Do this only when the user asks, for the agent that they name.
-
-- The key comes back once, in `changes`. The user keeps it in a password manager.
-- A new key for the same name replaces the old one (`replace`). The old key stops
-  at once.
-- The caller sends the key in the `Sitesolide-Key` header of each request. The
-  site receives `X-Sitesolide-Role: agent` and `X-Sitesolide-Agent: <name>`,
+- The site receives `X-Sitesolide-Role: agent` and `X-Sitesolide-Agent: <name>`,
   never the key.
 - A `401` with `X-Portal: key` is a refused key, or a site to deploy again: its
   JSON says which. A `429` means too many refused keys. Wait, and do not try again
   in a loop.
 
-A `warning` can say that the portal cannot read who can open a site. The access is
-kept, but it opens nothing until the portal can read it. Tell the user: the owner
-reads the logs of the portal.
-
-Never change the general access of a site: the owner does it in the dashboard.
-With a token, `share` is refused (`needs-ssh`), because a
-token gives access to no one. See
-[access.md](access.md#giving-access-to-what-you-deployed).
-
-The refusals of `share` are below. The codes in this page are those of the
-dashboard's API. The `error` event of the CLI does not contain the code: read its
-`message` and obey its `hint`.
-
-| Code | Meaning | What to do |
-|---|---|---|
-| `usage`, `unknown-option` | the command is not correct, or uses a removed option such as `--role` | run what `details` lists |
-| `invalid` | not a name or an email, a whole domain (`@acme.com`), a name that an agent key cannot have, or a duration other than the four | correct what the message names |
-| `out-of-scope` | a project of the platform | correct what the message names. Never use another slug |
-| `not-found` | the project is not deployed, or this guest has no access to remove | check the slug in `sitesolide.json`. `sitesolide status` lists the projects |
-| `needs-ssh` | the command ran with a token | tell the user: the owner gives the access in the dashboard or from their workstation |
-| `ssh-failed` | a command over SSH failed, and nothing changed | run it again. If it fails twice, check that `ssh <server> true` connects without a question |
-| `steward-outdated` | the machine is too old to keep guests | the user runs `sitesolide upgrade` when they decide to, then the same command |
-| `too-many-changes`, `log-full`, `not-ready` | the limit of access changes for the hour is reached, the access log is full, or the registry is not ready | wait, and tell the user what was refused. Never try again in a loop |
-| `failure` | a fault on the machine | give the message to the owner. Never try again in a loop |
+The codes in this page are those of the dashboard's API. The `error` event of the
+CLI does not contain the code: read its `message` and obey its `hint`.
 
 ## Secrets and restarts
 
@@ -121,7 +71,7 @@ under `secrets`, and the machine keeps the values. The user sets a value in the
 *Secrets* section of the dashboard, or with `sitesolide secrets set NAME`, which
 asks for it and does not show it.
 
-These commands need the owner's SSH, or a token with *Manage secrets*. They can
+These commands need a token with *Manage secrets*. They can
 change any name of the project, declared or not:
 
 ```bash
@@ -143,8 +93,7 @@ sitesolide secrets remove-file gcp.json --json
   conversation. Under `--json`, `set` never asks for a value.
 - `--restart` applies a change at once.
 - `sitesolide restart --json` restarts the service, and ends in an `error` if it
-  does not hold. It needs a token that deploys the project. On a workstation whose
-  configuration names a server, add `--api`, or the command is refused.
+  does not hold. It needs a token that deploys the project.
 
 **A missing runtime secret does not stop a deployment.** The deployment warns,
 lists the names in `missingSecrets`, and continues. If a service cannot start
@@ -183,7 +132,7 @@ The machine logs each refusal for a token, 60 an hour at most. See
 | `too-many-attempts` | the token reached a limit for the hour: 120 changes, 30 restarts or 60 refused requests | wait the seconds that `details` gives. Never try again in a loop |
 | `unconfirmed` | the change was sent and no answer came: it can be written | run `sitesolide secrets --json`, then the same command once. Never in a loop |
 | `restart-failed` | the service did not hold after its restart. A change made with it is written | read the logs, correct the cause, then run `sitesolide restart` once |
-| `steward-outdated`, `not-available` | the machine is too old to keep stores: the first code over SSH, the second with a token | tell the user: the owner runs `sitesolide upgrade` when they decide to |
+| `steward-outdated`, `not-available` | the machine is too old for this command: the first code over SSH, the second with a token | tell the user: the owner runs `sitesolide upgrade` when they decide to |
 
 ## Zero configuration
 
@@ -314,8 +263,7 @@ expression, do not remove the schedule. A dry run does not make this check.
 
 After the restart, the deployment watches every server and worker for ten seconds.
 If one stops, the deployment fails and names it: read the logs. The runs of a
-scheduled service are in `logs`. Over SSH, `status` also shows its last and next
-run.
+scheduled service are in `logs`.
 
 Some work is not for the machine that serves every site. Tell the user before you
 write it:
@@ -353,7 +301,7 @@ $ sitesolide deploy --dry-run --json
 | `output` | `stream`, `line` | a line from a command that the CLI started: the build, rsync, a script |
 | `file` | `name`, `content` | a generated systemd unit or Caddy block |
 | `inferred` | `kind`, `manifest`, `reasons`, `notes` | the manifest inferred for a folder without one |
-| `log` | `at`, `unit`, `priority`, `message` | one entry of `logs`. With a token, `at`, `unit` and `priority` are null and `message` is the whole line. Over SSH, priority 3 or below is an error |
+| `log` | `at`, `unit`, `priority`, `message` | one entry of `logs`. `message` is the whole line, and `at`, `unit` and `priority` are null |
 | `check` | `step`, `status` (`done`, `ok`, `skip`, `todo`, `fail`), `title`, `detail` | one line of `setup` or `upgrade`, or of the setup that `restore` runs |
 | `result` | `ok`, `command`, and the data of the command | the end of a command that succeeded |
 | `error` | `message`, `details`, `hint` | the end of a command that failed |
@@ -368,9 +316,8 @@ The fields of `result`:
 | `detect` | `kind`, `manifest`, `reasons`, `notes`, `written` |
 | `login` | `api`, `identity` |
 | `--version` | `version`, `bun` |
-| `status`, with a token | `api`, `identity` (with its `scope`), `projects`: each `slug`, `access` (`owned`, `granted`), `deployed`, `type`, `url`, `general` (`public`, `restricted`, or null), `portal`, `deployedAt`, `snapshotAge` and `services` (each `name`, `unit`, `kind`, `port`, `state`, `subState`, `restarts`, `since`, `memory` in bytes, `schedule` or null). A scheduled service between two runs is `inactive` |
-| `status`, over SSH | `projects` (each `slug`, `size`, `service`, `memoryMB`, `peakMB`, `limitMB`, `services`), `ports`, `memory` in megabytes. A scheduled service between two runs is `waiting`, and has `schedule`, `lastRun`, `lastResult` and `nextRun` |
-| `logs` | `slug`, `entries` (how many); over SSH `units`; with a token `cursor` |
+| `status` | `api`, `identity` (with its `scope`), `projects`: each `slug`, `access` (`owned`, `granted`), `deployed`, `type`, `url`, `general` (`public`, `restricted`, or null), `portal`, `deployedAt`, `snapshotAge` and `services` (each `name`, `unit`, `kind`, `port`, `state`, `subState`, `restarts`, `since`, `memory` in bytes, `schedule` or null). A scheduled service between two runs is `inactive` |
+| `logs` | `slug`, `entries` (how many), `cursor` |
 | `domain` | `slug`, `domain`: `name`, `aliases`, `active`, `table`, `dns`, `https` |
 | `domain --activate`, `--deactivate` | `slug`, `domain` (the name), `active`, `dryRun` |
 | `rename` | `slug` (the old name), `to`, `dryRun`; after a real run also `url`, `manifestWritten` |
@@ -379,8 +326,7 @@ The fields of `result`:
 | `backups` | no field: the snapshots are in the `info` events |
 | `secrets`, the list | `slug`, `store`: `variables` (each `name`, `source`, `store` or `none`, `declared`), `missing`, `files` (each `name`, `state`, `declared`, `restartPending`), `build`, `public`, `unitReadsStore`, `restartPending`, `may`; never a value |
 | `secrets`, a change | `action`, `slug`, `created`, `set`, `generated`, `removed`, `absent`, `files` (`set`, `removed`), `takenBack` when the owner's first write moved aside a store that a token made (`slug`, `variables`, `files`, names only), `restart` (null, or `kind`, `state`, `subState`, `restarts`, and `reason` when the machine knows why the service did not start again) |
-| `restart`, with a token | `slug`, `verdict` (`kind`, `state`, `subState`, `restarts`). A `kind` other than `active` ends in an `error` |
-| `share` | `slug`, `url`, `general` (`public`, `restricted`, or null for a project not deployed), `entries` (guests: `who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), `agents` (agent keys: `name`, `by`, `createdAt`, `expiresAt`, `expired`), `changed`, and after a change `changes`. For a guest: `who`, `change` (`add`, `none`, `remove`) and `password` when one was made. For an agent key: `who`, `agent` (true), `change` (`add`, `replace`, `remove`) and `key` when one was made |
+| `restart` | `slug`, `verdict` (`kind`, `state`, `subState`, `restarts`). A `kind` other than `active` ends in an `error` |
 | `passkey` | the list and `remove`: `action`, `passkeys` (each `id`, `name`, `createdAt`, `lastUsedAt`), `readable`, `changed`; `link`: `action`, `url`, `expiresAt`. An agent never runs `link` or `remove` |
 | `setup` | `dryRun`, `server`, `zone`, `steps` (each `step`, `status`, `detail`); after a real run also `dashboard`, `portal`, `configuration`, `ran`, `already`, `skipped`, `passwords`, `next` |
 | `upgrade` | `dryRun`, `server`, `zone`, `release`, `components` (each `component`, `title`, `state`: `up-to-date`, `out-of-date`, `missing`, `upgraded`, `failed`, `detail`, `run`), `upgraded`, `upToDate`, `outOfDate`, `missing`, `next` (the `setup` command that installs what is missing) |
@@ -420,7 +366,7 @@ so. Tell the user: the owner turns it on in the dashboard or with
 `sitesolide enable`.
 
 **`logs --json`** prints one `log` event for each entry. `--lines <n>` sets how
-many: 50 by default, 500 at most with a token, 1000 at most over SSH. `--follow`
+many: 50 by default, 500 at most. `--follow`
 keeps the stream open and prints no `result`.
 
 **SSH never asks a question under `--json`.** If the key has a passphrase or the
@@ -453,6 +399,3 @@ For the owner, at the first deployment of an inferred Python app:
 - `start` uses `${PORT}`, which systemd replaces with the port.
   `systemctl show <slug> -p ExecStart` shows the line, and
   `ss -ltn | grep <port>` shows that the app listens.
-
-Over SSH, `sitesolide logs --json` needs `journalctl -o json --output-fields`:
-systemd 236 or later.

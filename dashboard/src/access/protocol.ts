@@ -33,8 +33,8 @@
  *
  * ## The steward's routes
  *
- * On the owner's socket, which only root opens, for `sitesolide share` over
- * the owner's SSH, no unlock:
+ * On the owner's socket, which only root opens, no unlock. The CLI of
+ * 0.24.0 and earlier asks them there, over the owner's SSH:
  *
  *   GET    /access?slug=<slug>                     -> AccessResponse
  *   PUT    /access/entry   { slug, who, expiresInS? } -> EntryResponse, the password once when one is drawn

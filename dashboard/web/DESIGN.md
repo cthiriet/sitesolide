@@ -629,7 +629,7 @@ the right. Focus goes to the first field, then back to the originating element.
 
 **Errors.** Say what did not answer and what to do, without apologising: "Can't
 reach the access service on the server. Retry in a moment; if it persists, run
-sitesolide status." Under the offending field (`role="alert"`), in a `Banner`
+sitesolide upgrade --dry-run." Under the offending field (`role="alert"`), in a `Banner`
 when the page stays readable, in an `ErrorState` when there is nothing to show.
 
 **Search and filters.** One `FilterBar`, under the header:

@@ -39,10 +39,6 @@
  *   progress;
  * - `system-units.json`: `{ <unit>: <file> }`, the units systemd knows from
  *   elsewhere than /etc/systemd/system, as a package's own;
- * - `access.json`: the steward's access registry, which `share` asks on the
- *   steward's owner socket, see `AccessRegistry`: answered from
- *   there, and changed there by an accepted write, judged by the steward's
- *   rules as far as the tests need them;
  * - `accounts`: the static accounts the machine carries, one passwd line each,
  *   which the reading of an account answers from; an accepted `useradd` adds
  *   its account there, so that the next reading finds it;
@@ -64,9 +60,7 @@
  *   unless the test lays them: a machine whose bare domain no project serves;
  * - `store.json`: the projects' stores of secrets the steward's owner socket
  *   lists, see `StoreState`: their variable names and files, never a value.
- *   A listing is always answered; a change is a write, refused unless the
- *   test accepts writes, then applied by name, and recorded with the names
- *   that came on standard input, never a value nor a file's content;
+ *   A listing is always answered;
  * - `store-prepare`: `refused` makes the command that lays a store's folders
  *   answer as it does for a link or a file in their place. Otherwise, once
  *   writes are accepted, it lays the folders in the VM's tree and says
@@ -93,7 +87,7 @@ import {
 import { MARKER_ABSENT, MARKER_PRESENT, unitFileName } from "../../cli/unit";
 import { GENERATOR_MARK, listUnitsCommand, loopbackStateCommand, MARKER_DONE, secondBlockStateCommand, stabilityCommand, unitOriginsCommand } from "../../cli/services";
 import { loopbackRule } from "../../cli/loopback";
-import { ownerReadCommand, ownerWriteCommand, type AgentView, type EntryView } from "../../cli/access";
+import { ownerReadCommand } from "../../cli/owner-socket";
 import { ownershipReleaseCommand } from "../../cli/removal";
 import { STORE_READY, STORE_REFUSED, storePaths, storePrepareCommand } from "../../cli/store";
 import { TLS_ZONE_STATE_COMMAND, TLS_ZONE_STATES } from "../../cli/tls";
@@ -115,7 +109,6 @@ export const SWITCHES = {
   secondBlock: "second-block",
   firstInstall: "first-install",
   systemUnits: "system-units.json",
-  access: "access.json",
   /** The steward's token ownership, `{ slug: tokenId }`, which a removal releases. */
   owners: "owners.json",
   accounts: "accounts",
@@ -129,7 +122,6 @@ export const SWITCHES = {
   store: "store.json",
   storePrepare: "store-prepare",
   /** The names tokens hold ahead of the machine carrying their project: see ClaimsState. */
-  claims: "claims.json",
 } as const;
 
 /**
@@ -145,17 +137,6 @@ export type StoreState = {
 };
 
 export const DEFAULT_STORE: StoreState = { state: "current", variables: {}, files: {} };
-
-/**
- * The names tokens hold while the machine does not carry their project, as
- * the steward keeps them: a store a token's write made ahead is moved aside
- * by the owner's first write to it, `sitesolide secrets set` over SSH.
- */
-export type ClaimsState = {
-  state: "current";
-  /** Per name: the token that holds it, null for none; whether its write made the store. */
-  claims: Record<string, { token: { id: string; label: string; email: string } | null; store: boolean }>;
-};
 
 /**
  * How a unit stands when `deploy` reads it after its restart, as `systemctl
@@ -185,49 +166,6 @@ export function addAccount(vm: string, name: string, uid?: number): void {
   const accounts = readAccounts(vm);
   if (accounts.some((line) => line.startsWith(`${name}:`))) return;
   appendFileSync(join(vm, SWITCHES.accounts), `${passwdLine(name, uid ?? 999 - accounts.length)}\n`);
-}
-
-/**
- * The steward's access registry as `share` finds it on the owner socket:
- * answering with this release's routes, from before the registry (`old`, a
- * 404 `no such route`), or with no owner socket at all (`down`, curl's 7).
- * Per project, its general access as the machine carries it, null when it is
- * not deployed, and its guests, as the steward shows them.
- */
-export type AccessRegistry = {
-  state: "current" | "old" | "down";
-  zone: string;
-  portal: { reading: "steward" | "unreadable" | "unknown"; writtenAt: number | null };
-  projects: Record<string, { general: "public" | "restricted" | null; entries: EntryView[]; agents?: AgentView[] }>;
-};
-
-/** What every change is dated, and the password a password access is given: the tests read both back. */
-export const FAKE_NOW = 1_791_000_000_000;
-export const FAKE_PASSWORD = "fake-password-for-tests-only";
-/** The agent key an agent is given: `sak_` and 43 characters, clearly fake. */
-export const FAKE_AGENT_KEY = "sak_bench-fake-agent-key-for-tests-only-xxxxxxx";
-
-/** kanban deployed and restricted, nobody on it. */
-export const DEFAULT_ACCESS: AccessRegistry = {
-  state: "current",
-  zone: "test-zone.invalid",
-  portal: { reading: "steward", writtenAt: FAKE_NOW },
-  projects: { kanban: { general: "restricted", entries: [] } },
-};
-
-/** The steward's answer to `GET /access?slug=`, from the registry. */
-function accessAnswer(registry: AccessRegistry, slug: string): object {
-  const project = registry.projects[slug]!;
-  const host = `${slug}.${registry.zone}`;
-  return {
-    slug,
-    host,
-    url: `https://${host}/`,
-    general: project.general === null ? null : { access: project.general, modifiable: true, reason: null },
-    entries: project.entries,
-    ...(project.agents === undefined ? {} : { agents: project.agents }),
-    portal: registry.portal,
-  };
 }
 
 /**
@@ -591,14 +529,8 @@ if (import.meta.main) {
     process.stdout.write(orphans.map((name) => `${name}\n`).join(""));
     process.exit(0);
   }
-  // The steward's access registry, asked as root on its owner socket. A
-  // reading is always answered, from the registry the test lays; a change is
-  // a write, refused unless the test accepts writes, then judged and applied
-  // as the steward would, and recorded with the body that came on standard
-  // input, never in the arguments.
-  const accessFile = join(vm, SWITCHES.access);
-  const registry = (): AccessRegistry => (existsSync(accessFile) ? (JSON.parse(readFileSync(accessFile, "utf8")) as AccessRegistry) : structuredClone(DEFAULT_ACCESS));
-  const answerOwner = (state: AccessRegistry["state"]): void => {
+  // The steward's owner socket, asked as root.
+  const answerOwner = (state: StoreState["state"]): void => {
     if (state === "down") {
       console.error("curl: (7) Failed to connect to steward port 80 after 0 ms: Couldn't connect to server");
       process.exit(7);
@@ -612,70 +544,6 @@ if (import.meta.main) {
     process.stdout.write(`${JSON.stringify(body)}\n${status}\n`);
     process.exit(0);
   };
-  const refusal = (status: number, error: string, message: string): never => answer(status, { error, message });
-
-  const readSlug = /^sudo curl .*http:\/\/steward\/access\?slug=([a-z0-9.-]+)'$/.exec(command)?.[1];
-  if (readSlug !== undefined && command === ownerReadCommand(`/access?slug=${readSlug}`)) {
-    record(`ACCESS GET ${readSlug}`);
-    const current = registry();
-    answerOwner(current.state);
-    if (!Object.hasOwn(current.projects, readSlug)) refusal(404, "not-found", `${readSlug} is not deployed on this machine`);
-    answer(200, accessAnswer(current, readSlug));
-  }
-  if (command === ownerWriteCommand("PUT", "/access/entry") || command === ownerWriteCommand("DELETE", "/access/entry")) {
-    if (!existsSync(join(vm, SWITCHES.accept))) refuse("command refused by the simulated server");
-    const method = command === ownerWriteCommand("PUT", "/access/entry") ? "PUT" : "DELETE";
-    const body = await Bun.stdin.text();
-    record(`ACCESS ${method} ${body}`);
-    const current = registry();
-    answerOwner(current.state);
-    const asked = JSON.parse(body) as { slug: string; who: string; expiresInS?: number | null };
-    const project = current.projects[asked.slug];
-    if (project === undefined) refusal(404, "not-found", `${asked.slug} is not deployed on this machine`);
-    const existing = project!.entries.find((entry) => entry.who === asked.who) ?? null;
-    const save = (): void => writeFileSync(accessFile, JSON.stringify(current));
-    if (method === "DELETE") {
-      if (existing === null) refusal(404, "not-found", `${asked.who} has no access to ${asked.slug}`);
-      project!.entries = project!.entries.filter((entry) => entry.who !== asked.who);
-      save();
-      answer(200, { slug: asked.slug, entry: existing!, change: "remove" });
-    }
-    if (asked.who.startsWith("@")) refusal(400, "invalid", `${asked.who}: a whole domain is given access no more, name its people one by one`);
-    if (existing !== null) answer(200, { slug: asked.slug, entry: existing, change: "none" });
-    const expiresInS = asked.expiresInS === undefined ? 7 * 24 * 3600 : asked.expiresInS;
-    const expiresAt = expiresInS === null ? null : FAKE_NOW + expiresInS * 1000;
-    const entry: EntryView = { who: asked.who, by: "owner", createdAt: FAKE_NOW, updatedAt: FAKE_NOW, expiresAt, expired: false };
-    project!.entries = [...project!.entries, entry];
-    save();
-    answer(201, { slug: asked.slug, entry, change: "add", password: FAKE_PASSWORD });
-  }
-  // Agent keys, the same way: a change is a write, judged and applied as the
-  // steward would, a name given again replacing its key.
-  if (command === ownerWriteCommand("PUT", "/access/agent") || command === ownerWriteCommand("DELETE", "/access/agent")) {
-    if (!existsSync(join(vm, SWITCHES.accept))) refuse("command refused by the simulated server");
-    const method = command === ownerWriteCommand("PUT", "/access/agent") ? "PUT" : "DELETE";
-    const body = await Bun.stdin.text();
-    record(`AGENT ${method} ${body}`);
-    const current = registry();
-    answerOwner(current.state);
-    const asked = JSON.parse(body) as { slug: string; name: string; expiresInS?: number | null };
-    const project = current.projects[asked.slug];
-    if (project === undefined) refusal(404, "not-found", `${asked.slug} is not deployed on this machine`);
-    const agents = project!.agents ?? [];
-    const existing = agents.find((agent) => agent.name === asked.name) ?? null;
-    const save = (): void => writeFileSync(accessFile, JSON.stringify(current));
-    if (method === "DELETE") {
-      if (existing === null) refusal(404, "not-found", `${asked.slug} has no agent key named ${asked.name}`);
-      project!.agents = agents.filter((agent) => agent.name !== asked.name);
-      save();
-      answer(200, { slug: asked.slug, agent: existing!, change: "remove" });
-    }
-    const expiresInS = asked.expiresInS === undefined ? 7 * 24 * 3600 : asked.expiresInS;
-    const agent: AgentView = { name: asked.name, by: "owner", createdAt: FAKE_NOW, expiresAt: expiresInS === null ? null : FAKE_NOW + expiresInS * 1000, expired: false };
-    project!.agents = [...agents.filter((one) => one.name !== asked.name), agent];
-    save();
-    answer(201, { slug: asked.slug, agent, change: existing === null ? "add" : "replace", key: FAKE_AGENT_KEY });
-  }
   // The steward's owner socket again: a removed project's token ownership
   // released and its guests dropped, the slug on standard input,
   // recorded with it.
@@ -689,20 +557,12 @@ if (import.meta.main) {
     const forgotten = Object.hasOwn(owners, slug) ? owners[slug]! : null;
     delete owners[slug];
     writeFileSync(ownersFile, JSON.stringify(owners));
-    const current = registry();
-    const access = Object.hasOwn(current.projects, slug) ? current.projects[slug]!.entries.length : 0;
-    if (access > 0) {
-      delete current.projects[slug];
-      writeFileSync(accessFile, JSON.stringify(current));
-    }
-    process.stdout.write(`${JSON.stringify({ slug, forgotten, access })}\n200\n`);
+    process.stdout.write(`${JSON.stringify({ slug, forgotten, access: 0 })}\n200\n`);
     process.exit(0);
   }
 
   // The store of secrets, on the steward's owner socket. A listing is a
-  // reading, always answered from what the test lays; a change is a write,
-  // refused unless the test accepts writes, then applied by name and recorded
-  // with the names alone: the value came on standard input, and stays there.
+  // reading, always answered from what the test lays.
   const storeFile = join(vm, SWITCHES.store);
   const stores = (): StoreState => (existsSync(storeFile) ? (JSON.parse(readFileSync(storeFile, "utf8")) as StoreState) : structuredClone(DEFAULT_STORE));
   const storeView = (current: StoreState, slug: string): object => ({
@@ -727,68 +587,6 @@ if (import.meta.main) {
     const current = stores();
     answerOwner(current.state);
     answer(200, { store: storeView(current, storeSlug) });
-  }
-  const claimsFile = join(vm, SWITCHES.claims);
-
-  const storeWrites = [
-    ["PUT", "/store/variable"],
-    ["DELETE", "/store/variable"],
-    ["PATCH", "/store"],
-    ["POST", "/store/generate"],
-    ["PUT", "/store/file"],
-    ["DELETE", "/store/file"],
-    ["POST", "/restart"],
-  ] as const;
-  const storeWrite = storeWrites.find(([method, path]) => command === ownerWriteCommand(method, path));
-  if (storeWrite !== undefined) {
-    if (!existsSync(join(vm, SWITCHES.accept))) refuse("command refused by the simulated server");
-    const [method, path] = storeWrite;
-    const asked = JSON.parse(await Bun.stdin.text()) as { slug: string; name?: string; names?: string[]; set?: Record<string, string>; remove?: string[] };
-    const current = stores();
-    answerOwner(current.state);
-    const slug = asked.slug;
-    if (path === "/restart") {
-      record(`STORE POST /restart ${slug}`);
-      answer(200, { verdict: { kind: "active", state: "active", subState: "running", restarts: 0 } });
-    }
-    // A store a token's write made ahead, on a name the machine does not
-    // carry: moved aside before the owner's write, the claim dropped, the
-    // answer naming what it held.
-    let takenBack: { slug: string; variables: string[]; files: string[] } | null = null;
-    const claimed = existsSync(claimsFile) ? (JSON.parse(readFileSync(claimsFile, "utf8")) as ClaimsState) : null;
-    const tokenStore = claimed?.claims[slug];
-    if (claimed !== null && tokenStore?.store === true && !existsSync(join(vm, "srv", "sites", slug, "sitesolide.json"))) {
-      takenBack = { slug, variables: current.variables[slug] ?? [], files: current.files[slug] ?? [] };
-      current.variables[slug] = [];
-      current.files[slug] = [];
-      delete claimed.claims[slug];
-      writeFileSync(claimsFile, JSON.stringify(claimed));
-    }
-    const set = path === "/store" ? Object.keys(asked.set ?? {}) : path === "/store/variable" && method === "PUT" ? [asked.name!] : [];
-    const removed = path === "/store" ? (asked.remove ?? []) : path === "/store/variable" && method === "DELETE" ? (asked.names ?? []) : [];
-    const generated = path === "/store/generate" ? [asked.name!] : [];
-    const file = path === "/store/file" ? asked.name! : null;
-    record(`STORE ${method} ${path} ${slug} ${[...set, ...removed, ...generated, ...(file === null ? [] : [file])].join(" ")}`.trimEnd());
-    const created = !Object.hasOwn(current.variables, slug) && !Object.hasOwn(current.files, slug);
-    const names = new Set([...(current.variables[slug] ?? []), ...set, ...generated]);
-    for (const name of removed) names.delete(name);
-    current.variables[slug] = [...names];
-    const files = new Set(current.files[slug] ?? []);
-    if (file !== null && method === "PUT") files.add(file);
-    if (file !== null && method === "DELETE") files.delete(file);
-    current.files[slug] = [...files];
-    writeFileSync(storeFile, JSON.stringify(current));
-    // As the steward: 201 when this request made the store.
-    answer(created ? 201 : 200, {
-      store: storeView(current, slug),
-      created,
-      set,
-      generated,
-      removed,
-      absent: [],
-      files: { set: file !== null && method === "PUT" ? [file] : [], removed: file !== null && method === "DELETE" ? [file] : [] },
-      ...(takenBack === null ? {} : { takenBack }),
-    });
   }
   // The store's folders, laid before a project's units, as root: a write,
   // refused unless the test accepts writes, then laid in the VM's tree.

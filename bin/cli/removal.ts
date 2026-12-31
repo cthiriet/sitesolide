@@ -11,7 +11,7 @@
  * action without ever touching production, where a mistake here erases a site.
  */
 
-import { ownerWriteCommand, readCurlAnswer } from "./access";
+import { ownerWriteCommand, readCurlAnswer } from "./owner-socket";
 import { isValidSlug } from "./manifest";
 import { removeUnitsCommand } from "./services";
 import { storeRemovalActions } from "./store";

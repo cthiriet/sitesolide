@@ -633,7 +633,7 @@ or of one it is creating.
 |---|---|
 | dashboard's, the owner's | `GET /store?slug=`; `PUT` and `DELETE /store/variable`, `PATCH /store`, `POST /store/generate`, `PUT` and `DELETE /store/file`, `POST /store/restore`, each with `token`, the owner's live unlock; `POST /store/value`, the only route on the machine that returns a value |
 | dashboard's, a token's | `POST /control/store/list`, `PATCH /control/store`, `POST /control/store/generate`, `PUT` and `DELETE /control/store/file`, each with `bearer`, judged by the control routes then handed over in the process: see [Secrets by token](#secrets-by-token) |
-| owner's, over SSH | `GET /store?slug=`, the same writes as the dashboard's without `token`, and `POST /restart { slug }`: `sitesolide secrets` and its `--restart`, the body on curl's standard input; never `/store/value` |
+| owner's, over SSH | `GET /store?slug=`, the same writes as the dashboard's without `token`, and `POST /restart { slug }`, the body on curl's standard input; never `/store/value`. `sitesolide refresh` reads the listing; the CLI of 0.24.0 and earlier uses the others |
 
 The page reaches them at `/api/secrets/store/variable`, `/generate`, `/file`,
 `/restore` and `/value`, the owner's alone, with the token the dashboard holds. Each checks the
@@ -777,8 +777,8 @@ again, so a new one is the way out of a lost one. A project takes 20 at
 most. Like a guest, a key only matters while the site is Restricted. A
 restricted site whose running block predates agent keys refuses every key
 until it is deployed again: the snapshot's `portal.passesAgents` and the
-steward's `general.passesAgents` say so, and the page and `sitesolide share`
-warn of it. The page and the command show the key once on its own, and
+steward's `general.passesAgents` say so, and the page
+warns of it. The page shows the key once on its own, and
 every example reads it from `SITESOLIDE_KEY`, never the key itself.
 
 ### One registry, the steward's
@@ -838,7 +838,7 @@ opens, `/run/sitesolide-portal-relay/portal.sock`, behind which systemd's own
 forwards to the portal's port and to nothing else
 (infra/steward/sitesolide-portal-relay.socket). The steward's own unit keeps
 no network. `unreadable` is a portal that cannot read the projection,
-which the page and `sitesolide share` say; `unknown`, a portal the steward
+which the page says; `unknown`, a portal the steward
 could not ask. Nothing is written through the relay.
 
 **A machine without one begins it empty**, at the steward's start, written
@@ -856,13 +856,12 @@ your own copy all the same before you edit the file by hand.
 
 ### Giving and taking away
 
-From a site's *Access*, in the owner's session, or with `sitesolide share`
-over the owner's SSH ([docs/commands.md](../docs/commands.md)). Both end at
-the steward:
+From a site's *Access*, in the owner's session. The steward also takes them on
+its owner socket, which the CLI of 0.24.0 and earlier uses:
 
 | Who asks | From | Asks for |
 |---|---|---|
-| the owner, over SSH | `sitesolide share`, on the owner's socket | nothing more: it is root |
+| root, over SSH | the owner's socket | nothing more: it is root |
 | the owner, in the dashboard | a site's *Access* | the unlock, to give password access or draw an agent key; never to take one away |
 
 - **Giving asks for the unlock**, since a password lets someone in, and a
@@ -872,7 +871,7 @@ the steward:
   answers `none`; removing it and giving it anew draws another. **An agent
   key is replaced**: asked again for the same name, it draws a new key,
   answers `replace`, and the old one stops.
-- **No email is sent**: the page and the command show the password once, for
+- **No email is sent**: the page shows the password once, for
   the owner to send with the site's address.
 - **Every change is journaled** by the steward, `access.add` or
   `access.remove`, under `owner`, with the project and the expiry, an agent
@@ -891,12 +890,12 @@ the steward:
   flood filled it. Taking access away and restricting a site are refused
   for neither.
 
-`sitesolide share` speaks to the steward's **owner socket**,
+`sitesolide passkey` speaks to the steward's **owner socket**,
 `/run/sitesolide-steward-owner/owner.sock`, which only root opens: a runtime
 folder of its own, `0700`, the socket `0600`, both root's. Root asks it with
 `curl` on the machine, the JSON body on standard input so that no address
 goes through a shell, and needs no unlock there: it is root. The same socket
-carries `secrets`, `passkey`, and the token
+carries the store's listing for `refresh`, and the token
 ownership of a project `sitesolide remove` took off the machine (see "The
 control API", Tokens).
 

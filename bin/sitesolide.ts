@@ -7,11 +7,9 @@
  *   sitesolide refresh <slug>|--all a project's units from the manifest on the machine, see bin/cli/refresh.ts
  *   sitesolide detect [--write]     the manifest a folder without one implies
  *   sitesolide deploy [--dry-run]   prepare, build, push, install, verify
- *   sitesolide status               what the VM actually carries
- *   sitesolide logs [--follow]      journalctl for the service
+ *   sitesolide status               the projects on the machine
+ *   sitesolide logs [--follow]      the project's journal
  *   sitesolide backups              the project's data snapshots, read only
- *   sitesolide share [<name|email>...]   general access, guests with password access, agent keys
- *   sitesolide share --agent <name>...   agent keys for scripts and AI agents
  *   sitesolide remove --confirm <slug>  take the project off the machine
  *   sitesolide rename <new-slug>    the project and its address renamed on the machine
  *   sitesolide disable | enable     the project turned off, kept whole, or on again
@@ -33,10 +31,9 @@
  * event per line, for agents: see the output section below, bin/cli/output.ts
  * and docs/agents.md.
  *
- * A workstation with no `server`, but a dashboard address and a token, is an
- * agent's or a CI's: `deploy`, `status`, `logs`, `secrets` and `restart`
- * then go through the dashboard's control API, and nothing below runs. See
- * bin/cli/remote.ts.
+ * `deploy`, `status`, `logs`, `secrets` and `restart` go through the
+ * dashboard's control API with a token, the owner's as an agent's or a CI's:
+ * see bin/cli/remote.ts. The others need the owner's SSH to the machine.
  *
  * The interface is in English, options and messages alike: a CLI is a technical
  * identifier, like the manifest keys.
@@ -168,10 +165,7 @@ import {
   eventFor,
   forEachLine,
   formatEvent,
-  readJournalEntry,
-  readStatus,
   runsOf,
-  STATUS_SCRIPT,
   type OutputEvent,
 } from "./cli/output";
 import { needsPort } from "./cli/ports";
@@ -198,7 +192,7 @@ import {
 import { CREDENTIALS_EXIT_STATUS, credentialsFailure, readStorePrepareAnswer, slugHasStore, storePaths, storePrepareCommand, workstationSecretsPath } from "./cli/store";
 import { envValue, keys, parseEnv } from "./cli/envfile";
 import { readWorkstationSecrets } from "./cli/build-secrets";
-import { handleMissing, readStoreArguments, runStore, sshStore, STORE_USAGE, storelessRefusal, withDeclared, type StoreTransport } from "./cli/store-cli";
+import { listOverSsh, missingOf, missingWarning, STORE_USAGE, withDeclared } from "./cli/store-cli";
 import {
   projectPaths,
   decideUnit,
@@ -251,10 +245,10 @@ import { PROJECT_PORTS_FILE, projectPortPairs, projectPortsFile, reachesOwnPorts
 import { shellQuote } from "./cli/harden";
 import { askAddress, WARM_UP_MS } from "./cli/verify";
 import { realClock } from "./cli/credentials";
-import { deploysOverSsh, eventOutput, humanOutput, login, promptWithoutEcho, remoteMode, REMOTE_USAGE, runRemote, type BuildContext } from "./cli/remote";
+import { API_COMMANDS, deploysOverSsh, eventOutput, humanOutput, login, REMOTE_USAGE, runRemote, tokenOnly, type BuildContext } from "./cli/remote";
 import { buildEnv, KitUnavailable, kitEnv, kitRoot, projectEnv, VERSION, workingFolder } from "./cli/kit";
-import { ownerWriteCommand, readShareArguments, SHARE_USAGE, share, sshAccess, sshLifecycle, sshRename } from "./cli/access";
-import { commandRefusal, sshOptionRefusal } from "./cli/commands";
+import { ownerWriteCommand, sshLifecycle, sshRename } from "./cli/owner-socket";
+import { apiOptionRefusal, commandRefusal, sshOptionRefusal } from "./cli/commands";
 import { remoteShell, sshOptions } from "./cli/ssh";
 import { PASSKEY_USAGE, passkeys, sshPasskeys } from "./cli/passkeys";
 import {
@@ -470,10 +464,10 @@ function childEnvironment(extra?: Record<string, string>): Record<string, string
 /**
  * ssh towards the machine, as every command of this file starts it: the
  * options that share one connection between them (cli/ssh.ts), then
- * `options`, the server, and the command as one string for the remote shell.
+ * the server, and the command as one string for the remote shell.
  */
-function sshTo(server: string, command: string, options: readonly string[] = []): string[] {
-  return ["ssh", ...sshOptions(), ...options, server, command];
+function sshTo(server: string, command: string): string[] {
+  return ["ssh", ...sshOptions(), server, command];
 }
 
 /** A command as it is shown, in a dry run or when it failed: without the options that share the connection, which say nothing of what it does. */
@@ -706,7 +700,7 @@ class Executor {
 
   /**
    * A command on the VM whose code and outputs are returned as they are, for
-   * the lock and for `share`, which read them themselves. Never
+   * the lock and the owner socket, which read them themselves. Never
    * short-circuited by the dry-run mode: it is only called outside it.
    * `input` goes to the command's standard input, never into its arguments.
    */
@@ -1019,11 +1013,6 @@ async function runBuild(project: Project, executor: Executor, context: BuildCont
   });
   await Promise.all([relayOutput(proc.stdout, "stdout"), relayOutput(proc.stderr, "stderr")]);
   if ((await proc.exited) !== 0) die(`build failed: ${build}`);
-}
-
-/** The store over the owner's SSH: root on the machine asks the steward's owner socket, every body on standard input. */
-function ownerStore(config: Config, executor: Executor): StoreTransport {
-  return sshStore(executor.on(config));
 }
 
 function publicFolder(project: Project): string | null {
@@ -2151,122 +2140,7 @@ function showGeneratedFiles(manifest: Manifest): void {
   }
 }
 
-// --- status, logs, secrets, run ----------------------------------------------
-
-async function showStatus(config: Config, executor: Executor): Promise<void> {
-  // Everything is a read: the machine's state is read on the machine, never in
-  // a file of the repository, which would lie from the first deployment made
-  // from somewhere else. See STATUS_SCRIPT in bin/cli/output.ts.
-  const output = await executor.read(config, STATUS_SCRIPT);
-  if (!jsonOutput) return say(output.trimEnd());
-  // An empty answer is a read that failed, already warned about: data that
-  // said "no project" would be a lie.
-  if (!output.includes("=== projects served ===")) die("cannot read the status of the server", ["the server answered nothing readable"]);
-  note(readStatus(output));
-}
-
-async function logs(
-  project: Project,
-  config: Config,
-  follow: boolean,
-  executor: Executor,
-  lines = 50,
-): Promise<void> {
-  // Every unit of the project, interleaved by time: a request that fails in
-  // the front often says why only in the log of the service it called. A
-  // scheduled service's runs are in its own journal, what each printed and
-  // how it ended, systemd's lines about it included. Neither its timer nor
-  // the anchor of a project whose every service is scheduled runs anything
-  // to read: servicesOf leaves both out.
-  const units = servicesOf(project.manifest).map((service) => `-u ${unitArgument(service.unit)}`);
-  const selection = units.length > 0 ? units.join(" ") : `-u ${project.manifest.slug}`;
-  if (jsonOutput) return journalEvents(project.manifest.slug, selection, config, follow, lines, executor);
-  await executor.run(sshTo(config.server, `${JOURNAL} ${selection} -n ${lines} --no-pager${follow ? " -f" : ""}`, follow ? ["-t"] : []));
-}
-
-/**
- * journalctl as the deployment account runs it: through sudo. A project's
- * service writes to the system journal, which an account outside `adm` and
- * `systemd-journal` cannot read: journalctl then prints a notice and "No
- * entries", for every project, as on every machine `sitesolide setup`
- * installed, whose deployment account is in neither. That account already
- * holds sudo without a password, every deployment depends on it, so this
- * gives it nothing it did not have, and holds on a machine installed by hand
- * as on one `setup` made. `-n` refuses rather than asks for a password: an
- * agent reading the logs has no keyboard to type one on.
- */
-const JOURNAL = "sudo -n journalctl";
-
-/**
- * `logs --json`: the journal as entries, from journalctl's own JSON rather
- * than its lines, each one a `log` event with its time, unit and priority.
- * `--follow` keeps the stream open, one event per entry, for as long as the
- * connection lasts; without it, the run ends with a `result`. No `-t`: there
- * is no terminal at the other end of a pipe.
- */
-async function journalEvents(
-  slug: string,
-  selection: string,
-  config: Config,
-  follow: boolean,
-  lines: number,
-  executor: Executor,
-): Promise<void> {
-  const command = `${JOURNAL} ${selection} -n ${lines} --no-pager -o json --output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT${follow ? " -f" : ""}`;
-  note({ slug, units: selection.split(" ").filter((word) => word !== "-u") });
-  if (executor.simulated) {
-    say(`   [dry-run] ssh ${config.server} ${command}`);
-    return;
-  }
-  const proc = Bun.spawn(sshTo(config.server, command), { env: childEnvironment(), stdout: "pipe", stderr: "pipe" });
-  let entries = 0;
-  await Promise.all([
-    forEachLine(proc.stdout, (line) => {
-      if (line.trim() === "") return;
-      entries++;
-      emit(readJournalEntry(line));
-    }),
-    relayOutput(proc.stderr, "stderr"),
-  ]);
-  const code = await proc.exited;
-  if (code !== 0) die(`failed (${code}): ssh ${config.server} ${command}`);
-  note({ entries });
-}
-
-/**
- * `sitesolide secrets` on the dashboard or the portal: they have no store.
- * Their one file, `<slug>.env`, holds the owner's password hash, which their
- * own unit reads and Change password writes, in the dashboard. Every other
- * app's secrets are its store's, which `sitesolide secrets` lists and
- * changes over the owner's socket: see bin/cli/store-cli.ts.
- *
- * The dashboard's own password, on a machine that has none, is the one thing
- * the dashboard cannot set, since it is what opens the dashboard:
- * bin/dashboard-password.sh puts it there.
- */
-function pointToDashboard(config: Config): never {
-  die(`secrets are managed in the Secrets section of ${dashboardAddress(config.zone)}`, [
-    "the dashboard and the portal keep their password hash in a file of their own, which their unit reads:",
-    "it is changed with Change password there, and they have no store of secrets",
-    "",
-    "the dashboard's own password, on a machine that has none yet:",
-    `  ${script("dashboard-password.sh")}`,
-  ]);
-}
-
-/**
- * `sitesolide restart` over SSH points to the dashboard too: its *Restart
- * service* restarts under the steward's lock and says whether the service
- * holds, which a `systemctl restart` typed here would not. Only a token's
- * workstation restarts from the CLI, through the dashboard's API, the same
- * steward answering.
- */
-function restartFromDashboard(config: Config): never {
-  die(`a service is restarted from the dashboard: Restart service, in the project's Overview at ${dashboardAddress(config.zone)}`, [
-    "the steward restarts it, then watches it for a few seconds and says whether it holds",
-    "a change of secrets waits for that restart: the Secrets section offers it too",
-  ]);
-}
+// --- run ---------------------------------------------------------------------
 
 /**
  * Runs a command with the workstation's own credentials for the project: what
@@ -2914,20 +2788,15 @@ async function missingAfterRestart(manifest: Manifest, config: Config, executor:
     say("   [dry-run] read which declared runtime secrets the store holds, and warn of the missing ones");
     return;
   }
-  const transport = ownerStore(config, executor);
-  const listed = await transport.list(manifest.slug);
+  const listed = await listOverSsh(executor.on(config), manifest.slug);
   if (!listed.ok) {
     warn(`cannot tell which runtime secrets of ${manifest.slug} are set: ${listed.failure.message}`);
     return;
   }
-  await handleMissing(withDeclared(listed.value, declaration), transport, {
-    terminal: false,
-    json: jsonOutput,
-    ask: async () => null,
-    secret: async () => null,
-    say,
-    warn,
-  });
+  const missing = missingOf(withDeclared(listed.value, declaration));
+  if (missing.runtime.length === 0 && missing.files.length === 0) return;
+  const warning = missingWarning(missing);
+  warn(warning.message, warning.details);
 }
 
 /**
@@ -3273,12 +3142,10 @@ function usage(zone: string | null): string {
     "     --force                      switch a hand-written unit or block to the generated one (the owner's token)",
     "     --yes [--slug <name>]        no sitesolide.json: write the inferred one, then deploy",
     "     --adopt                      take back a name another token holds, then deploy (the owner's token)",
-    "  sitesolide status               what the server actually runs",
-    "  sitesolide logs [--follow]      journalctl for this project",
-    "     --lines <n>                  how many lines back, 50 by default",
+    "  sitesolide status               the projects your token reaches, their service and their general access",
+    "  sitesolide logs [--follow]      the journal of this folder's project",
+    "     --lines <n>                  how many lines back, 50 by default, 500 at most",
     "  sitesolide backups              this project's data snapshots, read only",
-    // One source with `share --help`: bin/cli/access.ts.
-    ...SHARE_USAGE.map((line) => `  ${line}`),
     "  sitesolide passkey              the owner's passkeys for the dashboard and protected sites",
     "     link                         a one-time link that registers one, the way in without a passkey",
     "     remove <id>                  remove one; the last one gives the dashboard's password back",
@@ -3300,14 +3167,14 @@ function usage(zone: string | null): string {
     "     set-file <NAME> < path       a file read whole, at $CREDENTIALS_DIRECTORY/files_<NAME>",
     "     remove-file <NAME>           take a file out of the store",
     "     --restart                    with a change: then restart the service, and say whether it holds",
+    "  sitesolide restart              restart this project's service, and say whether it holds",
     "  sitesolide run -- <command>     the workstation's own credentials for this project, from the vault, then run",
     "  sitesolide login                check that the installation's token resolves and the dashboard accepts it, write nothing",
-    "  any command --api               go through the dashboard's API even with a server",
     "  any command --on <zone>         the installation of config.json it aims at, or SITESOLIDE_ON; needed with several",
     "",
     "--json, on every command but init and run: one JSON event per line, see docs/agents.md",
     `secrets live on the server, never in the repository: sitesolide secrets, or the Secrets section of ${zone === null ? "https://dashboard.<zone>" : dashboardAddress(zone)}`,
-    "general access of a deployed site is set from the dashboard too: deploy follows the server",
+    "who may open a site, its general access, guests and agent keys, is set from the dashboard too: deploy follows the server",
   ].join("\n");
 }
 
@@ -3323,11 +3190,10 @@ function asksForHelp(arguments_: string[]): boolean {
  * configuration file, and an unreadable one only loses the zone.
  */
 function helpText(arguments_: string[]): string {
-  // `share --help` and `secrets --help`: their own usage, short, rather than every command.
-  if (arguments_[0] === "share") return SHARE_USAGE.join("\n");
+  // `passkey --help` and `secrets --help`: their own usage, short, rather than every command.
   if (arguments_[0] === "passkey") return PASSKEY_USAGE.join("\n");
   if (arguments_[0] === "secrets") return STORE_USAGE.join("\n");
-  if (remoteMode(arguments_, process.env)) return REMOTE_USAGE.join("\n");
+  if (tokenOnly(process.env)) return REMOTE_USAGE.join("\n");
   let zone: string | null = process.env.SITESOLIDE_ZONE ?? null;
   try {
     zone ??= readConfigFile().zone ?? null;
@@ -3400,12 +3266,8 @@ if (import.meta.main) {
     }
     die(refusedCommand.message, refusedCommand.details);
   }
-  // `share`'s arguments too: a flag a release took away says what replaced
-  // it, rather than "missing settings" on a workstation where init never ran.
-  if (command === "share") {
-    const asked = readShareArguments(arguments_);
-    if ("error" in asked) die(asked.message, asked.details ?? []);
-  }
+  const refusedApi = apiOptionRefusal(command, ownArguments(arguments_));
+  if (refusedApi !== null) die(refusedApi.message, refusedApi.details);
 
   // A component of the unpacked kit, the dashboard that `setup` deploys, is
   // worked on in a writable copy: the kit is a read-only cache, and what a
@@ -3463,9 +3325,9 @@ if (import.meta.main) {
     throw error;
   }
 
-  // A token's workstation has no server and no root: `login`, and the
-  // commands the dashboard's control API carries, go through it instead of
-  // SSH. The owner's path below is untouched. See bin/cli/remote.ts.
+  // The commands the dashboard's control API carries go through it with a
+  // token, the owner's too, and `login` checks that token. A workstation
+  // with no server is told what the others need. See bin/cli/remote.ts.
   //
   // `--json` reaches them too: the same events, and one final `result` or
   // `error` with its hint, whichever way the command runs.
@@ -3480,12 +3342,10 @@ if (import.meta.main) {
       build: (project, context) => runBuild(project, executor, context),
       checkPublic: (project) => checkPublicFolder(project),
     });
-  if (remoteMode(arguments_, process.env)) process.exit(await throughApi());
-  // Every deployment goes through the API with a token, the owner's too:
-  // none goes over SSH but the platform's own components, which setup and
-  // upgrade deploy from the kit (see deploysOverSsh in bin/cli/remote.ts).
-  // A workstation with a server and no token is told how to get one.
-  if (command === "deploy" && !deploysOverSsh(folder)) process.exit(await throughApi());
+  // The one exception: the platform's own components, which setup and upgrade
+  // deploy from the kit over SSH (deploysOverSsh in bin/cli/remote.ts).
+  const platformDeploy = command === "deploy" && deploysOverSsh(folder);
+  if (tokenOnly(process.env) || (API_COMMANDS.includes(command) && !platformDeploy)) process.exit(await throughApi());
 
   const config = await (async () => {
     try {
@@ -3523,17 +3383,6 @@ if (import.meta.main) {
       // already: see deploysOverSsh.
       await deploy(readProject(folder), config, executor, replace);
       break;
-    case "status":
-      await showStatus(config, executor);
-      break;
-    case "logs": {
-      const lines = optionValue(arguments_, "--lines") ?? "50";
-      if (!/^[0-9]+$/.test(lines) || Number(lines) < 1 || Number(lines) > 1000) {
-        die(`--lines: ${lines} is not a number of lines between 1 and 1000`);
-      }
-      await logs(readProject(folder), config, arguments_.includes("--follow"), executor, Number(lines));
-      break;
-    }
     case "backups": {
       // Read only: the restore itself is the dashboard's, see bin/cli/backups.ts.
       const report = await backupsReport(readProject(folder).manifest.slug, dashboardAddress(config.zone), (command) =>
@@ -3543,41 +3392,9 @@ if (import.meta.main) {
       if (!report.ok) process.exit(1);
       break;
     }
-    case "share":
-      // The steward's access registry, on its owner socket, as root over SSH:
-      // see bin/cli/access.ts.
-      process.exit(await share(arguments_, readProject(folder).manifest.slug, sshAccess(executor.on(config)), remoteOutput));
     case "passkey":
       // The owner's passkeys, on the steward's owner socket as root: see bin/cli/passkeys.ts. It reads no project folder.
       process.exit(await passkeys(arguments_, dashboardAddress(config.zone), sshPasskeys(executor.on(config)), remoteOutput));
-    case "secrets": {
-      // The arguments first, before anything is read: one of them may be a
-      // value typed in the wrong place, refused without being quoted.
-      const asked = readStoreArguments(arguments_, jsonOutput);
-      if ("error" in asked) {
-        remoteOutput.failed(asked);
-        process.exit(1);
-      }
-      const { manifest } = readProject(folder);
-      // The dashboard's and the portal's one file holds the owner's hash.
-      if (!slugHasStore(manifest.slug)) pointToDashboard(config);
-      if (!hasStore(manifest)) {
-        remoteOutput.failed(storelessRefusal(manifest));
-        process.exit(1);
-      }
-      // The store, on the steward's owner socket, as root over SSH: see bin/cli/store-cli.ts.
-      process.exit(
-        await runStore(asked, manifest.slug, ownerStore(config, executor), {
-          output: remoteOutput,
-          json: jsonOutput,
-          terminal: () => process.stdin.isTTY === true,
-          stdin: () => Bun.stdin.bytes(),
-          secretPrompt: (question) => promptWithoutEcho(question),
-        }),
-      );
-    }
-    case "restart":
-      restartFromDashboard(config);
     case "domain": {
       const project = readProject(folder);
       if (arguments_.includes("--activate")) {

@@ -37,9 +37,7 @@ the dashboard, use *Make public* or *Restrict* in the site's *Access* section.
 **A guest** gets a password for one site. The machine makes it and shows it once
 to the owner, who sends it to the guest.
 
-- To give access, use the site's *Access* section, under the unlock, or
-  `sitesolide share <name|email>` over SSH, in the project's folder
-  ([commands.md](commands.md#access-to-a-project)).
+- To give access, use the site's *Access* section, under the unlock.
 - Choose an expiry: 24 hours, 7 days (the default), 30 days or none
   ([portal/README.md](../portal/README.md#password-access)).
 - To remove a guest, you need no unlock. The guest's next request is refused.
@@ -52,9 +50,8 @@ The machine makes the key, `sak_` and 43 characters, and shows it once to the
 owner. The expiries are the same
 ([portal/README.md](../portal/README.md#agent-keys)).
 
-- To give a key, use the site's *Access* section, under the unlock, or
-  `sitesolide share --agent <name>` over SSH. If you give a key again under the
-  same name, the new key replaces the old one.
+- To give a key, use the site's *Access* section, under the unlock. If you give a
+  key again under the same name, the new key replaces the old one.
 - To remove a key, you need no unlock. The next request is refused.
 - Put the key in the agent's environment, as `SITESOLIDE_KEY`, never on a
   command line. The agent sends it with each request:
@@ -195,9 +192,8 @@ its own authority with `NODE_EXTRA_CA_CERTS` and a proxy with `HTTPS_PROXY`. The
 CLI cannot refuse this, and that proxy can read the token. Use only an
 environment that you trust.
 
-`deploy` always uses the dashboard. If the entry has no `server`, `status`,
-`logs`, `secrets` and `restart` use it too. The other commands need the owner's
-SSH access: `share`, `domain`, `remove`, `rename`, `disable`,
+`deploy`, `status`, `logs`, `secrets` and `restart` always use the dashboard. The
+other commands need the owner's SSH access. If the entry has no `server`, `domain`, `remove`, `rename`, `disable`,
 `enable`, `run`, `passkey`, `refresh` and `backups` answer `needs-ssh`, and
 `upgrade` stops.
 
@@ -461,8 +457,8 @@ curl -s -H "$AUTH" -X POST $API/api/v1/projects/<slug>/restart
 
 A token never gives a person access. Only the owner opens a project that a token
 created, until the owner adds guests or changes its general access (see [Who may
-open a site](#who-may-open-a-site)). Ask the owner. With a token,
-`sitesolide share` answers `needs-ssh`.
+open a site](#who-may-open-a-site)). Ask the owner, who does it in
+the dashboard.
 
 ## The API, for an agent without the CLI
 
@@ -554,14 +550,11 @@ message that says what to do. Examples: `install-failed`, `edited-by-hand`,
 
 - **`not-available`**: the owner has not installed the control API on this
   machine, see [The control API](../dashboard/README.md#the-control-api).
-- **`needs-ssh` on `share`**: a token gives no access. Ask the owner.
 - **Too many changes, or the access log is full** (for the owner). The steward
   counts each change that gives access: a guest, an agent key or *Make
-  public*. The limit is 120 an hour from the dashboard and
-  2000 over SSH. Wait, then try again. The steward keeps each change for 180
+  public*. The limit is 120 an hour. Wait, then try again. The steward keeps each change for 180
   days. When the log is full, the dashboard cannot give access until old changes
-  expire. You can still remove access, and `sitesolide share` over SSH still
-  works.
+  expire. You can still remove access.
 - **`out-of-scope` on `secrets`**: the token has no *Manage secrets*, or the
   project is a static site, which uses `secrets.build`. Ask the owner. Do not try
   another token.

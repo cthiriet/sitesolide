@@ -3,7 +3,7 @@
 ## The operator's path: `sitesolide upgrade`
 
 The owner of the machine upgrades it from the workstation. First read the
-notes of the release [below](#access-with-a-code-removed).
+notes of the release [below](#daily-commands-over-ssh-removed).
 They say when a release needs more steps than these.
 
 1. **Install the new CLI.** From a checkout, run `git pull`, then
@@ -183,6 +183,33 @@ upgrades it automatically.
 3. **Check**: `ssh <server> '/usr/local/bin/bun --version'`.
 
 A program that runs keeps its Bun until its next restart or deployment.
+
+## Daily commands over SSH removed
+
+**Release: 0.25.0.** `status`, `logs`, `secrets` and `restart` go through the
+dashboard with a token, as `deploy` does. They no longer use SSH when the
+configuration has a `server`. `sitesolide share` and the option `--api` are
+removed.
+
+1. **Before you install the new CLI**, check that the installation has the owner's
+   token: `sitesolide login`. If not, create one, see
+   [access.md](access.md#the-owners-own-token).
+2. **Give access in the dashboard**, in the *Access* section of the site. The
+   guests and the agent keys that exist do not change.
+3. **Remove `--api`** from your scripts, and from your copy of the skill. Only
+   `init` takes it.
+
+What changes in the output:
+
+- `status` shows the projects that the token reaches, with their general access. It
+  no longer shows the dashboard, the portal, the ports and the memory of the
+  machine. The home page of the dashboard shows the memory.
+- `logs` returns 500 lines at most, not 1000. With `--json`, `at`, `unit` and
+  `priority` are null.
+- If the dashboard is down, read a journal over SSH:
+  `ssh <server> 'sudo journalctl -u <slug> -n 50'`.
+
+The steward keeps its routes for the old CLI. You can go back to 0.24.0.
 
 ## Access with a code removed
 
@@ -507,7 +534,7 @@ heartbeat as unknown until you deploy it.
 
 **Release: 0.22.0.** A script or an AI agent can open a restricted site with a
 key in the `Sitesolide-Key` header. The owner creates a key in the *Access*
-section of the site, or with `sitesolide share --agent <name>`. See
+section of the site. See
 [access.md](access.md) and [portal/README.md](../portal/README.md#agent-keys).
 
 **Deploy each restricted site before you give it a key.** Run
@@ -565,9 +592,7 @@ each site, and the tokens that the owner creates. See [access.md](access.md).
 `X-Sitesolide-User` and `X-Sitesolide-User-Name`. `X-Sitesolide-Role` is `admin`
 for the owner and `visitor` for a guest.
 
-**In the CLI:** `sitesolide people` is removed. `share` refuses `--role`,
-`--domain`, `--only-admins`, `--api` and `@domain` addresses. `share` needs the
-owner's SSH access.
+**In the CLI:** `sitesolide people` is removed.
 
 `sitesolide upgrade` deploys everything. If you deploy by hand, deploy the
 portal, then the steward (`bin/deploy-steward.sh`), then the dashboard.
@@ -578,7 +603,7 @@ portal, then the steward (`bin/deploy-steward.sh`), then the dashboard.
   steward removes them at the next change of an access or a project. Until
   then, its journal says `access.json names <n> people, domains or creators
   from company sign-in`. Guests with a password do not change. If a person
-  still needs a site, run `sitesolide share <email>`.
+  still needs a site, give them access in its *Access* section.
 - **Tokens of people.** The dashboard refuses them with the reason `person`.
   Revoke them on the *Tokens* page. To take back a project that such a token
   created, run `sitesolide deploy --adopt` in its folder.

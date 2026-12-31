@@ -65,8 +65,8 @@ const JOURNALCTL = process.env.JOURNALCTL ?? "/usr/bin/journalctl";
 const SOCKET_GROUP = process.env.SOCKET_GROUP ?? "site-dashboard";
 
 /**
- * The owner's socket, which only root opens: `sitesolide share` reaches the
- * access registry there, over the owner's SSH.
+ * The owner's socket, which only root opens: `sitesolide passkey` and
+ * `sitesolide refresh` reach the steward there, over the owner's SSH.
  * Its folder is a runtime directory of its own, root's, since the dashboard's
  * socket needs a folder of its own (src/secrets/socket.ts). Empty: no
  * owner's socket.
@@ -251,10 +251,10 @@ const IDLE_S = Math.min(255, Math.ceil((MAX_PORTAL_MS + MAX_RESTART_MS) / 1000) 
 const RENAME_IDLE_S = 255;
 const LONG_PATHS = ["/control/rename", "/control/lifecycle"];
 
-// The owner's socket: the access registry for root, over the owner's SSH. No
+// The owner's socket, for root, over the owner's SSH. No
 // group: the folder and the socket stay root's alone.
 // Its folder missing, a unit older than this code, the dashboard's socket
-// opens all the same: the owner's is said missing, and `sitesolide share`
+// opens all the same: the owner's is said missing, and `sitesolide passkey`
 // says to upgrade.
 const ownerServer =
   OWNER_SOCKET_PATH === ""

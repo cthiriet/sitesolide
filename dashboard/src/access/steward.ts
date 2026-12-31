@@ -116,7 +116,7 @@ export const BEGINNING =
 
 /** The answer when the access log holds as many rows younger than 180 days as it keeps. */
 export const LOG_FULL =
-  "the access log is full of changes younger than 180 days, which are never pushed out: nobody more is let in until older ones age out, while removing still works; the owner may still change access from their workstation, with sitesolide share, and reads journalctl -u sitesolide-steward";
+  "the access log is full of changes younger than 180 days, which are never pushed out: nobody more is let in until older ones age out, while removing still works; the owner reads journalctl -u sitesolide-steward";
 
 /** Accepted changes per hour that let someone in: the owner in the dashboard, and over SSH. */
 const CHANGES_PER_HOUR = 120;

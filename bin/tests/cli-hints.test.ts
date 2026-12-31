@@ -147,13 +147,12 @@ describe("the hints", () => {
     expect(REMOTE_HINTS.busy).toContain("never retry in a loop");
   });
 
-  test("every refusal of share has its code's hint, whichever way it runs, and so has every code the API's access answers", () => {
-    const source = readFileSync(join(import.meta.dir, "..", "cli", "access.ts"), "utf8");
+  test("every refusal over the owner socket has its code's hint, and so has every code the control API answers", () => {
+    const source = readFileSync(join(import.meta.dir, "..", "cli", "owner-socket.ts"), "utf8");
     const codes = new Set([...source.matchAll(/error: "([a-z-]+)"/g)].map((match) => match[1]!));
     // Enough to be sure the scan reads the file.
-    expect(codes.size).toBeGreaterThan(5);
-    for (const code of ["usage", "invalid", "unknown-option", "ssh-failed", "steward-outdated", "failure"]) expect(codes.has(code)).toBe(true);
-    // What the steward refuses a change with, carried as it stands over the owner's SSH (dashboard/src/access/rules.ts).
+    for (const code of ["ssh-failed", "steward-outdated", "failure"]) expect(codes.has(code)).toBe(true);
+    // What the steward refuses a change with, carried as it stands over the owner's SSH (dashboard/src/passkeys/steward.ts, dashboard/src/control/steward.ts).
     for (const code of ["invalid", "out-of-scope", "not-found", "locked"]) codes.add(code);
     // What dashboard/src/control/api.ts answers on /api/v1/projects/<slug>/access, and what the CLI says of an old dashboard.
     for (const code of ["unauthenticated", "too-many-attempts", "not-found", "invalid", "too-large", "out-of-scope", "not-available", "failure", "unreachable", "unreadable"]) codes.add(code);
@@ -163,7 +162,7 @@ describe("the hints", () => {
   });
 
   test("every refusal of a token's run has its code's hint, the secrets routes' and the CLI's own among them", () => {
-    // `secrets` and `restart` live in store-cli.ts, which both ways run.
+    // `secrets` and `restart` live in store-cli.ts, which runRemote loads.
     const source = ["remote.ts", "store-cli.ts"].map((file) => readFileSync(join(import.meta.dir, "..", "cli", file), "utf8")).join("\n");
     const codes = new Set([...source.matchAll(/error: "([a-z-]+)"/g)].map((match) => match[1]!));
     // Enough to be sure the scan reads the file.

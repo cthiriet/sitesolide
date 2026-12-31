@@ -16,7 +16,7 @@
  * streamed to the spool and handed to the installer.
  *
  * **A token never gives anyone access.** A project's guests are the
- * owner's to give, from the dashboard or with `sitesolide share`.
+ * owner's to give, from the dashboard.
  *
  * **Restarts and a project's store are the steward's.** Any token that deploys a
  * project restarts it. A token with the `secrets` permission lists its

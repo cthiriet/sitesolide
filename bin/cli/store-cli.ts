@@ -1,6 +1,5 @@
 /**
- * `sitesolide secrets`: a project's store of secrets, from its folder, the
- * same commands whichever way the workstation reaches the machine.
+ * `sitesolide secrets`: a project's store of secrets, from its folder.
  *
  *   sitesolide secrets                                   names, sources, states; never a value
  *   sitesolide secrets set NAME [--stdin] [--restart]    typed without echo, or read from a pipe
@@ -11,14 +10,9 @@
  *
  * The store is `/etc/sitesolide/projects/<slug>/` on the machine (./store),
  * which PID 1 alone reads: a service receives its variables at start, its
- * files at `$CREDENTIALS_DIRECTORY/files_<name>`. Two transports reach the
- * steward that writes it, one parser and one renderer for both:
- *
- * - the owner, over SSH, as root, on the steward's owner socket, with `curl`,
- *   every body on standard input: no value ever travels in an argument, which
- *   `ps` shows to every account of the machine (`sshStore`);
- * - a token that may manage secrets, through the dashboard's control API
- *   (`apiStore`).
+ * files at `$CREDENTIALS_DIRECTORY/files_<name>`. A token that may manage
+ * secrets reaches the steward that writes it through the dashboard's control
+ * API, the owner's token included (`apiStore`).
  *
  * **A value never comes from the command line.** `set` reads it at a prompt
  * that does not echo, or from a pipe with `--stdin`; `NAME=value`, or
@@ -31,7 +25,7 @@
  * (`handleMissing`): at a terminal, it asks; otherwise it warns, and the
  * deployment goes on.
  */
-import { askSteward, ownerReadCommand, ownerWriteCommand, type RunOnMachine } from "./access";
+import { askSteward, ownerReadCommand, type RunOnMachine } from "./owner-socket";
 import { isApp, isValidFileName, isValidSlug, platformFileReader, STORELESS_SLUGS, type Manifest, type SecretsDeclaration } from "./manifest";
 import { call, predatesRoute, report, type Answer as ApiAnswer, type Failure, type Fetch, type Output, type Remote, type Typed } from "./remote";
 import { credentialName, GENERATE_DEFAULT_BYTES, GENERATE_FORMATS, GENERATE_MAX_BYTES, GENERATE_MIN_BYTES, MAX_STORE_FILE_BYTES, type GenerateFormat } from "./store";
@@ -118,7 +112,7 @@ const ACTION_OPTIONS: Readonly<Record<string, Readonly<Record<string, boolean>>>
 };
 
 /** Every command takes these: they choose the output and the transport, read before here. */
-const GLOBAL_OPTIONS = ["--json", "--api"];
+const GLOBAL_OPTIONS = ["--json"];
 
 /**
  * The arguments of `secrets`, read whole before anything is asked or sent.
@@ -262,10 +256,8 @@ export function storelessRefusal(manifest: Manifest): Failure {
 export type Answer<T> = { ok: true; value: T } | { ok: false; failure: Failure };
 
 export type StoreTransport = {
-  /** For the first line: "over SSH, as the owner", "through https://dashboard.example.com". */
+  /** For the first line: "through https://dashboard.example.com". */
   via: string;
-  /** The owner over SSH, to whom the listing says a file's size. */
-  owner: boolean;
   /** `forDeploy`: the listing a token's deployment makes, which a token without Manage secrets is refused quietly. */
   list: (slug: string, forDeploy?: boolean) => Promise<Answer<StoreView>>;
   change: (slug: string, change: { set: [string, string][]; remove: string[] }) => Promise<Answer<StoreChangeResponse>>;
@@ -341,59 +333,19 @@ const isVerdict = (value: unknown): value is RestartVerdict =>
 
 const unreadable = (who: string, what: string): Answer<never> => ({ ok: false, failure: { error: "unreadable", message: `${who} answered with something that is not ${what}` } });
 
-/** What a steward from before the store says, over SSH: a route it does not carry. */
-const STEWARD_OUTDATED = "the steward on the server does not keep a store of secrets yet: run sitesolide upgrade first, which brings the steward up to date";
-
-/** The owner's transport: root on the machine asks the steward's owner socket, each body on standard input. */
-export function sshStore(run: RunOnMachine): StoreTransport {
-  const refusedSlug = (slug: string): Answer<never> => ({ ok: false, failure: { error: "invalid", message: `${slug} is not a project's slug` } });
-  const words = (unchanged: boolean) => ({ outdated: STEWARD_OUTDATED, unchanged });
-  const steward = "the steward";
-  const write = async (method: "PUT" | "DELETE" | "POST" | "PATCH", path: Parameters<typeof ownerWriteCommand>[1], body: object): Promise<Answer<StoreChangeResponse>> => {
-    const read = await askSteward(run, ownerWriteCommand(method, path), JSON.stringify(body), words(true));
-    if (!read.ok) return read;
-    const change = readChange(read.value);
-    return change === null ? unreadable(steward, "a change of the store") : { ok: true, value: change };
-  };
-  return {
-    via: "over SSH, as the owner",
-    owner: true,
-    async list(slug) {
-      if (!isValidSlug(slug)) return refusedSlug(slug);
-      const read = await askSteward(run, ownerReadCommand(`/store?slug=${slug}`), undefined, words(false));
-      if (!read.ok) return read;
-      return isStoreView(read.value.store) ? { ok: true, value: read.value.store } : unreadable(steward, "a listing of the store");
-    },
-    async change(slug, change) {
-      if (!isValidSlug(slug)) return refusedSlug(slug);
-      const [first] = change.set;
-      // One name set: the route the dashboard's Set takes; names removed alone: its Remove.
-      if (change.set.length === 1 && change.remove.length === 0) return write("PUT", "/store/variable", { slug, name: first![0], value: first![1] });
-      if (change.set.length === 0) return write("DELETE", "/store/variable", { slug, names: change.remove });
-      return write("PATCH", "/store", { slug, set: Object.fromEntries(change.set), remove: change.remove });
-    },
-    async generate(slug, request) {
-      if (!isValidSlug(slug)) return refusedSlug(slug);
-      return write("POST", "/store/generate", { slug, ...request });
-    },
-    async setFile(slug, name, content) {
-      if (!isValidSlug(slug)) return refusedSlug(slug);
-      return write("PUT", "/store/file", { slug, name, content: content.toBase64() });
-    },
-    async removeFile(slug, name) {
-      if (!isValidSlug(slug)) return refusedSlug(slug);
-      return write("DELETE", "/store/file", { slug, name });
-    },
-    async restart(slug) {
-      if (!isValidSlug(slug)) return refusedSlug(slug);
-      const read = await askSteward(run, ownerWriteCommand("POST", "/restart"), JSON.stringify({ slug }), {
-        outdated: "the steward on the server cannot restart a service over SSH yet: run sitesolide upgrade first, or restart it from the dashboard",
-        unchanged: false,
-      });
-      if (!read.ok) return read;
-      return isVerdict(read.value.verdict) ? { ok: true, value: { verdict: read.value.verdict } } : unreadable(steward, "a restart's verdict");
-    },
-  };
+/**
+ * The names a store holds, read by root on the machine from the steward's
+ * owner socket: what `refresh` warns of after a restart. Every other read
+ * and every change goes through the API (`apiStore`).
+ */
+export async function listOverSsh(run: RunOnMachine, slug: string): Promise<Answer<StoreView>> {
+  if (!isValidSlug(slug)) return { ok: false, failure: { error: "invalid", message: `${slug} is not a project's slug` } };
+  const read = await askSteward(run, ownerReadCommand(`/store?slug=${slug}`), undefined, {
+    outdated: "the steward on the server does not keep a store of secrets yet: run sitesolide upgrade first, which brings the steward up to date",
+    unchanged: false,
+  });
+  if (!read.ok) return read;
+  return isStoreView(read.value.store) ? { ok: true, value: read.value.store } : unreadable("the steward", "a listing of the store");
 }
 
 /**
@@ -447,7 +399,6 @@ export function apiStore(remote: Remote, fetcher: Fetch = fetch): StoreTransport
   };
   return {
     via: `through ${remote.api}`,
-    owner: false,
     async list(slug, forDeploy = false) {
       // A dashboard from before `for` reads no query: it answers the listing as it always did.
       const answer: ApiAnswer<{ store?: unknown }> = await call(remote, `${base(slug)}/store${forDeploy ? "?for=deploy" : ""}`, {}, fetcher);
@@ -765,13 +716,6 @@ async function fileToSet(deps: StoreDependencies): Promise<Uint8Array | Failure>
   return bytes;
 }
 
-/** How to apply a change once written, said by who asks. */
-function restartAdvice(transport: StoreTransport): string {
-  return transport.owner
-    ? "the service reads it once restarted: --restart with the change, or the dashboard's Restart service"
-    : "the service reads it once restarted: sitesolide restart, or --restart with the change";
-}
-
 /** A change written, said, then the restart when asked. */
 async function concludeChange(
   action: string,
@@ -813,7 +757,7 @@ async function concludeChange(
     ...(change.takenBack === undefined ? {} : { takenBack: change.takenBack }),
   };
   if (!restart) {
-    if (change.store.restartPending) output.say(`   ${restartAdvice(transport)}`);
+    if (change.store.restartPending) output.say("   the service reads it once restarted: sitesolide restart, or --restart with the change");
     output.succeeded("secrets", { ...result, restart: null });
     return 0;
   }

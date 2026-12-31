@@ -239,8 +239,8 @@ export type StewardOptions = {
 export type StewardHandler = Handler & {
   isUnlocked: (token: unknown) => Promise<boolean>;
   /**
-   * The handler of the owner's socket, which only root opens: the access
-   * registry, for `sitesolide share` over the owner's SSH.
+   * The handler of the owner's socket, which only root opens, over
+   * the owner's SSH: the passkeys, the stores and the access registry.
    */
   owner: Handler;
   /**
