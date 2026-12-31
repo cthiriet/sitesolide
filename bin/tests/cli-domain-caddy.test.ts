@@ -6,7 +6,7 @@ import { DOMAIN_TABLE, generateFragment, IMPORT_LOCKS, INACTIVE_ANSWER, INACTIVE
 import type { Manifest } from "../cli/manifest";
 import { PORTAL_PORT } from "../cli/portal";
 import { encodeProjection, PROJECTION_VERSION, type Projection, type SiteAccess } from "../../portal/src/access";
-import { guestHash } from "../../portal/src/gate";
+import { agentKeyHash, guestHash } from "../../portal/src/gate";
 import { block, freePort, waitFor } from "./caddy-lab";
 
 /**
@@ -64,6 +64,8 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
     "kanban.example": "kanban",
     "notes.example": "notes",
     "brochure.example": "brochure",
+    "leaflet.example": "leaflet",
+    "www.leaflet.example": "leaflet",
     // budget's old name, as after a deployment that took it out of the
     // manifest: no block of budget's claims it any more.
     "old-budget.example": "budget",
@@ -185,11 +187,12 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
     const hash = await Bun.password.hash(PASSWORD, { algorithm: "argon2id", memoryCost: 8, timeCost: 1 });
     Bun.spawnSync(["bun", join(REPO_ROOT, "portal", "scripts", "borrow.ts")], { stdout: "ignore" });
 
-    for (const name of ["budget", "kanban", "notes", "brochure", "data", "locks", "blocks"]) {
+    for (const name of ["budget", "kanban", "notes", "brochure", "leaflet", "data", "locks", "blocks"]) {
       mkdirSync(join(folder, name), { recursive: true });
     }
     writeFileSync(join(folder, "notes", "index.html"), "NOTES");
     writeFileSync(join(folder, "brochure", "index.html"), "BROCHURE");
+    writeFileSync(join(folder, "leaflet", "index.html"), "LEAFLET");
     writeFileSync(join(folder, "budget", "style.css"), "body{}");
     project({ "budget.localhost": {} });
 
@@ -221,6 +224,9 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
       domain: { name: "ledger.example", active: false },
     };
 
+    // A static site, closed: a block of its own, as an app.
+    const leafletManifest: Manifest = { slug: "leaflet", publicDir: "public", portal: true, domain: { name: "leaflet.example", active: true } };
+
     // The table, which the apps' blocks and the nameless block of the static
     // sites' domains, read from the Caddyfile, import alike.
     writeTable(TABLE);
@@ -233,7 +239,7 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
       .replace("/srv/sites/{folder}/public", join(folder, "{folder}"))
       .replace("root /etc/caddy/sites", `root ${join(folder, "blocks")}`);
     // Where the apps' blocks lie, which tells an app from a static site.
-    for (const app of ["budget", "kanban", "ledger"]) writeFileSync(join(folder, "blocks", `${app}.caddy`), `# ${app}\n`);
+    for (const app of ["budget", "kanban", "ledger", "leaflet"]) writeFileSync(join(folder, "blocks", `${app}.caddy`), `# ${app}\n`);
     expect(nameless).toInclude(`import ${locks}/*.caddy`);
     expect(nameless).toInclude(`import ${table}`);
 
@@ -254,6 +260,7 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
         local(budgetManifest),
         local(kanbanManifest),
         local(ledgerManifest, true),
+        local(leafletManifest),
         nameless,
       ].join("\n"),
     );
@@ -339,6 +346,47 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
       const response = await ask("www.budget.example", "/list?page=2");
       expect(response.status).toBe(301);
       expect(response.headers.get("location")).toBe("https://budget.example/list?page=2");
+    });
+  });
+
+  describe("a static site behind the portal", () => {
+    const HOSTS = ["leaflet.example", "leaflet.localhost"];
+
+    test("its domain and its preview are closed, and its www sends to the domain", async () => {
+      for (const host of HOSTS) {
+        for (const path of ["/", "/index.html"]) {
+          const response = await ask(host, path);
+          expect({ host, path, status: response.status, door: response.headers.get("x-portal") }).toEqual({ host, path, status: 401, door: "connexion" });
+          expect(await response.text()).not.toInclude("LEAFLET");
+        }
+      }
+      const www = await ask("www.leaflet.example", "/page");
+      expect(www.status).toBe(301);
+      expect(www.headers.get("location")).toBe("https://leaflet.example/page");
+    });
+
+    test("a guest's password opens both, and no longer once taken off", async () => {
+      const password = "sample-guest-of-a-static-site";
+      for (const host of HOSTS) {
+        project({ "leaflet.localhost": { passwords: [{ id: "CCCCCCCCCCCCCCCC", who: "carol@acme.test", hash: guestHash(password), expiresAt: null }] } });
+        const entry = await signIn(host, password);
+        expect(entry.status).toBe(303);
+        const cookie = cookieOf(entry);
+        expect(await (await ask(host, "/", { cookie })).text()).toBe("LEAFLET");
+        project({ "leaflet.localhost": {} });
+        expect((await ask(host, "/", { cookie })).status).toBe(401);
+      }
+    });
+
+    test("an agent key opens both, another key neither", async () => {
+      const key = `sak_${"b".repeat(43)}`;
+      project({ "leaflet.localhost": { agents: [{ id: "AgEnTkEyAcCeSs02", name: "claude", hash: agentKeyHash(key), expiresAt: null }] } });
+      for (const host of HOSTS) {
+        const opened = await ask(host, "/", { headers: { "Sitesolide-Key": key } });
+        expect({ host, status: opened.status, body: await opened.text() }).toEqual({ host, status: 200, body: "LEAFLET" });
+        expect((await ask(host, "/", { headers: { "Sitesolide-Key": `sak_${"x".repeat(43)}` } })).status).toBe(401);
+      }
+      project({ "budget.localhost": {} });
     });
   });
 
