@@ -24,7 +24,6 @@ export const COMMANDS: ReadonlySet<string> = new Set([
   "status",
   "logs",
   "backups",
-  "share",
   "passkey",
   "secrets",
   "restart",
@@ -39,9 +38,13 @@ export const COMMANDS: ReadonlySet<string> = new Set([
 
 /** A command a release took away, and what to run instead. */
 const REMOVED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
+  share: [
+    "sitesolide share is gone: the owner gives and removes access in the dashboard, in the site's Access section",
+    "guests and agent keys are both there, and those already given still work",
+  ],
   people: [
     "sitesolide people is gone, with company sign-in: the owner alone signs in to the dashboard",
-    "a guest opens one site with a password: sitesolide share <name|email>, in the project's folder",
+    "a guest opens one site with a password, given in the dashboard, in the site's Access section",
     "an agent or a CI deploys with a token the owner mints on the dashboard's Tokens page",
   ],
   machine: [
@@ -63,10 +66,23 @@ export function commandRefusal(command: string): { message: string; details: str
 }
 
 /**
+ * `--api`, on any command but `init`, whose dashboard address it is: it
+ * chose the API over SSH while a command could go either way. Refused by
+ * name, for the scripts and the agents that learned it.
+ */
+export function apiOptionRefusal(command: string, arguments_: readonly string[]): { message: string; details: string[] } | null {
+  if (command === "init" || !arguments_.includes("--api")) return null;
+  return {
+    message: "--api is gone: nothing was sent",
+    details: ["deploy, status, logs, secrets and restart always go through the dashboard's API: run the same command without it"],
+  };
+}
+
+/**
  * The options each command takes over the owner's SSH, and whether one
- * carries a value. The commands that read their own arguments (`share`,
- * `passkey`, `secrets`, `refresh`, `run`) are not here, nor `restart`, which
- * only points at the dashboard.
+ * carries a value. The commands that read their own arguments (`passkey`,
+ * `refresh`, `run`) are not here, nor those that go through the API
+ * (API_COMMANDS in ./remote.ts).
  *
  * Anything else is refused before the machine is reached, rather than passed
  * over: `--dryrun` passed over is a `remove` that removes, on the one machine
@@ -75,8 +91,6 @@ export function commandRefusal(command: string): { message: string; details: str
  */
 const SSH_OPTIONS: Readonly<Record<string, Readonly<Record<string, boolean>>>> = {
   deploy: { "--dry-run": false, "--build": false, "--compare": false, "--force": false, "--yes": false, "--slug": true, "--adopt": false },
-  status: { "--dry-run": false },
-  logs: { "--follow": false, "--lines": true, "--dry-run": false },
   backups: { "--dry-run": false },
   domain: { "--dry-run": false, "--activate": false, "--deactivate": false, "--force": false },
   remove: { "--dry-run": false, "--confirm": true },
@@ -85,8 +99,8 @@ const SSH_OPTIONS: Readonly<Record<string, Readonly<Record<string, boolean>>>> =
   enable: { "--dry-run": false },
 };
 
-/** Every command takes these: the output and the mode, read before here. */
-const SSH_GLOBAL_OPTIONS = ["--json", "--api"];
+/** Every command takes this one: the output, read before here. */
+const SSH_GLOBAL_OPTIONS = ["--json"];
 
 /** The refusal of an option the command does not take over SSH, or null. */
 export function sshOptionRefusal(command: string, arguments_: readonly string[]): { message: string; details: string[] } | null {

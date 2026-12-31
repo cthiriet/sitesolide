@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COMMANDS, commandRefusal, sshOptionRefusal } from "../cli/commands";
+import { apiOptionRefusal, COMMANDS, commandRefusal, sshOptionRefusal } from "../cli/commands";
+import { API_COMMANDS } from "../cli/remote";
 import { CLI } from "./e2e/run";
 
 /** The CLI in a child process, on a workstation where init never ran. */
@@ -23,7 +24,8 @@ describe("a command the CLI does not run", () => {
     const source = readFileSync(join(import.meta.dir, "..", "sitesolide.ts"), "utf8");
     const dispatch = source.slice(source.lastIndexOf("switch (command) {"));
     const cases = [...dispatch.matchAll(/^ {4}case "([a-z-]+)":/gm)].map((match) => match[1]!);
-    expect(cases.length).toBeGreaterThan(10);
+    expect(cases).toContain("deploy");
+    cases.push(...API_COMMANDS);
     for (const command of cases) expect({ command, known: COMMANDS.has(command) }).toEqual({ command, known: true });
     expect(commandRefusal("deploy")).toBeNull();
   });
@@ -32,7 +34,7 @@ describe("a command the CLI does not run", () => {
     expect(commandRefusal("frobnicate")).toMatchObject({ message: "unknown command: frobnicate", removed: false });
     const people = commandRefusal("people")!;
     expect(people.message).toBe("unknown command: people");
-    expect(people.details.join(" ")).toContain("sitesolide share <name|email>");
+    expect(people.details.join(" ")).toContain("in the site's Access section");
     // `machine` stayed among the known commands after its code left: it read
     // the configuration, then fell to the usage.
     expect(COMMANDS.has("machine")).toBe(false);
@@ -44,7 +46,7 @@ describe("a command the CLI does not run", () => {
     const people = await bare(["people"]);
     expect(people.code).toBe(1);
     expect(people.error.split("\n")[0]).toBe("!! unknown command: people");
-    expect(people.error).toContain("sitesolide share <name|email>");
+    expect(people.error).toContain("in the site's Access section");
     expect(people.error).not.toContain("missing settings");
 
     const machine = await bare(["machine", "create"]);
@@ -62,18 +64,23 @@ describe("a command the CLI does not run", () => {
     expect(JSON.parse(json.output.trim().split("\n").at(-1)!)).toMatchObject({ type: "error", message: "unknown command: people" });
   });
 
-  test("a share flag a release took away gives its pointer before the configuration check", async () => {
-    for (const [arguments_, said] of [
-      [["share", "--role", "developer", "a@acme.test"], "--role is gone"],
-      [["share", "--domain", "acme.test"], "--domain is gone"],
-      [["share", "--only-admins"], "--only-admins is gone"],
-      [["share", "@acme.test"], "a whole domain is given access no more"],
-    ] as const) {
-      const result = await bare([...arguments_]);
-      expect({ arguments_, code: result.code }).toEqual({ arguments_, code: 1 });
-      expect(result.error).toContain(said);
-      expect(result.error).not.toContain("missing settings");
+  test("share points to the dashboard, whatever follows it", async () => {
+    for (const arguments_ of [["share"], ["share", "alice@acme.test"], ["share", "--agent", "claude"]]) {
+      const share = await bare(arguments_);
+      expect({ arguments_, code: share.code }).toEqual({ arguments_, code: 1 });
+      expect(share.error).toContain("in the dashboard, in the site's Access section");
+      expect(share.error).not.toContain("missing settings");
     }
+  });
+
+  test("--api is refused by name, but for init, whose option it is", async () => {
+    expect(apiOptionRefusal("init", ["init", "--api", "https://dashboard.test-zone.invalid"])).toBeNull();
+    expect(apiOptionRefusal("status", ["status"])).toBeNull();
+    const refused = await bare(["secrets", "--api"]);
+    expect(refused.code).toBe(1);
+    expect(refused.error).toContain("--api is gone: nothing was sent");
+    // What follows -- belongs to the command run starts.
+    expect((await bare(["run", "--", "tool", "--api"])).error).not.toContain("--api is gone");
   });
 });
 
@@ -94,17 +101,15 @@ describe("an option a command does not take over SSH", () => {
     for (const arguments_ of [
       ["deploy", "--dry-run", "--compare", "--json"],
       ["deploy", "--yes", "--slug", "notes", "--force"],
-      ["logs", "--follow", "--lines", "200"],
       ["domain", "--activate", "--force", "--dry-run"],
       ["remove", "--confirm", "-odd-", "--dry-run"],
       ["rename", "new-name", "--dry-run", "--json"],
-      ["status"],
     ]) {
       expect({ arguments_, refused: sshOptionRefusal(arguments_[0]!, arguments_) }).toEqual({ arguments_, refused: null });
     }
   });
 
   test("a command that reads its own arguments is left to it", () => {
-    for (const command of ["share", "passkey", "secrets", "refresh", "run", "restart"]) expect(sshOptionRefusal(command, [command, "--anything"])).toBeNull();
+    for (const command of ["passkey", "refresh", "run"]) expect(sshOptionRefusal(command, [command, "--anything"])).toBeNull();
   });
 });

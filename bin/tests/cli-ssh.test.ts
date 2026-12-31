@@ -196,13 +196,12 @@ describe("the fake machine of the end-to-end tests", () => {
     expect(vm.logs()).toEqual(["REFUSED rsync -a here there", "REFUSED rsync -a here there", "ACCEPTED rsync -a here there"]);
   });
 
-  test("every ssh of the CLI goes through sshTo, the logs' terminal after the shared options, but the lock's bounded release", () => {
+  test("every ssh of the CLI goes through sshTo, but the lock's bounded release", () => {
     const source = readFileSync(join(REPO, "bin", "sitesolide.ts"), "utf8");
     // Spelled out three times: sshTo, what is shown of it, and the release.
     expect(source.match(/\["ssh"/g)?.length).toBe(3);
-    expect(source).toContain('return ["ssh", ...sshOptions(), ...options, server, command];');
+    expect(source).toContain('return ["ssh", ...sshOptions(), server, command];');
     expect(source).toContain('return (plain ? ["ssh", ...command.slice(1 + shared.length)] : command).join(" ");');
     expect(source).toContain('["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", server, lockCommand(releaseScript(line))]');
-    expect(source).toContain('follow ? ["-t"] : []');
   });
 });

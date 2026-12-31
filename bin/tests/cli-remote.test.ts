@@ -15,10 +15,10 @@ import {
   promptWithoutEcho,
   readRemote,
   readRemoteProject,
-  remoteMode,
   runRemote,
   serviceWord,
   SSH_COMMANDS,
+  tokenOnly,
   type Failure,
   type HiddenTerminal,
   type Output,
@@ -635,7 +635,7 @@ describe("login, status, logs", () => {
     expect(result.output).toContain("vm shop[1]: listening on 3002");
   });
 
-  test("what needs the owner's SSH says so, and the owner's workstation keeps SSH unless --api", async () => {
+  test("what needs the owner's SSH says so", async () => {
     const root = project(APP, APP_FILES);
     const env = { HOME: folder("remote-home-"), SITESOLIDE_API: api, SITESOLIDE_TOKEN: TOKEN };
     const removal = await cli(root, ["remove", "--confirm", "shop"], env);
@@ -648,9 +648,24 @@ describe("login, status, logs", () => {
     expect(backups.error).toContain("sitesolide backups needs the owner's SSH access");
     const usage = await cli(root, [], env);
     expect(usage.error).toContain("usage, with a token:");
-    // With a server, --api still goes through the API.
-    const forced = await cli(root, ["status", "--api"], { ...env, SITESOLIDE_SERVER: vm.env.SITESOLIDE_SERVER!, SITESOLIDE_ZONE: "test-zone.invalid", SITESOLIDE_EMAIL: "ops@test-zone.invalid" });
-    expect(forced.output).toContain("shop");
+  });
+
+  test("a workstation with a server reads through the API too, and sends nothing over SSH", async () => {
+    const root = project(APP, APP_FILES);
+    const owner = { HOME: folder("remote-home-"), ...vm.env, SITESOLIDE_API: api, SITESOLIDE_TOKEN: TOKEN, SITESOLIDE_ZONE: "test-zone.invalid", SITESOLIDE_EMAIL: "ops@test-zone.invalid" };
+    const before = vm.logs().length;
+    for (const command of ["status", "logs", "secrets"]) {
+      const read = await cli(root, [command, "--json"], owner);
+      expect({ command, last: events(read.output).at(-1) }).toMatchObject({ command, last: { type: "result", command } });
+    }
+    expect(vm.logs().length).toBe(before);
+    // Without a token, each says how to get one rather than falling back to SSH.
+    const { SITESOLIDE_TOKEN: _token, ...tokenless } = owner;
+    const refused = await cli(root, ["logs"], tokenless);
+    expect(refused.code).toBe(1);
+    expect(refused.error).toContain("sitesolide logs needs a token");
+    expect(refused.error).toContain("Tokens, New token");
+    expect(vm.logs().length).toBe(before);
   });
 });
 
@@ -1146,16 +1161,15 @@ describe("the pure parts", () => {
     expect(apiOrigin("dashboard")).toBeNull();
   });
 
-  test("the mode: a server means SSH, an address without a server means the API, --api forces it", () => {
+  test("a token's workstation: an address or a token, and no server", () => {
     const home = folder("remote-home-");
-    expect(remoteMode([], {}, home)).toBe(false);
-    expect(remoteMode([], { SITESOLIDE_API: api }, home)).toBe(true);
-    expect(remoteMode([], { SITESOLIDE_API: api, SITESOLIDE_SERVER: "deploy@vm.test-zone.invalid" }, home)).toBe(false);
+    expect(tokenOnly({}, home)).toBe(false);
+    expect(tokenOnly({ SITESOLIDE_API: api }, home)).toBe(true);
+    expect(tokenOnly({ SITESOLIDE_API: api, SITESOLIDE_SERVER: "deploy@vm.test-zone.invalid" }, home)).toBe(false);
     // An installation with a token's reference and no server is a token's too.
     mkdirSync(join(home, ".config", "sitesolide"), { recursive: true });
     writeFileSync(join(home, ".config", "sitesolide", "config.json"), JSON.stringify({ installations: { "test-zone.invalid": { token: "op://Development/sitesolide/token" } } }));
-    expect(remoteMode([], {}, home)).toBe(true);
-    expect(remoteMode(["--api"], { SITESOLIDE_SERVER: "deploy@vm.test-zone.invalid" }, home)).toBe(true);
+    expect(tokenOnly({}, home)).toBe(true);
   });
 
   test("what is missing is said with the command that fixes it", () => {

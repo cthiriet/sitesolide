@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ownerReadCommand, ownerWriteCommand, type Execution, type RunOnMachine } from "../cli/access";
+import { ownerReadCommand, ownerWriteCommand, type Execution, type RunOnMachine } from "../cli/owner-socket";
 import { passkeys, readPasskeyArguments, sshPasskeys, type PasskeyTransport } from "../cli/passkeys";
 import type { Failure, Output } from "../cli/remote";
 

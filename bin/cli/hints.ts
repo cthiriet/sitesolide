@@ -149,7 +149,6 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^the loopback rule in service predates the project set/, "the owner has to lay the current loopback rule first (the command is in `details`); an agent must not run it"],
   [/^\/etc\/sitesolide-loopback-projects\.nft refused/, "tell the owner: the loopback rule on the server refused this project's ports; nothing more can be done from here"],
   [/^cannot read the manifests on the server/, READ_FAILED],
-  [/^cannot read the status of the server/, READ_FAILED],
   [/^cannot read the system users/, READ_FAILED],
   [/^cannot read the loopback's project set/, READ_FAILED],
   [/^cannot tell whether/, READ_FAILED],
@@ -179,8 +178,6 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/could not load its secret files \(243\/CREDENTIALS\)/, CREDENTIALS_FAILED],
   [/is a static site: no service reads a store/, "a static site keeps no secret on the server: a value its build needs is named under secrets.build in sitesolide.json, and the user exports it, or keeps it in ~/.config/sitesolide/secrets/<slug>.env; never put the value in the repository"],
   [/keeps its password hash in .*\.env, read by (its unit|the steward)/, "the dashboard's and the portal's password is changed with Change password, in the dashboard, by the owner; there is nothing to run here"],
-  [/^secrets are managed in the Secrets section/, "the dashboard and the portal keep their password hash in a file of their own: the owner changes it with Change password, in the dashboard at the address in the message; there is nothing to run here"],
-  [/^a service is restarted from the dashboard/, "the owner restarts it with Restart service, in the project's Overview on the dashboard at the address in the message; there is nothing to run here, and never a systemctl restart by hand over SSH"],
   [/^usage: sitesolide run/, "pass the command after a double dash: sitesolide run -- <command>"],
   [/^missing from the vault/, "only the owner can put that file in the workstation's vault, at the path in the message; never write a secret yourself"],
   [/^the vault's file does not read: /, "the user fixes the line the message names in that file, one KEY=value per line; never read, print or rewrite the file yourself: it holds credentials"],
@@ -217,6 +214,7 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^the installation .* names another zone: /, "the owner fixes the entry the message names, its key being its zone; never guess which of the two is meant"],
   [/is not a 1Password reference: a token is never written in the configuration$/, "never print or copy the value; tell the owner, who replaces it with the token's op:// reference and revokes the token if it was a real one"],
   [/^op could not read |^op, the 1Password CLI, is not on the PATH/, "the user signs in to 1Password (op signin) or fixes the reference, then runs the same command again; never ask for the token itself, and never write it into a file"],
+  [/^--api is gone/, "run the same command without --api: it goes through the dashboard's API with the token already"],
   [/^--on needs the zone|^--on given twice/, "give --on once, followed by the zone of one installation of config.json"],
   [/^--zone names .*, and --on or SITESOLIDE_ON |^--on or SITESOLIDE_ON names .*, and setup was asked for the zone /, "name one installation: the same zone in both, or only one of them"],
   [/^token is not a 1Password reference/, "give init the token's op:// reference, never the token; if a real token was typed, it is in the shell's history: revoke it on the dashboard's Tokens page"],
@@ -229,10 +227,10 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
  * deployment that failed on the machine, and the CLI's for what it refuses
  * before a request leaves. Their messages are worded on the machine, where no
  * pattern of HINTS reads them; a code this table lacks falls back to them.
- * `share` reports by code, over the
- * owner's SSH too: bin/tests/cli-hints.test.ts fails on a code of
- * bin/cli/access.ts this table lacks, and on one of bin/cli/remote.ts, whose
- * `secrets` and `restart` add their own.
+ * What asks the steward over the owner's SSH reports by code too:
+ * bin/tests/cli-hints.test.ts fails on a code of bin/cli/owner-socket.ts this
+ * table lacks, and on one of bin/cli/remote.ts, whose `secrets` and `restart`
+ * add their own.
  */
 export const REMOTE_HINTS: Readonly<Record<string, string>> = {
   // --- refused before a request leaves
@@ -251,12 +249,12 @@ export const REMOTE_HINTS: Readonly<Record<string, string>> = {
   // --- the control API
   unauthenticated: "the token is missing, unknown, expired or revoked: ask the owner of the machine for one, kept in 1Password and named by its op:// reference under token in config.json, or SITESOLIDE_TOKEN, then run `sitesolide login` to check it (the owner mints their own on the dashboard's Tokens page); never guess a token or borrow another one",
   "too-many-attempts": "wait the seconds `details` names, then run the same command once; never retry in a loop",
-  "out-of-scope": "this may not be done by whoever asks: change what the message names (in sitesolide.json for a deployment, in the command for access), or ask the owner of the machine, who may widen the token or do it themselves; never pick another slug, role or token to get around it, nor another file for a secret",
+  "out-of-scope": "this may not be done by whoever asks: change what the message names in sitesolide.json, or ask the owner of the machine, who may widen the token or do it themselves; never pick another slug, role or token to get around it, nor another file for a secret",
   reserved:
     "the slug belongs to the platform, or a removed project left its backups or its store of secrets under it: pick another one in sitesolide.json; only the owner of the machine frees such a name, never a token",
   "invalid-manifest": "fix every point of `details` in sitesolide.json (docs/manifest.md), then deploy again",
   invalid: "fix what the message names, then run the same command again",
-  "not-found": "nothing by that name: check the slug in sitesolide.json, and the address in the command (`sitesolide share` lists the guests); with a token, `sitesolide status` lists the projects it reaches",
+  "not-found": "nothing by that name: check the slug in sitesolide.json; `sitesolide status` lists the projects it reaches",
   busy: "a deployment of this project is already running, the token's previous restart is still under way, or the machine is busy with other changes: wait for it to finish, then run the same command again once; never retry in a loop",
   unmanaged:
     "the file on the machine was written by hand, in a form the dashboard does not rewrite, and nothing was changed: tell the owner of the machine, who fixes it from the dashboard's Secrets section; never work around it",
@@ -271,9 +269,9 @@ export const REMOTE_HINTS: Readonly<Record<string, string>> = {
   unconfirmed:
     "the change was sent and its answer never came, so it may be written: run `sitesolide secrets --json` to read the store's names, then run the same set or remove once more, which is harmless; never retry in a loop; if the dashboard stays unreachable, check the network and the address (the installation's api in config.json, or SITESOLIDE_API)",
   unreadable: "the address answered with something that is not the control API: check the installation's api in config.json, or SITESOLIDE_API, which `sitesolide login` checks too",
-  // --- access, over the owner's SSH
+  // --- the steward's owner socket, over the owner's SSH
   "ssh-failed": "a command over SSH failed, nothing was changed: run the same command again; if it fails twice, check that `ssh <server> true` connects without a prompt (load the key with ssh-add)",
-  "steward-outdated": "the steward on the machine predates what this command needs, guests or the store of secrets: run `sitesolide upgrade` from this workstation, then the same command again",
+  "steward-outdated": "the steward on the machine predates what this command needs: run `sitesolide upgrade` from this workstation, then the same command again",
   // --- the store of secrets, see bin/cli/store-cli.ts
   "build-secret-missing": BUILD_SECRET_MISSING,
   "build-secrets-unreadable": BUILD_SECRETS_UNREADABLE,
@@ -285,10 +283,10 @@ export const REMOTE_HINTS: Readonly<Record<string, string>> = {
   "taken-meanwhile": "the project was deployed on the machine after this creation was accepted; pick another slug, or ask the owner",
   "already-present":
     "the name already has a value: leave it, or, only if the user asks for a new one, they run `sitesolide secrets generate NAME --replace` themselves, which stops the old value working at the next restart",
-  locked: "this change needs the dashboard's unlock: make it from the dashboard, or over the owner's SSH",
+  locked: "this change needs the dashboard's unlock: make it from the dashboard",
   "not-ready": "the machine is beginning its access registry: run the same command again in a minute; if it lasts, tell the owner of the machine, who reads the steward's log",
   "too-many-changes": "too many changes of access this hour: wait, then run the same command again; never retry in a loop",
-  "log-full": "the access log is full of recent changes, which are kept 180 days: nobody more is let in until older ones age out, while removing and lowering still work; the owner may still change access from their workstation, with sitesolide share",
+  "log-full": "the access log is full of recent changes, which are kept 180 days: nobody more is let in until older ones age out, while removing and lowering still work; tell the owner, and never retry in a loop",
   // --- a deployment that failed on the machine
   "install-failed": "run the install command from the message in the project folder, fix what it reports, then deploy again",
   "edited-by-hand": "do not re-run with --force on your own: tell the owner of the machine, who reads the file and decides; only the owner's own token for every project carries --force",

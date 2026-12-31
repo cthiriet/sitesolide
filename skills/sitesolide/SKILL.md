@@ -36,7 +36,7 @@ is a `result` or an `error` with a `hint`. Run the commands in the folder with
 | deploy, after the user's yes | `sitesolide deploy --json` |
 | state | `sitesolide status --json` |
 | logs | `sitesolide logs --json --lines 100` |
-| secrets, restart, access | `sitesolide secrets`, `restart`, `share` |
+| secrets, restart | `sitesolide secrets`, `restart` |
 
 ## The token
 
@@ -167,27 +167,14 @@ Only the owner makes tokens, on the Tokens page of the dashboard:
      machine. Ask the user to set the key of a provider. They use the Secrets
      section of the dashboard, or `sitesolide secrets set NAME` in their own
      terminal.
-   - Then restart the service with `sitesolide restart --json`. On a workstation
-     whose configuration names a server, add `--api`. The dashboard and a new
-     deployment also restart it.
+   - Then restart the service with `sitesolide restart --json`. The dashboard
+     and a new deployment also restart it.
 
-7. **Give access, if the site is Restricted.** Only the owner, the guests and
-   the agent keys open it. `share` needs the owner's SSH. With a token, it is
-   refused: the owner gives access in the dashboard.
-   1. Run `sitesolide share --json` to see who has access.
-   2. Ask the user who must get in, and wait for the yes. Access opens the app
-      and its data to real persons.
-   3. Run `sitesolide share alice@example.com --json` for these persons only. A
-      short name is also valid. `--expires` takes `24h`, `7d` (the default),
-      `30d` or `never`.
-   4. Give the password in `changes` to the user, who sends it. It comes back
-      once. Never store it.
-
-   `--remove <name|email>` removes the access. For a script or an AI agent, and
-   only when the user asks, `sitesolide share --agent <name> --json` makes a
-   key. The caller sends it in the `Sitesolide-Key` header. If the user gives
-   you a key, keep it in `SITESOLIDE_KEY`. Never print it. Before you use a key,
-   or if `share` is refused, read
+7. **Say who can open it, if the site is Restricted.** Only the owner, the guests
+   and the agent keys open it. Only the owner gives access, in the *Access*
+   section of the site, in the dashboard. No command does it: tell the user. If
+   the user gives you an agent key, keep it in `SITESOLIDE_KEY` and never print
+   it. Before you use it, read
    [Giving access](https://github.com/cthiriet/sitesolide/blob/main/docs/agents.md#giving-access-to-what-was-deployed).
 
 ## When it fails
@@ -287,21 +274,18 @@ is not here, read
 
 - **Status.** With a token, `sitesolide status --json` lists the projects that
   the token reaches. Over the owner's SSH, it lists all the projects. Between two
-  runs, a scheduled service is `inactive` with a token and `waiting` over SSH:
-  this is normal. Its runs are in the logs.
-- **Logs.** 500 lines at most. With a token, `at`, `unit` and `priority` are null.
-  Over SSH, priority 3 or below is an error.
+  runs, a scheduled service is `inactive`: this is normal. Its runs are in the logs.
+- **Logs.** 500 lines at most. `message` is the whole line.
 - **Secrets.** `sitesolide secrets --json` lists the names, the missing ones and if
-  a restart is pending, never a value. It needs the owner's SSH, or a token with
-  the *Manage secrets* permission. The same access sets, generates and removes a
+  a restart is pending, never a value. It needs a token with the
+  *Manage secrets* permission. The same access sets, generates and removes a
   name: `secrets set NAME --stdin`, `secrets generate NAME`,
   `secrets remove NAME...`. Add `--restart` to apply the change. If no answer came
   (`unconfirmed`), run `sitesolide secrets --json`, then the same command once.
 - **Restart.** `sitesolide restart --json` accepts any token that deploys the
   project. If the service does not hold, the command ends in an `error`: read the
   logs.
-- **Access.** `sitesolide share --json` needs the owner's SSH. With a token, read `general` in the
-  `result` of `sitesolide status --json`.
+- **Access.** Read `general` in the `result` of `sitesolide status --json`.
 
 The full reference:
 

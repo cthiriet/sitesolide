@@ -16,7 +16,7 @@
  * gives the dashboard's password back, the break-glass when every passkey
  * is gone and a link cannot be opened. See dashboard/src/passkeys/steward.ts.
  */
-import { askSteward, ownerReadCommand, ownerWriteCommand, type Reading, type RunOnMachine } from "./access";
+import { askSteward, ownerReadCommand, ownerWriteCommand, type Reading, type RunOnMachine } from "./owner-socket";
 import type { Failure, Output } from "./remote";
 
 export const PASSKEY_USAGE = [

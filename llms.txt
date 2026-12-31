@@ -88,15 +88,15 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 **What a token can run.** `login`, `deploy`, `status`, `logs` (`--lines`, 500 at most), `secrets` and `restart`. `detect` needs no token.
 
 - `deploy` takes `--dry-run`, `--build`, `--yes` and `--slug`. The owner's token adds two options. `--force` replaces a unit or a block edited by hand. `--adopt` releases a name from the token that holds it.
-- These commands need the owner's SSH and are refused with a token (`needs-ssh`): `domain`, `remove`, `rename`, `disable`, `enable`, `run`, `share`, `passkey`, `refresh`, `backups`.
-- On the owner's workstation, add `--api` to use the token instead of SSH.
+- These commands need the owner's SSH and are refused with a token (`needs-ssh`): `domain`, `remove`, `rename`, `disable`, `enable`, `run`, `passkey`, `refresh`, `backups`.
+- These commands also go through the dashboard with a token on the owner's workstation, never over SSH.
 - A new project is Restricted if its token cannot deploy public sites.
 
-**What changes something.** Ask the user before each of these: `deploy` without `--dry-run`, `share` with a name, `secrets generate`, `secrets set`, `secrets remove`, `secrets set-file`, `secrets remove-file` and `restart`. Do not add them to the commands that your client permits without a question. These only read: `detect`, `status`, `logs`, `secrets`, `deploy --dry-run`, and over SSH `share` alone.
+**What changes something.** Ask the user before each of these: `deploy` without `--dry-run`, `secrets generate`, `secrets set`, `secrets remove`, `secrets set-file`, `secrets remove-file` and `restart`. Do not add them to the commands that your client permits without a question. These only read: `detect`, `status`, `logs`, `secrets` and `deploy --dry-run`.
 
 **Without the CLI.** If you cannot install it, use the HTTP calls and the format of the archive in docs/access.md, "The API, for an agent without the CLI".
 
-**Secrets.** The machine keeps the values. Only the owner can read one, in the dashboard. The commands need the owner's SSH, or a token with the *Manage secrets* permission.
+**Secrets.** The machine keeps the values. Only the owner can read one, in the dashboard. The commands need a token with the *Manage secrets* permission.
 
 - `sitesolide secrets --json` lists the names, their `source` (`store` or `none`), the `missing` ones, the files, the names for the build and if a restart is pending. It never shows a value.
 - `sitesolide secrets generate NAME --json` makes a random value on the machine and does not show it. Use it for a key that only the project checks: a session secret, an internal token, or a database password before its first use. Do not use it for the key of a provider.
@@ -104,22 +104,18 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 - `sitesolide secrets set NAME` is for the user, in their terminal: it asks for the value. The user can also use the Secrets section of the dashboard.
 - `sitesolide secrets set NAME --stdin --json` reads the value from a pipe. Send only a value that you generated. Never write a value or `NAME=value` as an argument: it is refused.
 - `sitesolide secrets remove NAME...`, `sitesolide secrets set-file NAME < path` and `sitesolide secrets remove-file NAME` change the other entries.
-- `--restart` with a change restarts the service. `sitesolide restart --json` restarts it alone, with any token that deploys the project. On a workstation whose configuration names a server, add `--api`, or the command is refused. If the service does not hold, the command ends in an `error`: read the logs.
+- `--restart` with a change restarts the service. `sitesolide restart --json` restarts it alone, with any token that deploys the project. If the service does not hold, the command ends in an `error`: read the logs.
 - A name over 64 characters, or that starts like the key of a provider, is refused (`looks-like-value`). Tell the user that the value can be in the history of the shell, and that they must change it at its source.
 - If a runtime secret is missing, the deployment continues with a warning. Generate it, or ask the user to set it, then restart.
 - If a build secret is missing, the deployment stops before it sends anything. Ask the user to export it, or to add it to `~/.config/sitesolide/secrets/<zone>/<slug>.env`. Never read that file.
 - If a change was sent and no answer came (`unconfirmed`), run `sitesolide secrets --json`, then the same command once. Never do it in a loop.
 
-**Access.** Only the owner, the guests and the agent keys open a Restricted site. A guest has a password that opens one site and nothing more. A token gives access to no one. `share` needs the owner's SSH.
+**Access.** Only the owner, the guests and the agent keys open a Restricted site. A guest has a password that opens one site and nothing more. A token gives access to no one.
 
-- `sitesolide share --json` reads the general access (`public`, `restricted`), the guests, `entries` (`who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), and the agent keys, `agents`.
-- `sitesolide share alice --json` gives a password to a guest: a short name or an email. `--expires` takes `24h`, `7d` (the default), `30d` or `never`. `--remove <name|email>` removes the access at the next request.
-- Access opens the app and its data to real persons. Ask the user who must get in. Name these persons, wait for the yes, and give access to no one else.
-- The password comes back once, in `changes` (`who`, `change`: `add`, `none`, `remove`, and `password`). Give it to the user, who sends it. Never store it. `none` means that the guest already has access and gets no new password.
-- `sitesolide share --agent <name> --json` makes an agent key, `sak_...`. It comes back once, in `changes` (`agent`, `key`). A new key for the same name replaces the old one (`replace`). Do this only when the user asks, for the agent that they name.
+- Only the owner gives and removes access, in the Access section of the site, in the dashboard. No command does it. Tell the user which site and whom it is for.
+- `sitesolide status --json` gives the general access of each project, `general`. Never make a site Public.
 - To call a Restricted site with a key from the user, keep the key in `SITESOLIDE_KEY` and send it in the `Sitesolide-Key` header. Never print it or write it in a file or on a command line. The site receives `X-Sitesolide-Role: agent` and `X-Sitesolide-Agent: <name>`, never the key.
 - A `401` with `X-Portal: key` is a refused key, or a site to deploy again: the error says which. A `429` means too many refused keys. Ask the user, and do not try again in a loop.
-- The owner can do all this in the Access section of the site, in the dashboard. Only the owner changes the general access. Never make a site Public.
 
 **A new machine, an upgrade, a refresh.** Do these only when the user asks. They need the owner's SSH and the credentials of the user.
 

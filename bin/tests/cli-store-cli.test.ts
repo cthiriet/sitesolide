@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { OWNER_SOCKET } from "../cli/access";
+import { OWNER_SOCKET } from "../cli/owner-socket";
 import { secretsOf, type Manifest } from "../cli/manifest";
 import type { Failure, Output, Remote } from "../cli/remote";
 import {
   apiStore,
   handleMissing,
+  listOverSsh,
   looksLikeValue,
   missingOf,
   missingWarning,
@@ -12,7 +13,6 @@ import {
   verdictWords,
   readStoreArguments,
   runStore,
-  sshStore,
   storeLines,
   storelessRefusal,
   takenBackWarning,
@@ -28,8 +28,8 @@ import { VALUE_LIKE_PREFIXES } from "../cli/variables";
 
 /**
  * `sitesolide secrets`, apart from the machine: the arguments read before
- * anything is sent, the two transports driven by a fake `run` and a fake
- * `fetch` that record what they were handed, the listing, and the missing
+ * anything is sent, the API's transport and refresh's listing driven by a fake
+ * `fetch` and a fake `run` that record what they were handed, the listing, and the missing
  * names' step of deploy with an injected terminal.
  *
  * The rule held throughout: a value never travels in an argument, never
@@ -178,74 +178,30 @@ function machine(answer: (command: string, input: string | undefined) => { code:
     const { code, output, error = "" } = answer(command, input);
     return { code, output, error };
   };
-  return { ran, transport: sshStore(run) };
+  return { ran, list: (slug: string) => listOverSsh(run, slug) };
 }
 
 const curl = (status: number, body: object) => ({ code: 0, output: `${JSON.stringify(body)}\n${status}\n` });
 
-describe("the owner's transport, over SSH to the steward's owner socket", () => {
-  test("a listing: the read quoted, root on the owner's socket, nothing on standard input", async () => {
-    const { ran, transport } = machine(() => curl(200, { store: view({ variables: [{ name: "A", source: "store", declared: true }] }) }));
-    const listed = await transport.list("shop");
-    expect(listed.ok).toBe(true);
+describe("the listing refresh reads, over SSH from the steward's owner socket", () => {
+  test("the read quoted, root on the owner's socket, nothing on standard input", async () => {
+    const { ran, list } = machine(() => curl(200, { store: view({ variables: [{ name: "A", source: "store", declared: true }] }) }));
+    expect(await list("shop")).toMatchObject({ ok: true, value: { variables: [{ name: "A" }] } });
     expect(ran).toEqual([{ command: `sudo curl -sS --max-time 30 -w '\\n%{http_code}\\n' --unix-socket ${OWNER_SOCKET} 'http://steward/store?slug=shop'`, input: undefined }]);
-    expect(transport.owner).toBe(true);
-    expect(transport.via).toBe("over SSH, as the owner");
   });
 
-  test("every change: its route and method, the body on standard input, the value never in the command", async () => {
-    const { ran, transport } = machine(() => curl(200, change()));
-    await transport.change("shop", { set: [["API_KEY", VALUE]], remove: [] });
-    await transport.change("shop", { set: [], remove: ["A", "B"] });
-    await transport.change("shop", { set: [["A", VALUE]], remove: ["B"] });
-    await transport.generate("shop", { name: "SESSION", format: "hex", bytes: 32 });
-    await transport.setFile("shop", "gcp.json", new TextEncoder().encode(VALUE));
-    await transport.removeFile("shop", "gcp.json");
-    const routes = ran.map(({ command }) => /-X (\w+) .* http:\/\/steward(\/\S*)$/.exec(command)!.slice(1).join(" "));
-    expect(routes).toEqual(["PUT /store/variable", "DELETE /store/variable", "PATCH /store", "POST /store/generate", "PUT /store/file", "DELETE /store/file"]);
-    expect(ran.map(({ input }) => JSON.parse(input!))).toEqual([
-      { slug: "shop", name: "API_KEY", value: VALUE },
-      { slug: "shop", names: ["A", "B"] },
-      { slug: "shop", set: { A: VALUE }, remove: ["B"] },
-      { slug: "shop", name: "SESSION", format: "hex", bytes: 32 },
-      { slug: "shop", name: "gcp.json", content: new TextEncoder().encode(VALUE).toBase64() },
-      { slug: "shop", name: "gcp.json" },
-    ]);
-    for (const { command } of ran) {
-      expect(command).not.toContain(VALUE);
-      expect(command).toContain("--data-binary @-");
-      expect(command).toContain(`--unix-socket ${OWNER_SOCKET}`);
-    }
-  });
-
-  test("restart: its route, curl waiting longer for it, the slug on standard input", async () => {
-    const { ran, transport } = machine(() => curl(200, { verdict: { kind: "active", state: "active", subState: "running", restarts: 0 } }));
-    expect((await transport.restart("shop")).ok).toBe(true);
-    expect(ran.map(({ input }) => JSON.parse(input!))).toEqual([{ slug: "shop" }]);
-    expect(ran[0]!.command).toContain("--max-time 120");
-    expect(ran[0]!.command).toEndWith("http://steward/restart");
-  });
-
-  test("a steward from before the store, one with no owner's socket, an ssh that does not connect: each said, nothing changed", async () => {
-    const outdated = await machine(() => curl(404, { error: "not-found", message: "no such route" })).transport.list("shop");
-    expect(outdated).toMatchObject({ ok: false, failure: { error: "steward-outdated" } });
-    expect(JSON.stringify(outdated)).toContain("sitesolide upgrade");
-    const socketless = await machine(() => ({ code: 7, output: "", error: "curl: (7) Couldn't connect" })).transport.change("shop", { set: [["A", VALUE]], remove: [] });
-    expect(socketless).toMatchObject({ ok: false, failure: { error: "steward-outdated" } });
-    const unreachable = await machine(() => ({ code: 255, output: "", error: "ssh: connect to host" })).transport.list("shop");
+  test("a steward from before the store, an ssh that does not connect, an answer that is no listing: each said", async () => {
+    const outdated = await machine(() => curl(404, { error: "not-found", message: "no such route" })).list("shop");
+    expect(outdated).toMatchObject({ ok: false, failure: { error: "steward-outdated", message: expect.stringContaining("sitesolide upgrade") } });
+    const unreachable = await machine(() => ({ code: 255, output: "", error: "ssh: connect to host" })).list("shop");
     expect(unreachable).toMatchObject({ ok: false, failure: { error: "ssh-failed" } });
-    const refused = await machine(() => curl(400, { error: "invalid", message: "PORT is set by the deployment" })).transport.change("shop", { set: [["PORT", VALUE]], remove: [] });
-    expect(refused).toMatchObject({ ok: false, failure: { error: "invalid", message: "PORT is set by the deployment: nothing was changed" } });
-    const garbled = await machine(() => curl(200, { store: { slug: "shop" } })).transport.list("shop");
+    const garbled = await machine(() => curl(200, { store: { slug: "shop" } })).list("shop");
     expect(garbled).toMatchObject({ ok: false, failure: { error: "unreadable" } });
   });
 
   test("a slug that is not one never reaches a command", async () => {
-    const { ran, transport } = machine(() => curl(200, change()));
-    for (const slug of ["Shop", "shop'; reboot", "../etc", ""]) {
-      expect((await transport.list(slug)).ok).toBe(false);
-      expect((await transport.change(slug, { set: [], remove: ["A"] })).ok).toBe(false);
-    }
+    const { ran, list } = machine(() => curl(200, { store: view() }));
+    for (const slug of ["Shop", "shop'; reboot", "../etc", ""]) expect((await list(slug)).ok).toBe(false);
     expect(ran).toEqual([]);
   });
 });
@@ -290,7 +246,6 @@ describe("a token's transport, through the control API's store routes", () => {
       ["POST", "/api/v1/projects/shop/restart", null],
     ]);
     expect(seen.every(({ authorization }) => authorization === `Bearer ${remote.token}`)).toBe(true);
-    expect(transport.owner).toBe(false);
   });
 
   test("a dashboard before the store: not-available, the owner to upgrade", async () => {
@@ -364,8 +319,7 @@ describe("the listing", () => {
 function recordingTransport(over: Partial<StoreTransport> = {}) {
   const calls: { what: string; slug: string; detail: unknown }[] = [];
   const transport: StoreTransport = {
-    via: "over SSH, as the owner",
-    owner: true,
+    via: "through https://dashboard.test-zone.invalid",
     list: async () => ({ ok: true, value: view() }),
     change: async (slug, asked) => {
       calls.push({ what: "change", slug, detail: asked });
@@ -643,7 +597,7 @@ describe("a restart's verdict", () => {
 
 describe("a token's store taken back by the owner's write", () => {
   test("a change's takenBack is read, names only; one of another shape makes the answer unreadable; none is none", async () => {
-    const answered = (body: object) => machine(() => ({ code: 0, output: `${JSON.stringify(body)}\n200\n` })).transport.change("shop", { set: [["API_KEY", VALUE]], remove: [] });
+    const answered = (body: object) => apiStore({ api: "https://dashboard.test-zone.invalid", token: `sst_${"T".repeat(43)}` }, async () => Response.json(body)).change("shop", { set: [["API_KEY", VALUE]], remove: [] });
     const base = { store: view(), created: false, set: ["API_KEY"], generated: [], removed: [], absent: [], files: { set: [], removed: [] } };
     const takenBack = { slug: "shop", variables: ["DATABASE_URL"], files: [] };
     expect(await answered({ ...base, takenBack })).toMatchObject({ ok: true, value: { takenBack } });

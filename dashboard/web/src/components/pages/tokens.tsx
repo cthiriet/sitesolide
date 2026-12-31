@@ -432,7 +432,7 @@ export function TokensPage() {
         {loaded.state === "failed" && (
           <Panel>
             <ErrorState title="Can't read the tokens" onRetry={() => void reload()}>
-              The dashboard did not answer, or the service behind it did not. Retry in a moment; if it persists, run sitesolide status.
+              The dashboard did not answer, or the service behind it did not. Retry in a moment; if it persists, run sitesolide upgrade --dry-run.
             </ErrorState>
           </Panel>
         )}

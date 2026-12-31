@@ -461,7 +461,7 @@ export function agentInertNote(slug: string, current: GeneralAccess): string | n
 }
 
 /** The access service on the server did not answer: what the page says, and what to do. */
-export const ACCESS_UNREACHABLE = "Can't reach the access service on the server. Retry in a moment; if it persists, run sitesolide status."
+export const ACCESS_UNREACHABLE = "Can't reach the access service on the server. Retry in a moment; if it persists, run sitesolide upgrade --dry-run."
 
 /** A refusal of the steward's or the service's, in words. */
 export function refusalText(status: number, body: { error?: string; message?: string } | null): string {
@@ -478,7 +478,7 @@ export function refusalText(status: number, body: { error?: string; message?: st
 export function readingProblem(portal: AccessPageResponse["portal"]): { tone: "attention" | "error"; text: string } | null {
   switch (portal.reading) {
     case "unreadable":
-      return { tone: "error", text: "The portal can't read the guest list: no guest opens a restricted site until it can. Run sitesolide upgrade, then sitesolide status." }
+      return { tone: "error", text: "The portal can't read the guest list: no guest opens a restricted site until it can. Run sitesolide upgrade." }
     default:
       return null
   }

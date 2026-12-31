@@ -119,7 +119,7 @@ in one registry that only root reads,
 `/var/lib/sitesolide-steward/access.json`. After each change, it writes the
 projection that the portal reads, `/etc/sitesolide-portal/access.json`. A
 removal applies from the next request. Only the owner gives or removes access,
-in the dashboard or over SSH. See [access.md](access.md#who-may-open-a-site).
+in the dashboard. See [access.md](access.md#who-may-open-a-site).
 
 **These actions in the dashboard need the owner's unlock:**
 
@@ -325,8 +325,7 @@ A change of general access goes through the gatekeeper.
 - **An agent**, a script or an AI agent, sends its key in the `Sitesolide-Key`
   header.
 
-The owner gives access in the site's *Access* section, or with
-`sitesolide share` over SSH. A token cannot give access. A change goes to the
+The owner gives access in the site's *Access* section, in the dashboard. A token cannot give access. A change goes to the
 steward's registry, not to Caddy, and applies from the next request.
 
 **A site has the same access on each of its addresses**: its preview, its

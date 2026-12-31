@@ -111,7 +111,7 @@ files.
 ## Password access
 
 A password access gives a guest one site. Only the owner gives it, in the site's
-*Access* section or with `sitesolide share <name|email>` over SSH. The owner
+*Access* section, in the dashboard. The owner
 chooses an expiry: 24 hours, 7 days (the default), 30 days or none.
 
 - **The steward makes the password at random**, four groups of four characters
@@ -136,7 +136,7 @@ chooses an expiry: 24 hours, 7 days (the default), 30 days or none.
 
 An agent key gives a script or an AI agent one site. The agent sends the key with
 each request. There is no cookie and no sign-in page. Only the owner gives a key,
-in the site's *Access* section or with `sitesolide share --agent <name>` over SSH,
+in the site's *Access* section, in the dashboard,
 with the same expiries as a password access.
 
 ```bash
@@ -232,8 +232,7 @@ The steward decides, and the portal reads. A restricted site opens to:
 | a guest of the site | the password made for them | `visitor` |
 | an agent of the site | the key made for it, in `Sitesolide-Key` | `agent` |
 
-**Only the owner changes this list**, from the dashboard or with
-`sitesolide share` over SSH, which uses the steward's owner socket. The steward
+**Only the owner changes this list**, from the dashboard. The steward
 checks each change with one set of rules (`dashboard/src/access/rules.ts`) and
 records it in its journal under `owner`. See
 [docs/access.md](../docs/access.md).
@@ -259,7 +258,7 @@ request, without a restart and without a change of Caddy.
 This applies to a file that is missing, malformed, a link, a folder or larger than
 8 MiB. The owner can still open every site. The portal writes the problem once in
 its journal (`journalctl -u portal`) and reads the file again when it changes.
-`sitesolide share` gives a warning.
+The *Access* section of the dashboard gives a warning.
 
 `src/email.ts` has the rule for a guest's name or email, and `src/access.ts` the
 format of the projection. The dashboard and the steward use the same files. The

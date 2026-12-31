@@ -11,13 +11,11 @@
  *                                   the project's store of secrets, see store-cli.ts
  *   sitesolide restart              the project's service, and whether it holds
  *
- * **Which mode a command runs in.** `deploy` runs here whatever the
- * configuration holds, but in the folder of a platform component, the
- * dashboard or the portal, which setup and upgrade deploy over SSH
- * (deploysOverSsh). For the other commands, a configuration with a `server`
- * is the owner's, and runs over SSH; one without, but with the dashboard's
- * address and a token, runs here. `--api` makes the owner use the API for
- * every command, to see what a token sees.
+ * **Which way a command goes.** The five of API_COMMANDS run here whatever
+ * the configuration holds, the owner's included, but `deploy` in the folder
+ * of a platform component, the dashboard or the portal, which setup and
+ * upgrade deploy over SSH (deploysOverSsh). Those of SSH_COMMANDS need the
+ * owner's SSH, and a workstation with no `server` is told so.
  *
  * **The token is never on the workstation's disk.** An installation's entry
  * in config.json names it by its 1Password secret reference, `token:
@@ -156,14 +154,11 @@ export function apiOrigin(raw: string): string | null {
 }
 
 /**
- * Does this command run through the API? `--api` says so; otherwise an
- * installation with a server is the owner's, and one with a dashboard's
- * address or a token and no server is a token's: an agent's or a CI's.
- * Several installations and none named is no answer: false, and the CLI
- * stops on it when it reads the configuration.
+ * Is this a token's workstation, an agent's or a CI's: a dashboard's address
+ * or a token, and no `server`? It has no SSH to the machine, so its usage
+ * lists the commands a token runs, and the others are refused.
  */
-export function remoteMode(arguments_: string[], environment: Environment, home = homedir()): boolean {
-  if (arguments_.includes("--api")) return true;
+export function tokenOnly(environment: Environment, home = homedir()): boolean {
   const read = chosen(environment, home);
   if (read instanceof ConfigurationProblem) return false;
   const server = environment.SITESOLIDE_SERVER ?? read.settings.server ?? "";
@@ -1414,9 +1409,8 @@ export function predatesRoute(answer: Answer<unknown>): boolean {
 
 // --- secrets and restarts --------------------------------------------------------
 //
-// `sitesolide secrets` and `sitesolide restart` live in ./store-cli, one parser
-// and one renderer for SSH and the API: runRemote hands them this folder's
-// slug and the API's transport. What stays here is the prompt that does not
+// `sitesolide secrets` and `sitesolide restart` live in ./store-cli:
+// runRemote hands them this folder's slug and the API's transport. What stays here is the prompt that does not
 // echo, which `deploy` asks a missing secret with too.
 
 /**
@@ -1638,7 +1632,7 @@ export async function promptWithoutEcho(question: string, terminal: HiddenTermin
 }
 
 /**
- * This folder's project, from its manifest, as `share`, `secrets` and `logs`
+ * This folder's project, from its manifest, as `secrets` and `logs`
  * read it: its slug, and whether it may have a store.
  */
 function folderManifest(folder: string): Manifest | Failure {
@@ -1691,8 +1685,8 @@ const REMOTE_OPTIONS: Readonly<Record<string, Readonly<Record<string, boolean>>>
   restart: {},
 };
 
-/** Every command takes these two: they choose the output and the mode, read before here. */
-const GLOBAL_OPTIONS = ["--json", "--api"];
+/** Every command takes this one: it chooses the output, read before here. */
+const GLOBAL_OPTIONS = ["--json"];
 
 /** The refusal of an option the command does not take through the API, or null. */
 function unknownOptions(command: string, arguments_: string[]): Failure | null {
@@ -1733,8 +1727,11 @@ export function deploysOverSsh(folder: string): boolean {
   }
 }
 
+/** The commands that go through the API with a token, the owner's too, and never over SSH. */
+export const API_COMMANDS = ["deploy", "status", "logs", "secrets", "restart"];
+
 /** The commands only the owner's SSH access carries. */
-export const SSH_COMMANDS = ["domain", "remove", "rename", "disable", "enable", "run", "share", "passkey", "refresh", "backups"];
+export const SSH_COMMANDS = ["domain", "remove", "rename", "disable", "enable", "run", "passkey", "refresh", "backups"];
 
 export const REMOTE_USAGE = [
   "usage, with a token:",
@@ -1768,8 +1765,8 @@ export const REMOTE_USAGE = [
 ];
 
 /**
- * What a workstation without a token runs to deploy: every deployment goes
- * through the dashboard's API, the owner's included, and none over SSH. The
+ * What a workstation without a token runs first: the commands of
+ * API_COMMANDS go through the dashboard's API, the owner's included. The
  * dashboard's address from the installation's zone when it has one.
  */
 function tokenAdvice(environment: Environment, home: string): string[] {
@@ -1777,7 +1774,7 @@ function tokenAdvice(environment: Environment, home: string): string[] {
   const zone = environment.SITESOLIDE_ZONE ?? (read instanceof ConfigurationProblem ? undefined : read.settings.zone);
   const dashboard = typeof zone === "string" && zone !== "" ? dashboardAddress(zone) : "https://dashboard.<zone>";
   return [
-    "every deployment goes through the dashboard's API with a token, the owner's too: none goes over SSH any more",
+    "deploy, status, logs, secrets and restart go through the dashboard's API with a token, the owner's too: none goes over SSH",
     `mint one on ${dashboard}, Tokens, New token (the owner: Every project, as you), keep it in a password manager,`,
     '  and name its 1Password reference under token in config.json, "token": "op://<vault>/<item>/<field>"; sitesolide login then checks it',
     "an agent or a CI sets SITESOLIDE_API and SITESOLIDE_TOKEN in its environment instead",
@@ -1789,7 +1786,7 @@ export async function runRemote(command: string, arguments_: string[], dependenc
   const output = dependencies.output ?? humanOutput;
   const remote = readRemote(dependencies.environment, dependencies.home ?? homedir());
   if (SSH_COMMANDS.includes(command)) return report(output, needsSsh(command, dependencies.environment, dependencies.home ?? homedir()));
-  if (!["deploy", "status", "logs", "secrets", "restart"].includes(command)) {
+  if (!API_COMMANDS.includes(command)) {
     const [title, ...usage] = REMOTE_USAGE;
     return report(output, { error: "usage", message: command === "" ? (title ?? "usage") : `unknown command with a token: ${command}`, details: command === "" ? usage : REMOTE_USAGE });
   }
@@ -1807,9 +1804,11 @@ export async function runRemote(command: string, arguments_: string[], dependenc
     return report(output, { error: "invalid", message: `--lines: ${lines || "nothing given"} is not a number of lines between 1 and 500, what the API returns at most` });
   }
   if ("missing" in remote) {
-    const details = remote.details ?? [];
-    if (command !== "deploy") return report(output, { error: "unauthenticated", message: remote.missing, ...(details.length === 0 ? {} : { details }) });
-    return report(output, { error: "unauthenticated", message: `sitesolide deploy needs a token: ${remote.missing}`, details: [...details, ...tokenAdvice(dependencies.environment, dependencies.home ?? homedir())] });
+    return report(output, {
+      error: "unauthenticated",
+      message: `sitesolide ${command} needs a token: ${remote.missing}`,
+      details: [...(remote.details ?? []), ...tokenAdvice(dependencies.environment, dependencies.home ?? homedir())],
+    });
   }
   switch (command) {
     case "deploy":

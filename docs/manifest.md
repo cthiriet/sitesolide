@@ -790,8 +790,8 @@ A token needs the permission to deploy public sites.
 
 **Who can open the site** is not in the manifest. The owner can, and so can the
 project's guests and its agents, each with an agent key. Give access in the
-dashboard's *Access* section or with `sitesolide share`. See
-[commands.md](commands.md#access-to-a-project).
+dashboard's *Access* section. See
+[access.md](access.md#who-may-open-a-site).
 
 **The service learns who came in** from the headers of each request that went
 through the portal:

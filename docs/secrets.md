@@ -71,11 +71,11 @@ You can set a value in three ways:
 The list shows the state of each name:
 
 ```text
--> secrets of shop, over SSH, as the owner
+-> secrets of shop, through https://dashboard.example.com
    ADMIN_TOKEN             set
    STRIPE_SECRET_KEY       set
    STRIPE_WEBHOOK_SECRET   missing: sitesolide secrets set STRIPE_WEBHOOK_SECRET
-   files, read at $CREDENTIALS_DIRECTORY/files_<name>: gcp.json set (2318 bytes), tls.key missing (sitesolide secrets set-file tls.key < tls.key)
+   files, read at $CREDENTIALS_DIRECTORY/files_<name>: gcp.json set, tls.key missing (sitesolide secrets set-file tls.key < tls.key)
    build, kept by whoever deploys: CMS_TOKEN
    public, from sitesolide.json's env: NODE_ENV, VITE_STRIPE_KEY, PUBLIC_URL
    restart pending: sitesolide secrets ... --restart, or the dashboard's Restart service
@@ -187,7 +187,7 @@ Limits and names:
 | Who | What they can do with a project's store |
 |---|---|
 | The owner, in the unlocked dashboard | list the names, **read a value back** (*Reveal*, for thirty seconds), set, generate, remove, upload and remove files, restore the previous version |
-| The owner over SSH, `sitesolide secrets` | list the names, set, generate, remove, set and remove files, also before the first deployment. Never read a value back |
+| The owner's own token, `sitesolide secrets` | list the names, set, generate, remove, set and remove files, also before the first deployment. Never read a value back |
 | A token with *Manage secrets* | list the names; set, generate and remove any variable and file of its projects, without an unlock. It can also do so before the first deployment of a project that it may create, and the name then belongs to the token. Never read a value back |
 | A token without *Manage secrets* | nothing. The log of the machine names the missing secrets |
 | A guest or an agent of the site | nothing |

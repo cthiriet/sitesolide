@@ -31,8 +31,8 @@ UNIT_SOURCE="$REPO_ROOT/infra/steward/$UNIT.service"
 TARGET_JS="/usr/local/lib/sitesolide/steward.js"
 SOCKET_FOLDER="/run/$UNIT"
 SOCKET="$SOCKET_FOLDER/secretaire.sock"
-# The owner's socket, which only root opens: `sitesolide share` and
-# `sitesolide passkey` speak to it.
+# The owner's socket, which only root opens: `sitesolide passkey` and
+# `sitesolide refresh` speak to it.
 OWNER_FOLDER="/run/$UNIT-owner"
 OWNER_SOCKET="$OWNER_FOLDER/owner.sock"
 # Where the steward lays the projections the portal reads: the access

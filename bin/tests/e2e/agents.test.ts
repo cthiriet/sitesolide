@@ -252,7 +252,7 @@ describe("deploy --json", () => {
 
 describe("an app that declares no port", () => {
   test("the other commands point at deploy rather than refusing the manifest blindly", async () => {
-    const r = await run(project(APP), ["logs", "--json"], { vm: fakeVm() });
+    const r = await run(project(APP), ["domain", "--json"], { vm: fakeVm() });
     expect(r.code).toBe(1);
     const error = ended(r, "error");
     expect(error.message).toBe("port: required, and only deploy chooses one");
@@ -302,74 +302,6 @@ describe("a folder with no sitesolide.json", () => {
 });
 
 describe("the reading commands, as data", () => {
-  test("status --json reads the machine's table into projects, ports and memory", async () => {
-    const machine = fakeVm();
-    machine.acceptWrites();
-    machine.answer(
-      "=== projects served ===",
-      [
-        "=== projects served ===",
-        "PROJECT                SIZE     SERVICE    MEMORY   PEAK     LIMIT",
-        "sample-bun             48M      active     31MB     40MB     256MB",
-        "",
-        "=== ports listening on loopback ===",
-        "127.0.0.1:3031",
-        "",
-        "=== memory ===",
-        "               total        used        free      shared  buff/cache   available",
-        "Mem:            7941        1234        4000          12        2707        6500",
-        "",
-      ].join("\n"),
-    );
-    const r = await run("projects/simple-site", ["status", "--json"], { vm: machine });
-    expect(r.code).toBe(0);
-    const result = ended(r, "result");
-    expect(result.projects).toEqual([
-      { slug: "sample-bun", size: "48M", service: "active", memoryMB: 31, peakMB: 40, limitMB: 256, services: [] },
-    ]);
-    expect(result.ports).toEqual([3031]);
-    expect((result.memory as Record<string, number>).available).toBe(6500);
-  });
-
-  test("logs --json: one event per journal entry, from journalctl's own JSON", async () => {
-    const machine = fakeVm();
-    machine.acceptWrites();
-    const entry = (message: string, priority: number) =>
-      JSON.stringify({ __REALTIME_TIMESTAMP: "1759600000000000", PRIORITY: String(priority), _SYSTEMD_UNIT: "sample-bun.service", MESSAGE: message });
-    machine.answer("journalctl", `${entry("listening", 6)}\n${entry("crashed", 3)}\n`);
-    const r = await run("projects/bun-mixed", ["logs", "--json", "--lines", "20"], { vm: machine });
-    expect(r.code).toBe(0);
-    const logs = events(r).filter((event) => event.type === "log");
-    expect(logs.map((event) => [event.message, event.priority, event.unit])).toEqual([
-      ["listening", 6, "sample-bun.service"],
-      ["crashed", 3, "sample-bun.service"],
-    ]);
-    expect(ended(r, "result")).toMatchObject({ command: "logs", slug: "sample-bun", units: ["sample-bun"], entries: 2 });
-    const asked = machine.logs().find((line) => line.includes("journalctl"))!;
-    expect(asked).toContain("-n 20 --no-pager -o json");
-    expect(asked).not.toContain(" -f");
-    // Through sudo, never waiting for a password: the deployment account that
-    // setup makes is in no group that reads the system journal.
-    expect(asked).toContain("sudo -n journalctl -u sample-bun");
-  });
-
-  test("logs, for a person: the journal's own lines, read through sudo as well", async () => {
-    const machine = fakeVm();
-    machine.acceptWrites();
-    machine.answer("journalctl", "Oct 13 15:20:05 vm bun[42]: listening on 3031\n");
-    const r = await run("projects/bun-mixed", ["logs", "--lines", "20"], { vm: machine });
-    expect(r.code).toBe(0);
-    expect(r.output).toContain("listening on 3031");
-    const asked = machine.logs().find((line) => line.includes("journalctl"))!;
-    expect(asked).toContain("sudo -n journalctl -u sample-bun -n 20 --no-pager");
-  });
-
-  test("logs --lines out of bounds is refused before anything is asked", async () => {
-    const r = await run("projects/bun-mixed", ["logs", "--json", "--lines", "0"], { vm: fakeVm() });
-    expect(ended(r, "error").message).toStartWith("--lines:");
-    expect(vm!.logs()).toEqual([]);
-  });
-
   test("domain --json: what the manifest wants, the table holds, the DNS says", async () => {
     const machine = fakeVm();
     machine.acceptWrites();

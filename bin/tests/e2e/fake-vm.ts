@@ -27,7 +27,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HOLDER_NAME, LOCK_NAME } from "../../cli/caddy-lock";
 import { controlOptions } from "../../cli/ssh";
-import { addAccount, DEFAULT_ACCESS, DEFAULT_STORE, readAccounts, SWITCHES, TEST_HOST, type AccessRegistry, type ClaimsState, type Standing, type StoreState } from "./fake-ssh";
+import { addAccount, DEFAULT_STORE, readAccounts, SWITCHES, TEST_HOST, type Standing, type StoreState } from "./fake-ssh";
 
 export type FakeVm = {
   /** The folder that stands in for the machine. */
@@ -62,13 +62,6 @@ export type FakeVm = {
   answer(pattern: string, output: string): void;
   /** A unit systemd reads from `file`, a package's own: `caddy`, `/lib/systemd/system/caddy.service`. */
   systemUnit(unit: string, file: string, content?: string): void;
-  /**
-   * Lays the steward's access registry `share` finds on the owner socket,
-   * over the default: kanban deployed and restricted, nobody on it.
-   */
-  setAccess(state: Partial<AccessRegistry>): void;
-  /** The access registry as it stands, after the writes accepted. */
-  access(): AccessRegistry;
   /** The steward's token ownership, `{ slug: tokenId }`, as a removal finds and leaves it. */
   setOwners(owners: Record<string, string>): void;
   owners(): Record<string, string>;
@@ -80,14 +73,8 @@ export type FakeVm = {
   setTlsZoneState(state: string): void;
   /** The stores of secrets the steward's owner socket lists, by name only, over the default: current, every store empty. */
   setStore(state: Partial<StoreState>): void;
-  /** The stores as they stand, after the writes accepted. */
-  store(): StoreState;
   /** The command that lays a store's folders finds a link or a file in their place. */
   refuseStorePrepare(): void;
-  /** The names tokens hold ahead of the machine carrying their project; by default none, on the store's steward. */
-  setClaims(state: ClaimsState): void;
-  /** The claims as they stand, after the names taken back. */
-  claims(): ClaimsState | null;
   /** The static accounts as /etc/passwd lines: those laid, and those an accepted useradd made. */
   accounts(): string[];
   /** The commands received, one per line: CONNECT, READ <pattern>, REFUSED <command>... */
@@ -193,13 +180,6 @@ export function createFakeVm(): FakeVm {
       writeFileSync(switchFile, JSON.stringify({ ...laid, [unit]: file }));
       put(file, content);
     },
-    setAccess(state) {
-      writeFileSync(join(root, SWITCHES.access), JSON.stringify({ ...DEFAULT_ACCESS, ...state }));
-    },
-    access() {
-      const file = join(root, SWITCHES.access);
-      return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as AccessRegistry) : structuredClone(DEFAULT_ACCESS);
-    },
     setOwners(owners) {
       writeFileSync(join(root, SWITCHES.owners), JSON.stringify(owners));
     },
@@ -216,19 +196,8 @@ export function createFakeVm(): FakeVm {
     setStore(state) {
       writeFileSync(join(root, SWITCHES.store), JSON.stringify({ ...DEFAULT_STORE, ...state }));
     },
-    store() {
-      const file = join(root, SWITCHES.store);
-      return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as StoreState) : structuredClone(DEFAULT_STORE);
-    },
     refuseStorePrepare() {
       writeFileSync(join(root, SWITCHES.storePrepare), "refused");
-    },
-    setClaims(state) {
-      writeFileSync(join(root, SWITCHES.claims), JSON.stringify(state));
-    },
-    claims() {
-      const file = join(root, SWITCHES.claims);
-      return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as ClaimsState) : null;
     },
     setTlsZoneState(state) {
       writeFileSync(join(root, SWITCHES.tlsZoneState), state);

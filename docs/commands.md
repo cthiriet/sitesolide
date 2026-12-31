@@ -12,7 +12,7 @@ SSH, the owner's included. The owner's SSH access is for `setup`, `upgrade`,
 `restore`, `refresh` and the commands that act on the machine. If you have no token, see
 [Deploying with a token](#deploying-with-a-token).
 
-This is what `sitesolide --help` prints. `share`, `passkey` and `secrets` have
+This is what `sitesolide --help` prints. `passkey` and `secrets` have
 their own `--help`.
 
 ```text
@@ -74,16 +74,10 @@ sitesolide deploy               build here, upload through the dashboard with yo
    --force                      switch a hand-written unit or block to the generated one (the owner's token)
    --yes [--slug <name>]        no sitesolide.json: write the inferred one, then deploy
    --adopt                      take back a name another token holds, then deploy (the owner's token)
-sitesolide status               what the server actually runs
-sitesolide logs [--follow]      journalctl for this project
-   --lines <n>                  how many lines back, 50 by default
+sitesolide status               the projects your token reaches, their service and their general access
+sitesolide logs [--follow]      the journal of this folder's project
+   --lines <n>                  how many lines back, 50 by default, 500 at most
 sitesolide backups              this project's data snapshots, read only
-sitesolide share                this project's general access, guests and agent keys
-   <name|email>...              give them password access to the site, nothing more
-   --expires <24h|7d|30d|never> how long it lasts, 7d by default
-   --remove <name|email>...     take a guest's access away; a guest of before by the name it is listed under
-   --agent <name>...            an agent key for each, shown once: a script sends it in Sitesolide-Key
-   --remove --agent <name>...   take an agent key away
 sitesolide passkey              the owner's passkeys for the dashboard and protected sites
    link                         a one-time link that registers one, the way in without a passkey
    remove <id>                  remove one; the last one gives the dashboard's password back
@@ -105,14 +99,14 @@ sitesolide secrets              this project's secrets: names, sources, states, 
    set-file <NAME> < path       a file read whole, at $CREDENTIALS_DIRECTORY/files_<NAME>
    remove-file <NAME>           take a file out of the store
    --restart                    with a change: then restart the service, and say whether it holds
+sitesolide restart              restart this project's service, and say whether it holds
 sitesolide run -- <command>     the workstation's own credentials for this project, from the vault, then run
 sitesolide login                check that the installation's token resolves and the dashboard accepts it, write nothing
-any command --api               go through the dashboard's API even with a server
 any command --on <zone>         the installation of config.json it aims at, or SITESOLIDE_ON; needed with several
 
 --json, on every command but init and run: one JSON event per line, see docs/agents.md
 secrets live on the server, never in the repository: sitesolide secrets, or the Secrets section of https://dashboard.<zone>
-general access of a deployed site is set from the dashboard too: deploy follows the server
+who may open a site, its general access, guests and agent keys, is set from the dashboard too: deploy follows the server
 ```
 
 The CLI refuses an option that a command does not take, with a token and over
@@ -414,7 +408,7 @@ dry run would write.
 A project's secrets have their names in `sitesolide.json` and their values on
 the server. [secrets.md](secrets.md) says who can read each kind.
 `sitesolide secrets` lists and changes them, in the folder of the project. It
-works the same over SSH and with a token created with *Manage secrets*:
+needs the owner's token, or a token created with *Manage secrets*:
 
 ```text
 sitesolide secrets                                   this folder's project's secrets: names, sources, states, never a value
@@ -429,18 +423,18 @@ sitesolide secrets remove-file <NAME> [--restart]
 
 ```console
 $ sitesolide secrets
--> secrets of shop, over SSH, as the owner
+-> secrets of shop, through https://dashboard.example.com
    ADMIN_TOKEN             set
    STRIPE_SECRET_KEY       set
    STRIPE_WEBHOOK_SECRET   missing: sitesolide secrets set STRIPE_WEBHOOK_SECRET
-   files, read at $CREDENTIALS_DIRECTORY/files_<name>: gcp.json set (2318 bytes), tls.key missing (sitesolide secrets set-file tls.key < tls.key)
+   files, read at $CREDENTIALS_DIRECTORY/files_<name>: gcp.json set, tls.key missing (sitesolide secrets set-file tls.key < tls.key)
    build, kept by whoever deploys: CMS_TOKEN
    public, from sitesolide.json's env: NODE_ENV, VITE_STRIPE_KEY, PUBLIC_URL
    restart pending: sitesolide secrets ... --restart, or the dashboard's Restart service
    a value is never shown here
 ```
 
-The list never shows a value. With a token, it does not show the size of a file.
+The list never shows a value, nor the size of a file.
 
 **The value never goes on the command line**, because the shell's history would
 keep it. `set` asks for it and does not show it. `set --stdin` reads it from a
@@ -488,105 +482,9 @@ carries `reason`.
 
 ## Access to a project
 
-General access says who can open a site: Public or Restricted.
-When a site is Restricted, the owner can also let these in:
-
-- **guests**, people with **password access**. They open the site and nothing
-  more;
-- **agent keys**, for scripts and AI agents.
-
-`sitesolide share`, in the folder of the project, lists and changes them. The
-*Access* section of the dashboard does the same.
+The owner gives and removes access in the dashboard, in the *Access* section of
+the site: the general access, the guests and the agent keys. No command does it.
 [access.md](access.md#who-may-open-a-site) says who opens what.
-
-```console
-$ sitesolide share
--> access to notes, https://notes.example.com/, over SSH, as the owner
-   general access: Restricted: visitors are asked to sign in.
-   guests:
-     client@example.org  password access until 2026-11-07 09:00 UTC
-   The owner also opens it.
-
-$ sitesolide share dana@example.net --expires 30d
--> access to notes, https://notes.example.com/, over SSH, as the owner
--> dana@example.net: password access until 2026-12-07 09:00 UTC on notes
-   password for dana@example.net: Xith-G4r4-nRJs-uDMV
-   shown once: send it to them yourself, with https://notes.example.com/; the machine keeps only its hash
-   ...
-
-$ sitesolide share --remove client@example.org
--> access to notes, https://notes.example.com/, over SSH, as the owner
--> client@example.org no longer has access to notes: refused from their next request
-   ...
-```
-
-**Guests.** Name a guest with a short name (`alice`) or an email. The command
-shows the password once, and the machine keeps only its hash. Send it yourself:
-the CLI sends nothing to the guest. The access lasts 7 days, or what `--expires`
-says.
-
-- A guest who already has access does not change. To give a new password, remove
-  the guest first.
-- `--remove` takes effect at the guest's next request. For an old guest whose
-  name has spaces or capitals, use the name in the list.
-- With several guests, the command stops at the first refusal, and says which
-  ones are done.
-
-**Agent keys.** `--agent <name>...` creates a key for each name. The script sends
-it in the `Sitesolide-Key` header of each request. The site reads
-`X-Sitesolide-Role: agent` and `X-Sitesolide-Agent: <name>`.
-
-- A name has 1 to 40 letters, digits, dots, dashes and underscores. It starts
-  with a letter or a digit. Capitals count.
-- The command shows the key once, on its own line. Give it to the agent as the
-  environment variable `SITESOLIDE_KEY`.
-- The key lasts 7 days, or what `--expires` says.
-- A new key for the same name stops the old one at once. Do this when a key is
-  lost.
-- A project can have 20 agent keys.
-- `--remove --agent <name>` removes a key. `--remove <name>` is for guests only.
-- If the command warns that the block predates agent keys, run
-  `sitesolide deploy`. Until then, the site refuses every key.
-
-```console
-$ sitesolide share --agent claude --expires 30d
--> access to notes, https://notes.example.com/, over SSH, as the owner
--> claude: agent key until 2026-12-07 09:00 UTC on notes
-   key for claude: sak_...
-   shown once, the machine keeps only its hash: give it to your agent as the environment variable SITESOLIDE_KEY
-   curl -H "Sitesolide-Key: $SITESOLIDE_KEY" https://notes.example.com/
-   ...
-
-$ sitesolide share --remove --agent claude
--> access to notes, https://notes.example.com/, over SSH, as the owner
--> the agent key claude no longer opens notes: refused from its next request
-   ...
-```
-
-`share` does not change the general access. Use the dashboard. It refuses a whole domain (`@acme.com`), and the
-options `--role`, `--domain`, `--only-admins` and `--api`.
-
-`share` needs the owner's SSH access. With a token, it is refused with
-`needs-ssh`: a token never gives access to anyone. If the portal cannot read the
-list of accesses, the command warns you. The new accesses then open nothing
-until the portal can read it.
-
-With `--json`, the `result` carries:
-
-- `slug`, `url`, `changed`, and `general`: `public`, `restricted`, or null
-  for a project that is not deployed;
-- `entries`, the guests: `who`, `by`, `createdAt`, `updatedAt`, `expiresAt`,
-  `expired`;
-- `agents`: `name`, `by`, `createdAt`, `expiresAt`, `expired`;
-- after a change, `changes`: `who` and `change`, which is `add`, `none` or
-  `remove`, with `password` for a new guest. For an agent key, `agent` is true,
-  `change` is `add`, `replace` or `remove`, and `key` holds a new key.
-
-```console
-$ sitesolide share dana@example.net --json
-...
-{"type":"result","ok":true,"command":"share","slug":"notes","url":"https://notes.example.com/","general":"restricted","entries":[...,{"who":"dana@example.net","by":"owner","createdAt":1791450000000,"updatedAt":1791450000000,"expiresAt":1792054800000,"expired":false}],"changed":true,"changes":[{"who":"dana@example.net","change":"add","password":"Xith-G4r4-nRJs-uDMV"}]}
-```
 
 ## Passkeys
 
@@ -644,15 +542,20 @@ name. If an app declares no `port`, `deploy` chooses a free one and writes it in
 `--json` prints one JSON event per line on standard output, and nothing else. The
 last event is a `result`, or an `error` with a `hint`.
 
-An agent can run `detect`, `deploy`, `status`, `logs`, `share`,
-`secrets` and `secrets generate` itself. It must not set a secret value that comes
+An agent can run `detect`, `deploy`, `status`, `logs`, `secrets` and `secrets generate` itself. It must not set a secret value that comes
 from the conversation. It runs `setup`, `upgrade` and `refresh` only when the user
 asks, because they change the machine or every app. See [agents.md](agents.md).
 
 ## Deploying with a token
 
-Every deployment needs a token that the owner created: the owner's own token, or a
+`deploy`, `status`, `logs`, `secrets` and `restart` go through the dashboard, never
+over SSH. They need a token that the owner created: the owner's own token, or a
 token for some projects, for an agent or a CI. See [access.md](access.md).
+
+If the dashboard is down, these commands do not work. Use SSH to find the cause:
+`ssh <server> 'sudo journalctl -u <slug> -n 50'` shows the journal of a project,
+and `sitesolide upgrade --dry-run` checks each component. The dashboard and the
+portal are not projects of a token: read their journals in the same way.
 
 **To create the owner's token**, open the dashboard's *Tokens* page, unlock it,
 then choose *New token* and *Every project, as you*. Keep the token in 1Password.
@@ -727,23 +630,18 @@ workstation, without a credential.
 missing secrets, the size of the archive, and the files of `storage` to send. It
 sends only the manifest. It does not build, unless you add `--build`.
 
-**`secrets`** needs a token created with *Manage secrets*, also to list. The
-commands are the same as over SSH, see [Secrets](#secrets).
+**`secrets`** needs a token created with *Manage secrets*, also to list. See
+[Secrets](#secrets).
 
 **`restart`** restarts the service, watches it for eight seconds, and exits with
 an error if it does not stay active. Any token that can deploy the project can run
-it. Over the owner's SSH, use *Restart service* in the project's *Overview*. See
-[access.md](access.md#secrets-with-a-token).
+it. See [access.md](access.md#secrets-with-a-token).
 
-**The other commands need the owner's SSH access.** With a token, the CLI refuses
-`domain`, `remove`, `rename`, `disable`, `enable`, `run`,
-`share`, `passkey`, `refresh` and `backups` with `needs-ssh`. `setup` and
+**The other commands need the owner's SSH access.** Without a `server`, the CLI
+refuses `domain`, `remove`, `rename`, `disable`, `enable`, `run`, `passkey`,
+`refresh` and `backups` with `needs-ssh`. `setup` and
 `upgrade` run over SSH alone. To give someone access to what you deployed, see
 [access.md](access.md#giving-access-to-what-you-deployed).
-
-If the configuration has a `server`, `--api` sends `deploy`, `status`, `logs`,
-`secrets` and `restart` through the dashboard. You then see what the holder of a
-token sees.
 
 **Without the CLI**, call the API. See
 [access.md](access.md#the-api-for-an-agent-without-the-cli).
