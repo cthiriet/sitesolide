@@ -236,10 +236,10 @@ and `sitesolide-gatekeeper-renew@.service`.
 **An old backup.** `sitesolide restore` keeps closed each site that opened with a
 code: it comes back Restricted.
 
-**Going back.** Before step 5, install the CLI 0.23.0 again
-(`SITESOLIDE_VERSION=v0.23.0`), then run `sitesolide upgrade`. First make each
-Restricted static site Public or remove it: 0.23.0 does not accept it. This procedure is
-not tested.
+**From 0.22.0.** Release 0.23.0 has no published binaries. Read its two sections
+below too, and do their steps.
+
+**Going back.** No procedure is tested.
 
 ## Egress proxy removed
 
