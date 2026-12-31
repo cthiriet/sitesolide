@@ -92,6 +92,14 @@ describe("a project renamed", () => {
   });
 });
 
+test("a Restricted static site is renamed behind its door", async () => {
+  const bench = createBench();
+  await deploy(bench, { slug: "blog", publicDir: "public", portal: true });
+  const outcome = await runRename(renameHost(bench), renaming("blog", "journal"), { zone: ZONE });
+  expect(outcome.ok).toBe(true);
+  expect(readFileSync(join(bench.blocks, "journal.caddy"), "utf8")).toContain("forward_auth @portal_guard");
+});
+
 describe("a rename refused before anything moves", () => {
   test("a name already taken on the machine, by a folder, an account or a unit", async () => {
     for (const lay of [

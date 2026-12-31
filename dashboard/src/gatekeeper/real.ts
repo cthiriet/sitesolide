@@ -17,13 +17,9 @@
  *     directory. The unit bounds the writing to the directory of the named
  *     site alone (`ReadWritePaths=/srv/sites/%i`);
  *   - CAP_CHOWN: giving the rewritten manifest back to its owner, the
- *     deployment account, and the locks' fragment to Caddy's group. The mode
- *     is set before the owner, while the file still belongs to root:
- *     afterwards, `fchmod` would demand CAP_FOWNER;
- *   - nothing for /etc/caddy/sites, /etc/caddy/locks nor
- *     /run/sitesolide-gatekeeper, root's; CAP_DAC_OVERRIDE again for
- *     /etc/caddy/locks-codes.json, the deployment account's in 0600, which
- *     the unit opens for writing alone and which is rewritten in place;
+ *     deployment account. The mode is set before the owner, while the file
+ *     still belongs to root: afterwards, `fchmod` would demand CAP_FOWNER;
+ *   - nothing for /etc/caddy/sites nor /run/sitesolide-gatekeeper, root's;
  *   - nothing for `systemctl`: PID 1 judges the caller's uid 0 by the socket,
  *     not its capabilities (the steward's bench, measurement 3);
  *   - nothing for `caddy validate`: /usr/bin/caddy carries no file capability
@@ -36,11 +32,8 @@
 import {
   closeSync,
   constants,
-  fchmodSync,
-  fchownSync,
   fstatSync,
   fsyncSync,
-  ftruncateSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -49,18 +42,14 @@ import {
   readSync,
   renameSync,
   rmSync,
-  rmdirSync,
   unlinkSync,
-  writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { join } from "node:path";
 import { INACTIVE_HEADER, isSwitchedOff } from "../../borrowed/fragment";
-import { FRAGMENT_NAME, lockField } from "../../borrowed/locks";
 import { isValidSlug } from "../../borrowed/manifest";
-import { isValidSlug as isSitesFolder } from "../../borrowed/table";
 import { parseEnvBytes } from "../secrets/envfile";
-import { readGroup, writeAtomically as writeBytesAtomically } from "../secrets/system";
+import { writeAtomically as writeBytesAtomically } from "../secrets/system";
 import { BACKUPS_NAME, HOLDER_NAME, LOCK_NAME } from "./instance";
 import {
   judgeLock,
@@ -68,7 +57,7 @@ import {
   type Command,
   type Permissions,
   type Release,
-  type GeneralMachine,
+  type Machine,
   type ManifestRead,
   type LockResult,
   type Backup,
@@ -106,26 +95,8 @@ export type MachineConfig = {
   caddy: string;
   /** /run/sitesolide-gatekeeper: lock, backups, results. */
   runFolder: string;
-  /** /etc/caddy/locks, which Caddy imports by glob: the preview locks' fragment. */
-  locksFolder: string;
-  /** /etc/caddy/locks-codes.json, the codes in force, outside the folder Caddy imports. */
-  codesFile: string;
-  /** /srv/garde, one folder per site that opens with a code, its door page inside. */
-  doorPagesDir: string;
   /** root:root for a block, like bin/deploy-caddy.sh. null: unchanged, for the workstation. */
   blockOwner: { uid: number; gid: number } | null;
-  /**
-   * The group Caddy reads the locks' fragment with, `caddy` on the machine,
-   * looked up by name in `groupFile` when the fragment is written. The
-   * fragment carries every code in force in the clear, and a project's
-   * service reads /etc/caddy: it is 0640, its owner's and this group's, never
-   * another account's. Absent or null: the group stays the one the file was
-   * created with, for the workstation and for the installer, which never
-   * writes it.
-   */
-  locksGroup?: string | null;
-  /** /etc/group, where `locksGroup` is looked up. */
-  groupFile?: string;
   /** Where to reach Caddy: the loopback and port 443 in production. */
   probeConfig: { address: string; port: number; ca: string | null };
   /** caddy.service */
@@ -360,37 +331,7 @@ async function readStart(response: Response, max: number, timeout: AbortSignal, 
   return bytes;
 }
 
-/**
- * Rewrites a file in place: the new bytes from its start, the rest cut off,
- * `fsync`. For the one file the unit may write outside a folder of its own,
- * the codes file: a rename onto it would need its folder, /etc/caddy, which
- * stays read-only. A file missing is created atomically, where the folder
- * allows it. Owner and mode stay the file's own.
- */
-function writeInPlace(path: string, text: string, owner: { uid: number; gid: number } | null): void {
-  let fd: number;
-  try {
-    fd = openSync(path, constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch (error) {
-    if (code(error) !== "ENOENT") throw error;
-    writeAtomically(dirname(path), basename(path), text, 0o600, owner);
-    return;
-  }
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile()) throw new Error(`${path} is not a regular file`);
-    if (stat.nlink > 1) throw new Error(`${path} has more than one link`);
-    const bytes = encoder.encode(text);
-    let written = 0;
-    while (written < bytes.length) written += writeSync(fd, bytes, written, bytes.length - written, written);
-    ftruncateSync(fd, bytes.length);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-export function createMachine(config: MachineConfig): GeneralMachine {
+export function createMachine(config: MachineConfig): Machine {
   const backupsFolder = join(config.runFolder, BACKUPS_NAME);
   const lockPath = join(config.runFolder, LOCK_NAME);
 
@@ -402,23 +343,6 @@ export function createMachine(config: MachineConfig): GeneralMachine {
   function blockName(slug: string): string {
     if (!isValidSlug(slug)) throw new Error("invalid slug");
     return `${slug}.caddy`;
-  }
-
-  /**
-   * Whom the locks' fragment belongs to: the blocks' owner, root, and Caddy's
-   * group, the one account beside root that has to read it. A group the
-   * machine does not have is a refusal, never a guess: 0640 for the wrong
-   * group would close every site to Caddy itself, and the transaction
-   * restores rather than reload that.
-   */
-  function fragmentOwner(): { uid: number; gid: number } | null {
-    const group = config.locksGroup ?? null;
-    if (group === null) return config.blockOwner;
-    const groupFile = config.groupFile ?? "/etc/group";
-    const groups = readTextSafely(groupFile);
-    const gid = groups === null ? null : readGroup(groups, group);
-    if (gid === null) throw new Error(`the group ${group} is not in ${groupFile}: Caddy could not read the preview locks`);
-    return { uid: config.blockOwner?.uid ?? process.getuid?.() ?? 0, gid };
   }
 
   /**
@@ -574,15 +498,6 @@ export function createMachine(config: MachineConfig): GeneralMachine {
       writeAtomically(folder, "permissions.json", `${JSON.stringify(backup.manifest.permissions)}\n`, 0o600, null);
       if (backup.block === null) writeAtomically(folder, `${slug}.caddy.absent`, "", 0o600, null);
       else writeAtomically(folder, `${slug}.caddy`, backup.block, 0o600, null);
-      // The preview locks, when the action touches them: the codes file and
-      // the fragment, each back where `interruptedMessage` says.
-      if (backup.locks !== undefined) {
-        const { codes, fragment } = backup.locks;
-        if (codes === null) writeAtomically(folder, "locks-codes.json.absent", "", 0o600, null);
-        else writeAtomically(folder, "locks-codes.json", codes, 0o600, null);
-        if (fragment === null) writeAtomically(folder, `${FRAGMENT_NAME}.absent`, "", 0o600, null);
-        else writeAtomically(folder, FRAGMENT_NAME, fragment, 0o600, null);
-      }
     },
 
     async clearBackup(slug: string) {
@@ -677,7 +592,7 @@ export function createMachine(config: MachineConfig): GeneralMachine {
       return [...served].sort();
     },
 
-    async probe(host: string, path: string, timeoutMs: number, cookie?: string): Promise<ProbeResponse> {
+    async probe(host: string, path: string, timeoutMs: number): Promise<ProbeResponse> {
       // The Host header and `tls.serverName` both name the site. Measured on
       // 17 September 2026 on Bun 1.3.11, the Host header alone set the SNI
       // AND the name the certificate must carry. Bun 1.4.2 takes neither from
@@ -702,7 +617,7 @@ export function createMachine(config: MachineConfig): GeneralMachine {
       const timeout = AbortSignal.timeout(timeoutMs);
       const closing = new AbortController();
       const options: BunFetchRequestInit & { decompress: boolean } = {
-        headers: { Host: host, "Accept-Encoding": "identity", ...(cookie === undefined ? {} : { Cookie: cookie }) },
+        headers: { Host: host, "Accept-Encoding": "identity" },
         redirect: "manual",
         keepalive: false,
         decompress: false,
@@ -737,113 +652,7 @@ export function createMachine(config: MachineConfig): GeneralMachine {
     async restartCollector(timeoutMs: number) {
       return toCommand(await config.systemctl(["start", "--no-block", config.collectorUnit], timeoutMs));
     },
-
-    async readCodes() {
-      return readTextSafely(config.codesFile);
-    },
-
-    async writeCodes(text, owner) {
-      writeInPlace(config.codesFile, text, owner);
-    },
-
-    async readLocksFragment() {
-      return readTextSafely(join(config.locksFolder, FRAGMENT_NAME));
-    },
-
-    /**
-     * 0640, never 0644 like the blocks: the fragment writes every code in
-     * force in the clear, and the unit of a project's service hides /srv and
-     * /etc/sitesolide from it, not /etc/caddy. Readable by all, it handed
-     * every site's code to whatever app a token deploys, and the codes file's
-     * 0600 kept nothing. Caddy reads it through its group, root through its
-     * capability.
-     */
-    async writeLocksFragment(text) {
-      requireFolder(config.locksFolder);
-      const owner = fragmentOwner();
-      writeAtomically(config.locksFolder, FRAGMENT_NAME, text, 0o640, owner);
-    },
-
-    async removeLocksFragment() {
-      try {
-        unlinkSync(join(config.locksFolder, FRAGMENT_NAME));
-      } catch (error) {
-        if (code(error) !== "ENOENT") throw error;
-      }
-      syncFolder(config.locksFolder);
-    },
-
-    /**
-     * What the generator always read: every directory, and its manifest's
-     * `lock` as it stands. A site that still carries the descriptor from
-     * before the manifest could ask for a lock nobody reads any more: the
-     * reading stops, as it did, rather than reopening it silently.
-     */
-    async readLockSites() {
-      const sites: { slug: string; lock: unknown }[] = [];
-      for (const entry of readdirSync(config.sitesDir, { withFileTypes: true })) {
-        if (!entry.isDirectory()) continue;
-        if (!isSitesFolder(entry.name)) throw new Error(`unexpected folder in ${config.sitesDir}`);
-        const text = readTextSafely(join(config.sitesDir, entry.name, "sitesolide.json"));
-        if (text === null) {
-          if (readFileSafely(join(config.sitesDir, entry.name, "site.json")) !== null) {
-            throw new Error(`${entry.name}: site.json is still there and sitesolide.json is missing, redeploy it with sitesolide deploy`);
-          }
-          sites.push({ slug: entry.name, lock: undefined });
-          continue;
-        }
-        sites.push({ slug: entry.name, lock: lockField(text, entry.name) });
-      }
-      return sites.sort((a, b) => a.slug.localeCompare(b.slug));
-    },
-
-    async readDoorPage(slug) {
-      return readTextSafely(join(config.doorPagesDir, siteFolderName(slug), "index.html"));
-    },
-
-    async writeDoorPage(slug, text, owner) {
-      requireFolder(config.doorPagesDir);
-      const folder = join(config.doorPagesDir, siteFolderName(slug));
-      try {
-        mkdirSync(folder, { mode: 0o755 });
-        // Caddy runs under its own account: without 0755, which the unit's
-        // UMask takes away, the page exists and the lock answers 403.
-        settleFolder(folder, owner);
-      } catch (error) {
-        if (code(error) !== "EEXIST") throw error;
-      }
-      requireFolder(folder);
-      writeAtomically(folder, "index.html", text, 0o644, owner);
-    },
-
-    async removeDoorPage(slug) {
-      const folder = join(config.doorPagesDir, siteFolderName(slug));
-      rmSync(join(folder, "index.html"), { force: true });
-      try {
-        rmdirSync(folder);
-      } catch (error) {
-        // Already gone, or holding something this component did not write: left as it is.
-        if (code(error) !== "ENOENT" && code(error) !== "ENOTEMPTY") throw error;
-      }
-    },
   };
-}
-
-/** A door page's folder: the slug alone, never a path. */
-function siteFolderName(slug: string): string {
-  if (!isValidSlug(slug)) throw new Error("invalid slug");
-  return slug;
-}
-
-/** A folder just made, 0755 and given to its owner, by its descriptor, never by following a link. */
-function settleFolder(folder: string, owner: { uid: number; gid: number } | null): void {
-  const fd = openSync(folder, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  try {
-    fchmodSync(fd, 0o755);
-    if (owner !== null) fchownSync(fd, owner.uid, owner.gid);
-  } finally {
-    closeSync(fd);
-  }
 }
 
 /**

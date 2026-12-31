@@ -53,8 +53,6 @@ export async function mount(): Promise<Bench> {
     accountsFile: join(root, "passwd"),
     caddyFolder: caddy!,
     gatekeeperFolder: gatekeeper!,
-    codesFile: join(root, "locks-codes.json"),
-    locksFragment: join(root, "verrous.caddy"),
     systemctl: "/path/that/does/not/exist",
   });
   const passkeySystem = createPasskeySystem({ stateFolder: state!, portalKeyFolder: portal!, groupsFile: join(root, "group"), portalGroup: "" });

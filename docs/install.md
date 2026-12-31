@@ -66,7 +66,7 @@ sitesolide setup root@203.0.113.10 --zone example.com --email you@example.com
 ```
 
 `--email` is the contact address of the certificate authority's account.
-`--contact` is optional: the page that asks for a preview code shows it.
+`--contact` is optional: it is the value of `{contact}` in the `env` of a manifest.
 
 Setup does this:
 
@@ -167,7 +167,3 @@ whatever `--config` you give. To apply a configuration without an interruption, 
 
 **A project answers 404 under the wildcard.** Its folder exists, but `public/` is
 empty or the service does not run. Run `sitesolide status` to see which.
-
-**A preview asks for a code that you do not have.** The owner sees it in the
-*Access* section of the site. `sitesolide lock` in the folder of the project also
-prints the current code, and does not change it.

@@ -55,20 +55,19 @@ export function siteKind(site: Pick<Site, "type" | "headless" | "services">): Ki
 
 // --- General access ------------------------------------------------------------------
 
-/** How a visitor gets in, as an icon: the three ways, and the disagreement that leaves a site open. */
-export type AccessKey = "public" | "restricted" | "code" | "mismatch"
+/** How a visitor gets in, as an icon: the two ways, and the disagreement that leaves a site open. */
+export type AccessKey = "public" | "restricted" | "mismatch"
 
 /** The order of the Access facet. */
-export const ACCESS_KEYS: readonly AccessKey[] = ["public", "restricted", "code", "mismatch"]
+export const ACCESS_KEYS: readonly AccessKey[] = ["public", "restricted", "mismatch"]
 
 export type AccessWords = { label: string; facet: string; description: string }
 
-const sentence = (access: "public" | "restricted" | "code") => GENERAL_CHOICES.find((choice) => choice.access === access)!.sentence
+const sentence = (access: "public" | "restricted") => GENERAL_CHOICES.find((choice) => choice.access === access)!.sentence
 
 export const ACCESS_WORDS: Readonly<Record<AccessKey, AccessWords>> = {
   public: { label: "Public", facet: "Public", description: sentence("public") },
   restricted: { label: "Restricted", facet: "Restricted", description: sentence("restricted") },
-  code: { label: "Anyone with the code", facet: "Anyone with the code", description: sentence("code") },
   mismatch: {
     label: "Access mismatch",
     facet: "Mismatch",
@@ -89,8 +88,6 @@ export function accessKey(access: Access): AccessKey {
       return "public"
     case "portal":
       return "restricted"
-    case "code":
-      return "code"
     case "mismatch":
       return "mismatch"
   }
@@ -102,8 +99,7 @@ export const EXEMPT_LINE = "Open to anyone, guarded by the app alone"
 /**
  * The lines of an access icon's tooltip, in the Access section's words: the
  * way it opens, then what that way leaves out of sight in a row, the exempt
- * paths of a restricted site, the code of one that opens with it, or both
- * sides of a disagreement.
+ * paths of a restricted site, or both sides of a disagreement.
  */
 export function accessLines(access: Access): string[] {
   switch (access.kind) {
@@ -113,8 +109,6 @@ export function accessLines(access: Access): string[] {
       return access.exemptions.length === 0
         ? ["Restricted", ACCESS_WORDS.restricted.description]
         : ["Restricted", ACCESS_WORDS.restricted.description, `${EXEMPT_LINE}: ${access.exemptions.join(", ")}`]
-    case "code":
-      return ["Anyone with the code", `Code: ${access.code}`]
     case "mismatch":
       return ["Access mismatch", access.label]
   }

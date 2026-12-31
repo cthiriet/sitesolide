@@ -134,8 +134,6 @@ async function mount(options: { restartsPerHour?: number; refusalsPerHour?: numb
     accountsFile: join(root, "passwd"),
     caddyFolder: caddy,
     gatekeeperFolder: gatekeeper,
-    codesFile: join(root, "locks-codes.json"),
-    locksFragment: join(root, "verrous.caddy"),
     systemctl: "/path/that/does/not/exist",
   });
   const system: System = {

@@ -95,7 +95,7 @@ describe("a binary on a workstation that has never run it", () => {
     const env = {
       HOME: station.home,
       XDG_CACHE_HOME: station.cache,
-      // The fake ssh first, then the system: bin/lock.sh and bin/config.sh
+      // The fake ssh first, then the system: bin/deploy-caddy.sh and bin/config.sh
       // call bun, and only the kit's shim can answer.
       PATH: `${vm.env.PATH!.split(":")[0]}:${SYSTEM_PATH}`,
       SITESOLIDE_SERVER: vm.env.SITESOLIDE_SERVER!,
@@ -103,26 +103,23 @@ describe("a binary on a workstation that has never run it", () => {
       SITESOLIDE_ZONE: TEST_ZONE,
       SITESOLIDE_EMAIL: TEST_EMAIL,
     };
-    const first = runBinary(["lock", "--status", "--json"], { cwd: station.folder, env });
+    const first = runBinary(["remove", "--confirm", "sample-static", "--json"], { cwd: station.folder, env });
     expect(first.error).toBe("");
     expect(first.code).toBe(0);
     const result = JSON.parse(first.output.trim().split("\n").at(-1)!) as Record<string, unknown>;
-    expect(result).toMatchObject({ type: "result", ok: true, command: "lock", slug: "sample-static" });
-    expect(result.lock).toEqual({ wanted: false, installed: false, withoutCode: 0, withCode: null, domain: null });
-    // The read bin/lock.sh makes, from the kit, reached the fake machine.
-    expect(vm.logs().some((line) => line.includes("/etc/caddy/locks/verrous.caddy"))).toBe(true);
+    expect(result).toMatchObject({ type: "result", ok: true, command: "remove", slug: "sample-static" });
 
     const kits = readdirSync(join(station.cache, "sitesolide"));
     expect(kits).toEqual([expect.stringMatching(new RegExp(`^${VERSION.replaceAll(".", "\\.")}-[0-9a-f]{16}$`))]);
     const kit = join(station.cache, "sitesolide", kits[0]!);
     expect(JSON.parse(readFileSync(join(kit, KIT_MARKER), "utf8")).version).toBe(VERSION);
     // Executable, and read-only, as every file of the kit.
-    expect(statSync(join(kit, "bin", "lock.sh")).mode & 0o777).toBe(0o555);
+    expect(statSync(join(kit, "bin", "deploy-caddy.sh")).mode & 0o777).toBe(0o555);
     expect(statSync(join(kit, "bin")).mode & 0o777).toBe(0o555);
     const marker = statSync(join(kit, KIT_MARKER)).mtimeMs;
 
     // Run again: the same kit, not unpacked a second time.
-    const second = runBinary(["lock", "--status", "--json"], { cwd: station.folder, env });
+    const second = runBinary(["remove", "--confirm", "sample-static", "--json"], { cwd: station.folder, env });
     expect(second.code).toBe(0);
     expect(readdirSync(join(station.cache, "sitesolide"))).toEqual(kits);
     expect(statSync(join(kit, KIT_MARKER)).mtimeMs).toBe(marker);
@@ -146,7 +143,7 @@ describe("a binary on a workstation that has never run it", () => {
       SITESOLIDE_EMAIL: TEST_EMAIL,
     };
     // A command that runs a script unpacks the kit.
-    expect(runBinary(["lock", "--status", "--json"], { cwd: station.folder, env }).code).toBe(0);
+    expect(runBinary(["remove", "--confirm", "sample-static", "--json"], { cwd: station.folder, env }).code).toBe(0);
     const kit = join(station.cache, "sitesolide", readdirSync(join(station.cache, "sitesolide"))[0]!);
     const snapshot = (): string[] =>
       [...new Bun.Glob("**").scanSync({ cwd: kit, dot: true, onlyFiles: false })].sort().map((path) => {

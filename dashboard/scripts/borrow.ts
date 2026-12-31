@@ -5,14 +5,14 @@
  * the deployment.
  *
  * The rsync carries only the project's directory to `/srv/sites/dashboard/app`.
- * An `import "../../api/src/locks"` therefore works on the workstation, where
+ * An `import "../../bin/cli/manifest"` therefore works on the workstation, where
  * the two directories are neighbours, and makes the service fail at startup on
  * the VM, after a deployment that was otherwise perfectly successful. Measured
  * on 30 August 2026: the service looped on Restart=always with a
  * "Cannot find module '../../bin/cli/manifest'", and the collector with it.
  *
- * Copying rather than rewriting: `isValidCode` decides what Caddy accepts,
- * `isApp` what the CLI generates. A second writing of those rules would
+ * Copying rather than rewriting: `isApp` decides what the CLI generates,
+ * `isValidSlug` what a site may be called. A second writing of those rules would
  * sooner or later display a state the machine denies, and that is precisely
  * what this repository spends its time preventing.
  *
@@ -27,7 +27,7 @@ const ROOT = join(import.meta.dir, "..", "..");
 const DESTINATION = join(import.meta.dir, "..", "borrowed");
 
 /**
- * Flat, and that is necessary: `locks.ts` imports `./config` and `./table`,
+ * Flat, and that is necessary: `fragment.ts` imports `./manifest` and `./unit`,
  * which must therefore land beside it.
  */
 const BORROWINGS = [
@@ -44,7 +44,6 @@ const BORROWINGS = [
   "bin/cli/store.ts",
   "bin/cli/store-protocol.ts",
   "bin/cli/portal.ts",
-  "api/src/locks.ts",
   "api/src/config.ts",
   "api/src/table.ts",
   // How the machine says it is reached over its tailnet alone: config.ts
@@ -86,11 +85,6 @@ const BORROWINGS = [
   // The projection of the access registry: the steward
   // writes it, the portal reads it, both with this one copy of the format.
   "portal/src/access.ts",
-  // The door page of a site that opens with a code: the gatekeeper writes it
-  // from the template the portal's sign-in page shares.
-  "portal/src/page.ts",
-  // The faces that template carries in `data:`.
-  "portal/src/page-fonts.ts",
   // The owner's passkeys: the steward verifies the dashboard's ceremonies
   // with the portal's own verifier, and writes the projection of their
   // public keys that the portal reads, both with this one copy.

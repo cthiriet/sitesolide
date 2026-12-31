@@ -152,8 +152,8 @@ describe("a site's indicators", () => {
     expect(siteIndicators({ ...empty, project: requested }).access).toEqual(disagreement)
     const agreed = secretProject({ portal: portalView({ requested: true, installed: true }) })
     expect(siteIndicators({ ...empty, project: agreed }).access).toBeNull()
-    const lock = site({ lock: { closed: true, code: null, url: null } })
-    expect(siteIndicators({ ...empty, site: lock }).access).toEqual(disagreement)
+    const absent = site({ portal: { wanted: true, installed: false, exemptions: [] } })
+    expect(siteIndicators({ ...empty, site: absent }).access).toEqual(disagreement)
   })
 })
 

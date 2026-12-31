@@ -160,8 +160,8 @@ below, translate it in the same commit as your work.
 translate these:
 
 - files, units, accounts and folders: `sitesolide_boucle`, `sauvegardes`,
-  `domaines.map`, `verrou.html`, `precedents`, `verrous.caddy`,
-  `secretaire.sock`, `sitesolide-loopback-secours`, `/srv/garde`;
+  `domaines.map`, `precedents`, `verrous.caddy`, `secretaire.sock`,
+  `sitesolide-loopback-secours`;
 - the SQL columns of the deployed databases;
 - the routes `/interne/domaine-autorise`, `/verifier`, `/sante`,
   `/_portal/connexion` and `/_portal/deconnexion`;
@@ -172,12 +172,10 @@ translate these:
 A new name in the code does not rename the thing on the machine, and a site can
 then stop. To rename one, write the step in
 [docs/upgrading.md](docs/upgrading.md) first. Apply the step, then change the
-code. These four names have the worst effects:
+code. These three names have the worst effects:
 
 - `/verifier`: the `forward_auth` of every fragment calls it. A new name stops
   each protected site until its next deployment.
-- `verrous.caddy`: Caddy imports it with a glob. A second file under a new name
-  gives each locked site two stanzas.
 - `(commun)`: every fragment imports it by name. A new name makes the whole
   configuration invalid.
 - `sitesolide-loopback-secours`: a run stops this timer by name. With a new

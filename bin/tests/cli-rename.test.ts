@@ -46,7 +46,6 @@ describe("renameRefusal", () => {
     ["oldsite", OLDSITE],
     ["blog", manifest({ slug: "blog", publicDir: "public" })],
     ["shop", manifest({ slug: "shop", formerSlugs: ["store"], publicDir: "public" })],
-    ["closed", manifest({ slug: "closed", publicDir: "public", lock: true })],
   ]);
 
   test("a free name is accepted", () => {
@@ -74,10 +73,6 @@ describe("renameRefusal", () => {
     expect(renameRefusal("oldsite", "oldsite", machine, ZONE)).toContain("already has that name");
     const platform = new Map([["portal", manifest({ slug: "portal", publicDir: "public" })]]);
     expect(renameRefusal("portal", "door", platform, ZONE)).toContain("platform's own");
-  });
-
-  test("a site that opens with a code is refused, and told what to do", () => {
-    expect(renameRefusal("closed", "open", machine, ZONE)).toContain("Public or Restricted");
   });
 });
 

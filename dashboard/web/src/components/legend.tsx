@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from "react"
-import { AppWindow, CalendarClock, Cog, FileQuestion, Files, Globe, KeyRound, Lock, ShieldAlert, type LucideIcon } from "lucide-react"
+import { AppWindow, CalendarClock, Cog, FileQuestion, Files, Globe, Lock, ShieldAlert, type LucideIcon } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ACCESS_WORDS, KIND_WORDS, TAILNET_LINES, accessKey, accessLines, type AccessKey, type Kind } from "@/lib/legend"
 import type { Access } from "@/lib/sites"
@@ -21,11 +21,10 @@ const KIND_ICON: Readonly<Record<Kind, LucideIcon>> = {
   none: FileQuestion,
 }
 
-/** A general access: Globe public, Lock restricted, KeyRound anyone with the code, ShieldAlert a disagreement. */
+/** A general access: Globe public, Lock restricted, ShieldAlert a disagreement. */
 const ACCESS_ICON: Readonly<Record<AccessKey, LucideIcon>> = {
   public: Globe,
   restricted: Lock,
-  code: KeyRound,
   mismatch: ShieldAlert,
 }
 
@@ -36,7 +35,6 @@ const ACCESS_ICON: Readonly<Record<AccessKey, LucideIcon>> = {
 const ACCESS_COLOUR: Readonly<Record<AccessKey, string>> = {
   public: "text-muted-foreground",
   restricted: "text-foreground",
-  code: "text-foreground",
   mismatch: "text-destructive",
 }
 
@@ -115,8 +113,8 @@ export function TailnetIcon({ className }: { className?: string }) {
 
 /**
  * A site's general access as an icon, from `siteAccess`: the Access
- * section's words in its tooltip, the exempt paths of a restricted site, the
- * code of one that opens with it, both sides of a disagreement.
+ * section's words in its tooltip, the exempt paths of a restricted site,
+ * both sides of a disagreement.
  */
 export function AccessIcon({ access, className }: { access: Access; className?: string }) {
   const key = accessKey(access)

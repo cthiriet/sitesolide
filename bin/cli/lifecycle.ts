@@ -6,7 +6,7 @@
  * secrets, its account, its units, its guests and its tokens: its
  * services are stopped and disabled, and every address it has answers a 503
  * that says it is off (disabledFragment in fragment.ts). Its manifest carries
- * `disabled`, which the machine writes, as it writes `lock`: a deployment, a
+ * `disabled`, which the machine writes, as it writes `portal`: a deployment, a
  * change of general access and a rename are refused while it is off, since
  * each would lay its own block back and serve it. Turned on, its own block
  * and its services are back.
@@ -47,10 +47,5 @@ export function lifecycleRefusal(action: Lifecycle, slug: string, deposited: Dep
   const off = manifest.disabled === true;
   if (action === "disable" && off) return `${slug} is already turned off`;
   if (action === "enable" && !off) return `${slug} is already on`;
-  // The code lives in the preview locks, which the gatekeeper alone writes:
-  // removed with the folder, it would stay in force for a name nobody holds.
-  if (action === "remove" && manifest.lock === true) {
-    return `${slug} opens with a code: choose Public or Restricted in its Access section first, then remove it`;
-  }
   return null;
 }

@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CODE_FOLDER, MACHINE_FOLDER, snapshotName } from "../borrowed/backups";
-import { DOOR_PAGE_MARKER } from "../borrowed/page";
 import { doorOf, readRebuildRequest, rebuild, REBUILD_STATE_NAME, type RebuildDependencies, type RebuildEvent, type RebuildRequest } from "../src/backup/rebuild";
 import { takeLock } from "../src/backup/lock";
 import { runBackups } from "../src/backup/run";
@@ -41,6 +40,7 @@ const MACHINE = {
   "etc/caddy/Caddyfile": "the lost release's\n",
   "etc/caddy/cloudflare.env": "CLOUDFLARE_API_TOKEN=bench-fake-old\n",
   "etc/caddy/sitesolide.env": `SITESOLIDE_ZONE='${ZONE}'\n`,
+  "etc/caddy/domaines.map": "\tsample.invalid blog\n",
   "etc/caddy/locks-codes.json": JSON.stringify({ blog: CODE, gone: "GGGGGGGGGG" }),
   "etc/caddy/locks/verrous.caddy": "# the lost locks\n",
   "etc/caddy/locks/00-dashboard-tailnet.caddy": "# tailnet\n",
@@ -94,8 +94,6 @@ function fresh(): Fresh {
     "steward/access.json": '{"lost":false}',
     "caddy/Caddyfile": "this release's\n",
     "caddy/cloudflare.env": "CLOUDFLARE_API_TOKEN=bench-fake-new\n",
-    "caddy/locks-codes.json": "{}",
-    "caddy/locks/verrous.caddy": "",
     "results/.keep": "",
   });
   for (const slug of ["dashboard", "portal"]) mkdirSync(join(sites, slug, "data"), { recursive: true });
@@ -104,9 +102,8 @@ function fresh(): Fresh {
   const fails = new Set<string>();
   const deps: RebuildDependencies = {
     config,
-    places: { secrets: join(root, "etc"), steward: join(root, "steward"), caddy: join(root, "caddy"), doorPages: join(root, "garde"), installerRun: join(root, "results") },
+    places: { secrets: join(root, "etc"), steward: join(root, "steward"), caddy: join(root, "caddy"), installerRun: join(root, "results") },
     deployAccount: null,
-    caddyGroup: null,
     now: () => Date.now(),
     log: () => undefined,
     emit: (event) => events.push(event),
@@ -161,7 +158,7 @@ describe.skipIf(NO_RESTIC)("a lost server", () => {
     expect(await rebuild(it.deps, it.request)).toBe(true);
     expect(outcomes(it.events)).toEqual([
       { type: "site", slug: "asleep", ok: true, door: "off", detail: "data of 2026-12-20 10:00 UTC" },
-      { type: "site", slug: "blog", ok: true, door: "Anyone with the code", detail: "a static site" },
+      { type: "site", slug: "blog", ok: true, door: "Restricted", detail: "a static site" },
       { type: "site", slug: "shop", ok: true, door: "Restricted", detail: "data of 2026-12-20 10:00 UTC" },
     ]);
     // Who may enter.
@@ -173,13 +170,10 @@ describe.skipIf(NO_RESTIC)("a lost server", () => {
     expect(read(it.places.etc, "projects", "shop", "files", "cert.pem")).toContain("bench-fake-cert");
     expect(statSync(join(it.places.etc, "projects", "shop", "env")).mode & 0o777).toBe(0o600);
     expect(statSync(join(it.places.etc, "projects", "shop")).mode & 0o777).toBe(0o700);
-    expect(JSON.parse(read(it.places.caddy, "locks-codes.json"))).toEqual({ blog: CODE });
-    // The codes are in the locks in the clear: never readable by a project's service.
-    expect(read(it.places.caddy, "locks", "verrous.caddy")).toContain(`@lock_key_blog query key=${CODE}`);
-    expect(statSync(join(it.places.caddy, "locks", "verrous.caddy")).mode & 0o777).toBe(0o640);
-    // The page that asks for the code, for the site that has one and no other.
-    expect(readdirSync(join(it.root, "garde"))).toEqual(["blog"]);
-    expect(read(it.root, "garde", "blog", "index.html")).toContain(DOOR_PAGE_MARKER);
+    // A static site that opened with a code comes back Restricted, and it is said.
+    expect(JSON.parse(read(it.sites, "blog", "sitesolide.json"))).toEqual({ slug: "blog", publicDir: "public", portal: true });
+    expect(existsSync(join(it.places.caddy, "locks-codes.json"))).toBe(false);
+    expect(existsSync(join(it.places.caddy, "locks", "verrous.caddy"))).toBe(false);
     // This machine's own stays: its release's configuration, its DNS token.
     expect(read(it.places.caddy, "Caddyfile")).toBe("this release's\n");
     expect(read(it.places.caddy, "cloudflare.env")).toContain("bench-fake-new");
@@ -198,6 +192,8 @@ describe.skipIf(NO_RESTIC)("a lost server", () => {
     const said = JSON.stringify(it.events);
     expect(said).toContain("shop listens on a public port");
     expect(said).toContain("--dashboard-tailnet");
+    expect(said).toContain("blog opened with a code");
+    expect(said).not.toContain(CODE);
     expect(said).not.toContain("bench-fake");
     expect(said).not.toContain(passphrase);
   });
@@ -331,28 +327,7 @@ describe.skipIf(NO_RESTIC)("a lost server", () => {
     expect(existsSync(join(early.sites, "old"))).toBe(false);
   });
 
-  test("a site whose code the backup lacks comes back closed, with a new code", async () => {
-    const codes = join(lostMachine, "etc/caddy/locks-codes.json");
-    const kept = readFileSync(codes, "utf8");
-    writeFileSync(codes, "{}\n");
-    try {
-      const later = T + 60 * 60 * 1000;
-      expect(await runBackups({ config: lost.config, now: () => later, log: () => undefined })).toMatchObject({ ok: true });
-      const it = fresh();
-      it.request.snapshots[MACHINE_FOLDER] = snapshotName(MACHINE_FOLDER, later, "scheduled");
-      expect(await rebuild(it.deps, it.request)).toBe(true);
-      const drawn = JSON.parse(read(it.places.caddy, "locks-codes.json")).blog;
-      expect(drawn).toMatch(/^[A-Z2-9]{10}$/);
-      expect(read(it.places.caddy, "locks", "verrous.caddy")).toContain(`query key=${drawn}`);
-      const said = JSON.stringify(it.events);
-      expect(said).toContain("blog's code was not in the backup");
-      expect(said).not.toContain(drawn);
-    } finally {
-      writeFileSync(codes, kept);
-    }
-  });
-
-  test("a code set after the saved copy of the code closes its site", async () => {
+  test("a code set after the saved copy of the code: its app comes back Restricted", async () => {
     const codes = join(lostMachine, "etc/caddy/locks-codes.json");
     const kept = readFileSync(codes, "utf8");
     writeFileSync(codes, JSON.stringify({ blog: CODE, asleep: "HHHHHHHHHH" }));
@@ -362,8 +337,10 @@ describe.skipIf(NO_RESTIC)("a lost server", () => {
       const it = fresh();
       it.request.snapshots[MACHINE_FOLDER] = snapshotName(MACHINE_FOLDER, later, "scheduled");
       expect(await rebuild(it.deps, it.request)).toBe(true);
-      expect(JSON.parse(read(it.sites, "asleep", "sitesolide.json"))).toMatchObject({ lock: true, disabled: true });
-      expect(read(it.places.caddy, "locks", "verrous.caddy")).toContain("query key=HHHHHHHHHH");
+      const manifest = JSON.parse(read(it.sites, "asleep", "sitesolide.json"));
+      expect(manifest).toMatchObject({ portal: true, disabled: true });
+      expect(manifest).not.toHaveProperty("lock");
+      expect(JSON.stringify(it.events)).toContain("asleep opened with a code");
     } finally {
       writeFileSync(codes, kept);
     }
@@ -410,14 +387,14 @@ describe.skipIf(NO_RESTIC)("a lost server", () => {
     expect(existsSync(join(it.root, "state", REBUILD_STATE_NAME))).toBe(false);
   });
 
-  test("codes Caddy refuses stop it with its own back: no site goes up without its code", async () => {
+  test("domains Caddy refuses stop it, before any site goes up", async () => {
     const it = fresh();
     let reloads = 0;
     const systemctl = it.deps.systemctl;
     it.deps.systemctl = async (args, ms) => (args[0] === "reload" && ++reloads === 1 ? { code: 1, output: "" } : systemctl(args, ms));
     expect(await rebuild(it.deps, it.request)).toBe(false);
     expect(refusal(it.events)).toContain("Caddy refused");
-    expect(read(it.places.caddy, "locks-codes.json")).toBe("{}");
+    expect(existsSync(join(it.places.caddy, "domaines.map"))).toBe(false);
     expect(it.calls.some((call) => call.includes("installer@"))).toBe(false);
   });
 
@@ -518,6 +495,6 @@ describe("the request and the words", () => {
   });
 
   test("a door is said as the dashboard says it", () => {
-    expect([{}, { portal: true }, { lock: true }, { disabled: true, portal: true }].map((part) => doorOf({ slug: "x", ...part } as never))).toEqual(["Public", "Restricted", "Anyone with the code", "off"]);
+    expect([{}, { portal: true }, { disabled: true, portal: true }].map((part) => doorOf({ slug: "x", ...part } as never))).toEqual(["Public", "Restricted", "off"]);
   });
 });

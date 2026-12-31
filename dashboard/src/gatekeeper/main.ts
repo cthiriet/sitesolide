@@ -12,7 +12,6 @@
  * launch (unit name, action, slug), or an unforeseen error.
  */
 import { readFileSync } from "node:fs";
-import { CODES_FILE, DOOR_PAGES_DIR, LOCKS_DIR } from "../../borrowed/locks";
 import { RUN_FOLDER, readLaunch } from "./instance";
 import { createMachine, writeResult, realSystemctl, type MachineConfig, type Systemctl } from "./real";
 import { run, type Result } from "./transaction";
@@ -24,8 +23,7 @@ export type Environment = Record<string, string | undefined>;
  * collector. On the workstation, a test tree:
  *
  *   GATEKEEPER_ACTION=on SITES_DIR=$E/srv BLOCKS_FOLDER=$E/sites CADDYFILE=$E/Caddyfile \
- *     CADDY_ENV_FILE=$E/cloudflare.env RUN_FOLDER=$E/run BLOCK_OWNER= LOCKS_GROUP= \
- *     LOCKS_FOLDER=$E/locks CODES_FILE=$E/locks-codes.json DOOR_PAGES_DIR=$E/garde \
+ *     CADDY_ENV_FILE=$E/cloudflare.env RUN_FOLDER=$E/run BLOCK_OWNER= \
  *     PROBE_PORT=8443 PROBE_CA=$E/ca.pem SYSTEMCTL=/usr/bin/false \
  *     bun gatekeeper.ts sitesolide-gatekeeper-on@attempt.service
  */
@@ -49,15 +47,7 @@ export function configFrom(env: Environment, systemctl?: Systemctl): MachineConf
     // Absolute paths: under a minimal PATH, nothing to look for.
     caddy: env.CADDY ?? "/usr/bin/caddy",
     runFolder: env.RUN_FOLDER ?? RUN_FOLDER,
-    locksFolder: env.LOCKS_FOLDER ?? LOCKS_DIR,
-    codesFile: env.CODES_FILE ?? CODES_FILE,
-    doorPagesDir: env.DOOR_PAGES_DIR ?? DOOR_PAGES_DIR,
     blockOwner,
-    // The group the Caddy package runs its service with, the one account
-    // beside root that reads the preview codes. Empty: unchanged, for the
-    // workstation.
-    locksGroup: env.LOCKS_GROUP === "" ? null : (env.LOCKS_GROUP ?? "caddy"),
-    groupFile: env.GROUP_FILE ?? "/etc/group",
     probeConfig: {
       address: env.PROBE_ADDRESS ?? "127.0.0.1",
       port,
@@ -88,10 +78,7 @@ export async function main(argv: string[], env: Environment): Promise<number> {
   if (zone === "") throw new Error("SITESOLIDE_ZONE: the served zone is required");
   let result: Result;
   try {
-    // The contact address the door page offers, from the same file as the
-    // zone: empty, the page offers none.
-    const demand = { ...instance, zone, contact: env.SITESOLIDE_CONTACT ?? "", doorPagesDir: config.doorPagesDir };
-    result = await run(createMachine(config), demand, config.runFolder);
+    result = await run(createMachine(config), { ...instance, zone }, config.runFolder);
   } catch (error) {
     console.error(`gatekeeper ${instance.slug}: unexpected error: ${(error as Error).message}`);
     try {

@@ -688,12 +688,21 @@ function upgradeSteps(components: readonly Component[]): Step<UpgradeContext>[] 
   }));
 }
 
-/** The survey: one condition per component, reported under its id. */
+/**
+ * No site of the machine opens with a code any more, an access that 0.24
+ * removed. Its gatekeeper could not lift one, and the site would
+ * stay closed to everyone whose cookie ends. Both places are read: the stanza
+ * Caddy enforces, and the manifest it was written from. Any `lock` counts, as
+ * for depositedState in portal-vm.ts.
+ */
+const NO_CODE_DOOR = {
+  label: "no-code-door",
+  test: `! grep -qsE '^# Preview lock: ' /etc/caddy/locks/verrous.caddy && ! grep -qsE '"lock"[[:space:]]*:' /srv/sites/*/sitesolide.json`,
+};
+
+/** The survey: one condition per component, reported under its id, and what no upgrade may leave behind. */
 export function surveyScript(components: readonly Component[]): string {
-  return machineCheck(
-    "upgrade:survey:check",
-    components.map((component) => ({ label: component.id, test: component.installed.test })),
-  );
+  return machineCheck("upgrade:survey:check", [...components.map((component) => ({ label: component.id, test: component.installed.test })), NO_CODE_DOOR]);
 }
 
 // --- the run ------------------------------------------------------------------------------
@@ -816,6 +825,16 @@ export async function runUpgrade(options: UpgradeOptions, deps: UpgradeDependenc
     return refuse(`nothing of sitesolide is installed on ${config.server}`, [
       "upgrade brings the components setup installed to this release, and installs none",
       `to install the machine: ${setupCommand}`,
+    ]);
+  }
+
+  if (missingIds.includes(NO_CODE_DOOR.label)) {
+    return refuse(`a site of ${config.server} still opens with a code, which this release no longer has`, [
+      "nothing was changed, and the site stays closed",
+      "on the dashboard the machine runs now, choose Public or Restricted in the Access section of each such site, then upgrade again",
+      "that release cannot restrict a static site: remove it, upgrade, then deploy it again with \"portal\": true",
+      `to list them: ssh ${config.server} "grep -lE '\\"lock\\"[[:space:]]*:' /srv/sites/*/sitesolide.json"`,
+      "see docs/upgrading.md",
     ]);
   }
 

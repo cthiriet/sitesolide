@@ -190,7 +190,7 @@ describe("taking", () => {
   });
 
   test("held by another gesture of the workstation, or by an unknown holder, it is refused naming it", async () => {
-    for (const who of ["lock", "collector"]) {
+    for (const who of ["refresh", "collector"]) {
       const r = root();
       const since = Date.now() - 5_000;
       putLock(r, `${who} 7 ${since}`);
@@ -269,9 +269,9 @@ describe("taking", () => {
   test("an unreadable holder in a folder twenty minutes old is taken over", async () => {
     const r = root();
     putLock(r, "not a holder line", TWENTY_MINUTES);
-    const acquisition = await takeLock("lock", 5, local(), r, withoutSudo);
+    const acquisition = await takeLock("refresh", 5, local(), r, withoutSudo);
     expect(acquisition).toMatchObject({ kind: "taken", announcements: [expect.stringContaining("unidentified holder")] });
-    expect(readHolder(holder(r)!)?.who).toBe("lock");
+    expect(readHolder(holder(r)!)?.who).toBe("refresh");
   });
 
   test("a command that fails or an unexpected answer is never a take", async () => {

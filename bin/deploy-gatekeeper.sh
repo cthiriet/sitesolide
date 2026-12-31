@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # Installs or updates the gatekeeper, the root component that changes a site's
-# general access, Public, Restricted or Anyone with the code, for the
-# dashboard and for `sitesolide lock`. See dashboard/gatekeeper.ts.
+# general access, Public or Restricted, for the dashboard. See
+# dashboard/gatekeeper.ts.
 #
 #   bin/deploy-gatekeeper.sh
 #   bin/deploy-gatekeeper.sh --fingerprint   what it would install, nothing sent
@@ -10,17 +10,19 @@
 # Like the steward, its code does not travel with the dashboard: a root
 # component that rewrites a Caddy block and reloads Caddy only changes by this
 # deliberate gesture. The script builds a single file on the workstation,
-# installs it as root:root under /usr/local/lib/sitesolide/, sets the four unit
-# templates (sitesolide-gatekeeper-on@, -off@, -code@ and -renew@, one per
-# gesture) and reloads systemd. The four are one source,
+# installs it as root:root under /usr/local/lib/sitesolide/, sets the two unit
+# templates (sitesolide-gatekeeper-on@ and -off@, one per gesture), removes the
+# two of the code that 0.23 and before had, and reloads systemd. The two are
+# one source,
 # infra/gatekeeper/sitesolide-gatekeeper@.service.in, rendered once per gesture
-# by infra/render-unit.sh: four files, since each receives its own `%n`.
+# by infra/render-unit.sh: two files, since each receives its own `%n`.
 #
-# It lays what the units open for writing and cannot create themselves, when
-# missing: /etc/caddy/locks, which the Caddyfile imports by glob,
-# /etc/caddy/locks-codes.json, an empty table of codes for the deployment
-# account in 0600, and /srv/garde, the door pages' folder. It never changes one
-# that is there.
+# It lays /etc/caddy/locks when missing, which the Caddyfile imports by glob,
+# and never changes it when it is there.
+#
+# IT REFUSES A MACHINE WHERE A SITE STILL OPENS WITH A CODE. This gatekeeper no
+# longer knows that access, and could not change it any more. See
+# docs/upgrading.md.
 #
 # IT LAUNCHES NO TRANSACTION. No `systemctl start` of the gatekeeper, no reload
 # of Caddy: the first transaction will come from the steward, on demand. The
@@ -43,14 +45,10 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$REPO_ROOT/bin/config.sh"
 sitesolide_require_config
-UNITS=("sitesolide-gatekeeper-on@.service" "sitesolide-gatekeeper-off@.service" "sitesolide-gatekeeper-code@.service" "sitesolide-gatekeeper-renew@.service")
+UNITS=("sitesolide-gatekeeper-on@.service" "sitesolide-gatekeeper-off@.service")
+FORMER_UNITS=("sitesolide-gatekeeper-code@.service" "sitesolide-gatekeeper-renew@.service")
 UNITS_SOURCE="$REPO_ROOT/infra/gatekeeper/sitesolide-gatekeeper@.service.in"
-# What the units open for writing, and the gatekeeper cannot create, /etc/caddy
-# and /srv being read-only to it. The fragment's folder and the door pages'
-# keep the names the machine carries: see CLAUDE.md.
 LOCKS_FOLDER="/etc/caddy/locks"
-CODES_FILE="/etc/caddy/locks-codes.json"
-DOOR_PAGES_FOLDER="/srv/garde"
 TARGET_JS="/usr/local/lib/sitesolide/gatekeeper.js"
 UNITS_FOLDER="/etc/systemd/system"
 
@@ -86,7 +84,7 @@ sitesolide_borrow dashboard
 [ -s "$LOCAL/gatekeeper.js" ] || fail "bun build produced nothing"
 FINGERPRINT="$(shasum -a 256 < "$LOCAL/gatekeeper.js" | cut -d' ' -f1)"
 echo "   gatekeeper.js, fingerprint ${FINGERPRINT:0:12}"
-# The four units, each the source's lines for its own gesture.
+# The two units, each the source's lines for its own gesture.
 for unit in "${UNITS[@]}"; do
   action="${unit#sitesolide-gatekeeper-}"
   bash "$REPO_ROOT/infra/render-unit.sh" "$UNITS_SOURCE" "${action%@.service}" > "$LOCAL/$unit"
@@ -108,6 +106,13 @@ echo "-> preliminary check"
 if ! ssh -n "$SITESOLIDE_SERVER" "test -x /usr/local/bin/bun && test -x /usr/bin/systemctl && test -x /usr/bin/caddy && test -d /etc/caddy/sites && test -d /srv/sites && sudo test -f /etc/caddy/cloudflare.env"; then
   fail "a prerequisite is missing on the machine" \
     "expected: /usr/local/bin/bun, /usr/bin/systemctl, /usr/bin/caddy, /etc/caddy/sites, /srv/sites, /etc/caddy/cloudflare.env"
+fi
+
+# The same test as `sitesolide upgrade` makes first, for a run by hand.
+code_doors="$(ssh -n "$SITESOLIDE_SERVER" "sudo grep -hsE '^# Preview lock: ' $LOCKS_FOLDER/verrous.caddy; sudo grep -lsE '\"lock\"[[:space:]]*:' /srv/sites/*/sitesolide.json" || true)"
+if [ -n "$code_doors" ]; then
+  fail "a site still opens with a code, which this release no longer has" "$code_doors
+choose another access for each one in its Access section first, see docs/upgrading.md"
 fi
 
 # The lock first: a transaction holding it makes this refuse, and none can start
@@ -142,12 +147,9 @@ ssh -n "$SITESOLIDE_SERVER" "
   for unit in ${UNITS[*]}; do
     sudo install -m 0644 -o root -g root \"$REMOTE/\$unit\" \"$UNITS_FOLDER/\$unit\"
   done
+  for unit in ${FORMER_UNITS[*]}; do sudo rm -f \"$UNITS_FOLDER/\$unit\"; done
   rm -rf $REMOTE
-  # Laid when missing, never changed when there: a machine that has locked a
-  # preview before carries them already.
   sudo test -d $LOCKS_FOLDER || sudo install -d -m 0755 -o root -g root $LOCKS_FOLDER
-  sudo test -e $CODES_FILE || printf '{}\\n' | sudo install -m 0600 -o $DEPLOY_USER -g $DEPLOY_USER /dev/stdin $CODES_FILE
-  sudo test -d $DOOR_PAGES_FOLDER || sudo install -d -m 0755 -o root -g root $DOOR_PAGES_FOLDER
   sudo systemctl daemon-reload
 "
 # Installed: the checks that follow do nothing but read.
@@ -172,9 +174,9 @@ for unit in "${UNITS[@]}"; do
   fi
 done
 
-if ! ssh -n "$SITESOLIDE_SERVER" "sudo test -d $LOCKS_FOLDER && sudo test -f $CODES_FILE && sudo test -d $DOOR_PAGES_FOLDER"; then
-  fail "the preview locks' files are missing on the machine" "expected: $LOCKS_FOLDER, $CODES_FILE, $DOOR_PAGES_FOLDER"
+if ! ssh -n "$SITESOLIDE_SERVER" "sudo test -d $LOCKS_FOLDER"; then
+  fail "a folder is missing on the machine" "expected: $LOCKS_FOLDER"
 fi
 
-echo "   installed, four units verified, no transaction launched"
-echo "   first transaction: from the dashboard, or sitesolide lock, by the steward"
+echo "   installed, two units verified, no transaction launched"
+echo "   first transaction: from the dashboard, by the steward"

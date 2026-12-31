@@ -23,7 +23,7 @@ describe("the skill", () => {
   });
 
   test("it names the command for each step an agent takes, under --json, and sends secrets to the dashboard", () => {
-    for (const command of ["detect --json", "deploy --dry-run --json", "deploy --json", "status --json", "logs --json", "share --json", "lock --status --json", "secrets --json", "secrets generate NAME --json", "restart --json"]) {
+    for (const command of ["detect --json", "deploy --dry-run --json", "deploy --json", "status --json", "logs --json", "share --json", "secrets --json", "secrets generate NAME --json", "restart --json"]) {
       expect({ command, named: text.includes(`sitesolide ${command}`) }).toEqual({ command, named: true });
     }
     expect(text).toContain("dashboard");

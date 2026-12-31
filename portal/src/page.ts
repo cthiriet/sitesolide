@@ -1,26 +1,16 @@
 /**
- * The page that closes a site, in its two uses: the portal's login, rendered
- * here on every 401, and the door page of locked previews, which the
- * dashboard's gatekeeper writes into /srv/garde/<slug>/ when a site opens with
- * a code (dashboard/src/gatekeeper/), from this very module, borrowed.
- *
- * A single template for both, and a test that refuses any gap between the
- * committed file and this rendering: whoever lands on a closed site sees the
- * same card, whether they were given a code or a password.
+ * The page that closes a site: the portal's sign-in, rendered here on every
+ * 401, and the portal's own root, which shares its template.
  *
  * ## Hand written CSS, and it is the repository's Tailwind exception
  *
- * The door page is served for EVERY URL of the locked host, rewritten towards
- * it by the Caddy stanza. It must therefore be enough on its own: inline CSS,
- * icon in `data:`, no external stylesheet, font or image, otherwise its own
- * resources would serve themselves in a loop. The portal's page shares this
- * template and inherits from it, its CSP authorizing nothing else anyway.
+ * The page answers for EVERY URL of a closed site. It must therefore be enough
+ * on its own: inline CSS, icon in `data:`, no external stylesheet, font or
+ * image. Its CSP authorizes nothing else.
  *
- * Pure: renders text. Everything coming from the visitor is escaped. It
- * imports its faces alone, so that the dashboard borrows the two modules as
- * they stand: the contact address of the door page comes in as a parameter.
+ * Pure: renders text. Everything coming from the visitor is escaped.
  */
-import { HANKEN_GROTESK, PLEX_MONO_400, PLEX_MONO_500 } from "./page-fonts";
+import { HANKEN_GROTESK } from "./page-fonts";
 
 /**
  * The portal's icon, in `data:` so as to ask nothing of the server: the
@@ -57,13 +47,10 @@ const LOGO = `<svg viewBox="0 0 32 32" aria-hidden="true">
  * notice; the muted text is its `muted-foreground`, the landing page's moved
  * a step so that a placeholder holds 4.5:1 in the well.
  *
- * The faces are the dashboard's, Hanken Grotesk and IBM Plex Mono, so that
- * the two sign-ins are set alike. This page cannot fetch anything (see
- * above), so it carries them in `data:` (page-fonts.ts), which the portal's
- * CSP grants with `font-src data:`: 46 KB of base64 for Hanken Grotesk on
- * every page, and 20 KB for each weight of the mono on the pages that set
- * something in it, the code's field and the contact address. `font-display:
- * swap` shows the words in the system face until the face is decoded.
+ * The face is the dashboard's, Hanken Grotesk, so that the two sign-ins are
+ * set alike. This page cannot fetch anything (see above), so it carries it in
+ * `data:` (page-fonts.ts), which the portal's CSP grants with
+ * `font-src data:`: 46 KB of base64. `font-display: swap` shows the words in the system face until the face is decoded.
  */
 const STYLE = `
     :root {
@@ -99,7 +86,6 @@ const STYLE = `
       --sh-btn-2-press: inset 0 1px 2px rgba(22,32,28,.12);
       --btn-shade: rgba(0,0,0,.18);
       --font-sans: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -253,19 +239,6 @@ const STYLE = `
 
     input::placeholder { color: var(--muted); opacity: 1; }
 
-    /* The code: ten characters of a fixed alphabet, or six for one drawn
-       before, set like a key. The indent
-       gives back the tracking after the last character, so the code centres. */
-    input.code {
-      height: 52px;
-      font-family: var(--font-mono);
-      font-size: 20px;
-      font-weight: 500;
-      letter-spacing: .24em;
-      text-indent: .24em;
-      text-align: center;
-    }
-
     .alert { grid-column: 1 / -1; font-size: 14px; line-height: 20px; color: var(--error); }
 
     .notice {
@@ -378,18 +351,6 @@ const STYLE = `
 
     a:not(.button):hover { text-decoration-color: currentColor; }
 
-    /* The card's foot: a hairline across the whole card, then who to ask. */
-    .help {
-      margin: 28px -32px -32px;
-      padding: 16px 32px 20px;
-      border-top: 1px solid var(--line);
-      font-size: 14px;
-      line-height: 20px;
-      color: var(--muted);
-    }
-
-    .help a { font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; }
-
     /* On a phone the card leads from the top, where the keyboard leaves it in
        view, and the stage gives way to the plain paper, as on the landing page. */
     @media (max-width: 767px) {
@@ -403,10 +364,6 @@ const STYLE = `
       main { padding: 24px; border-radius: 20px; }
 
       h1 { margin-top: 24px; font-size: 22px; line-height: 28px; }
-
-      .help { margin: 24px -24px -24px; padding: 14px 24px 16px; }
-
-      .help a { padding-block: 12px; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -428,33 +385,19 @@ type Template = {
   title: string;
   text: string;
   form: string;
-  footer?: string;
-  /** An HTML comment at the top, for the file written to disk. */
-  comment?: string;
 };
 
-/** One face carried in the page itself. */
-function face(family: string, weight: string, base64: string): string {
-  return `
+/** The face, carried in the page itself. */
+const FACE = `
     @font-face {
-      font-family: "${family}";
+      font-family: "Hanken Grotesk";
       font-style: normal;
-      font-weight: ${weight};
+      font-weight: 100 900;
       font-display: swap;
-      src: url(data:font/woff2;base64,${base64}) format("woff2");
+      src: url(data:font/woff2;base64,${HANKEN_GROTESK}) format("woff2");
     }`;
-}
 
-/** The faces a page needs: the sans always, a weight of the mono only where the page sets something in it. */
-function faces(body: string): string {
-  return [
-    face("Hanken Grotesk", "100 900", HANKEN_GROTESK),
-    body.includes('class="help"') ? face("IBM Plex Mono", "400", PLEX_MONO_400) : "",
-    body.includes('class="code"') ? face("IBM Plex Mono", "500", PLEX_MONO_500) : "",
-  ].join("");
-}
-
-function template({ title, text, form, footer = "", comment = "" }: Template): string {
+function template({ title, text, form }: Template): string {
   const tabTitle = title.replace(/\.$/, "");
   return `<!doctype html>
 <html lang="en">
@@ -463,13 +406,13 @@ function template({ title, text, form, footer = "", comment = "" }: Template): s
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <title>${tabTitle}</title>${comment === "" ? "" : `\n  <!--\n${comment}\n  -->`}
+  <title>${tabTitle}</title>
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#F4F5F1" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0D1211" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="${ICON}">
   <style>${STYLE}</style>
-  <style>${faces(form + footer)}
+  <style>${FACE}
   </style>
 </head>
 
@@ -481,7 +424,7 @@ function template({ title, text, form, footer = "", comment = "" }: Template): s
     </p>
     <h1>${title}</h1>
     <p class="lede">${text}</p>
-${form}${footer === "" ? "" : `\n${footer}`}
+${form}
   </main>
 </body>
 
@@ -590,59 +533,4 @@ export function passkeyPage(flow: string, script: string, back: { href: string; 
  */
 export function homePage(): string {
   return template({ title: "Sign-in portal.", text: "Signing in happens on each site.", form: "" });
-}
-
-/**
- * The words that open the comment of a generated door page. The gatekeeper
- * writes the page again when it carries them, and leaves a page that does
- * not, one a site placed itself, as it is.
- */
-export const DOOR_PAGE_MARKER = "Guard page of locked previews";
-
-/**
- * The door page of the previews. What a visitor reads never calls the site a
- * preview, and that is deliberate: the word is the trade's, and whoever lands
- * here is most often a craftsman coming to look at their site. Only the
- * marker, in a comment no browser shows, says it.
- *
- * Caddy compares the key character for character: a code typed in lowercase
- * would give a 401 with no explanation. The pattern therefore accepts only the
- * exact alphabet, and the field is put back in uppercase while typing through
- * `oninput`, never through a `text-transform`, which only changes the display
- * and let `abc234` go out from a field that showed `ABC234`. Without
- * JavaScript, the browser refuses the input itself, with the `title` message.
- */
-export function doorPage(contact: string): string {
-  return template({
-    comment: [
-      `    ${DOOR_PAGE_MARKER}, generated`,
-      "    from portal/src/page.ts. Do not edit: the gatekeeper writes it again",
-      "    whenever the site is given a code, from the template it shares with",
-      "    the portal's login.",
-      "",
-      "    Written by the gatekeeper into /srv/garde/<slug>/index.html, and",
-      "    served with a 401 for every URL of the locked host: it must stay self",
-      "    contained.",
-    ].join("\n"),
-    title: "This site is not public yet.",
-    text: "Enter the code you were given.",
-    form: `    <form method="get" action="/">
-      <label for="key">Access code</label>
-      <input id="key" class="code" name="key" type="text" inputmode="text" autocapitalize="characters" autocomplete="off"
-        autocorrect="off" spellcheck="false" maxlength="10" minlength="6" size="10"
-        pattern="[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10}|[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}" required
-        title="Ten characters, or six for an older code, without O, I, 0 or 1." placeholder="ABCD234567" autofocus
-        oninput="this.value = this.value.toUpperCase()">
-      <button type="submit">View site</button>
-    </form>`,
-    // Without a declared contact address, no line: better to propose nothing
-    // than to send the visitor towards an address that belongs to nobody.
-    footer:
-      contact === ""
-        ? ""
-        : `    <p class="help">
-      No code?
-      <a href="mailto:${escapeHtml(contact)}?subject=Access%20code">${escapeHtml(contact)}</a>
-    </p>`,
-  });
 }

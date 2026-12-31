@@ -113,8 +113,8 @@ Only the owner makes tokens, on the Tokens page of the dashboard:
 
 3. **Show the manifest to the user.** The user decides:
    - `slug`: the address is `https://<slug>.<zone>/`;
-   - who can open the site. `"portal": true` makes a new app Restricted. A
-     static site cannot be Restricted;
+   - who can open the site. `"portal": true` makes a new
+     project Restricted;
    - `"network": "outbound"`: necessary if the code calls another server.
      Without it, a service reaches only the loopback, and DNS does not work;
    - where each value goes:
@@ -214,8 +214,8 @@ is not here, read
 
   Never look for another address.
 - **`out-of-scope`, or `invalid-manifest` with "your token may not".** The token
-  cannot do this. A static site, `"network":
-  "outbound"`, `install` and `domain` need their own permissions. `lock`, `memory`
+  cannot do this. A Public site, `"network":
+  "outbound"`, `install` and `domain` need their own permissions. `memory`
   over 1G, more than 6 services, `--force` and `--adopt` need the owner's token.
   Ask the owner.
 - **Another `invalid-manifest`, or a schedule that systemd does not read.** Nothing
@@ -269,7 +269,7 @@ is not here, read
 - Never answer a refusal with `--force` or another way around it. Never try
   again in a loop: fail2ban can ban this workstation.
 - Do these only when the user asks for exactly that: `remove`, `rename`,
-  `disable`, `enable`, `lock`, `unlock`, a change of `domain`, `upgrade`,
+  `disable`, `enable`, a change of `domain`, `upgrade`,
   `refresh`, `setup --dns-replace`. For `upgrade` and `refresh`, `--dry-run` only
   reads.
 - Never run `restore`: it asks for the passphrase of the backups. The user runs
@@ -300,8 +300,7 @@ is not here, read
 - **Restart.** `sitesolide restart --json` accepts any token that deploys the
   project. If the service does not hold, the command ends in an `error`: read the
   logs.
-- **Access.** `sitesolide share --json` and `sitesolide lock --status --json` (if a
-  code closes the site) need the owner's SSH. With a token, read `general` in the
+- **Access.** `sitesolide share --json` needs the owner's SSH. With a token, read `general` in the
   `result` of `sitesolide status --json`.
 
 The full reference:

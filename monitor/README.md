@@ -36,7 +36,7 @@ alert leaves the machine.
 **The list of sites comes from the machine, not from the projects.** It has three
 parts: `<slug>.<zone>` for each folder in `/srv/sites`, the bare domain and its
 `www`, and the custom domains in `/etc/caddy/domaines.map`. A status below 500
-is an answer. The `401` of a site with a preview code, or the portal's redirect,
+is an answer. The portal's `401` or its redirect
 proves that Caddy serves the host with a valid certificate.
 
 **On a tailnet-only installation**, the monitor does not check the bare domain or

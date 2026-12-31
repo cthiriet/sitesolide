@@ -7,8 +7,7 @@
  * reported here is checkable without a VM. The reading belongs to
  * `collector.ts`, the display to the Astro application of `web/`.
  *
- * The rules are not rewritten: `isValidCode` comes from `api/src/locks.ts`,
- * which also decides what Caddy accepts, `isApp` from `bin/cli/manifest.ts`,
+ * The rules are not rewritten: `isApp` comes from `bin/cli/manifest.ts`,
  * which decides what the CLI generates, and `PLATFORM_PORTS` from
  * `bin/cli/services.ts`, which keeps the platform's ports for its own
  * projects. A dashboard that rewrites these rules ends up displaying a state
@@ -33,7 +32,6 @@ import {
   type ServiceView,
 } from "../borrowed/manifest";
 import { fragmentIsProtected, fragmentPassesAgents, fragmentPassesIdentity } from "../borrowed/portal";
-import { isValidCode, previewHost } from "../borrowed/locks";
 import { PLATFORM_PORTS } from "../borrowed/services";
 import { timerUnit } from "../borrowed/unit";
 import { duration, monitorAlerting, monitorDiscrepancies, type Alerting } from "./monitor";
@@ -65,17 +63,7 @@ export function unitOf(slug: string): string {
  * `unitOf`, taken from the other end.
  */
 export function addressOf(slug: string, zone: string): string {
-  return slug === LANDING_FOLDER ? slug : previewHost(slug, zone);
-}
-
-/**
- * Where the link carrying a site's code leads: its own domain once it serves
- * one, where its visitors go and where the code opens it as on the preview;
- * its preview otherwise.
- */
-export function codeAddress(slug: string, zone: string, manifest: Manifest | null): string {
-  const domain = manifest?.domain;
-  return domain?.active === true && typeof domain.name === "string" ? domain.name : addressOf(slug, zone);
+  return slug === LANDING_FOLDER ? slug : `${slug}.${zone}`;
 }
 
 /**
@@ -165,8 +153,6 @@ export type Raw = {
    */
   tailnetOnly?: boolean;
   folders: RawFolder[];
-  /** Content of `/etc/caddy/locks-codes.json`, as it stands. */
-  codes: string | null;
   /** Content of `/etc/caddy/domains.map`, as it stands. */
   domains: string | null;
   /**
@@ -255,15 +241,6 @@ export type Domain = {
   route: boolean;
 };
 
-export type Lock = {
-  /** `lock` from the manifest: the intention, versioned in the site's repository. */
-  closed: boolean;
-  /** The code in force on the VM, outside the repository. Never a cryptographic secret. */
-  code: string | null;
-  /** The address to send to the client, code included, or null without a code. */
-  url: string | null;
-};
-
 /**
  * The common portal's door, from both sides: what the manifest asks for, and
  * what the Caddy block applies.
@@ -325,7 +302,6 @@ export type Site = {
    */
   disabled: boolean;
   domain: Domain | null;
-  lock: Lock;
   portal: Portal;
   port: number | null;
   /** A port declared and actually listening on the loopback interface. */
@@ -733,22 +709,6 @@ export function readTable(content: string | null): Map<string, string> {
   return table;
 }
 
-/** The codes in force. An unreadable file is a discrepancy, never a silence. */
-function readCodes(content: string | null): { codes: Record<string, unknown>; error: string | null } {
-  if (content === null) {
-    return { codes: {}, error: "Lock code table unreadable: locks cannot be displayed" };
-  }
-  try {
-    const object = JSON.parse(content) as unknown;
-    if (typeof object !== "object" || object === null || Array.isArray(object)) {
-      return { codes: {}, error: "Lock code table malformed: an object was expected" };
-    }
-    return { codes: object as Record<string, unknown>, error: null };
-  } catch (err) {
-    return { codes: {}, error: `Lock code table unreadable: ${(err as Error).message}` };
-  }
-}
-
 function readManifest(raw: string | null): { manifest: Manifest | null; error: string | null } {
   if (raw === null) return { manifest: null, error: null };
   try {
@@ -772,19 +732,6 @@ function readDomain(manifest: Manifest | null, table: Map<string, string>): Doma
     aliases,
     active: declared.active === true,
     route: table.has(declared.name),
-  };
-}
-
-function readLock(slug: string, manifest: Manifest | null, codes: Record<string, unknown>, zone: string): Lock {
-  const closed = manifest?.lock === true;
-  const raw = codes[slug];
-  const code = isValidCode(raw) ? raw : null;
-  return {
-    closed,
-    code,
-    // The address the client receives once and that his browser then keeps in
-    // a cookie. It carries the code in the clear, like the Caddy fragment.
-    url: code === null ? null : `https://${codeAddress(slug, zone, manifest)}/?key=${code}`,
   };
 }
 
@@ -818,13 +765,8 @@ function ownEntry<T>(record: Record<string, T> | undefined, slug: string): T | u
 /** The complete snapshot, sites sorted by slug and discrepancies sorted by severity. */
 export function buildSnapshot(raw: Raw): Snapshot {
   const table = readTable(raw.domains);
-  const { codes, error: codesError } = readCodes(raw.codes);
   const discrepancies: Discrepancy[] = [];
   const sites: Site[] = [];
-
-  if (codesError !== null) {
-    discrepancies.push({ slug: null, severity: "error", label: "Codes unreadable", message: codesError });
-  }
 
   const folders = [...raw.folders].sort((a, b) => a.slug.localeCompare(b.slug));
 
@@ -838,8 +780,8 @@ export function buildSnapshot(raw: Raw): Snapshot {
     const service = readService(unitOf(slug), folder.unit, ownEntry(raw.previous?.cpu, slug), ownEntry(raw.previous?.peaks, slug), windowMs);
 
     if (error !== null) {
-      // This manifest is the one the domain table and the lock generator read:
-      // unreadable, it stops both.
+      // This manifest is the one the domain table reads:
+      // unreadable, it stops it.
       discrepancies.push({ slug, severity: "error", label: "Manifest unreadable", message: error });
     }
 
@@ -891,7 +833,6 @@ export function buildSnapshot(raw: Raw): Snapshot {
       platform: port !== null && PLATFORM_PORTS.get(port) === slug,
       disabled: manifest?.disabled === true,
       domain,
-      lock: readLock(slug, manifest, codes, raw.zone),
       portal: readPortal(manifest, ownEntry(raw.blocks, slug)),
       port,
       listening: port === null ? null : raw.ports.includes(port),
@@ -1000,30 +941,16 @@ function scheduleDiscrepancies(slug: string, name: string | null, schedule: Sche
  * does.
  *
  * It is the only part of the dashboard that teaches you something: the rest is
- * already read in git. The first two rules take up those that stop the
- * gatekeeper's generation of the preview locks (`buildFragment` in
- * api/src/locks.ts), so that a disagreement shows here before stopping a
- * change of general access on a completely different site.
+ * already read in git.
  */
 function findDiscrepancies(sites: Site[], raw: Raw): Discrepancy[] {
   const discrepancies: Discrepancy[] = [];
   const known = new Set(sites.map((site) => site.slug));
 
   for (const site of sites) {
-    const { slug, lock } = site;
+    const { slug } = site;
     // Off on purpose: its services are stopped and its block says so.
     if (site.disabled) continue;
-
-    if (lock.closed && lock.code === null) {
-      discrepancies.push({
-        slug,
-        severity: "error",
-        label: "Access mismatch",
-        message:
-          "Preview code requested but none is valid: every change of a preview code will be refused until it is mended. " +
-          "Choose one in its Access section"
-      });
-    }
 
     // Restricted, in both directions. The first case is the worst possible
     // state: the manifest says restricted, Caddy serves to anyone.
@@ -1043,17 +970,6 @@ function findDiscrepancies(sites: Site[], raw: Raw): Discrepancy[] {
         severity: "error",
         label: "Access mismatch",
         message: "Restricted on the server, public in sitesolide.json. Choose one in its Access section",
-      });
-    }
-
-    if (!lock.closed && lock.code !== null) {
-      discrepancies.push({
-        slug,
-        severity: "error",
-        label: "Access mismatch",
-        message:
-          "Preview code in effect although sitesolide.json no longer asks for one. " +
-          "Choose one in its Access section"
       });
     }
 
@@ -1168,7 +1084,7 @@ function findDiscrepancies(sites: Site[], raw: Raw): Discrepancy[] {
         severity: "warning",
         label: "No manifest",
         message:
-          "Folder served without sitesolide.json: no lock or domain possible " +
+          "Folder served without sitesolide.json: no domain possible " +
           "until a sitesolide deploy puts one there",
       });
     }

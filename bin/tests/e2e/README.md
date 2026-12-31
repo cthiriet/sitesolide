@@ -8,7 +8,7 @@ They cover the commands that use the owner's SSH access:
 - `deploy` of a platform component, the dashboard or the portal
   (`deploysOverSsh` in `bin/cli/remote.ts`);
 - `setup`, `upgrade` and `refresh`;
-- the owner's commands: `lock`, `domain`, `secrets`, `remove`, `status`, `logs`,
+- the owner's commands: `domain`, `secrets`, `remove`, `status`, `logs`,
   `backups`.
 
 A project does not deploy over SSH. It deploys through the dashboard's API.
@@ -84,7 +84,7 @@ In a deployment through the API, the installer creates the store.
 
 | File | What it tests |
 |---|---|
-| `deployment.test.ts` | `deploy` of a component, what a deployment refuses, and the owner's commands `lock`, `domain`, `remove` and `secrets` |
+| `deployment.test.ts` | `deploy` of a component, what a deployment refuses, and the owner's commands `domain`, `remove` and `secrets` |
 | `portal-vm.test.ts` | `deploy` of a component until the first refused write; the portal's block in service; `bin/deploy-caddy.sh` from a temporary repository |
 | `caddy-lock.test.ts` | the lock that the CLI, the scripts and the gatekeeper share |
 | `deploy-monitor.test.ts` | `bin/deploy-monitor.sh`: it creates the account once |

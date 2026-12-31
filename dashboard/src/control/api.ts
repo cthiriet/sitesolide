@@ -404,8 +404,8 @@ export function createApiRoutes(dependencies: ApiDependencies): ApiRoutes {
       deployed: true,
       type: site.type === "no-manifest" ? null : site.type,
       url: `https://${site.address}/`,
-      // What a visitor meets: the preview code first, then the portal in front, else nothing.
-      general: site.lock.closed ? "code" : site.portal.installed ? "restricted" : "public",
+      // What a visitor meets: the portal in front, else nothing.
+      general: site.portal.installed ? "restricted" : "public",
       portal: { wanted: site.portal.wanted, installed: site.portal.installed },
       services: site.services.map((service) => ({
         name: service.name,

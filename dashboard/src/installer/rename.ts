@@ -34,9 +34,7 @@
  *
  * **What does not move.** The data snapshots stay in the backup repository
  * under the old name, and the next backup run starts the new one's; the
- * journals keep the old name in what they said before. A site that opens with
- * a code is refused (bin/cli/rename.ts): its stanza, cookie and door page
- * are the gatekeeper's.
+ * journals keep the old name in what they said before.
  *
  * **Interrupted.** The gatekeeper's backup of the old slug stays in
  * /run/sitesolide-gatekeeper for the whole run: killed in the middle, it
@@ -354,7 +352,7 @@ export async function runRename(host: RenameHost, request: RenameRequest, option
     // is laid before the folder moves: the wildcard serves /srv/sites/<to>/public
     // to anyone as long as no <to>.caddy exists, and the moved folder would
     // otherwise be there first. Caddy reads it at the reload of step 6 only.
-    const block = application || isProtected(after) ? generateFragment(after) : null;
+    const block = generateFragment(after);
     if (block !== null || oldBlock !== null) {
       undos.push({
         what: "Caddy blocks put back",

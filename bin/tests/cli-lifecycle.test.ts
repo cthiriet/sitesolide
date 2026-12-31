@@ -26,7 +26,6 @@ describe("lifecycleRefusal", () => {
   const machine = new Map([
     ["blog", BLOG],
     ["off", setDisabled(text({ slug: "off", publicDir: "public" }), true)],
-    ["closed", text({ slug: "closed", publicDir: "public", lock: true })],
     ["dashboard", text({ slug: "dashboard", publicDir: "public" })],
   ]);
 
@@ -37,12 +36,11 @@ describe("lifecycleRefusal", () => {
     expect(lifecycleRefusal("remove", "off", machine, ZONE)).toBeNull();
   });
 
-  test("twice the same, a project not there, the platform's own and a site with a code are refused", () => {
+  test("twice the same, a project not there, and the platform's own are refused", () => {
     expect(lifecycleRefusal("disable", "off", machine, ZONE)).toContain("already turned off");
     expect(lifecycleRefusal("enable", "blog", machine, ZONE)).toContain("already on");
     expect(lifecycleRefusal("disable", "missing", machine, ZONE)).toContain("no project named missing");
     expect(lifecycleRefusal("remove", "dashboard", machine, ZONE)).toContain("platform's own");
-    expect(lifecycleRefusal("remove", "closed", machine, ZONE)).toContain("Public or Restricted");
   });
 
   test("a project turned off is not renamed", () => {

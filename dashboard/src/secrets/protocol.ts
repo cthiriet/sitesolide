@@ -145,8 +145,8 @@ export type Operation =
   | "replace"
   | "password"
   | "portal"
-  // A new code for a site that opens with one: `portal` says the general
-  // access chosen, this the code replaced, never the code itself.
+  // A new code for a site that opened with one, up to 0.23: read in an old
+  // journal, never written now.
   | "code"
   | "restart"
   // A guest given password access to a project, or taken off.
@@ -289,7 +289,7 @@ export type Failure = { error: ErrorCode; message: string; wait?: number };
 //   POST   /file        FileRequest        -> FileResponse
 //   POST   /restore      FileRequest        -> FileResponse
 //   POST   /password     PasswordRequest     -> PasswordResponse
-//   POST   /general      { token?, slug, access, renew?, confirmation } -> GeneralResponse (src/access/protocol.ts)
+//   POST   /general      { token?, slug, access, confirmation } -> GeneralResponse (src/access/protocol.ts)
 //   POST   /restart     ProjectRequest         -> RestartResponse
 //
 // A project's store, `/etc/sitesolide/projects/<slug>/`, its shapes in

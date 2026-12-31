@@ -62,35 +62,17 @@ describe("main address", () => {
 
 describe("a site's door", () => {
   const portal = (wanted: boolean, installed: boolean) => ({ wanted, installed, exemptions: ["/callbacks/*"] })
-  const lock = (closed: boolean, code: string | null) => ({
-    closed,
-    code,
-    url: code === null ? null : `https://a.test-zone.invalid/?key=${code}`,
-  })
-
-  test("a code in effect on a closed site is shown with its link", () => {
-    expect(siteAccess(site({ lock: lock(true, "K7PM4Q") }))).toEqual({
-      kind: "code",
-      code: "K7PM4Q",
-      url: "https://a.test-zone.invalid/?key=K7PM4Q",
-    })
-  })
-
-  test("a code asked for and none on the server is a disagreement", () => {
-    expect(siteAccess(site({ lock: lock(true, null) }))).toMatchObject({ kind: "mismatch", key: "lock-without-code" })
-  })
-
   test("a restricted site is shown with its public paths", () => {
     expect(siteAccess(site({ portal: portal(true, true) }))).toEqual({ kind: "portal", exemptions: ["/callbacks/*"] })
   })
 
-  test("neither a code nor a restriction: public", () => {
+  test("no restriction: public", () => {
     expect(siteAccess(site())).toEqual({ kind: "open" })
   })
 
   /** The worst possible state: the owner believes the site closed, Caddy serves it in the clear. */
   test("a portal requested but missing from the block is an anomaly, before everything else", () => {
-    expect(siteAccess(site({ portal: portal(true, false), lock: lock(true, "K7PM4Q") }))).toEqual({
+    expect(siteAccess(site({ portal: portal(true, false) }))).toEqual({
       kind: "mismatch",
       key: "portal-absent",
       label: "Restricted in sitesolide.json, public on the server",
@@ -101,14 +83,6 @@ describe("a site's door", () => {
     expect(siteAccess(site({ portal: portal(false, true) }))).toMatchObject({
       key: "portal-extra",
       label: "Restricted on the server, public in sitesolide.json",
-    })
-    expect(siteAccess(site({ lock: lock(false, "K7PM4Q") }))).toMatchObject({
-      key: "code-without-lock",
-      label: "A code on the server, none in sitesolide.json",
-    })
-    expect(siteAccess(site({ lock: lock(true, null) }))).toMatchObject({
-      key: "lock-without-code",
-      label: "A code in sitesolide.json, none on the server",
     })
   })
 })

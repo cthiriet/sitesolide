@@ -162,12 +162,12 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^domain already declared on the server/, "a domain name belongs to one project: take it out of this sitesolide.json, or out of the other project's first, then deploy again"],
   [/is not a workstation lock holder line/, "unset CADDY_LOCK_HELD in this environment, then run the command again"],
   [/changed from the dashboard during this deploy/, "the server changed while deploy ran: run `sitesolide deploy` again"],
-  [/was given a code again while it was being removed/, "its general access changed from the dashboard meanwhile, and nothing was removed: run the same `sitesolide remove --confirm <slug>` again, which takes it back to Public first"],
-  [/cannot change a site's general access yet/, "the machine predates the code being set through the gatekeeper: the owner runs `sitesolide upgrade`, then this command again; never edit the codes file or the locks on the machine by hand"],
   [/^general access of .* changed from the dashboard/, "run `sitesolide deploy` in the project's folder first, so that sitesolide.json follows the server, then run this command again"],
-  [/is closed, and what Caddy serves would not close its domain/, "the owner brings what Caddy serves up to date first, `sitesolide deploy` in this folder for an app or `sitesolide upgrade` for a static site, as the message says, then runs this command again; never switch the domain by hand"],
+  [/is closed, and what Caddy serves would not close its domain/, "the owner brings what Caddy serves up to date first, `sitesolide deploy` in this folder, as the message says, then runs this command again; never switch the domain by hand"],
   [/^the portal is not ready/, "the portal has to be deployed before a site can sit behind it: ask the owner, or remove `portal` from sitesolide.json"],
   [/^interrupted by /, "the run was interrupted between two steps: run the same command again"],
+
+  [/a site no longer opens with a code/, "the machine keeps that site closed: docs/upgrading.md says how to give it another access"],
 
   // --- secrets: never in the repository
   [/^build secrets missing: /, BUILD_SECRET_MISSING],

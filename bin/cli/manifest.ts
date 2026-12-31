@@ -9,7 +9,7 @@
  * repository and deposited as is at the root of the project on the VM, where
  * api/src/table.ts and the dashboard's gatekeeper read it again. The
  * `site.json` with French keys that held this role is gone: two files for a
- * single state ended up diverging, and the lock showed it.
+ * single state ended up diverging.
  *
  * This whole file is pure: nothing in it touches the disk or the network, so
  * that every refusal from `validate()` is checkable without a server.
@@ -132,7 +132,6 @@ export type Manifest = {
    */
   secrets?: string[] | SecretsLongForm;
   domain?: { name: string; aliases?: string[]; active?: boolean };
-  lock?: boolean;
   /**
    * The project is turned off on the machine, not written by hand: its
    * services stopped, every address answering that it is off, everything
@@ -163,8 +162,15 @@ export type Manifest = {
 };
 
 /**
+ * The key of a site that opened with a code, which releases up to 0.23 set.
+ * Named rather than unknown: dropped in silence, it would open to anyone a
+ * site its owner believes closed.
+ */
+export const LOCK_GONE = "lock: a site no longer opens with a code; remove the key, and choose who opens the site in its Access section (docs/upgrading.md)";
+
+/**
  * Every key this file knows how to read. Another one is a typo, and a typo on
- * `portal` or `lock` would deploy an open site its author believes closed: it
+ * `portal` would deploy an open site its author believes closed: it
  * is therefore refused rather than passed over in silence.
  */
 export const KNOWN_KEYS = [
@@ -190,7 +196,6 @@ export const KNOWN_KEYS = [
   "network",
   "secrets",
   "domain",
-  "lock",
   "disabled",
   "portal",
   "portalExempt",
@@ -322,7 +327,7 @@ export function isValidSlug(slug: string): boolean {
  * roots a host at `/srv/sites/<first label>/public`, and a host whose first
  * label is empty, `.<zone>`, still matches it, rooted at `/srv/sites//public`,
  * which is `/srv/sites/public`: a project of that name would have its
- * manifest and its code served from there, past its portal or its lock. The platform's own projects, the
+ * manifest and its code served from there, past its portal. The platform's own projects, the
  * dashboard and the portal, are not here: their owner deploys them
  * with this very validation. A token may not, see RESERVED_SLUGS in
  * dashboard/src/control/policy.ts.
@@ -660,8 +665,8 @@ export function isAnchored(manifest: Manifest): boolean {
 /**
  * A project that serves no page: services, none of them public, and no
  * `publicDir`. Its address answers a line saying so, see fragment.ts, rather
- * than a page that looks served and is not; a portal or a preview code still
- * closes it, as any other.
+ * than a page that looks served and is not; a portal still closes it, as
+ * any other.
  */
 export function isHeadless(manifest: Manifest): boolean {
   return hasServices(manifest) && manifest.publicDir === undefined && servicesOf(manifest).every((service) => service.internal);
@@ -1090,9 +1095,8 @@ export function tailnetOnlyErrors(manifest: Manifest, tailnetOnly = servedTailne
 }
 
 /**
- * The address to ask for an access code, shown by the door page of a closed
- * preview. Empty for whoever has not declared it, and the line then disappears
- * from the page.
+ * The contact address, what `{contact}` becomes. Empty for whoever has not
+ * declared it.
  */
 export function servedContact(environment: Record<string, string | undefined> = process.env): string {
   return environment.SITESOLIDE_CONTACT ?? "";
@@ -1162,6 +1166,8 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
   for (const key of Object.keys(manifest)) {
     if (key === "egress") {
       errors.push('egress: this key was removed; use "network": "outbound" to reach outside hosts');
+    } else if (key === "lock") {
+      errors.push(LOCK_GONE);
     } else if (!KNOWN_KEYS.includes(key)) {
       errors.push(`${key}: unknown key, a typo here could deploy an open site`);
     }
@@ -1202,7 +1208,7 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
   }
 
   if (manifest.fingerprint !== undefined) {
-    // Like lock: its absence is the shape of a site served under the names it was built with.
+    // Like portal: its absence is the shape of a site served under the names it was built with.
     if (manifest.fingerprint !== true) errors.push("fingerprint: true, or absent");
     else if (manifest.publicDir === undefined) errors.push("fingerprint: the fingerprints are laid in publicDir, which this project does not declare");
   }
@@ -1285,9 +1291,9 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
   if (headers !== undefined && !headersObject) {
     errors.push('headers: an object naming each header, such as { "X-Robots-Tag": "noindex" }');
   } else if (headers !== undefined && !isApplication) {
-    // A static site has no block of its own: the Caddyfile's shared blocks
+    // A Public static site has no block of its own: the Caddyfile's shared blocks
     // serve its folder, and nothing would ever write these headers there.
-    errors.push("headers: only an app has a Caddy block of its own to carry them; a static site is served by the machine's shared blocks, which add none");
+    errors.push("headers: only an app carries them; a Public static site is served by the machine's shared blocks, which add none");
   }
   for (const [name, value] of headersObject ? Object.entries(headers) : []) {
     if (!isValidHeaderName(name)) {
@@ -1350,22 +1356,16 @@ export function validate(manifest: Manifest, zone = servedZone()): string[] {
 
   if (manifest.portal !== undefined) {
     if (manifest.portal !== true) {
-      // Like lock: its absence is already the shape of an open site.
+      // Its absence is already the shape of an open site.
       errors.push("portal: true, or absent");
     } else {
-      if (!isApplication) {
-        errors.push("portal: only a project with `start` can sit behind the portal for now");
-      }
-      if (manifest.lock === true) {
-        errors.push("portal: a site behind the portal needs no preview lock");
-      }
       if (manifest.slug === PORTAL_SLUG) {
         errors.push("portal: the portal cannot sit behind itself");
       }
     }
   }
 
-  // Like lock: its absence is the shape of a project that runs.
+  // Like portal: its absence is the shape of a project that runs.
   if (manifest.disabled !== undefined && manifest.disabled !== true) errors.push("disabled: true, or absent; written by the machine when the project is turned off");
 
   if (manifest.portalExempt !== undefined) {
@@ -1956,7 +1956,7 @@ export function missingExclusions(manifest: Manifest, entries: string[]): string
 /**
  * The manifest read back as an object, validating nothing further: the
  * functions below only touch one key and leave the rest as is, key order
- * included. The file is versioned, and an action that puts a lock in place must
+ * included. The file is versioned, and an action that puts a door in place must
  * not read as a rewrite of the manifest.
  */
 function readObject(raw: string): Record<string, unknown> {
@@ -1968,29 +1968,10 @@ function readObject(raw: string): Record<string, unknown> {
 }
 
 /**
- * The manifest rewritten with its `lock` field, as the gatekeeper writes it on
- * the machine and `deploy` makes the repository follow.
- *
- * The lock lives here and nowhere else: this is the file the deployment
- * deposits on the VM and that the gatekeeper generates the locks from, and a
- * lock written elsewhere would be erased at the next deployment.
- *
- * The field disappears when the lock is lifted, rather than being `false`: its
- * absence is already the shape open sites have, and two ways of writing the
- * same thing end up diverging.
- */
-export function setLock(raw: string, closed: boolean): string {
-  const manifest = readObject(raw);
-  if (closed) manifest.lock = true;
-  else delete manifest.lock;
-  return `${JSON.stringify(manifest, null, 2)}\n`;
-}
-
-/**
  * The manifest rewritten with its `portal` field, as the dashboard's
  * gatekeeper deposits it on the VM (dashboard/src/gatekeeper/).
  *
- * Like the lock, the field disappears when the door is removed: `validate()`
+ * The field disappears when the door is removed: `validate()`
  * refuses `false`, and its absence is already the shape of an open site.
  *
  * `portalExempt` stays in place. Without `portal`, it is inert, the generator
@@ -2019,6 +2000,32 @@ export function setPortal(raw: string, active: boolean): string {
 }
 
 /**
+ * A deployed manifest as this release puts it back from a backup. Up to 0.23,
+ * `lock` made a site open with a code. This release has no code to close it
+ * with, and Public would open to anyone what its owner had closed: the site
+ * comes back Restricted, and `closed` says so. `codeSetSince`: the machine's
+ * table of codes names it, a later word than the manifest's. A text that is
+ * no object comes back as it is.
+ */
+export function withoutCode(raw: string, codeSetSince = false): { text: string; closed: boolean } {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = readObject(raw);
+  } catch {
+    return { text: raw, closed: false };
+  }
+  const { lock, ...rest } = parsed;
+  const coded = (lock !== undefined && lock !== false) || (codeSetSince && rest.portal !== true);
+  if (!coded) return { text: lock === undefined ? raw : `${JSON.stringify(rest, null, 2)}\n`, closed: false };
+  return { text: setPortal(JSON.stringify(rest), true), closed: true };
+}
+
+/** What `withoutCode` did to a site, for its owner. */
+export function withoutCodeNote(slug: string): string {
+  return `${slug} opened with a code, which this release no longer has: it comes back Restricted, change it in its Access section`;
+}
+
+/**
  * The manifest rewritten with its `domain.active`, as `sitesolide domain`
  * records it.
  *
@@ -2026,9 +2033,9 @@ export function setPortal(raw: string, active: boolean): string {
  * the `ask` endpoint authorises its certificate; false, the site stays
  * reachable on its preview subdomain and nothing is issued in its name.
  *
- * The field is written even when it is `false`, unlike the lock: a `domain`
- * without `active` reads as a forgotten switch, where a manifest without `lock`
- * is simply an open site.
+ * The field is written even when it is `false`, unlike the portal: a `domain`
+ * without `active` reads as a forgotten switch, where a manifest without
+ * `portal` is simply an open site.
  */
 export function setDomainActive(raw: string, active: boolean): string {
   const parsed = readObject(raw);
@@ -2070,7 +2077,7 @@ export function setSlug(raw: string, slug: string): string {
 
 /**
  * The manifest with the machine's `formerSlugs`, the list a rename wrote
- * there: the machine is its source of truth, as for `lock`, and `deploy`
+ * there: the machine is its source of truth, as for `portal`, and `deploy`
  * makes the repository follow. Absent or empty, the key goes.
  */
 export function setFormerSlugs(raw: string, former: readonly string[] | undefined): string {
@@ -2087,7 +2094,7 @@ export function setFormerSlugs(raw: string, former: readonly string[] | undefine
 /**
  * The manifest with its `disabled` field, as the machine writes it when the
  * project is turned off or on: present and true while off, absent otherwise,
- * as `lock` is.
+ * as `portal` is.
  */
 export function setDisabled(raw: string, disabled: boolean): string {
   const parsed = readObject(raw);

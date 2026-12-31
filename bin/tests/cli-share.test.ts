@@ -126,7 +126,7 @@ describe("share as the owner, over SSH to the steward's owner socket", () => {
     return { code: await proc.exited, output, error };
   }
 
-  const kanban = (entries: EntryView[], general: "public" | "restricted" | "code" | null = "restricted") => ({ projects: { kanban: { general, entries } } });
+  const kanban = (entries: EntryView[], general: "public" | "restricted" | null = "restricted") => ({ projects: { kanban: { general, entries } } });
 
   test("share reads the steward's owner socket, and nothing else", async () => {
     machine.setAccess(kanban([entry("alice@acme.test", null), entry("bob@elsewhere.test")]));
@@ -623,7 +623,6 @@ describe("the pure parts", () => {
   });
 
   test("the access in lines: each general access, a project not deployed, and guests on a public site", () => {
-    expect(describeAccess(state({ general: { access: "code", modifiable: true, reason: null } }))[0]).toBe("   general access: Anyone with the code: the preview code opens it.");
     expect(describeAccess(state({ general: null }))[0]).toBe("   general access: not deployed: its guests are kept, its site serves nothing");
     const open = describeAccess(state({ general: { access: "public", modifiable: true, reason: null }, entries: [entry("a@acme.test")] }));
     expect(open.at(-1)).toBe("   kanban is public, so anyone can open it: its guests matter once you restrict it.");

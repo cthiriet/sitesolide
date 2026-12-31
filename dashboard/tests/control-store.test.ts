@@ -159,8 +159,6 @@ async function mount(options: { store?: boolean | "real"; secretChangesPerHour?:
     accountsFile: join(root, "passwd"),
     caddyFolder: caddy,
     gatekeeperFolder: folder("gatekeeper"),
-    codesFile: join(root, "locks-codes.json"),
-    locksFragment: join(root, "verrous.caddy"),
     systemctl: "/path/that/does/not/exist",
   });
   const system: System = {

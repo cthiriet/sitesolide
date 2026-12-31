@@ -13,10 +13,10 @@ export type AccessSteward = {
   putAgent: (requested: { token?: string; slug: unknown; name: unknown; expiresInS?: unknown }) => Promise<Response>;
   removeAgent: (requested: { slug: unknown; name: unknown }) => Promise<Response>;
   /**
-   * The site's general access, any of the three, or a new code, the
-   * steward's `/general`: the unlock for all but Restricted.
+   * The site's general access, the steward's `/general`: the unlock for
+   * Public.
    */
-  general: (requested: { token?: string; slug: unknown; access: "public" | "restricted" | "code"; renew?: boolean; confirmation: string }) => Promise<Response>;
+  general: (requested: { token?: string; slug: unknown; access: "public" | "restricted"; confirmation: string }) => Promise<Response>;
 };
 
 /** Every access route answers within seconds. */

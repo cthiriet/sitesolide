@@ -13,7 +13,7 @@
  * - the real `server.ts`, with a test hash displayed at startup, its database
  *   in the temporary directory and an `state.json` rewritten every thirty
  *   seconds in the `Raw` format of `src/state.ts`: a dozen sites, static and
- *   app, a service that loops, a preview lock, sites behind the portal,
+ *   app, a service that loops, sites behind the portal,
  *   discrepancies of both severities; two projects that serve no page,
  *   `mailer`, a worker beside two scheduled services whose hourly one's
  *   last run failed, and `reports`, whose every service is scheduled; the
@@ -97,7 +97,6 @@ import { tmpdir } from "node:os";
 import { join, normalize, resolve } from "node:path";
 import { fixedRefusal } from "../src/gatekeeper/rules";
 import type { GeneralAccess, GeneralView } from "../src/access/protocol";
-import { generateCode } from "../borrowed/locks";
 import { lockHeldMessage } from "../src/gatekeeper/transaction";
 import { HASH_ONLY, PASSWORD_VARIABLE, MIN_PASSWORD, outsideHashRefusal } from "../src/secrets/scope";
 import { storeMay, storeView } from "../src/secrets/store";
@@ -249,7 +248,6 @@ const FOLDERS: FakeFolder[] = [
     manifest: {
       slug: "launch",
       description: "Launch page, under review",
-      lock: true,
       domain: { name: "example.net", active: false },
     },
     unit: null,
@@ -661,7 +659,6 @@ function reading(now: number) {
     zone: "example.com",
     tailnetOnly: process.env.SITESOLIDE_TAILNET_ONLY === "1",
     folders,
-    codes: JSON.stringify(CODES),
     domains: FRESH
       ? ""
       : "\tblog.example.net blog\n\tnews.example.net blog\n\tcareers.example.net careers\n" +
@@ -686,9 +683,6 @@ function reading(now: number) {
     previous: { generated: generatedAt - MINUTE, cpu, peaks },
   };
 }
-
-/** The preview codes in force, which the bench's gatekeeper draws and takes away. */
-const CODES: Record<string, string> = FRESH ? {} : { "launch": "K7PX3M" };
 
 async function writeState() {
   if (process.env.BENCH_EMPTY === "1") return;
@@ -940,16 +934,14 @@ function portalOf(slug: string) {
   return { requested, installed: d?.portal === true };
 }
 
-/** A site's general access and its three choices, as the real steward says them (`generalState`). */
+/** A site's general access and its two choices, as the real steward says them (`generalState`). */
 function generalView(folder: FakeFolder): GeneralView {
   const view = PROJECTS.find((project) => project.slug === folder.slug);
   const portal = view === undefined ? { requested: false, installed: false } : portalOf(folder.slug);
-  const access: GeneralAccess = portal.requested && portal.installed ? "restricted" : folder.manifest?.lock === true ? "code" : "public";
+  const access: GeneralAccess = portal.requested && portal.installed ? "restricted" : "public";
   const stop = UNTOUCHABLE[folder.slug] ?? null;
-  const domain = folder.manifest?.domain as { name?: string; active?: boolean } | undefined;
-  const ownDomain = domain?.active === true ? `it serves its own domain, ${domain.name}, which a code would not close: switch it back to its preview first, sitesolide domain --deactivate` : null;
-  const choices = { public: stop, restricted: stop, code: stop ?? ownDomain };
-  const open = (["public", "restricted", "code"] as const).some((one) => one !== access && choices[one] === null);
+  const choices = { public: stop, restricted: stop };
+  const open = (["public", "restricted"] as const).some((one) => one !== access && choices[one] === null);
   return { access, modifiable: open, reason: open ? null : stop, choices };
 }
 
@@ -1436,38 +1428,32 @@ const steward =
               return Response.json({ file: fileView(f), password: chosen === null ? password : null });
             },
           },
-          // General access, the three of it and a new code, as the real
-          // steward and gatekeeper answer: the code drawn here, said back in
-          // the answer and in the snapshot, never in the journal.
+          // General access, as the real steward and gatekeeper answer.
           "/general": {
             POST: async (req) => {
               const requested = await readBody(req);
               const target = requested.access;
-              if (target !== "public" && target !== "restricted" && target !== "code") return refusal(400, "invalid", "access: public, restricted or code");
-              const renew = requested.renew === true;
+              if (target !== "public" && target !== "restricted") return refusal(400, "invalid", "access: public or restricted");
               if (target !== "restricted" && !isValidToken(requested)) return refusal(401, "locked", "Locked.");
               const project = projectOf(requested);
               if (project instanceof Response) return project;
               const folder = FOLDERS.find((candidate) => candidate.slug === project.slug)!;
-              const operation = renew ? "code" : "portal";
-              const action = renew ? "renew" : target === "restricted" ? "on" : target === "public" ? "off" : "code";
+              const action = target === "restricted" ? "on" : "off";
               const actor = typeof requested.actor === "string" ? requested.actor : undefined;
               const trace = (result: "ok" | "rejects" | "failure", detail: string) =>
-                record({ operation, result, ...(actor === undefined ? {} : { actor }), slug: project.slug, file: null, variable: null, detail });
+                record({ operation: "portal", result, ...(actor === undefined ? {} : { actor }), slug: project.slug, file: null, variable: null, detail });
               const before = generalView(folder);
               const refused = before.choices![target];
               if (refused !== null) {
                 trace("rejects", "out-of-scope");
                 return refusal(403, "out-of-scope", refused);
               }
-              if (!renew && target !== "restricted" && requested.confirmation !== project.slug) {
+              if (target === "public" && requested.confirmation !== project.slug) {
                 trace("rejects", "invalid");
-                return refusal(400, "invalid", `type ${project.slug} to confirm ${target === "public" ? "making it public" : "opening it with a code"}`);
+                return refusal(400, "invalid", `type ${project.slug} to confirm making it public`);
               }
-              if (renew && before.access !== "code") return refusal(400, "invalid", `${project.slug} does not open with a code: choose Anyone with the code first`);
-              const codeOf = () => (CODES[project.slug] === undefined ? null : { code: CODES[project.slug]!, url: `https://${project.slug}.example.com/?key=${CODES[project.slug]}` });
-              const answer = (detail: string) => Response.json({ portal: { ...portalOf(project.slug), modifiable: true, reason: null }, general: generalView(folder), detail, code: target === "code" ? codeOf() : null });
-              if (!renew && before.access === target) return answer(`${project.slug} already ${target === "code" ? "opens with a code" : `is ${target}`}: nothing to change`);
+              const answer = (detail: string) => Response.json({ portal: { ...portalOf(project.slug), modifiable: true, reason: null }, general: generalView(folder), detail });
+              if (before.access === target) return answer(`${project.slug} is already ${target}: nothing to change`);
 
               const address = `${project.slug}.example.com`;
               if (project.slug === LOCK_HELD_SITE) {
@@ -1480,32 +1466,16 @@ const steward =
                 trace("failure", `${action}, failure`);
                 return refusal(500, "failure", `probe: ${address} does not answer, got 502; previous configuration restored`);
               }
-              const leaving = before.access === "code" && target !== "code";
               folder.portal = target === "restricted";
               if (folder.manifest !== null) {
                 delete folder.manifest.portal;
-                delete folder.manifest.lock;
                 if (target === "restricted") folder.manifest.portal = true;
-                if (target === "code") folder.manifest.lock = true;
               }
-              const previous = CODES[project.slug];
-              if (target === "code") {
-                let drawn = previous ?? generateCode();
-                while (renew && drawn === previous) drawn = generateCode();
-                CODES[project.slug] = drawn;
-              } else delete CODES[project.slug];
               await writeState();
               trace("ok", `${action}, ok`);
               const others = FOLDERS.length - 1;
-              const checked =
-                target === "restricted"
-                  ? `${address} answers the portal's 401`
-                  : target === "public"
-                    ? leaving ? `${address} answers without a code` : `${address} answers without the portal`
-                    : renew
-                      ? `${address} answers the door page's 401 and opens with the new code, not the old one`
-                      : `${address} answers the door page's 401 and opens with its code`;
-              const words = renew ? "new code set" : target === "restricted" ? (leaving ? "code removed, portal set" : "portal set") : target === "public" ? (leaving ? "code removed" : "portal removed") : before.access === "restricted" ? "portal removed, code set" : "code set";
+              const checked = target === "restricted" ? `${address} answers the portal's 401` : `${address} answers without the portal`;
+              const words = target === "restricted" ? "portal set" : "portal removed";
               return answer(`${words}: validated, reloaded, ${checked}, ${others} other site(s) still answer`);
             },
           },

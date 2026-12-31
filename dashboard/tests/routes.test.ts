@@ -402,7 +402,6 @@ describe("state", () => {
         generated: NOW,
         zone: "test-zone.invalid",
         folders: [{ slug: "cms", manifest: JSON.stringify(manifest), unit, bytes: 1, deployed: NOW }],
-        codes: "{}",
         domains: null,
         ports: [3040],
         blocks: {},

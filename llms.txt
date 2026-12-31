@@ -39,7 +39,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 2. Make sure that the project obeys "What the machine expects" (below).
 3. Show the manifest and the notes to the user. The user decides:
    - `slug`: the address is `https://<slug>.<zone>/`.
-   - Who can open the site. `"portal": true` makes a new app Restricted: only the owner and the persons that the owner chooses open it. A static site cannot be Restricted.
+   - Who can open the site. `"portal": true` makes a new project Restricted: only the owner and the persons that the owner chooses open it.
    - `"network": "outbound"`: necessary if the code calls another server. Without it, a service reaches only the loopback, and DNS does not work.
    - Where each value goes. Never write a secret value in the manifest.
      - `"env": { "PUBLIC_URL": "https://example.com" }`: a value that anyone can read, such as a public URL or a public key of a framework.
@@ -88,11 +88,11 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 **What a token can run.** `login`, `deploy`, `status`, `logs` (`--lines`, 500 at most), `secrets` and `restart`. `detect` needs no token.
 
 - `deploy` takes `--dry-run`, `--build`, `--yes` and `--slug`. The owner's token adds two options. `--force` replaces a unit or a block edited by hand. `--adopt` releases a name from the token that holds it.
-- These commands need the owner's SSH and are refused with a token (`needs-ssh`): `lock`, `unlock`, `domain`, `remove`, `rename`, `disable`, `enable`, `run`, `share`, `passkey`, `refresh`, `backups`.
+- These commands need the owner's SSH and are refused with a token (`needs-ssh`): `domain`, `remove`, `rename`, `disable`, `enable`, `run`, `share`, `passkey`, `refresh`, `backups`.
 - On the owner's workstation, add `--api` to use the token instead of SSH.
-- A new app is Restricted if its token cannot deploy public sites. Such a token cannot deploy a static site.
+- A new project is Restricted if its token cannot deploy public sites.
 
-**What changes something.** Ask the user before each of these: `deploy` without `--dry-run`, `share` with a name, `secrets generate`, `secrets set`, `secrets remove`, `secrets set-file`, `secrets remove-file` and `restart`. Do not add them to the commands that your client permits without a question. These only read: `detect`, `status`, `logs`, `secrets`, `deploy --dry-run`, and over SSH `share` alone and `lock --status`.
+**What changes something.** Ask the user before each of these: `deploy` without `--dry-run`, `share` with a name, `secrets generate`, `secrets set`, `secrets remove`, `secrets set-file`, `secrets remove-file` and `restart`. Do not add them to the commands that your client permits without a question. These only read: `detect`, `status`, `logs`, `secrets`, `deploy --dry-run`, and over SSH `share` alone.
 
 **Without the CLI.** If you cannot install it, use the HTTP calls and the format of the archive in docs/access.md, "The API, for an agent without the CLI".
 
@@ -112,7 +112,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 
 **Access.** Only the owner, the guests and the agent keys open a Restricted site. A guest has a password that opens one site and nothing more. A token gives access to no one. `share` needs the owner's SSH.
 
-- `sitesolide share --json` reads the general access (`public`, `restricted`, `code`), the guests, `entries` (`who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), and the agent keys, `agents`.
+- `sitesolide share --json` reads the general access (`public`, `restricted`), the guests, `entries` (`who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), and the agent keys, `agents`.
 - `sitesolide share alice --json` gives a password to a guest: a short name or an email. `--expires` takes `24h`, `7d` (the default), `30d` or `never`. `--remove <name|email>` removes the access at the next request.
 - Access opens the app and its data to real persons. Ask the user who must get in. Name these persons, wait for the yes, and give access to no one else.
 - The password comes back once, in `changes` (`who`, `change`: `add`, `none`, `remove`, and `password`). Give it to the user, who sends it. Never store it. `none` means that the guest already has access and gets no new password.
@@ -140,7 +140,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 - Do these only when the user asks for exactly that:
   - `upgrade`, `refresh`, and `setup --dns-replace`, which replaces records that point elsewhere;
   - `remove --confirm <slug>`: the data written since the last backup is lost;
-  - `rename`, `disable`, `enable`, `lock`, `unlock`, `domain --activate`, `domain --deactivate`;
+  - `rename`, `disable`, `enable`, `domain --activate`, `domain --deactivate`;
   - `--force` over a file edited on the machine, and `--adopt` over a name that another token holds;
   - a new token, or access for a person or an agent.
 - If a deployment says that the project is turned off on the machine, do not change `sitesolide.json`. Tell the user: the owner turns it on in the dashboard or with `sitesolide enable`.

@@ -122,6 +122,35 @@ describe("a new project, private by default", () => {
     expect(existsSync(join(bench.blocks, "shop.caddy"))).toBe(false);
   });
 
+  test("a static site for a private token: Restricted, its door up before its files, no unit", async () => {
+    const bench = createBench();
+    stageBundle(bench, [file("public/index.html", "static")]);
+    const outcome = await run(bench, request({ slug: "shop", publicDir: "public" }));
+    expect(outcome.ok).toBe(true);
+    expect(deposited(bench).portal).toBe(true);
+    expect(readFileSync(join(bench.blocks, "shop.caddy"), "utf8")).toBe(generateFragment(deposited(bench))!);
+    expect(fragmentIsProtected(readFileSync(join(bench.blocks, "shop.caddy"), "utf8"))).toBe(true);
+    expect(order(bench, "block protected", "log -> public, put in place")).toBe(true);
+    expect(readdirSync(bench.units)).toEqual([]);
+
+    // Deployed again, by a token that may go public and a manifest that no
+    // longer asks: the machine's door stays.
+    bench.events.length = 0;
+    stageBundle(bench, [file("public/index.html", "again")]);
+    expect((await run(bench, request({ slug: "shop", publicDir: "public" }, PUBLIC))).ok).toBe(true);
+    expect(deposited(bench).portal).toBe(true);
+    expect(fragmentIsProtected(readFileSync(join(bench.blocks, "shop.caddy"), "utf8"))).toBe(true);
+    expect(readFileSync(join(bench.sites, "shop", "public", "index.html"), "utf8")).toBe("again");
+  });
+
+  test("a static site whose door Caddy refuses: none of its files is served", async () => {
+    const bench = createBench({ probe: (host) => (host === `shop.${ZONE}` ? { code: 200, door: false, body: "" } : null) });
+    stageBundle(bench, [file("public/index.html", "static")]);
+    const outcome = await run(bench, request({ slug: "shop", publicDir: "public" }));
+    expect(outcome).toMatchObject({ ok: false, code: "caddy-refused" });
+    expect(existsSync(join(bench.sites, "shop", "public", "index.html"))).toBe(false);
+  });
+
   test("fingerprint: the public files renamed after their content as the project's account, the pages following", async () => {
     const bench = createBench();
     stageBundle(bench, [file("public/index.html", `<link href="/styles.css"><meta content="https://shop.${ZONE}/share.png">`), file("public/styles.css", "a{}"), file("public/share.png", "PNG")]);
@@ -184,15 +213,6 @@ describe("a new project, private by default", () => {
 });
 
 describe("refusals, before anything served changes", () => {
-  test("a static site for a private token: refused before any account or directory", async () => {
-    const bench = createBench();
-    stageBundle(bench, [file("public/index.html")]);
-    const outcome = await run(bench, request({ slug: "shop", publicDir: "public" }));
-    expect(outcome).toMatchObject({ ok: false, code: "out-of-scope" });
-    expect(readdirSync(bench.sites)).toEqual([]);
-    expect(bench.events.some((event) => event.startsWith("useradd"))).toBe(false);
-  });
-
   test("a slug systemd gives to a package's service: refused before any account, directory or unit", async () => {
     // The unit lives in /lib/systemd/system: the bench's units folder, which
     // stands for /etc/systemd/system, has no file of that name.
@@ -284,27 +304,6 @@ describe("refusals, before anything served changes", () => {
     const outcome = await run(bench, request({ ...APP, port: 3040 }, PUBLIC));
     expect(outcome).toMatchObject({ ok: false, code: "access-changed" });
     expect(bench.events).toContain("release");
-  });
-
-  test("a code set from the dashboard while the deployment ran: refused, the code never left behind a manifest without it", async () => {
-    const bench = createBench({
-      onLock: (b) => writeFileSync(join(b.sites, "shop", "sitesolide.json"), JSON.stringify({ ...APP, port: 3040, lock: true })),
-    });
-    deposit(bench, { ...APP, port: 3040 });
-    stageBundle(bench, APP_FILES);
-    const outcome = await run(bench, request({ ...APP, port: 3040 }, PUBLIC));
-    expect(outcome).toMatchObject({ ok: false, code: "access-changed" });
-    expect(outcome.ok === false && outcome.message).toContain("changed from the dashboard during this deploy");
-    expect(JSON.parse(readFileSync(join(bench.sites, "shop", "sitesolide.json"), "utf8")).lock).toBe(true);
-  });
-
-  test("a site that opens with a code keeps it through a token's deployment", async () => {
-    const bench = createBench();
-    deposit(bench, { ...APP, port: 3040, lock: true });
-    stageBundle(bench, APP_FILES);
-    const outcome = await run(bench, request({ ...APP, port: 3040 }, PUBLIC));
-    expect(outcome.ok).toBe(true);
-    expect(JSON.parse(readFileSync(join(bench.sites, "shop", "sitesolide.json"), "utf8")).lock).toBe(true);
   });
 
   test("a manifest that would write Caddy or systemd syntax is refused on the machine, before any account or block", async () => {
@@ -501,9 +500,9 @@ describe("after the files are in place", () => {
 });
 
 describe("a redeployment", () => {
-  test("keeps its port, follows a manifest that changed, and keeps the preview lock the owner set", async () => {
+  test("keeps its port, and follows a manifest that changed", async () => {
     const bench = createBench();
-    const previous = { ...APP, port: 3040, lock: true } as Manifest;
+    const previous = { ...APP, port: 3040 } as Manifest;
     deposit(bench, previous);
     writeFileSync(join(bench.blocks, "shop.caddy"), generateFragment(previous)!);
     stageBundle(bench, APP_FILES);
@@ -511,7 +510,6 @@ describe("a redeployment", () => {
     const outcome = await run(bench, request({ ...APP, routes: ["/api/*"] }, PUBLIC));
     expect(outcome).toMatchObject({ ok: true, allocated: [{ service: null, port: 3040 }] });
     const manifest = deposited(bench);
-    expect(manifest.lock).toBe(true);
     expect(manifest.routes).toEqual(["/api/*"]);
     expect(readFileSync(join(bench.blocks, "shop.caddy"), "utf8")).toContain("/api/*");
   });

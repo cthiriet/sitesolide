@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { generateFragment, isDisabledBlock } from "../borrowed/fragment";
 import { readManifest } from "../borrowed/manifest";
+import { fragmentIsProtected } from "../borrowed/portal";
 import type { LifecycleRequest } from "../src/control/protocol";
 import { readLifecycleLaunch, readLifecycleRequest, runLifecycle } from "../src/installer/lifecycle";
 import { ZONE, type Bench } from "./installer-bench";
@@ -63,6 +64,17 @@ describe("a project turned off, then on", () => {
     expect(isDisabledBlock(readFileSync(join(b.blocks, "blog.caddy"), "utf8"))).toBe(true);
     expect(await runLifecycle(renameHost(b), asking("blog", "enable"), { zone: ZONE })).toEqual({ ok: true });
     expect(existsSync(join(b.blocks, "blog.caddy"))).toBe(false);
+  });
+
+  test("a Restricted static site comes back on behind its door", async () => {
+    const b = bench();
+    await deploy(b, { slug: "blog", publicDir: "public", portal: true });
+    const own = readFileSync(join(b.blocks, "blog.caddy"), "utf8");
+    expect(fragmentIsProtected(own)).toBe(true);
+    expect(await runLifecycle(renameHost(b), asking("blog", "disable"), { zone: ZONE })).toEqual({ ok: true });
+    expect(isDisabledBlock(readFileSync(join(b.blocks, "blog.caddy"), "utf8"))).toBe(true);
+    expect(await runLifecycle(renameHost(b), asking("blog", "enable"), { zone: ZONE })).toEqual({ ok: true });
+    expect(readFileSync(join(b.blocks, "blog.caddy"), "utf8")).toBe(own);
   });
 
   test("turned off twice is refused, nothing changed", async () => {

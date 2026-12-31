@@ -33,7 +33,7 @@ const cms = site({ slug: "cms" })
 const showcase = site({ slug: "showcase", type: "static", service: null, port: null })
 const forgotten = site({ slug: "forgotten", type: "no-manifest", service: null, port: null })
 const expose = site({ slug: "expose", type: "static", service: null, portal: { wanted: true, installed: false, exemptions: [] } })
-const wheels = site({ slug: "wheels", type: "static", service: null, lock: { closed: true, code: "K7PX3M", url: "https://wheels.test-zone.invalid/?code=K7PX3M" } })
+const wheels = site({ slug: "wheels", type: "static", service: null, portal: restricted })
 const courier = site({ slug: "courier", headless: true, services: [siteService({ main: true, kind: "server" }), siteService({ kind: "worker" })] })
 const SITES = [calendar, cms, showcase, forgotten, expose, wheels, courier]
 
@@ -42,7 +42,7 @@ describe("the facets", () => {
     expect(facetValues(calendar)).toEqual({ access: ["restricted"], kind: ["app"] })
     expect(facetValues(showcase)).toEqual({ access: ["public"], kind: ["static"] })
     expect(facetValues(expose)).toEqual({ access: ["mismatch"], kind: ["static"] })
-    expect(facetValues(wheels)).toEqual({ access: ["code"], kind: ["static"] })
+    expect(facetValues(wheels)).toEqual({ access: ["restricted"], kind: ["static"] })
     expect(facetValues(courier)).toEqual({ access: [], kind: ["background"] })
     expect(facetValues(forgotten)).toEqual({ access: ["public"], kind: ["none"] })
     expect(facetValues(site({ slug: "portal", platform: true }))).toEqual({ access: ["public"], kind: ["app", "platform"] })
@@ -50,11 +50,10 @@ describe("the facets", () => {
 
   test("each value keeps its sites, and the access counts add up to the projects that serve a page", () => {
     const healthy = worstSeverities([])
-    expect(slugs(narrowSites(SITES, healthy, state("access=restricted")).rows)).toEqual(["calendar"])
-    expect(slugs(narrowSites(SITES, healthy, state("access=code")).rows)).toEqual(["wheels"])
+    expect(slugs(narrowSites(SITES, healthy, state("access=restricted")).rows)).toEqual(["calendar", "wheels"])
     expect(slugs(narrowSites(SITES, healthy, state("kind=static")).rows)).toEqual(["showcase", "expose", "wheels"])
     const { counts, total } = narrowSites(SITES, healthy, state())
-    expect(counts.access).toEqual({ restricted: 1, public: 3, mismatch: 1, code: 1 })
+    expect(counts.access).toEqual({ restricted: 2, public: 3, mismatch: 1 })
     expect(counts.kind).toEqual({ app: 2, static: 3, none: 1, background: 1, platform: 0 })
     expect(Object.values(counts.access).reduce((a, b) => a + b)).toBe(total - 1)
   })
@@ -63,7 +62,7 @@ describe("the facets", () => {
   test("the counts are faceted", () => {
     const narrowed = narrowSites(SITES, worstSeverities([]), state("kind=static&access=public"))
     expect(slugs(narrowed.rows)).toEqual(["showcase"])
-    expect(narrowed.counts.access).toEqual({ public: 1, mismatch: 1, code: 1 })
+    expect(narrowed.counts.access).toEqual({ public: 1, mismatch: 1, restricted: 1 })
     // courier serves no page: no access keeps it, so Public counts no Background.
     expect(narrowed.counts.kind).toMatchObject({ app: 1, static: 1, none: 1 })
     expect(narrowed.counts.kind.background).toBeUndefined()
@@ -73,7 +72,7 @@ describe("the facets", () => {
     const healthy = worstSeverities([])
     expect(narrowSites([cms, showcase], healthy, state()).offered).toEqual({ access: ["public"], kind: ["static", "app"] })
     expect(narrowSites([cms], healthy, state("access=mismatch")).offered.access).toEqual(["public", "mismatch"])
-    expect(narrowSites(SITES, healthy, state()).offered.access).toEqual(["public", "restricted", "code", "mismatch"])
+    expect(narrowSites(SITES, healthy, state()).offered.access).toEqual(["public", "restricted", "mismatch"])
   })
 
   test("the search narrows the rows and the counts together", () => {

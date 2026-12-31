@@ -20,8 +20,8 @@
  *
  *   1. the manifest, re-validated with `validate()`, a domain refused on a
  *      tailnet-only installation (tailnetOnlyErrors), then the token's scope;
- *      missing ports chosen here, for the public services alone, the door and
- *      the preview lock taken from the machine, as `deploy` does; then the
+ *      missing ports chosen here, for the public services alone, the door
+ *      taken from the machine, as `deploy` does; then the
  *      secret files it would read or take from another site (claims.ts);
  *   2. the machine read: the block in service, the unit names systemd already
  *      gives to a unit of the machine, the schedules systemd reads, the ports,
@@ -102,7 +102,6 @@ import {
   setDomainActive,
   setDisabled,
   setFormerSlugs,
-  setLock,
   setPortal,
   tailnetOnlyErrors,
   type Manifest,
@@ -195,11 +194,11 @@ function attempt<T>(generate: () => T, fallback: T): T {
   }
 }
 
-/** The door and the preview lock a deposited manifest carries, as confirmDoorUnderLock reads them. */
+/** The door a deposited manifest carries, as confirmDoorUnderLock reads them. */
 function depositedDoor(raw: string | undefined, slug: string): DepositedRead {
   if (raw === undefined) return { kind: "absent" };
   const door = portalFromManifest(raw, slug);
-  return door.kind === "read" ? { kind: "present", portal: door.portal, lock: door.lock } : door;
+  return door.kind === "read" ? { kind: "present", portal: door.portal } : door;
 }
 
 /** The manifest a file of the machine was generated from, when it reads. */
@@ -211,7 +210,7 @@ function previousManifest(raw: string | undefined): Manifest | null {
 
 /**
  * The manifest this deployment deposits: the client's, with its ports chosen,
- * the machine's door and preview lock, judged by `validate()` and by the
+ * the machine's door, judged by `validate()` and by the
  * token's scope. Pure, so that the tests judge every refusal without a host.
  */
 export function finalManifest(
@@ -263,12 +262,10 @@ export function finalManifest(
   if ("refusal" in door) refusals.push(door.refusal);
   if (refusals.length > 0 || "refusal" in door) throw new Stop("out-of-scope", refusals.join("; "));
 
-  // The door and the preview lock are the machine's, as for `deploy`: the
-  // dashboard and `sitesolide lock` change them on the machine, through the
-  // gatekeeper, and a deployment follows.
+  // The door is the machine's, as for `deploy`: the dashboard changes it on
+  // the machine, through the gatekeeper, and a deployment follows.
   let text = `${JSON.stringify(allocation.object, null, 2)}\n`;
   text = setPortal(text, door.portal);
-  text = setLock(text, previous?.lock === true);
   // So are a renamed project's former names, which deploy from an old
   // checkout follows: a token neither writes nor drops them.
   text = setFormerSlugs(text, previous?.formerSlugs);
@@ -393,8 +390,8 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
 
     // --- 2. the machine, read before anything is written -----------------------
     host.log("-> the machine");
-    // An application's block, as `deploy` writes one for applications alone.
-    const block = off ? disabledFragment(manifest) : application ? generateFragment(manifest) : null;
+    // Null for a Public static site, which the shared blocks serve.
+    const block = off ? disabledFragment(manifest) : generateFragment(manifest);
     if (block !== null) {
       const inService = await host.machine.readBlock(slug);
       const before = previous === null ? null : attempt(() => generateFragment(previous), null);
@@ -600,10 +597,7 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
     } catch (error) {
       underLock = { kind: "unreadable", reason: (error as Error).message };
     }
-    // The portal and the code both: a code set from the dashboard while this
-    // deployment was being prepared would be dropped by its manifest, the code
-    // left in force for a manifest that no longer asks for it.
-    const agreement = confirmDoorUnderLock(slug, { portal: final.portal, lock: manifest.lock === true }, underLock);
+    const agreement = confirmDoorUnderLock(slug, { portal: final.portal }, underLock);
     if (agreement.kind === "rejects") throw new Stop("access-changed", `${agreement.message}; nothing served was changed`);
     // The ports again, under the lock every deposit takes: two deployments
     // running side by side chose theirs from the same reading, and the first
@@ -714,11 +708,6 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
             ? `${url} answered 404: nothing is served at the site's root; make it answer 200, from the app, which receives / unless the manifest has routes, or from an index.html in publicDir (docs/manifest.md, under start)`
             : `${url} answered ${describe(answer)}, expected 200${warmedUp ? `; still after ${VERIFY_WARM_UP_MS / 1000} s of asking again: the app does not answer behind Caddy` : ""}`,
         );
-      }
-      // Never met by a deployment, whose lock the gatekeeper alone changes; a
-      // restore lays both, and must not call closed a site that answers all.
-      if (request.restored === true && manifest.lock === true && !("code" in answer && answer.code === 401)) {
-        throw new Stop("verify-failed", `${url} should ask for its code, got ${describe(answer)}: the site answers anyone; turn it off, then set its code in the dashboard`);
       }
       host.log(`   ${url} ${"code" in answer ? answer.code : ""}`);
     }

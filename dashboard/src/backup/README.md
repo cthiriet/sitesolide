@@ -58,7 +58,7 @@ repositories, and the next deploy puts them back.
 **The machine's own state**, under the name `machine`, first in every run:
 `/etc/sitesolide`, every project's store and the platform's own files; `/var/lib/sitesolide-steward`,
 who may open which site, the previous versions of the secrets and the
-steward's log; `/etc/caddy`, the preview codes, the zone's settings, the DNS
+steward's log; `/etc/caddy`, the zone's settings, the DNS
 token and the table of the clients' domains. No repository gives them back:
 before, a lost machine took them along, and every key had to be minted again
 by hand. Its copy runs as a dynamic user of its own, not root, with
@@ -296,11 +296,14 @@ backup.js rebuild                    root, over the owner's SSH and sudo, the bu
    |                                 input alone; refuses a server that has projects of its own
    |-- the code, from `machine-code`, into /srv/sites/.restored, root's alone, and every manifest
    |     in its place, before the steward starts
-   |-- the registries, the passwords, the preview codes, the projects' secrets, from `machine`
+   |-- the registries, the passwords, the projects' secrets, from `machine`
    |-- each project: its account, its data, extracted AS THE PROJECT, then the installer, as for
    |     a deployment: the door comes from the manifest, before the files
    `-- the bucket's settings and the heartbeats last, then a backup
 ```
+
+A site that opened with a code, in a backup of 0.23 or before, comes back
+Restricted. `rebuild` says so for each one.
 
 `rebuild` keeps its progress in `/var/lib/sitesolide-backup/rebuild.json`: the
 same command goes on where it stopped ([rebuild.ts](rebuild.ts)).

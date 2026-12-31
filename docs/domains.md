@@ -117,8 +117,8 @@ Here, `example.org` is the zone.
 
 ## Access on the domain
 
-The domain opens as the preview does: Public, Restricted, or Anyone with the
-code. On a closed site, `--activate` first checks that Caddy closes the
+The domain opens as the preview does: Public or Restricted.
+On a closed site, `--activate` first checks that Caddy closes the
 domain too. If it does not, the command stops and says what to run.
 
 The preview address continues to answer. It tells search engines not to index

@@ -203,7 +203,7 @@ export async function runLifecycle(host: RenameHost, request: LifecycleRequest, 
       undos.push({ what: "manifest written back", run: () => host.writeManifest(slug, read.text, read) });
       await host.writeManifest(slug, text, read);
       undos.push({ what: "the block of a site turned off put back", run: () => putBlock(oldBlock) });
-      await putBlock(application || isProtected(on) ? generateFragment(on) : null);
+      await putBlock(generateFragment(on));
       await reload();
       if (application) {
         host.log("-> services enabled and started");

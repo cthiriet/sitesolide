@@ -108,13 +108,13 @@ export function removeAgentKey(slug: string, name: string) {
 }
 
 /**
- * A site's general access, one of the three, or a new code when `renew`;
- * making a site public or opening it with a code retypes its slug. The
+ * A site's general access, Public or Restricted;
+ * making a site public retypes its slug. The
  * gatekeeper validates Caddy, reloads it and checks the site, up to
  * `MAX_PORTAL_MS` in the protocol: the page adds no timeout of its own.
  */
-export function setGeneralAccess(slug: string, access: GeneralAccess, confirmation: string, renew = false) {
-  return send<GeneralResponse & SecretsRefusal>("PUT", "/api/access/general", { slug, access, ...(renew ? { renew } : {}), confirmation })
+export function setGeneralAccess(slug: string, access: GeneralAccess, confirmation: string) {
+  return send<GeneralResponse & SecretsRefusal>("PUT", "/api/access/general", { slug, access, confirmation })
 }
 
 // --- The secrets ---------------------------------------------------------------

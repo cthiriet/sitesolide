@@ -59,12 +59,11 @@
  *
  * THE GENERAL ACCESS OF A DEPLOYED SITE IS SET FROM THE DASHBOARD, AND THE VM
  * IS THE SOURCE OF TRUTH THERE TOO. The dashboard's gatekeeper rewrites on the
- * machine the deposited manifest, the site's Caddy block and the preview locks,
- * without changing anything in the repository; `sitesolide lock` reaches the
- * same gatekeeper. Now `deploy` deposits the repository's manifest again and
+ * machine the deposited manifest, and the site's Caddy block,
+ * without changing anything in the repository. Now `deploy` deposits the repository's manifest again and
  * generates the block from it: without precaution, it would silently reopen a
- * site the dashboard has just closed, or drop the code it set. `deploy`
- * therefore reads the deposited manifest first. If its `portal` or its `lock`
+ * site the dashboard has just closed. `deploy`
+ * therefore reads the deposited manifest first. If its `portal`
  * differs from the local manifest's, it is its own that holds for everything
  * `deploy` generates and deposits, and the local sitesolide.json is rewritten
  * so that the repository catches up with the machine: to be committed. A first
@@ -137,7 +136,7 @@ import {
 import { backupsReport } from "./cli/backups";
 import { linksOut, publicRefusal, sourceRefusal } from "./cli/source";
 import { excludedBy } from "./cli/bundle";
-import { decideBlock, DOMAIN_TABLE, domainLeftOpen, gatesDomain, generateFragment, LOCKS_FRAGMENT, type Served } from "./cli/fragment";
+import { decideBlock, DOMAIN_TABLE, domainLeftOpen, gatesDomain, generateFragment } from "./cli/fragment";
 import { machineAddresses } from "./cli/machine-addresses";
 import { hintFor } from "./cli/hints";
 import { inferManifest, renderManifest, slugFromFolder, type Inference } from "./cli/infer";
@@ -156,8 +155,6 @@ import {
   readManifest,
   servicesOf,
   setDomainActive,
-  setLock,
-  setPortal,
   setSlug,
   slugRefusal,
   validate,
@@ -172,7 +169,6 @@ import {
   forEachLine,
   formatEvent,
   readJournalEntry,
-  readLockState,
   readStatus,
   runsOf,
   STATUS_SCRIPT,
@@ -257,7 +253,7 @@ import { askAddress, WARM_UP_MS } from "./cli/verify";
 import { realClock } from "./cli/credentials";
 import { deploysOverSsh, eventOutput, humanOutput, login, promptWithoutEcho, remoteMode, REMOTE_USAGE, runRemote, type BuildContext } from "./cli/remote";
 import { buildEnv, KitUnavailable, kitEnv, kitRoot, projectEnv, VERSION, workingFolder } from "./cli/kit";
-import { ownerGeneralCommand, ownerWriteCommand, readShareArguments, SHARE_USAGE, share, sshAccess, sshGeneral, sshLifecycle, sshRename } from "./cli/access";
+import { ownerWriteCommand, readShareArguments, SHARE_USAGE, share, sshAccess, sshLifecycle, sshRename } from "./cli/access";
 import { commandRefusal, sshOptionRefusal } from "./cli/commands";
 import { remoteShell, sshOptions } from "./cli/ssh";
 import { PASSKEY_USAGE, passkeys, sshPasskeys } from "./cli/passkeys";
@@ -343,7 +339,7 @@ type Project = {
  *
  * The choice is made here and nowhere else: the call sites keep saying what
  * they always said, and the human output is what it was. The few commands
- * that hand over data rather than lines, status, logs, `lock --status` and
+ * that hand over data rather than lines, status, logs and
  * `domain`, add it to the final event with `note`. What the commands launched
  * print goes through `relayOutput`, so that nothing but events reaches
  * standard output.
@@ -1161,7 +1157,7 @@ async function deploy(rawProject: Project, config: Config, executor: Executor, r
   // validate() already refuses a store to either (STORELESS_SLUGS in bin/cli/manifest.ts).
   // The fingerprints are laid by the installer alone: over SSH they would be
   // skipped in silence, the site served under names it never asked for.
-  if (!isApp(rawProject.manifest) || services.length !== 1 || isProtected(rawProject.manifest) || rawProject.manifest.lock === true || rawProject.manifest.fingerprint === true) {
+  if (!isApp(rawProject.manifest) || services.length !== 1 || isProtected(rawProject.manifest) || rawProject.manifest.fingerprint === true) {
     die(`${slug} is not shaped as a platform component: over SSH, deploy lays the dashboard and the portal alone`, [
       "one service with a port, no door and no fingerprint, as dashboard/sitesolide.json and portal/sitesolide.json",
       "every other project deploys through the dashboard's API, with a token: its op:// reference under token in config.json, or SITESOLIDE_TOKEN",
@@ -1378,7 +1374,7 @@ async function rereadUnderLock(manifest: Manifest, config: Config, executor: Exe
   }
   const slug = manifest.slug;
   const output = await executor.read(config, readManifestsCommand("*"));
-  const agreement = confirmDoorUnderLock(slug, { portal: false, lock: false }, readManifestAmongAll(output, slug));
+  const agreement = confirmDoorUnderLock(slug, { portal: false }, readManifestAmongAll(output, slug));
   if (agreement.kind === "rejects") die(agreement.message, agreement.details);
   const reading = readDepositedManifests(output);
   if (reading.kind === "unreadable") {
@@ -1408,7 +1404,7 @@ async function rereadUnderLock(manifest: Manifest, config: Config, executor: Exe
 async function requireAgreedDoor(project: Project, config: Config, executor: Executor): Promise<void> {
   const { manifest } = project;
   const reading = await readDepositedDoor(manifest.slug, config, executor);
-  const agreement = guardDepositedManifest(manifest.slug, { portal: isProtected(manifest), lock: manifest.lock === true }, reading);
+  const agreement = guardDepositedManifest(manifest.slug, { portal: isProtected(manifest) }, reading);
   if (agreement.kind === "rejects") die(agreement.message, agreement.details);
   // The checkout's manifest leaves as it is: it must not switch a project
   // turned off back on in the machine's eyes, nor drop its former names.
@@ -1454,7 +1450,7 @@ async function reconcileDoor(project: Project, config: Config, executor: Executo
   if (reading.kind === "present" && (reading.formerSlugs ?? []).join(",") !== (manifest.formerSlugs ?? []).join(",")) {
     die(`the former names of ${manifest.slug} differ on the server`, ["a platform component is never renamed: read the manifest on the server", "nothing was pushed"]);
   }
-  const decision = decidePortal(manifest.slug, { portal: false, lock: manifest.lock === true }, reading);
+  const decision = decidePortal(manifest.slug, { portal: false }, reading);
   if (decision.kind === "rejects") die(decision.message, decision.details);
   if (decision.kind === "dashboard") {
     die(`the manifest on the server gives ${manifest.slug} a door, which a platform component never has`, [
@@ -1637,7 +1633,7 @@ async function verify(
   }
 
   if (code === 401) {
-    say(`   it opens with a code, see sitesolide lock --status`);
+    say(`   it answers 401: visitors have to sign in`);
     return;
   }
   if (code === 200 && headless) {
@@ -2345,130 +2341,6 @@ async function depositManifest(
   );
 }
 
-// --- lock --------------------------------------------------------------------
-
-/**
- * The preview code, from the project's folder: general access set to Anyone
- * with the code, a new code, or back to Public.
- *
- * One path changes a site's general access on the machine, and this is not a
- * second one: root asks the steward on its owner socket (bin/cli/access.ts,
- * `sshGeneral`), which launches the gatekeeper, exactly as the dashboard's
- * Access section does. The gatekeeper draws the code on the machine, writes
- * the manifest, the codes file and the locks' fragment in one transaction,
- * validates, reloads Caddy with systemctl, checks over HTTPS that the door
- * page answers without the code and the site with it, and restores at the
- * slightest failure, under the Caddy lock the deploy scripts share. A
- * restricted site switches to the code in the same transaction.
- *
- * The code comes back in the steward's answer and is said here, once: it is
- * written into no file of the workstation. The repository follows the
- * machine: the local sitesolide.json gets the general access the machine now
- * carries, to commit, as `deploy` would write it.
- *
- * `--status` reads without changing anything: bin/lock.sh state measures what
- * the machine wants, installs and serves.
- */
-async function lockPreview(
-  project: Project,
-  config: Config,
-  executor: Executor,
-  subcommand: "enable" | "code" | "disable" | "state",
-): Promise<void> {
-  const slug = project.manifest.slug;
-  note({ slug });
-  if (subcommand === "state") {
-    const command = [script("lock.sh"), "state", slug];
-    const env = { SITESOLIDE_SERVER: config.server };
-    // `--status --json` hands the table over as data, this project's row of it.
-    if (jsonOutput) {
-      note({ lock: readLockState(await executor.run(command, { env, quiet: true }), slug) });
-      return;
-    }
-    await executor.run(command, { env });
-    return;
-  }
-
-  const access = subcommand === "disable" ? "public" : "code";
-  const renew = subcommand === "code";
-  step(`general access of ${slug}: ${renew ? "a new code" : access === "code" ? "Anyone with the code" : "Public"}, through the steward and the gatekeeper`);
-  if (executor.simulated) {
-    say(`   [dry-run] ssh ${config.server} ${ownerGeneralCommand()}`);
-    say(`   [dry-run]   with ${JSON.stringify({ slug, access, ...(renew ? { renew } : {}) })}`);
-    say("   [dry-run] the gatekeeper draws the code on the machine, writes sitesolide.json, the codes and the locks,");
-    say("   [dry-run] validates, reloads Caddy, checks the site over HTTPS, and restores everything on a failure");
-    say(`   [dry-run] write ${join(project.folder, MANIFEST_NAME)}, so that the repository follows`);
-    note({ dryRun: true });
-    return;
-  }
-
-  // A project that brings its own door page lays it first: the gatekeeper
-  // writes the template's only where no page of the site's own stands.
-  if (access === "code") await depositOwnDoorPage(project, config, executor);
-
-  const answer = await sshGeneral(executor.on(config), slug, access, renew);
-  if (!answer.ok) die(answer.failure.message, answer.failure.details ?? []);
-  const { general, detail, code } = answer.value;
-  say(`   ${detail}`);
-
-  const written = followGeneral(project, executor, general.access);
-  const url = code === null ? null : (code.url ?? `https://${slug}.${config.zone}/?key=${code.code}`);
-  note({ access: general.access, code: code?.code ?? null, url, manifestWritten: written });
-  if (code !== null) {
-    say("");
-    say(`   ${slug} opens with its code.`);
-    say("");
-    say(`   Code   : ${code.code}`);
-    say(`   Link   : ${url}`);
-    say("");
-    say("   This link sets a cookie valid for thirty days, then sends back to the home");
-    say("   page. The code is not a secret: it travels in the clear in the URL and lives");
-    say("   in the clear in Caddy's configuration. It keeps out a passing visitor, not");
-    say("   an adversary. It is also shown in the site's Access section, to the owner and its Admins.");
-  } else {
-    say("");
-    say(`   ${slug} is public again: its code no longer opens anything.`);
-  }
-  if (written) {
-    say("");
-    say(`   commit ${MANIFEST_NAME}: it now says what the server does.`);
-  }
-}
-
-/**
- * The repository catches up with the machine, as `deploy` makes it: the local
- * manifest's `portal` and `lock` set as the general access now in force, the
- * rest of the file untouched. True when the file was rewritten.
- */
-function followGeneral(project: Project, executor: Executor, access: "public" | "restricted" | "code"): boolean {
-  const path = join(project.folder, MANIFEST_NAME);
-  if (executor.simulated || !existsSync(path)) return false;
-  const raw = readFileSync(path, "utf8");
-  const followed = setLock(setPortal(raw, access === "restricted"), access === "code");
-  const before = readManifest(raw).manifest;
-  if (before !== undefined && isProtected(before) === (access === "restricted") && (before.lock === true) === (access === "code")) return false;
-  writeFileSync(path, followed);
-  return true;
-}
-
-/**
- * A site's own door page, `verrou.html` beside its manifest, laid where Caddy
- * serves it, `/srv/garde/<slug>/index.html`, a name the machine carries. It
- * is a page and nothing Caddy reads as configuration: it changes no general
- * access, and the gatekeeper, which writes the template's page, leaves a page
- * it did not write as it is. A project without one gets the template's.
- */
-async function depositOwnDoorPage(project: Project, config: Config, executor: Executor): Promise<void> {
-  const source = join(project.folder, "verrou.html");
-  if (!existsSync(source)) return;
-  const slug = project.manifest.slug;
-  const folder = `/srv/garde/${slug}`;
-  const account = deploymentAccount(config.server);
-  step("door page, the project's own verrou.html");
-  await executor.ssh(config, `sudo mkdir -p ${folder} && sudo chown ${account}:${account} ${folder} && sudo chmod 755 ${folder}`);
-  await executor.run(["rsync", "--chmod=F644", source, `${config.server}:${folder}/index.html`]);
-}
-
 // --- domain ------------------------------------------------------------------
 
 /** The host of `config.server`, without the account: `me@192.0.2.1` -> `192.0.2.1`. */
@@ -2676,7 +2548,7 @@ async function switchDomain(
 
 /**
  * Whether the app's block in service switches its domain off with the table,
- * read only: gatesDomain in bin/cli/fragment.ts. Null for a static site,
+ * read only: gatesDomain in bin/cli/fragment.ts. Null for a Public static site,
  * which the Caddyfile's nameless block serves from the table alone, and for
  * an app with no block in service, which serves its domain nowhere.
  */
@@ -2715,33 +2587,23 @@ function sayGate(gate: "gated" | "ungated" | "unreadable" | null, slug: string, 
 
 /**
  * A closed site's domain switched on must close with its preview. It does
- * when what Caddy serves says whose site the domain's block serves: an app's
- * block as this release writes it, the Caddyfile for a static site. A block
- * from before would serve the site there without its door, and nothing would
- * say so: the switch waits for the deployment or the upgrade that brings it.
+ * when its block in service is the one this release writes. A block from
+ * before would serve the site there without its door, and nothing would say
+ * so: the switch waits for the deployment that brings it.
  * An open site has nothing to close, and switches as it always did.
  */
 async function requireClosingDomain(manifest: Manifest, config: Config, executor: Executor): Promise<void> {
-  if (!isProtected(manifest) && manifest.lock !== true) return;
-  const app = generateFragment(manifest) !== null;
-  const read = async (path: string): Promise<string | null> => {
-    const reading = await readRemoteFile(config, executor, path);
-    if (reading.kind === "unreadable") {
-      die(`cannot tell whether ${path} closes the domain`, ["nothing was written: a closed site's domain is never switched on unread"]);
-    }
-    return reading.kind === "present" ? reading.content : null;
-  };
-  const served: Served = {
-    block: app ? await read(blockPath(manifest.slug)) : null,
-    caddyfile: app ? null : await read("/etc/caddy/Caddyfile"),
-    locks: manifest.lock === true ? await read(LOCKS_FRAGMENT) : null,
-  };
-  const open = domainLeftOpen(manifest, served);
+  if (!isProtected(manifest)) return;
+  const path = blockPath(manifest.slug);
+  const reading = await readRemoteFile(config, executor, path);
+  if (reading.kind === "unreadable") {
+    die(`cannot tell whether ${path} closes the domain`, ["nothing was written: a closed site's domain is never switched on unread"]);
+  }
+  const open = domainLeftOpen(manifest, reading.kind === "present" ? reading.content : null);
   if (open === null) return;
   die(`${manifest.slug} is closed, and what Caddy serves would not close its domain`, [
     open,
-    app ? "deploy the site first:  sitesolide deploy" : "upgrade the machine first:  sitesolide upgrade",
-    ...(manifest.lock === true ? ["then write its code's stanza again:  sitesolide lock"] : []),
+    "deploy the site first:  sitesolide deploy",
     "then switch again:  sitesolide domain --activate",
   ]);
 }
@@ -2772,9 +2634,7 @@ async function requireClosingDomain(manifest: Manifest, config: Config, executor
  * **The lock shared with the gatekeeper is held from start to finish**, the
  * read of the door included: it is that read which decides the order, and the
  * gatekeeper must not change it in the meantime. bin/deploy-caddy.sh receives
- * it through CADDY_LOCK_HELD. A site that opens with a code is first made
- * Public through the steward, before the lock is taken: the gatekeeper takes
- * it for its own transaction.
+ * it through CADDY_LOCK_HELD.
  *
  * **The site's code is never deleted here.** It lives in the neighbouring
  * repository, under git: `git rm -r` does it better, and the history keeps the
@@ -2803,24 +2663,6 @@ async function remove(
   say(`-> removing ${slug}, ${isApplication ? "service" : "static"}`);
   say(`   ${REMOVAL_WARNING}`);
 
-  // A site that opens with a code goes back to Public first, through the
-  // steward and the gatekeeper, the one path that changes a general access:
-  // once the folder is deleted, its code would stay in force on the machine
-  // with nothing left to remove it. Before the Caddy lock this command then
-  // holds to the end, which the gatekeeper would wait on.
-  const first = await readDepositedDoor(slug, config, executor);
-  if (first.kind === "present" && first.lock) {
-    step("preview code, back to Public through the steward and the gatekeeper");
-    if (executor.simulated) {
-      say(`   [dry-run] ssh ${config.server} ${ownerGeneralCommand()}`);
-      say(`   [dry-run]   with ${JSON.stringify({ slug, access: "public" })}`);
-    } else {
-      const reopened = await sshGeneral(executor.on(config), slug, "public", false);
-      if (!reopened.ok) die(reopened.failure.message, [...(reopened.failure.details ?? []), "nothing was removed"]);
-      say(`   ${reopened.value.detail}`);
-    }
-  }
-
   // Before the read of the door, which decides the order of the gestures.
   await takeCaddyLock(config, executor, "nothing was removed");
 
@@ -2835,13 +2677,6 @@ async function remove(
       `${depositedManifestPath(slug)}: ${deposited.reason}`,
       "nothing was removed: a Caddy block set from the dashboard could be left behind",
     ]);
-  }
-
-  // Given a code again between the two readings, from the dashboard: the
-  // code would outlive the folder. Nothing is removed; running this again
-  // takes it back to Public first.
-  if (deposited.kind === "present" && deposited.lock && !executor.simulated) {
-    die(`${slug} was given a code again while it was being removed`, ["nothing was removed: run this command again"]);
   }
 
   // The door the VM carries, or the manifest's when the VM no longer has one: a
@@ -3384,7 +3219,7 @@ function usage(zone: string | null): string {
     "  sitesolide --version            the release this binary was built from, dev from a checkout",
     "  sitesolide setup <user@host>    install a fresh Debian 13 machine, resumable, a no-op once done",
     "     --zone <dns.zone> --email <you@example.com>",
-    "     --contact <you@example.com>   shown on the page that asks for a preview code",
+    "     --contact <you@example.com>   what {contact} becomes in a manifest's env",
     "     --user <name>                the account that deploys, deploy by default as root",
     "     --acme staging               a test installation: Let's Encrypt's staging, untrusted certificates",
     "     --skip-dns                   create the DNS records by hand: setup lists them and waits",
@@ -3422,7 +3257,7 @@ function usage(zone: string | null): string {
     "  sitesolide init                 write one installation's entry in ~/.config/sitesolide/config.json, the others kept",
     "     --server <user@host> --zone <dns.zone> --email <you@example.com>",
     "     --zone <dns.zone> --token <op://...>   a member who deploys with a token alone: no server, no SSH",
-    "     --contact <you@example.com>   shown on the page that asks for a preview code",
+    "     --contact <you@example.com>   what {contact} becomes in a manifest's env",
     "     --vault <dir>                the workstation's own credentials, ~/.config/sitesolide/secrets/<zone> by default",
     "     --sites <dir>                a repository holding several projects, for the checks that read them all",
     "     --api <url>                  the dashboard's address, https://dashboard.<zone> by default",
@@ -3447,10 +3282,6 @@ function usage(zone: string | null): string {
     "  sitesolide passkey              the owner's passkeys for the dashboard and protected sites",
     "     link                         a one-time link that registers one, the way in without a passkey",
     "     remove <id>                  remove one; the last one gives the dashboard's password back",
-    "  sitesolide lock   [--dry-run]   Anyone with the code: the site opens with a code, said once; or the one in force",
-    "     --status                     wanted / installed / measured, without touching",
-    "     --new-code                   a new code, the old one no longer opens it",
-    "  sitesolide unlock [--dry-run]   back to Public, its code dropped",
     "  sitesolide domain               where this project's own domain stands",
     "     --activate [--force]         switch the site onto it, then rebuild the table",
     "     --deactivate                 back to the preview subdomain",
@@ -3747,18 +3578,6 @@ if (import.meta.main) {
     }
     case "restart":
       restartFromDashboard(config);
-    case "lock": {
-      const which = arguments_.includes("--status")
-        ? "state"
-        : arguments_.includes("--new-code")
-          ? "code"
-          : "enable";
-      await lockPreview(readProject(folder), config, executor, which);
-      break;
-    }
-    case "unlock":
-      await lockPreview(readProject(folder), config, executor, "disable");
-      break;
     case "domain": {
       const project = readProject(folder);
       if (arguments_.includes("--activate")) {

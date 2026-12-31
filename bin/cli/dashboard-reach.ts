@@ -10,13 +10,13 @@
  * one, is out of reach of anyone the tailnet did not admit.
  *
  * WHAT CLOSES IT. One file among the ones every site block imports,
- * /etc/caddy/locks/, beside the preview locks: a `handle` that aborts any
+ * /etc/caddy/locks/: a `handle` that aborts any
  * request for the dashboard whose peer is neither a tailnet address nor the
  * machine itself. It names the
- * dashboard by its host and by the variable its own-domain block sets, as a
- * preview lock does, so a custom domain pointed at it is closed the same. Its
- * name sorts before the gatekeeper's file, and sibling handles keep the order
- * they are written in: no preview code opens what this one aborts.
+ * dashboard by its host and by the variable its own-domain block sets, so a
+ * custom domain pointed at it is closed the same. Its name sorts first in the
+ * folder, and sibling handles keep the order they are written in: no other
+ * file there opens what this one aborts.
  *
  * WHY A FILE OF THE MACHINE, and no record in the configuration. Two
  * workstations upgrade the same machine. A record kept on one would let the
@@ -56,7 +56,7 @@ export type DashboardReach = "tailnet" | "public" | "kept";
 
 export const DASHBOARD_SLUG = "dashboard";
 
-/** Before the gatekeeper's verrous.caddy in the order the import reads them. */
+/** In the folder that every site's block imports, by glob. */
 export const REACH_FILE = "/etc/caddy/locks/00-dashboard-tailnet.caddy";
 
 /** Every tailnet's addresses: the CGNAT range Tailscale hands out, and its ULA prefix. */
@@ -85,7 +85,7 @@ export function reachFragment(): string {
     "# removed by --dashboard-public. Do not edit by hand.",
     "#",
     "# The dashboard answers the tailnet and the machine itself: any other peer",
-    "# is cut, before the preview locks and before the dashboard's own routes.",
+    "# is cut, before the dashboard's own routes.",
     `@dashboard_outside_tailnet expression \`(host('${host}') || vars({'${SITE_VARIABLE}': '${DASHBOARD_SLUG}'})) && !remote_ip(${ranges})\``,
     "handle @dashboard_outside_tailnet {",
     "\tabort",

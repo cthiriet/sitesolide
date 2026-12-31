@@ -3,12 +3,10 @@
  *
  * Pure: it returns text, touches nothing, and receives its source of randomness
  * as a parameter so that a test can impose the byte sequence and check the
- * exact output. It is the same discipline as `api/src/locks.ts`, and for the
- * same reason: a draw that cannot be replayed is a draw nobody checks.
+ * exact output: a draw that cannot be replayed is a draw nobody checks.
  *
- * This password is not of the same order as a lock code. The code closes a
- * preview to a passing visitor and is worth fifty bits; this one opens the
- * view onto everything the machine carries, lock codes included. It goes into
+ * This password opens the
+ * view onto everything the machine carries. It goes into
  * a password manager and is not retyped: nothing therefore forces it to be
  * shortened.
  */

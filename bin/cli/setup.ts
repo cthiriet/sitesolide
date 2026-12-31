@@ -923,10 +923,6 @@ export const COMPONENT_CONDITIONS = {
     present("gatekeeper-code", `${LIB}/gatekeeper.js`),
     present("gatekeeper-on", `${UNITS}/sitesolide-gatekeeper-on@.service`),
     present("gatekeeper-off", `${UNITS}/sitesolide-gatekeeper-off@.service`),
-    present("gatekeeper-code-unit", `${UNITS}/sitesolide-gatekeeper-code@.service`),
-    present("gatekeeper-renew", `${UNITS}/sitesolide-gatekeeper-renew@.service`),
-    // What the units open for writing and cannot create: the preview locks.
-    present("locks-codes", "/etc/caddy/locks-codes.json"),
   ],
   // The block as well as the service: a deployment whose block Caddy refused,
   // a certificate late for one, leaves the service running and no address.

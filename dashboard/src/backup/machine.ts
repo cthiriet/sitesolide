@@ -6,8 +6,8 @@
  *   /etc/sitesolide               every project's secret files
  *   /var/lib/sitesolide-steward   who may open which site, the previous
  *                                 versions of the secrets, the steward's log
- *   /etc/caddy                    the preview codes, the zone's settings, the
- *                                 DNS token, the table of the clients' domains
+ *   /etc/caddy                    the zone's settings, the DNS token, the table
+ *                                 of the clients' domains
  *
  * Without it, a lost machine took its secrets and its access registry with
  * it: the data came back from the bucket, and every key had to be minted

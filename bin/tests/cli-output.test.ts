@@ -8,7 +8,6 @@ import {
   forEachLine,
   formatEvent,
   readJournalEntry,
-  readLockState,
   readSchedule,
   readStatus,
   runsOf,
@@ -19,7 +18,7 @@ import {
 /**
  * What `--json` prints, and the readings that turn the machine's tables into
  * data. The tables are produced here by `printf` with the very format strings
- * bin/cli/output.ts and bin/lock.sh use, read from their source: a column
+ * bin/cli/output.ts uses, read from their source: a column
  * added there is a column these tests read.
  */
 const BIN = join(import.meta.dir, "..");
@@ -322,27 +321,5 @@ describe("the journal", () => {
 
   test("a line that is not an entry is kept as the message, never dropped", () => {
     expect(readJournalEntry("-- No entries --")).toEqual({ type: "log", at: null, unit: null, priority: null, message: "-- No entries --" });
-  });
-});
-
-describe("the lock table", () => {
-  const format = formatOf("lock.sh", "state)");
-
-  test("the project's row: wanted, installed, and what a visitor gets without and with the code", () => {
-    const text = printf(format, [
-      ["SITE", "WANTED", "INSTALLED", "NO CODE", "WITH CODE", "FINAL DOMAIN"],
-      ["shop", "true", "yes", "401", "200", "shop.example (inactive)"],
-    ]);
-    expect(readLockState(text, "shop")).toEqual({ wanted: true, installed: true, withoutCode: 401, withCode: 200, domain: "shop.example (inactive)" });
-  });
-
-  test("an open preview with no domain", () => {
-    const text = printf(format, [["blog", "false", "no", "200", "-", "-"]]);
-    expect(readLockState(text, "blog")).toEqual({ wanted: false, installed: false, withoutCode: 200, withCode: null, domain: null });
-  });
-
-  test("a table without the project's row, a dry run's, reads as null", () => {
-    expect(readLockState("", "shop")).toBeNull();
-    expect(readLockState(printf(format, [["other", "false", "no", "200", "-", "-"]]), "shop")).toBeNull();
   });
 });

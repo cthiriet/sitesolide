@@ -39,7 +39,8 @@ A job that runs every night and serves no page:
 
 A project that declares `start` or `services` is an **app**. It gets a systemd
 unit and a Caddy block. A project without either is a **static site**: Caddy
-serves its folder, and no process runs.
+serves its folder, and no process runs. It gets a Caddy block only when it is
+Restricted.
 
 You can use any language. `start` runs your server, and the server listens on
 `port`. Examples: `/usr/bin/node server.js`, the `uvicorn` of a virtualenv
@@ -246,7 +247,7 @@ The command that systemd runs. Use an absolute path: the unit has a minimal
 
 **The site must answer at `/`.** At the end, `deploy` requests
 `https://<slug>.<zone>/`. The deployment succeeds only on a 200, or on the 401
-of a preview code or of the portal. A redirect or a 404 fails it, even if
+of the portal. A redirect or a 404 fails it, even if
 other paths work.
 
 - An app without `routes` receives `/` and must answer it, even if `publicDir`
@@ -494,7 +495,7 @@ has no `publicDir`. Its address answers a 200 with one line:
 This project runs in the background and serves no page.
 ```
 
-The portal or a preview code can still close this address. `domain` is refused
+The portal can still close this address. `domain` is refused
 for such a project.
 
 #### What fits on the machine, and what does not
@@ -732,7 +733,8 @@ A deployment with any other token is refused.
 When the domain is active:
 
 - An app redirects its other names to `name` and keeps the path.
-- A static site serves the same files on each name.
+- A Public static site serves the same files on each name. A Restricted one
+  redirects its other names to `name`, as an app does.
 - The domain has the same general access as the preview.
 
 When the domain is not active, each of its names answers 404. An app deployed
@@ -759,16 +761,6 @@ site or an app:
 Here, `example.com` is the zone. Then run `sitesolide domain --activate`. Its
 certificate comes at the first visit. Its `www` redirects to it and keeps the
 path. Until a project has it, the bare domain answers 404.
-
-### `lock`
-
-Do not write this key by hand. It says that the site's general access is
-*Anyone with the code*, on its preview and on its domain. Set it in the site's
-*Access* section, or run `sitesolide lock` in the project's folder. The next
-`sitesolide deploy` writes the key here: commit it. The code stays on the
-machine. On a machine that does not have the project yet, a deployment cannot
-set a code: the site is Public, `deploy` removes the key and warns you. Run
-`sitesolide lock` then. `lock` and `portal` cannot be used together.
 
 ### `disabled`
 

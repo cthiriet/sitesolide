@@ -31,8 +31,7 @@
  * gives anyone access.
  *
  * **What is never done here.** General access is the dashboard's Access
- * section, or `sitesolide lock` and `unlock` for the code, which reach the
- * steward's owner socket through `sshGeneral` below. No email is sent: the
+ * section. No email is sent: the
  * command prints the password once, for the owner to send.
  *
  * The decisions are pure; the transports and the output are handed in.
@@ -72,7 +71,7 @@ export type AccessState = {
   host: string;
   url: string;
   /** `passesAgents`, for a restricted site: does its running block let agent keys in? Absent from a steward older than them. */
-  general: { access: "public" | "restricted" | "code"; modifiable: boolean; reason: string | null; passesAgents?: boolean } | null;
+  general: { access: "public" | "restricted"; modifiable: boolean; reason: string | null; passesAgents?: boolean } | null;
   entries: EntryView[];
   /** Absent from a steward older than agent keys: none. */
   agents?: AgentView[];
@@ -237,10 +236,9 @@ export function agentText(agent: AgentView): string {
   return `agent key ${agent.expiresAt === null ? "with no expiry" : `${agent.expired ? "expired" : "until"} ${day(agent.expiresAt)}`}`;
 }
 
-const GENERAL: Readonly<Record<"public" | "restricted" | "code", string>> = {
+const GENERAL: Readonly<Record<"public" | "restricted", string>> = {
   public: "Public: anyone can open it.",
   restricted: "Restricted: visitors are asked to sign in.",
-  code: "Anyone with the code: the preview code opens it.",
 };
 
 /** The project's access in lines, for a person. */
@@ -401,7 +399,6 @@ export type OwnerWritePath =
   | "/store/generate"
   | "/store/file"
   | "/restart"
-  | "/general"
   | "/tokens/claim"
   | "/tokens/project"
   | "/control/rename"
@@ -412,11 +409,10 @@ export type OwnerWritePath =
 /**
  * How long curl waits, in seconds, for the routes not given the thirty of
  * every other write. A restart watches the service for a few seconds, and a
- * change of general access waits for the steward's lock and then for the
- * gatekeeper, up to ninety seconds: both are given longer. The release of a
+ * rename or a turn-off waits for the machine's run: they are given longer. The release of a
  * removed project's name comes once the project is gone, and is given less.
  */
-const WRITE_SECONDS: Partial<Record<OwnerWritePath, number>> = { "/restart": 120, "/general": 240, "/tokens/project": 10, "/control/rename": 270, "/control/lifecycle": 270 };
+const WRITE_SECONDS: Partial<Record<OwnerWritePath, number>> = { "/restart": 120, "/tokens/project": 10, "/control/rename": 270, "/control/lifecycle": 270 };
 
 /** A change, the JSON body on standard input: no address of the request, nor any value, ever goes through a shell. */
 export function ownerWriteCommand(method: "PUT" | "DELETE" | "POST" | "PATCH", path: OwnerWritePath): string {
@@ -425,11 +421,6 @@ export function ownerWriteCommand(method: "PUT" | "DELETE" | "POST" | "PATCH", p
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** A change of general access, the JSON body on standard input. */
-export function ownerGeneralCommand(): string {
-  return ownerWriteCommand("POST", "/general");
 }
 
 /**
@@ -538,16 +529,7 @@ export function sshAccess(run: RunOnMachine): AccessTransport {
   };
 }
 
-// --- general access, for `sitesolide lock` and `unlock` -------------------------------
-
-/** What the steward answers once the gatekeeper is done, as far as the command reads it. */
-export type GeneralAnswer = {
-  general: { access: "public" | "restricted" | "code" };
-  /** The gatekeeper's verdict, in its words. */
-  detail: string;
-  /** The code in force when the site opens with one: the steward read it back from the machine. */
-  code: { code: string; url: string | null } | null;
-};
+// --- a project turned off, on, or renamed -------------------------------
 
 /**
  * A project turned off or on, over the owner's socket: the steward runs the
@@ -598,24 +580,3 @@ export async function sshRename(run: RunOnMachine, slug: string, to: string): Pr
   if (typeof url !== "string" || !Array.isArray(log)) return unreadable("answer");
   return { ok: true, value: { slug, to, url, log: log.filter((line): line is string => typeof line === "string") } };
 }
-
-/**
- * The owner's way to a site's general access: root on the machine asks the
- * steward on its owner socket, which launches the gatekeeper, the one path
- * that changes Caddy from the machine, the dashboard's too. `renew` asks for a
- * new code. The gatekeeper's message comes back as it stands: a failure says
- * itself whether the previous configuration was restored.
- */
-export async function sshGeneral(run: RunOnMachine, slug: string, access: "public" | "code", renew: boolean): Promise<Reading<GeneralAnswer>> {
-  if (!SLUG.test(slug)) return { ok: false, failure: { error: "invalid", message: `${slug} is not a project's slug` } };
-  const read = await askSteward(run, ownerGeneralCommand(), JSON.stringify({ slug, access, ...(renew ? { renew } : {}) }), {
-    outdated: "the steward on the server cannot change a site's general access yet: run sitesolide upgrade first, which brings the steward and the gatekeeper up to date",
-    unchanged: false,
-  });
-  if (!read.ok) return read;
-  const { general, detail, code } = read.value;
-  if (!isObject(general) || typeof general.access !== "string" || typeof detail !== "string") return unreadable("answer");
-  if (code !== null && (!isObject(code) || typeof code.code !== "string")) return unreadable("answer");
-  return { ok: true, value: read.value as unknown as GeneralAnswer };
-}
-

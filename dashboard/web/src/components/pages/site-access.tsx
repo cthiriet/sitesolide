@@ -13,7 +13,6 @@ import {
   generalOptions,
   generalState,
   isPlatform,
-  mayRenew,
   platformText,
   readingProblem,
   refusalText,
@@ -66,7 +65,7 @@ function useAccess(slug: string, enabled: boolean) {
 function PlatformContent({ site }: { site: Site }) {
   return (
     <Panel title="General access" full>
-      <GeneralAccessLine slug={site.slug} state={generalState(site)} note={platformText(site.slug)} />
+      <GeneralAccessLine state={generalState(site)} note={platformText(site.slug)} />
     </Panel>
   )
 }
@@ -97,7 +96,6 @@ function Content({ site }: { site: Site }) {
         slug={slug}
         state={state}
         options={options}
-        renewable={mayRenew(state, steward)}
         stewardReason={stewardReason}
         failedNote={loaded.state === "failed" ? "Shown as last read: it can't change until the server answers." : null}
         addresses={addresses}
@@ -106,7 +104,6 @@ function Content({ site }: { site: Site }) {
           actions.changeAccess(
             slug,
             target,
-            state.current,
             target === "restricted" && page !== null ? emptyListWarning(slug, page.entries.length) : null,
             addresses,
           )
@@ -146,7 +143,7 @@ export function AccessSection({ slug }: { slug: string }) {
     <SitePage
       slug={slug}
       section="access"
-      intro={<p>Who can open {slug}: everyone, whoever has its preview code, or only you, the guests you give a password and your agent keys.</p>}
+      intro={<p>Who can open {slug}: everyone, or only you, the guests you give a password and your agent keys.</p>}
       history={platform ? undefined : { target: slug, type: "access" }}
       skeleton={<PanelSkeleton lines={5} />}
     >

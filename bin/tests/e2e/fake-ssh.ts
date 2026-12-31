@@ -93,7 +93,7 @@ import {
 import { MARKER_ABSENT, MARKER_PRESENT, unitFileName } from "../../cli/unit";
 import { GENERATOR_MARK, listUnitsCommand, loopbackStateCommand, MARKER_DONE, secondBlockStateCommand, stabilityCommand, unitOriginsCommand } from "../../cli/services";
 import { loopbackRule } from "../../cli/loopback";
-import { ownerGeneralCommand, ownerReadCommand, ownerWriteCommand, type AgentView, type EntryView } from "../../cli/access";
+import { ownerReadCommand, ownerWriteCommand, type AgentView, type EntryView } from "../../cli/access";
 import { ownershipReleaseCommand } from "../../cli/removal";
 import { STORE_READY, STORE_REFUSED, storePaths, storePrepareCommand } from "../../cli/store";
 import { TLS_ZONE_STATE_COMMAND, TLS_ZONE_STATES } from "../../cli/tls";
@@ -118,8 +118,6 @@ export const SWITCHES = {
   access: "access.json",
   /** The steward's token ownership, `{ slug: tokenId }`, which a removal releases. */
   owners: "owners.json",
-  /** What the steward answers a change of general access, in place of the gatekeeper's work: `{ status, body }`. */
-  general: "general.json",
   accounts: "accounts",
   standings: "standings.json",
   keepUnits: "keep-units",
@@ -200,7 +198,7 @@ export type AccessRegistry = {
   state: "current" | "old" | "down";
   zone: string;
   portal: { reading: "steward" | "unreadable" | "unknown"; writtenAt: number | null };
-  projects: Record<string, { general: "public" | "restricted" | "code" | null; entries: EntryView[]; agents?: AgentView[] }>;
+  projects: Record<string, { general: "public" | "restricted" | null; entries: EntryView[]; agents?: AgentView[] }>;
 };
 
 /** What every change is dated, and the password a password access is given: the tests read both back. */
@@ -208,9 +206,6 @@ export const FAKE_NOW = 1_791_000_000_000;
 export const FAKE_PASSWORD = "fake-password-for-tests-only";
 /** The agent key an agent is given: `sak_` and 43 characters, clearly fake. */
 export const FAKE_AGENT_KEY = "sak_bench-fake-agent-key-for-tests-only-xxxxxxx";
-/** The codes the simulated gatekeeper draws: the first, then a new one. */
-export const FAKE_CODE = "K7M2PQ";
-export const FAKE_NEW_CODE = "W4XN8R";
 
 /** kanban deployed and restricted, nobody on it. */
 export const DEFAULT_ACCESS: AccessRegistry = {
@@ -228,7 +223,7 @@ function accessAnswer(registry: AccessRegistry, slug: string): object {
     slug,
     host,
     url: `https://${host}/`,
-    general: project.general === null ? null : { access: project.general, modifiable: project.general !== "code", reason: null },
+    general: project.general === null ? null : { access: project.general, modifiable: true, reason: null },
     entries: project.entries,
     ...(project.agents === undefined ? {} : { agents: project.agents }),
     portal: registry.portal,
@@ -248,12 +243,11 @@ const READ_BLOCK = new RegExp(
 );
 /**
  * A deposited manifest or a unit, read the same way by `deploy --dry-run
- * --compare`, which measures what a deployment would change; the Caddyfile
- * and the preview locks, which `sitesolide domain --activate` reads of a
- * closed site.
+ * --compare`, which measures what a deployment would change; the Caddyfile,
+ * which `sitesolide domain --activate` reads of a closed site.
  */
 const READ_FILE = new RegExp(
-  `^if sudo test -f (/srv/sites/[a-z0-9-]+/sitesolide\\.json|/etc/systemd/system/[a-z0-9.-]+\\.(?:service|timer)|/etc/caddy/Caddyfile|/etc/caddy/locks/verrous\\.caddy); then echo ${MARKER_PRESENT}; sudo cat \\1; else echo ${MARKER_ABSENT}; fi$`,
+  `^if sudo test -f (/srv/sites/[a-z0-9-]+/sitesolide\\.json|/etc/systemd/system/[a-z0-9.-]+\\.(?:service|timer)|/etc/caddy/Caddyfile); then echo ${MARKER_PRESENT}; sudo cat \\1; else echo ${MARKER_ABSENT}; fi$`,
 );
 /** How the services stand after the restart, the units last, see stabilityCommand. */
 const STABILITY = new RegExp(`^systemctl show -p Id -p ActiveState -p SubState -p NRestarts -p ExecMainStatus ([a-z0-9. -]+) && echo ${MARKER_DONE}$`);
@@ -681,33 +675,6 @@ if (import.meta.main) {
     project!.agents = [...agents.filter((one) => one.name !== asked.name), agent];
     save();
     answer(201, { slug: asked.slug, agent, change: existing === null ? "add" : "replace", key: FAKE_AGENT_KEY });
-  }
-  // The steward's owner socket again: a site's general access, the
-  // gatekeeper's work simulated on the VM's own manifest, the body recorded as
-  // it came on standard input. A test lays the answer instead to see a
-  // refusal through.
-  if (command === ownerGeneralCommand()) {
-    if (!existsSync(join(vm, SWITCHES.accept))) refuse("command refused by the simulated server");
-    const body = await Bun.stdin.text();
-    record(`GENERAL ${body}`);
-    const forced = join(vm, SWITCHES.general);
-    if (existsSync(forced)) {
-      const { status, body: laid } = JSON.parse(readFileSync(forced, "utf8")) as { status: number; body: object };
-      answer(status, laid);
-    }
-    const asked = JSON.parse(body) as { slug: string; access: "public" | "restricted" | "code"; renew?: boolean };
-    const path = join(vm, "srv", "sites", asked.slug, "sitesolide.json");
-    if (!existsSync(path)) refusal(403, "out-of-scope", `${asked.slug} is not a site of this server`);
-    const { portal: _portal, lock: _lock, ...rest } = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-    const general = { ...rest, ...(asked.access === "restricted" ? { portal: true } : {}), ...(asked.access === "code" ? { lock: true } : {}) };
-    writeFileSync(path, `${JSON.stringify(general, null, 2)}\n`);
-    const code = asked.access === "code" ? (asked.renew === true ? FAKE_NEW_CODE : FAKE_CODE) : null;
-    answer(200, {
-      portal: { requested: asked.access === "restricted", installed: asked.access === "restricted", modifiable: true, reason: null },
-      general: { access: asked.access, modifiable: true, reason: null },
-      detail: `${asked.access}: validated, reloaded`,
-      code: code === null ? null : { code, url: null },
-    });
   }
   // The steward's owner socket again: a removed project's token ownership
   // released and its guests dropped, the slug on standard input,

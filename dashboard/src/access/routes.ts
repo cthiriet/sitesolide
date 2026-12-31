@@ -8,17 +8,14 @@
  *   DELETE /api/access/entry            a guest taken off
  *   PUT    /api/access/agent            an agent key drawn, with the unlock, shown once
  *   DELETE /api/access/agent            an agent key taken off
- *   PUT    /api/access/general          public or the code, with the unlock and the slug retyped; a new code, with the unlock; restricted, with neither
+ *   PUT    /api/access/general          public, with the unlock and the slug retyped; restricted, with neither
  *
  * **The dashboard decides nothing.** It checks the origin of a change, the
  * session and the shape of the request, adds the session's unlock token
  * when it holds one, and relays to the steward, which judges every change
- * and writes the registry. What the dashboard adds is what it already
- * holds: the preview code of a project whose general access is `code`, from
- * its snapshot.
+ * and writes the registry.
  */
 import { reach, type Reached } from "../control/client";
-import { read } from "../read";
 import type { SessionReader } from "../routes";
 import { readBody as readBoundedBody } from "../secrets/routes";
 import { isAcceptableOrigin } from "../sessions";
@@ -30,7 +27,6 @@ type Handler = (req: Request) => Promise<Response>;
 
 export type AccessRoutesDependencies = {
   publicUrl: string;
-  stateFile: string;
   steward: AccessSteward;
   session: SessionReader;
   /** The owner's unlock tokens, the Secrets section's. */
@@ -58,7 +54,7 @@ const error = (status: number, code: string, message: string) => json({ error: c
 const ACCESS_NOT_AVAILABLE = "The steward on this machine does not keep guests yet: run sitesolide upgrade.";
 
 /** What the page reads when a change needs the unlock. */
-export const ACCESS_LOCKED = "Unlock first: giving password access, an agent key, making a site public, or a code needs it.";
+export const ACCESS_LOCKED = "Unlock first: giving password access, an agent key or making a site public needs it.";
 
 /** Any bigger, it is no change of access. */
 const MAX_BODY_BYTES = 16 * 1024;
@@ -97,14 +93,6 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies, clock
     return wanted.length === 1 && wanted[0] !== "" && wanted[0]!.length <= 128 ? wanted[0]! : null;
   }
 
-  /** The preview code of a project, from the snapshot, when its general access is `code`. */
-  async function codeOf(slug: string): Promise<{ code: string; url: string } | null> {
-    const reading = await read(dependencies.stateFile, clock());
-    if (!reading.present) return null;
-    const site = reading.snapshot.sites.find((one) => one.slug === slug);
-    return site?.lock.code !== null && site?.lock.code !== undefined && site.lock.url !== null ? { code: site.lock.code, url: site.lock.url } : null;
-  }
-
   return {
     async list(req) {
       const hash = await owner(req, false);
@@ -116,7 +104,6 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies, clock
       const access = reached.body as unknown as AccessResponse;
       const page: AccessPageResponse = {
         ...access,
-        code: access.general?.access === "code" ? await codeOf(slug) : null,
         until: dependencies.tokens.read(hash)?.expiresAt ?? null,
       };
       return json(page);
@@ -162,28 +149,22 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies, clock
     },
 
     /**
-     * General access, one of the three, or a new code: the gatekeeper
-     * changes it, the steward judging. Making a site public and opening it
-     * with a code take the unlock and the slug retyped, since either lets in
-     * someone who was not; a new code takes the unlock; restricting takes
-     * neither, less exposure being refused to nobody. The steward's answer
-     * carries the code when the site opens with one: it goes back to the
-     * page as it stands, and is written nowhere here.
+     * General access, one of the two: the gatekeeper changes it, the steward
+     * judging. Making a site public takes the unlock and the slug retyped,
+     * since it lets in someone who was not; restricting takes neither, less
+     * exposure being refused to nobody.
      */
     async general(req) {
       const hash = await owner(req, true);
       if (hash instanceof Response) return hash;
       const body = await readBody(req);
       if (body === null) return error(400, "invalid", "Unreadable request body.");
-      if (body.access !== "public" && body.access !== "restricted" && body.access !== "code") return error(400, "invalid", "access: public, restricted or code.");
+      if (body.access !== "public" && body.access !== "restricted") return error(400, "invalid", "access: public or restricted.");
       if (typeof body.slug !== "string" || body.slug === "" || body.slug.length > 128) return error(400, "invalid", "Name one project.");
-      if (body.renew !== undefined && typeof body.renew !== "boolean") return error(400, "invalid", "renew: true or false.");
-      const access: "public" | "restricted" | "code" = body.access;
-      const renew = body.renew === true;
-      if (renew && access !== "code") return error(400, "invalid", "A new code is for a site that opens with a code.");
+      const access: "public" | "restricted" = body.access;
       const kept = dependencies.tokens.read(hash)?.token ?? null;
       if (access !== "restricted" && kept === null) return error(423, "locked", ACCESS_LOCKED);
-      const fields = { slug: body.slug, access, ...(renew ? { renew } : {}), confirmation: typeof body.confirmation === "string" ? body.confirmation : "" };
+      const fields = { slug: body.slug, access, confirmation: typeof body.confirmation === "string" ? body.confirmation : "" };
       const reached = await reach(() => steward.general({ ...(kept === null ? {} : { token: kept }), ...fields }), kept === null ? [] : [kept]);
       return answer(hash, reached, kept);
     },

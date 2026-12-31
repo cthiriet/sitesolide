@@ -87,7 +87,7 @@ export type SiteSources = {
   /** The steward's project; null until it has been read. */
   project: ProjectView | null
   /** The site in the snapshot, for its general access; null if it is not there. */
-  site: Pick<Site, "portal" | "lock"> | null
+  site: Pick<Site, "portal"> | null
   /** The server's time, against which the steward's dates are compared. */
   serverNow: number
 }
@@ -97,7 +97,7 @@ export type SiteSources = {
  * the portal if it has been read, the snapshot's otherwise, a disagreement
  * having to show from both.
  */
-function accessDisagrees(project: ProjectView | null, site: Pick<Site, "portal" | "lock"> | null): boolean {
+function accessDisagrees(project: ProjectView | null, site: Pick<Site, "portal"> | null): boolean {
   const portal: Pick<PortalView, "requested" | "installed"> | null = project?.portal ?? null
   if (portal !== null && portal.requested !== portal.installed) return true
   return site !== null && siteAccess(site).kind === "mismatch"

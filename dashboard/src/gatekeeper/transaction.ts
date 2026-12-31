@@ -1,12 +1,10 @@
 /**
- * The gatekeeper's transaction: changing a site's general access, Public,
- * Restricted or Anyone with the code, or giving it a new code, and never
- * leaving Caddy in a state nobody has checked.
+ * The gatekeeper's transaction: changing a site's general access, Public or
+ * Restricted, and never leaving Caddy in a state nobody has checked.
  *
- * It is the riskiest act on the platform: it rewrites a block or the preview
- * locks and reloads Caddy, which serves every site of the single machine. It
- * is the one path that does it from the machine: the dashboard reaches it
- * through the steward, and so does `sitesolide lock`, over the owner's SSH.
+ * It is the riskiest act on the platform: it rewrites a block and reloads
+ * Caddy, which serves every site of the single machine. The dashboard reaches
+ * it through the steward.
  * In this order:
  *
  *   1. Caddy's lock, common to the gatekeepers and to the workstation's tools:
@@ -18,24 +16,14 @@
  *   3. re-reading of every file the plan read: what changed during the
  *      preconditions is never overwritten; then the backup, in memory and on
  *      disk;
- *   4. writing of the manifest (owner and mode preserved), of the codes file,
- *      of the door page, of the block or its removal, of the locks' fragment;
+ *   4. writing of the manifest (owner and mode preserved), then of the block
+ *      or its removal;
  *   5. `caddy validate`, with the environment systemd gives Caddy;
  *   6. `systemctl reload caddy`, then `systemctl is-active caddy`;
- *   7. probe: the targeted site answers as it must, the door page without its
- *      code and the site with it, a code replaced no longer opening it, and
- *      all those that answered before still answer;
+ *   7. probe: the targeted site answers as it must, and all those that
+ *      answered before still answer;
  *   8. at the slightest failure from 4 to 7, restore, validation, reload;
  *   9. success: the collector's reading, so that the dashboard sees it.
- *
- * A switch between Restricted and the code changes both sides here, in one
- * transaction: the manifest refuses `portal` and `lock` together, and a half
- * done switch would leave neither.
- *
- * **The code never leaves the machine through here.** It is drawn here, by
- * `generateCode`, written into the codes file and the fragment, and nowhere
- * else: not in the result, which other accounts read, not in a message, not
- * in the journal. Whatever is said is first purged of the codes at stake.
  *
  * No exception leaves here once the backup is made: every error, foreseen or
  * not, goes through the restore.
@@ -45,12 +33,10 @@
  * Only `systemctl reload caddy` applies a configuration. See the Production
  * section of CLAUDE.md.
  */
-import { cookieName, DOOR_PAGES_DIR, FRAGMENT_NAME, isValidCode } from "../../borrowed/locks";
-import { DOOR_PAGE_MARKER, doorPage } from "../../borrowed/page";
 import { MESSAGE_MAX } from "../secrets/portal";
 import { MAX_PORTAL_MS, type OperationResult } from "../secrets/protocol";
 import { RUN_FOLDER, backupFolder, targetOf, type Action, type GeneralAccess } from "./instance";
-import type { Backup, GeneralMachine, Machine, ManifestRead } from "./machine";
+import type { Backup, Machine, ManifestRead } from "./machine";
 import { activeDomain, portalState, planGeneral, type Deployed, type Plan } from "./plan";
 import {
   alreadySilent,
@@ -58,30 +44,21 @@ import {
   describe,
   servedHosts,
   judgeTarget,
-  judgeCoded,
-  judgeOpened,
   isPortalReady,
   regressions,
   answers,
   targetHosts,
   type ProbeResponse,
 } from "./probe";
-import { redact } from "./real";
 
 /**
  * What the steward asked: the site and the action, from the unit's name; the
- * zone and the contact address, from /etc/caddy/sitesolide.env.
+ * zone, from /etc/caddy/sitesolide.env.
  */
 export type GeneralDemand = {
   slug: string;
   action: Action;
   zone: string;
-  /** The address the door page offers to ask a code from; empty, no line. */
-  contact?: string;
-  /** Where the door pages live: /srv/garde on the machine. */
-  doorPagesDir?: string;
-  /** The draw of a code; the tests impose one. */
-  draw?: () => string;
 };
 
 /** What the gatekeeper writes in /run/sitesolide-gatekeeper/<slug>.json, and what the steward re-reads. */
@@ -220,33 +197,25 @@ export function interruptedMessage(slug: string, runFolder: string): { message: 
   const short = `a portal change of ${slug} was interrupted, state unknown: see the gatekeeper journal, then sudo rm -r ${folder}`;
   const log =
     `${folder}/ holds the state before the interrupted change: sitesolide.json goes to /srv/sites/${slug}/ ` +
-    `(owner and mode in permissions.json), ${slug}.caddy to /etc/caddy/sites/ (${slug}.caddy.absent: no block), ` +
-    `when present locks-codes.json to /etc/caddy/ (rewritten in place, deployment account 0600) and ${FRAGMENT_NAME} to /etc/caddy/locks/ ` +
-    `(.absent: none). ` +
+    `(owner and mode in permissions.json), ${slug}.caddy to /etc/caddy/sites/ (${slug}.caddy.absent: no block). ` +
     `Put back whatever differs, apply with sudo systemctl reload caddy and nothing else (CLAUDE.md, Production), ` +
     `check that https://${slug}.<zone> and the other sites answer, then sudo rm -r ${folder}`;
   return { message: long.length <= MESSAGE_MAX ? long : short, log };
 }
 
 /** `runFolder`: where the machine keeps its backups, to name them in the messages. */
-export async function run(machine: GeneralMachine, requested: GeneralDemand, runFolder: string = RUN_FOLDER): Promise<Result> {
+export async function run(machine: Machine, requested: GeneralDemand, runFolder: string = RUN_FOLDER): Promise<Result> {
   const { slug, action } = requested;
-  // The codes at stake, the one drawn included: purged from every word that
-  // leaves, the log's, the page's and the result's.
-  const hidden: string[] = [];
-  const quiet: GeneralMachine = { ...machine, log: (line) => machine.log(redact(line, hidden)) };
-
   async function finish(result: OperationResult, message: string): Promise<Result> {
     let state = { requested: false, installed: false };
     try {
       const manifest = await machine.readManifest(slug);
       state = portalState({ manifest: manifest?.text ?? null, block: await machine.readBlock(slug) });
     } catch (error) {
-      quiet.log(`gatekeeper ${slug}: final state unreadable: ${errorMessage(error)}`);
+      machine.log(`gatekeeper ${slug}: final state unreadable: ${errorMessage(error)}`);
     }
-    const clean = redact(message, hidden);
-    quiet.log(`gatekeeper ${slug} ${action}: ${result}: ${clean}`);
-    return { a: machine.now(), result, message: boundMessage(clean), ...state };
+    machine.log(`gatekeeper ${slug} ${action}: ${result}: ${message}`);
+    return { a: machine.now(), result, message: boundMessage(message), ...state };
   }
 
   let lockResult;
@@ -258,109 +227,32 @@ export async function run(machine: GeneralMachine, requested: GeneralDemand, run
   if (lockResult.kind === "held") return finish("rejects", lockHeldMessage(lockResult.who, lockResult.since));
 
   try {
-    return await underLock(quiet, requested, runFolder, finish, hidden);
+    return await underLock(machine, requested, runFolder, finish);
   } finally {
     lockResult.release();
   }
 }
 
 /** Every file a change of general access reads, and the manifest with its owner and mode. */
-async function readAll(machine: GeneralMachine, slug: string): Promise<{ deployed: Deployed; manifest: ManifestRead | null }> {
+async function readAll(machine: Machine, slug: string): Promise<{ deployed: Deployed; manifest: ManifestRead | null }> {
   const manifest = await machine.readManifest(slug);
   const block = await machine.readBlock(slug);
-  // The codes and the other sites' locks are refused by the plan only when
-  // this site's lock is at stake: their reading failing is said there.
-  let codes: Deployed["codes"];
-  try {
-    codes = await machine.readCodes();
-  } catch (error) {
-    codes = { error: errorMessage(error) };
-  }
-  const fragment = await machine.readLocksFragment();
-  let sites: Deployed["sites"];
-  try {
-    sites = await machine.readLockSites();
-  } catch (error) {
-    sites = { error: errorMessage(error) };
-  }
-  return { deployed: { manifest: manifest?.text ?? null, block, codes, fragment, sites }, manifest };
+  return { deployed: { manifest: manifest?.text ?? null, block }, manifest };
 }
 
 function sameReading(a: Deployed, b: Deployed): boolean {
-  return (
-    a.manifest === b.manifest &&
-    a.block === b.block &&
-    JSON.stringify(a.codes) === JSON.stringify(b.codes) &&
-    a.fragment === b.fragment &&
-    JSON.stringify(a.sites) === JSON.stringify(b.sites)
-  );
-}
-
-/** Every valid code of the codes file, to purge from what is said. */
-function codesIn(codes: Deployed["codes"]): string[] {
-  if (typeof codes !== "string") return [];
-  try {
-    return Object.values(JSON.parse(codes) as Record<string, unknown>).filter(isValidCode);
-  } catch {
-    return [];
-  }
-}
-
-/**
- * The door page, from the template the portal's sign-in page shares: written
- * when it is missing, or when it is the generated one and the template has
- * changed since; a page a site placed itself, which does not carry the
- * template's marker, is left as it is.
- */
-async function placeDoorPage(machine: GeneralMachine, slug: string, contact: string, owner: { uid: number; gid: number } | null): Promise<boolean> {
-  const page = doorPage(contact);
-  const current = await machine.readDoorPage(slug);
-  if (current !== null && (current === page || !current.includes(DOOR_PAGE_MARKER))) return false;
-  await machine.writeDoorPage(slug, page, owner);
-  return true;
-}
-
-/**
- * The door page of a site that no longer opens with a code, taken away once
- * Caddy has stopped sending anyone to it: the generated one alone, a page a
- * site placed itself staying for its next code. Whether it goes or not
- * changes nothing of what is served, so a failure is said and nothing more.
- */
-async function removeDoorPage(machine: GeneralMachine, slug: string): Promise<void> {
-  try {
-    const current = await machine.readDoorPage(slug);
-    if (current === null || !current.includes(DOOR_PAGE_MARKER)) return;
-    await machine.removeDoorPage(slug);
-  } catch (error) {
-    machine.log(`gatekeeper ${slug}: its door page was not removed (${errorMessage(error)}): nothing serves it any more`);
-  }
-}
-
-/** What the action did, in the words its message opens with. */
-function actionWords(action: Action, portalChanged: boolean, leavingCode: boolean): string {
-  switch (action) {
-    case "on":
-      return leavingCode ? "code removed, portal set" : "portal set";
-    case "off":
-      return leavingCode ? "code removed" : "portal removed";
-    case "code":
-      return portalChanged ? "portal removed, code set" : "code set";
-    case "renew":
-      return "new code set";
-  }
+  return a.manifest === b.manifest && a.block === b.block;
 }
 
 async function underLock(
-  machine: GeneralMachine,
+  machine: Machine,
   requested: GeneralDemand,
   runFolder: string,
   finish: (result: OperationResult, message: string) => Promise<Result>,
-  hidden: string[],
 ): Promise<Result> {
   const { slug, action, zone } = requested;
   const target = targetOf(action);
   const host = `${slug}.${zone}`;
-  const options = { zone, draw: requested.draw, doorPagesDir: requested.doorPagesDir ?? DOOR_PAGES_DIR };
 
   // --- what is decided without touching anything -----------------------------
 
@@ -392,25 +284,10 @@ async function underLock(
   } catch (error) {
     return finish("failure", `cannot read the site's files: ${errorMessage(error)}, nothing was changed`);
   }
-  hidden.push(...codesIn(first.deployed.codes));
 
-  const plan = planGeneral(slug, action, first.deployed, options);
+  const plan = planGeneral(slug, action, first.deployed);
   if (plan.kind === "rejects") return finish("rejects", plan.message);
-  const owner = first.manifest === null ? null : { uid: first.manifest.permissions.uid, gid: first.manifest.permissions.gid };
-  if (plan.kind === "nothing") {
-    if (plan.target === "code") {
-      // Nothing for Caddy; the door page still follows the template, which is
-      // how a touch-up of portal/src/page.ts reaches a site already closed.
-      try {
-        if (await placeDoorPage(machine, slug, requested.contact ?? "", owner)) machine.log(`gatekeeper ${slug}: door page written again from the template`);
-      } catch (error) {
-        return finish("failure", `${plan.message}, but its door page could not be written: ${errorMessage(error)}`);
-      }
-    }
-    return finish("ok", plan.message);
-  }
-  if (plan.code !== null) hidden.push(plan.code);
-  const leavingCode = plan.leaving;
+  if (plan.kind === "nothing") return finish("ok", plan.message);
 
   // The site's own domain, when it serves one, closes and opens with it.
   const domain = activeDomain(first.deployed.manifest);
@@ -464,34 +341,19 @@ async function underLock(
     return finish("failure", `cannot read the site's files again: ${errorMessage(error)}, nothing was changed`);
   }
   if (!sameReading(first.deployed, again.deployed)) {
-    hidden.push(...codesIn(again.deployed.codes));
-    const replan: Plan = planGeneral(slug, action, again.deployed, options);
+    const replan: Plan = planGeneral(slug, action, again.deployed);
     if (replan.kind === "rejects") return finish("rejects", replan.message);
     if (replan.kind === "nothing") return finish("ok", replan.message);
     return finish(
       "rejects",
-      "sitesolide.json, the Caddy block or the preview locks changed while the change was being prepared, nothing was changed: try again",
+      "sitesolide.json or the Caddy block changed while the change was being prepared, nothing was changed: try again",
     );
   }
   // Same texts: only owner and mode could have changed, and it is the last ones
   // read that count.
   const parsed: ManifestRead = again.manifest!;
 
-  if (target === "code") {
-    // Before anything Caddy reads: the stanza rewrites every address of the
-    // site towards this page, a 404 without it.
-    try {
-      await placeDoorPage(machine, slug, requested.contact ?? "", owner);
-    } catch (error) {
-      return finish("failure", `the door page could not be written: ${errorMessage(error)}, nothing was changed`);
-    }
-  }
-
-  const backup: Backup = {
-    manifest: parsed,
-    block: again.deployed.block,
-    ...(plan.locks === null ? {} : { locks: { codes: typeof again.deployed.codes === "string" ? again.deployed.codes : null, fragment: again.deployed.fragment } }),
-  };
+  const backup: Backup = { manifest: parsed, block: again.deployed.block };
   try {
     await machine.saveBackup(slug, backup);
   } catch (error) {
@@ -522,7 +384,7 @@ async function underLock(
     if (!(await machine.isCaddyActive(TIMEOUTS.active))) throw new StepFailure(step, "Caddy is no longer active");
 
     step = "probe";
-    const problem = await probeAfter(machine, { slug, hosts: targets, target, code: plan.code, previous: plan.previous, leavingCode }, reading);
+    const problem = await probeAfter(machine, { hosts: targets, target }, reading);
     if (problem !== null) throw new StepFailure(step, problem);
   } catch (error) {
     const failure = error instanceof StepFailure ? error : new StepFailure(step, errorMessage(error));
@@ -550,37 +412,22 @@ async function underLock(
   }
 
   await cleanUp(machine, slug);
-  if (leavingCode) await removeDoorPage(machine, slug);
 
   const others = hosts.filter((one) => !targets.includes(one) && answers(reading.get(one) ?? { error: "" })).length;
   const silent = alreadySilent(reading, targets);
   const site = `${targets.join(" and ")} ${targets.length > 1 ? "answer" : "answers"}`;
-  const checked =
-    target === "restricted"
-      ? `${site} the portal's 401`
-      : target === "public"
-        ? leavingCode
-          ? `${site} without a code`
-          : `${site} without the portal`
-        : plan.previous !== null
-          ? `${site} the door page's 401 and ${targets.length > 1 ? "open" : "opens"} with the new code, not the old one`
-          : `${site} the door page's 401 and ${targets.length > 1 ? "open" : "opens"} with its code`;
+  const checked = target === "restricted" ? `${site} the portal's 401` : `${site} without the portal`;
   const tail = silent.length > 0 ? `; already not answering before: ${enumerate(silent)}` : "";
-  const words = actionWords(action, plan.portalChanged, leavingCode);
+  const words = target === "restricted" ? "portal set" : "portal removed";
   return finish("ok", `${words}: validated, reloaded, ${checked}, ${others} other site(s) still answer${tail}`);
 }
 
-async function write(machine: GeneralMachine, slug: string, plan: Extract<Plan, { kind: "change" }>, before: ManifestRead): Promise<void> {
+async function write(machine: Machine, slug: string, plan: Extract<Plan, { kind: "change" }>, before: ManifestRead): Promise<void> {
   // The manifest first: on its own, it changes nothing of what Caddy serves,
-  // and a failure between the two leaves an intact block. The codes file
-  // next, which nothing serves until the fragment names them.
-  if (plan.manifest !== null) await machine.writeManifest(slug, plan.manifest, before.permissions);
-  if (plan.locks !== null && plan.locks.codes !== null) {
-    await machine.writeCodes(plan.locks.codes, { uid: before.permissions.uid, gid: before.permissions.gid });
-  }
+  // and a failure between the two leaves an intact block.
+  await machine.writeManifest(slug, plan.manifest, before.permissions);
   if (plan.block.kind === "write") await machine.writeBlock(slug, plan.block.text);
   else if (plan.block.kind === "remove") await machine.removeBlock(slug);
-  if (plan.locks !== null && plan.locks.fragment !== null) await machine.writeLocksFragment(plan.locks.fragment);
 }
 
 /** Every host's answer at `/`, questioned together. */
@@ -590,27 +437,18 @@ export async function probeAll(machine: Pick<Machine, "probe">, hosts: string[])
 }
 
 /** The targeted site, its addresses, and what they must answer once the action is done. */
-type Expected = { slug: string; hosts: string[]; target: GeneralAccess; code: string | null; previous: string | null; leavingCode: boolean };
+type Expected = { hosts: string[]; target: GeneralAccess };
 
 /** The targeted site's answers on every address it is judged on: what is wrong, or null. */
-async function judgeAfter(machine: GeneralMachine, expected: Expected, timeoutMs: number): Promise<string | null> {
+async function judgeAfter(machine: Machine, expected: Expected, timeoutMs: number): Promise<string | null> {
   const problems = await Promise.all(expected.hosts.map((host) => judgeHost(machine, expected, host, timeoutMs)));
   const found = problems.filter((problem): problem is string => problem !== null);
   return found.length === 0 ? null : found.join("; ");
 }
 
 /** One address of the targeted site, judged by what its general access now is. */
-async function judgeHost(machine: GeneralMachine, expected: Expected, host: string, timeoutMs: number): Promise<string | null> {
-  const { target } = expected;
-  const without = await machine.probe(host, "/", timeoutMs);
-  if (target === "restricted") return judgeTarget(true, host, without);
-  if (target === "public") return expected.leavingCode ? judgeOpened(host, without) : judgeTarget(false, host, without);
-  const cookie = (code: string) => `${cookieName(expected.slug)}=${code}`;
-  const [withCode, withPrevious] = await Promise.all([
-    machine.probe(host, "/", timeoutMs, cookie(expected.code!)),
-    expected.previous === null ? Promise.resolve(null) : machine.probe(host, "/", timeoutMs, cookie(expected.previous)),
-  ]);
-  return judgeCoded(host, { without, withCode, withPrevious });
+async function judgeHost(machine: Machine, expected: Expected, host: string, timeoutMs: number): Promise<string | null> {
+  return judgeTarget(expected.target === "restricted", host, await machine.probe(host, "/", timeoutMs));
 }
 
 /**
@@ -619,7 +457,7 @@ async function judgeHost(machine: GeneralMachine, expected: Expected, host: stri
  * again up to the delay, which hands back control as soon as everything
  * answers.
  */
-async function probeAfter(machine: GeneralMachine, expected: Expected, reading: Map<string, ProbeResponse>): Promise<string | null> {
+async function probeAfter(machine: Machine, expected: Expected, reading: Map<string, ProbeResponse>): Promise<string | null> {
   const deadline = machine.now() + TIMEOUTS.probes;
   const targets = expected.hosts;
   const others = [...reading].filter(([host, r]) => !targets.includes(host) && answers(r)).map(([host]) => host);
@@ -664,7 +502,7 @@ async function probeAfter(machine: GeneralMachine, expected: Expected, reading: 
  * attempted on the way out: otherwise Caddy never left the previous
  * configuration, and reloading it would bring nothing but one more risk.
  */
-async function restore(machine: GeneralMachine, slug: string, backup: Backup, reloadAttempted: boolean): Promise<string | null> {
+async function restore(machine: Machine, slug: string, backup: Backup, reloadAttempted: boolean): Promise<string | null> {
   const before = backup.manifest;
   try {
     const manifest = await readCautiously(() => machine.readManifest(slug));
@@ -675,21 +513,6 @@ async function restore(machine: GeneralMachine, slug: string, backup: Backup, re
     if (currentBlock === undefined || currentBlock !== backup.block) {
       if (backup.block === null) await machine.removeBlock(slug);
       else await machine.writeBlock(slug, backup.block);
-    }
-    if (backup.locks !== undefined) {
-      const { codes, fragment } = backup.locks;
-      const currentCodes = await readCautiously(() => machine.readCodes());
-      // A codes file that did not exist cannot be removed from inside the
-      // unit, /etc/caddy being read-only there: an empty table says the same.
-      const wanted = codes ?? "{}\n";
-      if (currentCodes === undefined || currentCodes !== codes) {
-        await machine.writeCodes(wanted, { uid: before.permissions.uid, gid: before.permissions.gid });
-      }
-      const currentFragment = await readCautiously(() => machine.readLocksFragment());
-      if (currentFragment === undefined || currentFragment !== fragment) {
-        if (fragment === null) await machine.removeLocksFragment();
-        else await machine.writeLocksFragment(fragment);
-      }
     }
   } catch (error) {
     return `files not written back: ${errorMessage(error)}`;
@@ -728,7 +551,7 @@ async function readCautiously<T>(read: () => Promise<T>): Promise<T | undefined>
   }
 }
 
-async function cleanUp(machine: GeneralMachine, slug: string): Promise<void> {
+async function cleanUp(machine: Machine, slug: string): Promise<void> {
   try {
     await machine.clearBackup(slug);
   } catch (error) {
@@ -738,7 +561,7 @@ async function cleanUp(machine: GeneralMachine, slug: string): Promise<void> {
 }
 
 /** The dashboard must see the real state as soon as possible, especially after a failure. */
-async function collectAnyway(machine: GeneralMachine, slug: string): Promise<void> {
+async function collectAnyway(machine: Machine, slug: string): Promise<void> {
   try {
     const reading = await machine.restartCollector(TIMEOUTS.collector);
     if (!reading.ok) machine.log(`gatekeeper ${slug}: collector not started: ${caddyExtract(reading.output)}`);

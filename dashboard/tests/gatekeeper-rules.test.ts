@@ -71,15 +71,11 @@ describe("portalModifiable", () => {
     });
   });
 
-  test("a static site cannot take the door, and says so", () => {
-    expect(portalModifiable("vineyard", staticSite)).toEqual({
-      modifiable: false,
-      reason: "a static site cannot be restricted yet",
-    });
+  test("a static site takes the door as an app does", () => {
+    expect(portalModifiable("vineyard", staticSite)).toEqual({ modifiable: true, reason: null });
   });
 
-  test("a site that opens with a code can be restricted, its code taken away in the same change; on its own domain too", () => {
-    expect(portalModifiable("tool", { ...appSite, lock: true })).toEqual({ modifiable: true, reason: null });
+  test("a site on its own domain can be restricted", () => {
     expect(portalModifiable("tool", { ...appSite, domain: { name: "example.test", active: true } })).toEqual({ modifiable: true, reason: null });
   });
 
@@ -88,7 +84,7 @@ describe("portalModifiable", () => {
     expect(portalModifiable("tool", guarded)).toEqual({ modifiable: true, reason: null });
     expect(targetRefusal(guarded, "public")).toBeNull();
     expect(targetRefusal(staticSite, "public")).toBeNull();
-    expect(targetRefusal(staticSite, "restricted")).toBe("a static site cannot be restricted yet");
+    expect(targetRefusal(staticSite, "restricted")).toBeNull();
   });
 
   test.skipIf(!existsSync(SITES))("the manifests from the sites repository", () => {
@@ -96,7 +92,7 @@ describe("portalModifiable", () => {
     // sites this machine serves, and would go stale at the next one deployed.
     // What is checked here is that no real manifest is refused for being
     // invalid, the only verdict that would mean the repository, not the rule,
-    // is wrong. A static site refused the door is the rule working.
+    // is wrong.
     let seen = 0;
     for (const entry of readdirSync(SITES, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
@@ -124,34 +120,28 @@ describe("portalModifiable", () => {
   });
 });
 
-describe("the three general accesses", () => {
-  test("the manifest a general access leaves never carries the portal and the lock together", () => {
-    for (const from of [appSite, { ...appSite, portal: true }, { ...appSite, lock: true }] as Manifest[]) {
+describe("the two general accesses", () => {
+  test("the manifest a general access leaves carries the portal, or no trace of it", () => {
+    for (const from of [appSite, { ...appSite, portal: true }] as Manifest[]) {
       expect(targetManifest(from, "restricted")).toMatchObject({ portal: true });
-      expect(targetManifest(from, "restricted").lock).toBeUndefined();
-      expect(targetManifest(from, "code")).toMatchObject({ lock: true });
-      expect(targetManifest(from, "code").portal).toBeUndefined();
-      expect(targetManifest(from, "public").portal).toBeUndefined();
-      expect(targetManifest(from, "public").lock).toBeUndefined();
+      expect(targetManifest(from, "public")).not.toHaveProperty("portal");
     }
   });
 
-  test("each choice with its reason: a static site takes a code, not the portal", () => {
-    expect(generalChoices("tool", appSite)).toEqual({ public: null, restricted: null, code: null });
-    expect(generalChoices("vineyard", staticSite)).toEqual({ public: null, restricted: "a static site cannot be restricted yet", code: null });
+  test("each choice with its reason, on the site's own domain too", () => {
+    const domain = { name: "example.test", active: true };
+    for (const own of [{}, { domain }]) {
+      expect(generalChoices("tool", { ...appSite, ...own })).toEqual({ public: null, restricted: null });
+      expect(generalChoices("vineyard", { ...staticSite, ...own })).toEqual({ public: null, restricted: null });
+    }
   });
 
-  test("a site on its own domain takes all three: the domain closes with the preview", () => {
-    const own: Manifest = { ...appSite, domain: { name: "example.test", active: true } };
-    expect(generalChoices("tool", own)).toEqual({ public: null, restricted: null, code: null });
-    expect(generalChoices("vineyard", { ...staticSite, domain: { name: "example.test", active: true } })).toEqual({
-      public: null,
-      restricted: "a static site cannot be restricted yet",
-      code: null,
-    });
+  test("a manifest a code still closes takes neither: nothing opens it by accident", () => {
+    const coded = { ...appSite, lock: true } as Manifest;
+    for (const reason of Object.values(generalChoices("tool", coded))) expect(reason).toContain("a site no longer opens with a code");
   });
 
-  test("the dashboard, the portal and the landing take none of the three", () => {
+  test("the dashboard, the portal and the landing take neither", () => {
     for (const [slug, manifest] of [["dashboard", appSite], ["portal", appSite], ["test-zone.invalid", null]] as const) {
       const choices = generalChoices(slug, manifest === null ? null : { ...manifest, slug });
       expect(Object.values(choices).every((reason) => reason !== null)).toBe(true);

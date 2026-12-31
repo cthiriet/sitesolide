@@ -29,15 +29,6 @@ export const ONLINE = process.env.NODE_ENV === "production";
 /** argon2id hash of the single password, set from the dashboard: Secrets, portal.env, Change password. */
 export const PASSWORD_HASH = process.env.PASSWORD_HASH ?? "";
 
-/**
- * The address to ask a code from, shown to the visitor of a closed preview.
- *
- * No default value: the software author's address belongs to nobody else, and
- * a visitor would write to a stranger. Absent, the line disappears from the
- * page, which stays usable for whoever already has their code.
- */
-export const CONTACT = process.env.SITESOLIDE_CONTACT ?? "";
-
 /** Thirty days: one logs in once a month and per site, not every morning. */
 export const COOKIE_DURATION_S = 30 * 24 * 60 * 60;
 

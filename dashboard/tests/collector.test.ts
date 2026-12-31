@@ -68,7 +68,6 @@ async function collect(path: string | null = null, extra: Record<string, string>
       SITES_DIR: SITES,
       STATE_FILE: join(DASHBOARD_DATA, "state.json"),
       OWNER: "",
-      CODES_FILE: join(D, "locks-codes.json"),
       DOMAINS_FILE: join(D, "domaines.map"),
       BLOCKS_FOLDER: join(D, "blocks"),
       MONITOR_FILE: join(MONITOR, "status.json"),
@@ -462,7 +461,7 @@ describe("the reading, against the commands it used to run", () => {
     // Twice: the second pass carries its sizes over from the first.
     for (const pass of [1, 2]) {
       const raw = await collect(bin);
-      expect(Object.keys(raw).sort()).toEqual(["blocks", "codes", "domains", "folders", "generated", "machine", "monitor", "ports", "previous", "tailnetOnly", "zone"]);
+      expect(Object.keys(raw).sort()).toEqual(["blocks", "domains", "folders", "generated", "machine", "monitor", "ports", "previous", "tailnetOnly", "zone"]);
       expect(raw.folders.map((folder) => folder.slug).sort()).toEqual(["blog", "dashboard", "lab", "shop"]);
       for (const folder of raw.folders) {
         expect(Object.keys(folder)).toEqual(folder.units === undefined ? ["slug", "manifest", "unit", "bytes", "deployed"] : ["slug", "manifest", "unit", "units", "bytes", "deployed"]);

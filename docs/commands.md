@@ -20,7 +20,7 @@ sitesolide help                 this list, with or without a configuration; --he
 sitesolide --version            the release this binary was built from, dev from a checkout
 sitesolide setup <user@host>    install a fresh Debian 13 machine, resumable, a no-op once done
    --zone <dns.zone> --email <you@example.com>
-   --contact <you@example.com>   shown on the page that asks for a preview code
+   --contact <you@example.com>   what {contact} becomes in a manifest's env
    --user <name>                the account that deploys, deploy by default as root
    --acme staging               a test installation: Let's Encrypt's staging, untrusted certificates
    --skip-dns                   create the DNS records by hand: setup lists them and waits
@@ -58,7 +58,7 @@ sitesolide refresh <slug>       its units generated again from the manifest on t
 sitesolide init                 write one installation's entry in ~/.config/sitesolide/config.json, the others kept
    --server <user@host> --zone <dns.zone> --email <you@example.com>
    --zone <dns.zone> --token <op://...>   a member who deploys with a token alone: no server, no SSH
-   --contact <you@example.com>   shown on the page that asks for a preview code
+   --contact <you@example.com>   what {contact} becomes in a manifest's env
    --vault <dir>                the workstation's own credentials, ~/.config/sitesolide/secrets/<zone> by default
    --sites <dir>                a repository holding several projects, for the checks that read them all
    --api <url>                  the dashboard's address, https://dashboard.<zone> by default
@@ -87,10 +87,6 @@ sitesolide share                this project's general access, guests and agent 
 sitesolide passkey              the owner's passkeys for the dashboard and protected sites
    link                         a one-time link that registers one, the way in without a passkey
    remove <id>                  remove one; the last one gives the dashboard's password back
-sitesolide lock   [--dry-run]   Anyone with the code: the site opens with a code, said once; or the one in force
-   --status                     wanted / installed / measured, without touching
-   --new-code                   a new code, the old one no longer opens it
-sitesolide unlock [--dry-run]   back to Public, its code dropped
 sitesolide domain               where this project's own domain stands
    --activate [--force]         switch the site onto it, then rebuild the table
    --deactivate                 back to the preview subdomain
@@ -295,9 +291,6 @@ take a former name. The project itself can take it back.
 - The snapshots taken before stay under the old name. The next backup starts the
   new one.
 - The old lines of the journal keep the old name.
-- `rename` refuses a site that opens with a code. Choose Public or Restricted,
-  rename the project, then choose Anyone with the code again. This gives a new
-  code.
 - The dashboard, the portal and `api` keep their names.
 
 ## Turning a project off, and deleting it
@@ -326,8 +319,7 @@ secrets, the account and the block. The guests lose their access, the token that
 created the project loses it, and its domains stop. The backup snapshots stay.
 
 The machine first reloads Caddy without the project and checks every other site.
-If this fails, it deletes nothing. Before you delete a site that opens with a
-code, choose Public or Restricted. Remove the folder from your repository
+If this fails, it deletes nothing. Remove the folder from your repository
 yourself.
 
 ## Upgrading the machine
@@ -496,8 +488,8 @@ carries `reason`.
 
 ## Access to a project
 
-General access says who can open a site: Public, Restricted or Anyone with the
-code. When a site is Restricted, the owner can also let these in:
+General access says who can open a site: Public or Restricted.
+When a site is Restricted, the owner can also let these in:
 
 - **guests**, people with **password access**. They open the site and nothing
   more;
@@ -571,8 +563,7 @@ $ sitesolide share --remove --agent claude
    ...
 ```
 
-`share` does not change the general access. Use the dashboard, or
-`sitesolide lock` and `unlock`. It refuses a whole domain (`@acme.com`), and the
+`share` does not change the general access. Use the dashboard. It refuses a whole domain (`@acme.com`), and the
 options `--role`, `--domain`, `--only-admins` and `--api`.
 
 `share` needs the owner's SSH access. With a token, it is refused with
@@ -582,7 +573,7 @@ until the portal can read it.
 
 With `--json`, the `result` carries:
 
-- `slug`, `url`, `changed`, and `general`: `public`, `restricted`, `code`, or null
+- `slug`, `url`, `changed`, and `general`: `public`, `restricted`, or null
   for a project that is not deployed;
 - `entries`, the guests: `who`, `by`, `createdAt`, `updatedAt`, `expiresAt`,
   `expired`;
@@ -633,42 +624,6 @@ With a token, the command is refused. See
 [access.md](access.md#the-owners-passkeys) and
 [dashboard/README.md](../dashboard/README.md#passkeys).
 
-## The preview code
-
-A site with the general access *Anyone with the code* asks each visitor for a
-code. Set it in the *Access* section of the dashboard, or in the folder of the
-project, over SSH:
-
-```bash
-sitesolide lock              # Anyone with the code, and the code; on a site that has one, the one in force
-sitesolide lock --new-code   # a new code: the link already sent stops opening the site
-sitesolide unlock            # Public again
-sitesolide lock --status     # what the machine wants, installs and serves, without touching
-```
-
-`lock` sets the code on the machine and reloads Caddy. It then checks that the
-site refuses a visitor without the code and opens with it. If a check fails,
-everything goes back. The command prints the code and a link that carries it.
-Commit the change to `sitesolide.json`.
-
-The code has ten characters, without O, I, 0 or 1. If the site has its own domain,
-the code protects the domain also, and the link leads to it. A restricted site is
-no longer restricted after `lock`: the code alone opens it.
-
-```console
-$ sitesolide lock
--> general access of notes: Anyone with the code, through the steward and the gatekeeper
-   code set: validated, reloaded, notes.example.com answers the door page's 401 and opens with its code, 13 other site(s) still answer
-
-   notes opens with its code.
-
-   Code   : K7M2PQ4RTX
-   Link   : https://notes.example.com/?key=K7M2PQ4RTX
-```
-
-With `--json`, the `result` carries `slug`, `access` (`code` or `public`), `code`
-and `url` (null when Public), and `manifestWritten`.
-
 ## A folder without a manifest
 
 `sitesolide detect` reads the folder and prints the manifest that it implies: a Go
@@ -689,7 +644,7 @@ name. If an app declares no `port`, `deploy` chooses a free one and writes it in
 `--json` prints one JSON event per line on standard output, and nothing else. The
 last event is a `result`, or an `error` with a `hint`.
 
-An agent can run `detect`, `deploy`, `status`, `logs`, `share`, `lock --status`,
+An agent can run `detect`, `deploy`, `status`, `logs`, `share`,
 `secrets` and `secrets generate` itself. It must not set a secret value that comes
 from the conversation. It runs `setup`, `upgrade` and `refresh` only when the user
 asks, because they change the machine or every app. See [agents.md](agents.md).
@@ -711,7 +666,7 @@ sitesolide login
 
 **The owner's token** covers every project except the dashboard and the portal. It
 can create a project, make a site public, set secrets, and deploy under the name
-of a removed project. Its manifests can declare a domain, `lock` and
+of a removed project. Its manifests can declare a domain and
 `"network": "outbound"`. No limit for tokens applies to it. Only this token takes `--force` and
 `--adopt`.
 
@@ -758,7 +713,7 @@ They win over the configuration.
 1. It sends the manifest, and the machine judges it. A refusal arrives before the
    build.
 2. It writes in `sitesolide.json` what changed on the machine: the general access
-   (`portal`, `lock`) and the former names.
+   (`portal`) and the former names.
 3. It builds, then sends an archive of `app/` and `public/`, 100 MiB at most. For
    a manifest with [`storage`](manifest.md#storage), it sends only the new and
    changed files, in several deployments if necessary.
@@ -781,7 +736,7 @@ it. Over the owner's SSH, use *Restart service* in the project's *Overview*. See
 [access.md](access.md#secrets-with-a-token).
 
 **The other commands need the owner's SSH access.** With a token, the CLI refuses
-`lock`, `unlock`, `domain`, `remove`, `rename`, `disable`, `enable`, `run`,
+`domain`, `remove`, `rename`, `disable`, `enable`, `run`,
 `share`, `passkey`, `refresh` and `backups` with `needs-ssh`. `setup` and
 `upgrade` run over SSH alone. To give someone access to what you deployed, see
 [access.md](access.md#giving-access-to-what-you-deployed).

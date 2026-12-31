@@ -43,8 +43,8 @@ settings of your agent, keep `sitesolide deploy`, `sitesolide share` and
 
 `share` gives access to a Restricted site. It needs the owner's SSH.
 
-- `sitesolide share --json` reads the general access (Public, Restricted, or
-  Anyone with the code), the guests and the agent keys, with their expiry.
+- `sitesolide share --json` reads the general access (Public or Restricted),
+  the guests and the agent keys, with their expiry.
 - `sitesolide share <name|email>... --json` gives **password access** to each
   guest. It opens the site and nothing more: no dashboard and no token.
 - `--expires` sets the duration: `24h`, `7d` (the default), `30d` or `never`.
@@ -93,8 +93,8 @@ A `warning` can say that the portal cannot read who can open a site. The access 
 kept, but it opens nothing until the portal can read it. Tell the user: the owner
 reads the logs of the portal.
 
-Never change the general access of a site: the owner does it in the dashboard, or
-with `sitesolide lock`. With a token, `share` is refused (`needs-ssh`), because a
+Never change the general access of a site: the owner does it in the dashboard.
+With a token, `share` is refused (`needs-ssh`), because a
 token gives access to no one. See
 [access.md](access.md#giving-access-to-what-you-deployed).
 
@@ -368,11 +368,9 @@ The fields of `result`:
 | `detect` | `kind`, `manifest`, `reasons`, `notes`, `written` |
 | `login` | `api`, `identity` |
 | `--version` | `version`, `bun` |
-| `status`, with a token | `api`, `identity` (with its `scope`), `projects`: each `slug`, `access` (`owned`, `granted`), `deployed`, `type`, `url`, `general` (`public`, `restricted`, `code`, or null), `portal`, `deployedAt`, `snapshotAge` and `services` (each `name`, `unit`, `kind`, `port`, `state`, `subState`, `restarts`, `since`, `memory` in bytes, `schedule` or null). A scheduled service between two runs is `inactive` |
+| `status`, with a token | `api`, `identity` (with its `scope`), `projects`: each `slug`, `access` (`owned`, `granted`), `deployed`, `type`, `url`, `general` (`public`, `restricted`, or null), `portal`, `deployedAt`, `snapshotAge` and `services` (each `name`, `unit`, `kind`, `port`, `state`, `subState`, `restarts`, `since`, `memory` in bytes, `schedule` or null). A scheduled service between two runs is `inactive` |
 | `status`, over SSH | `projects` (each `slug`, `size`, `service`, `memoryMB`, `peakMB`, `limitMB`, `services`), `ports`, `memory` in megabytes. A scheduled service between two runs is `waiting`, and has `schedule`, `lastRun`, `lastResult` and `nextRun` |
 | `logs` | `slug`, `entries` (how many); over SSH `units`; with a token `cursor` |
-| `lock --status` | `slug`, `lock`: `wanted`, `installed`, `withoutCode`, `withCode`, `domain` |
-| `lock`, `unlock` | `slug`, `access` (`code` or `public`), `code` and `url` (null when Public), `manifestWritten`; in a dry run only `dryRun` |
 | `domain` | `slug`, `domain`: `name`, `aliases`, `active`, `table`, `dns`, `https` |
 | `domain --activate`, `--deactivate` | `slug`, `domain` (the name), `active`, `dryRun` |
 | `rename` | `slug` (the old name), `to`, `dryRun`; after a real run also `url`, `manifestWritten` |
@@ -382,7 +380,7 @@ The fields of `result`:
 | `secrets`, the list | `slug`, `store`: `variables` (each `name`, `source`, `store` or `none`, `declared`), `missing`, `files` (each `name`, `state`, `declared`, `restartPending`), `build`, `public`, `unitReadsStore`, `restartPending`, `may`; never a value |
 | `secrets`, a change | `action`, `slug`, `created`, `set`, `generated`, `removed`, `absent`, `files` (`set`, `removed`), `takenBack` when the owner's first write moved aside a store that a token made (`slug`, `variables`, `files`, names only), `restart` (null, or `kind`, `state`, `subState`, `restarts`, and `reason` when the machine knows why the service did not start again) |
 | `restart`, with a token | `slug`, `verdict` (`kind`, `state`, `subState`, `restarts`). A `kind` other than `active` ends in an `error` |
-| `share` | `slug`, `url`, `general` (`public`, `restricted`, `code`, or null for a project not deployed), `entries` (guests: `who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), `agents` (agent keys: `name`, `by`, `createdAt`, `expiresAt`, `expired`), `changed`, and after a change `changes`. For a guest: `who`, `change` (`add`, `none`, `remove`) and `password` when one was made. For an agent key: `who`, `agent` (true), `change` (`add`, `replace`, `remove`) and `key` when one was made |
+| `share` | `slug`, `url`, `general` (`public`, `restricted`, or null for a project not deployed), `entries` (guests: `who`, `by`, `createdAt`, `updatedAt`, `expiresAt`, `expired`), `agents` (agent keys: `name`, `by`, `createdAt`, `expiresAt`, `expired`), `changed`, and after a change `changes`. For a guest: `who`, `change` (`add`, `none`, `remove`) and `password` when one was made. For an agent key: `who`, `agent` (true), `change` (`add`, `replace`, `remove`) and `key` when one was made |
 | `passkey` | the list and `remove`: `action`, `passkeys` (each `id`, `name`, `createdAt`, `lastUsedAt`), `readable`, `changed`; `link`: `action`, `url`, `expiresAt`. An agent never runs `link` or `remove` |
 | `setup` | `dryRun`, `server`, `zone`, `steps` (each `step`, `status`, `detail`); after a real run also `dashboard`, `portal`, `configuration`, `ran`, `already`, `skipped`, `passwords`, `next` |
 | `upgrade` | `dryRun`, `server`, `zone`, `release`, `components` (each `component`, `title`, `state`: `up-to-date`, `out-of-date`, `missing`, `upgraded`, `failed`, `detail`, `run`), `upgraded`, `upToDate`, `outOfDate`, `missing`, `next` (the `setup` command that installs what is missing) |

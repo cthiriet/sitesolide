@@ -2,7 +2,7 @@
  * What the gatekeeper agrees to change, said only once.
  *
  * The steward reads it to say, before calling the gatekeeper, which of the
- * three general accesses a site may take, and the gatekeeper re-reads it at
+ * two general accesses a site may take, and the gatekeeper re-reads it at
  * the moment of the transaction: the page shows the answer, it does not copy
  * the rule.
  *
@@ -12,8 +12,7 @@ import { PORTAL_SLUG, isProtected, validate, type Manifest } from "../../borrowe
 import type { GeneralAccess } from "./instance";
 
 /**
- * The dashboard does not close itself behind the portal, nor behind a code:
- * if the portal falls, it keeps a closed door that nobody can reopen from the
+ * The dashboard does not close itself behind the portal: if the portal falls, it keeps a closed door that nobody can reopen from the
  * dashboard any more, and it is precisely the dashboard that serves to notice
  * it.
  */
@@ -44,52 +43,38 @@ export function fixedRefusal(slug: string, manifest: Manifest | null): string | 
 }
 
 /**
- * The refusals from `validate()` that a general access can trigger, said as
- * the page must say them: what would have to be changed, not the rule broken.
- */
-const REASONS: [prefix: string, reason: string][] = [["portal: only a project with `start`", "a static site cannot be restricted yet"]];
-
-/**
- * The manifest a general access leaves, judged on the object: `portal` and
- * `lock` as the target wants them, the same keys `setPortal` and `setLock`
- * write or remove. The manifest refuses the two together, so a switch between
- * Restricted and the code changes both at once.
+ * The manifest a general access leaves, judged on the object: `portal` as the
+ * target wants it, the same key `setPortal` writes or removes.
  */
 export function targetManifest(manifest: Manifest, target: GeneralAccess): Manifest {
-  const { portal: _portal, lock: _lock, ...remaining } = manifest;
-  if (target === "restricted") return { ...remaining, portal: true };
-  if (target === "code") return { ...remaining, lock: true };
-  return remaining;
+  const { portal: _portal, ...remaining } = manifest;
+  return target === "restricted" ? { ...remaining, portal: true } : remaining;
 }
 
 /**
  * Does the manifest the target would produce pass `validate()`? null if it
  * passes.
  *
- * A site's own domain is no reason to refuse: it closes with the preview, the
- * code and the portal alike, and the gatekeeper checks both addresses before
- * it says so (see bin/cli/fragment.ts and api/src/locks.ts).
+ * A site's own domain is no reason to refuse: it closes with the preview, and
+ * the gatekeeper checks both addresses before it says so (see
+ * bin/cli/fragment.ts).
  */
 export function targetRefusal(manifest: Manifest, target: GeneralAccess): string | null {
   const errors = validate(targetManifest(manifest, target));
   if (errors.length === 0) return null;
-  const first = errors[0]!;
-  const known = REASONS.find(([prefix]) => first.startsWith(prefix));
-  return known?.[1] ?? `sitesolide.json would be invalid: ${first}`;
+  return `sitesolide.json would be invalid: ${errors[0]!}`;
 }
 
-/** The three general accesses, each with why the site may not take it, null when it may. */
+/** The two general accesses, each with why the site may not take it, null when it may. */
 export function generalChoices(slug: string, manifest: Manifest | null): Choices {
   const fixed = fixedRefusal(slug, manifest);
   const judge = (target: GeneralAccess) => fixed ?? targetRefusal(manifest!, target);
-  return { public: judge("public"), restricted: judge("restricted"), code: judge("code") };
+  return { public: judge("public"), restricted: judge("restricted") };
 }
 
 /**
  * Between Public and Restricted, the change the secrets page offers: putting
- * the portal up where it is missing, taking it away where it is there. A site
- * that opens with a code is restricted from here, its code taken away in the
- * same transaction.
+ * the portal up where it is missing, taking it away where it is there.
  */
 export function portalModifiable(slug: string, manifest: Manifest | null): Modifiable {
   const reason = fixedRefusal(slug, manifest) ?? targetRefusal(manifest!, isProtected(manifest!) ? "public" : "restricted");

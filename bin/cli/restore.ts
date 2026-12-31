@@ -31,7 +31,7 @@ import { bucketRepository, offsiteFrom, OFFSITE_VARIABLES, type Offsite } from "
 import { CODE_FOLDER, isBackupFolder, MACHINE_FOLDER, snapshotName } from "./backups";
 import { chooseInstallation, CONFIG_DIR_VARIABLE, ConfigurationProblem, INSTALLATION_VARIABLE, installationSettings, readConfigDocument } from "./config";
 import { DEFAULT_TAG } from "./tailscale";
-import { isApp, isBackedUp, PORTAL_SLUG, readManifest } from "./manifest";
+import { isApp, isBackedUp, PORTAL_SLUG, readManifest, withoutCode, withoutCodeNote } from "./manifest";
 import { forEachLine } from "./output";
 import { promptWithoutEcho } from "./remote";
 import { EMAIL, HOST, parseSetupArguments, setupFromWorkstation, setupOutput, SSH_OPTIONS, withoutToken, ZONE, ACCOUNT, type Refusal, type Restoring, type SetupOptions, type SetupOutput } from "./setup";
@@ -300,7 +300,9 @@ export function makePlan(input: { zone: string; chosen: Map<string, Snapshot>; l
     for (const folder of [MACHINE_FOLDER, CODE_FOLDER, DASHBOARD_SLUG, PORTAL_SLUG]) take(folder);
     for (const folder of [...new Set([...code!.seen].map((path) => path.split("/")[0]!))].sort()) {
       const file = code!.files.get(`${folder}/sitesolide.json`);
-      const manifest = file === undefined ? null : (readManifest(new TextDecoder().decode(file.bytes)).manifest ?? null);
+      // As the machine will lay it, see closeCoded in dashboard/src/backup/rebuild.ts.
+      const saved = file === undefined ? null : withoutCode(new TextDecoder().decode(file.bytes));
+      const manifest = saved === null ? null : (readManifest(saved.text).manifest ?? null);
       if (folder === zone) {
         warnings.push(`the site on ${zone} itself was not deployed by sitesolide: its files are in the backup, and you put them back by hand`);
         continue;
@@ -309,10 +311,11 @@ export function makePlan(input: { zone: string; chosen: Map<string, Snapshot>; l
         warnings.push(`${folder} has no manifest that reads: it is not put back, deploy it from its own folder`);
         continue;
       }
+      if (saved !== null && saved.closed) warnings.push(withoutCodeNote(folder));
       const lacking = [...(isApp(manifest) ? ["app"] : []), ...(manifest.publicDir === undefined ? [] : ["public"])].filter((part) => !code!.seen.has(`${folder}/${part}`));
       if (lacking.length > 0) warnings.push(`${folder}'s code is not in this backup, its settings alone: it does not come back; give an earlier date with --at, or deploy it from its own folder afterwards`);
       const data = isApp(manifest) && isBackedUp(manifest) ? take(folder) : null;
-      const door = manifest.disabled === true ? "off" : manifest.portal === true ? "Restricted" : manifest.lock === true ? "Anyone with the code" : "Public";
+      const door = manifest.disabled === true ? "off" : manifest.portal === true ? "Restricted" : "Public";
       const text = data !== null ? `data of ${when(data.takenAt)}` : !isApp(manifest) ? "a static site" : isBackedUp(manifest) ? "NO DATA in the backup: it starts empty" : "data left out of the backups: it starts empty";
       sites.push({ slug: folder, door, data: text, dataAt: data?.takenAt ?? null, bytes: data?.bytes ?? null });
       if (manifest.unsaved === true) warnings.push(`${folder}'s unsaved/ folder is in no backup: it starts empty`);

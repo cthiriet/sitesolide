@@ -447,41 +447,6 @@ describe("first pass in a single command", () => {
   });
 });
 
-describe("the preview code from the project's folder", () => {
-  /**
-   * `lock` and `unlock` do not rewrite the gesture: they ask the steward on
-   * its owner socket, which launches the gatekeeper, the one path that
-   * changes a site's general access on the machine, the dashboard's as well.
-   * In a dry run, nothing leaves: the request is shown, with the slug the
-   * manifest names, never the folder's.
-   */
-
-  test("lock asks for Anyone with the code, for the slug, not the folder name", async () => {
-    // The folder is called simple-site and the slug sample-static: it is the
-    // case of a project deployed from somewhere other than the sites
-    // repository.
-    const r = await run("projects/simple-site", ["lock", "--dry-run"]);
-    expect(r.code).toBe(0);
-    expect(r.output).toContain("/run/sitesolide-steward-owner/owner.sock http://steward/general");
-    expect(r.output).toContain('{"slug":"sample-static","access":"code"}');
-    expect(r.output).not.toContain("lock.sh");
-  });
-
-  test("unlock asks for Public", async () => {
-    const r = await run("projects/simple-site", ["unlock", "--dry-run"]);
-    expect(r.code).toBe(0);
-    expect(r.output).toContain('{"slug":"sample-static","access":"public"}');
-  });
-
-  test("--new-code asks for a new code instead of the one in force", async () => {
-    // Without this flag, `lock` on a site that opens with a code gives back the
-    // code in force: a fresh one would break the link already sent.
-    const r = await run("projects/simple-site", ["lock", "--new-code", "--dry-run"]);
-    expect(r.code).toBe(0);
-    expect(r.output).toContain('{"slug":"sample-static","access":"code","renew":true}');
-  });
-});
-
 describe("the site's own domain", () => {
   /**
    * The switch holds in three gestures that used to be forgotten separately:

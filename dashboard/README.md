@@ -28,10 +28,9 @@ relays to a component that judges for itself what it accepts:
   back to the owner alone; a token with *Manage secrets* sets, generates and
   removes any name of its project's store through the control API, never
   reading one, see [Secrets by token](#secrets-by-token);
-- **a project's general access, Public, Restricted or Anyone with the code,
-  and a new code**, in its *Access* section, the only buttons in the dashboard
+- **a project's general access, Public or Restricted**, in its *Access* section, the only buttons in the dashboard
   that reload Caddy. The steward asks the gatekeeper, a root one-shot that
-  draws the code, validates, reloads, probes every site and restores at the
+  validates, reloads, probes every site and restores at the
   slightest discrepancy;
 - **a project renamed, its address with it**, *Rename* on its *Overview*,
   the owner's, unlocked. The steward starts the rename, a root one-shot,
@@ -74,9 +73,8 @@ This detour is not excess caution, it is the only path:
 
 - removing the unit's confinement would weaken it for **every** project, the
   generator being shared;
-- `/etc/caddy/locks-codes.json` is `0600` and owned by the deployment account. A
-  mount does not get around Unix permissions: a privileged reader is needed for
-  the lock codes either way.
+- a mount does not get around Unix permissions: a privileged reader is needed
+  for what only root reads either way.
 
 **The file dropped holds the raw reading, not the finished snapshot.**
 `collector.ts` reads and interprets nothing; all the judgement lives in
@@ -355,12 +353,8 @@ The rest of what guards it:
 | Framing | `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on every answer, from the manifest's `headers`. `SameSite` and the Origin do not stop a page on a sibling subdomain, the same site to a browser, from showing the dashboard in a frame and having the owner click through it |
 | With no hash | the steward says so, the service says so in its log, the page under its form, and the steward refuses every password. It never opens |
 
-**What this password does not protect.** The dashboard shows the lock codes,
-which are not cryptographic secrets: they live in clear text in the Caddy
-fragment because Caddy compares them in clear text, a fragment root's and
-Caddy's group's alone, and `api/src/locks.ts` says at the top what that
-implies. A secret's value, on the other hand, is shown only to the owner,
-after unlocking, in its site's *Secrets*.
+**What this password does not show alone.** A secret's value is shown only to
+the owner, after unlocking, in its site's *Secrets*.
 
 **`public/` carries no data**, and that is structural: Caddy serves it directly,
 without ever waking Bun, as for any `publicDir`. The fragment routes only
@@ -756,14 +750,11 @@ registry keeps:
 |---|---|---|
 | **Public** | anyone | the manifest's `portal` flag off, and its block |
 | **Restricted** | the owner and the site's guests, signed in by the portal in front of the site | the manifest's `portal` flag on, and its block's `forward_auth` |
-| **Anyone with the code** | whoever has the preview code | the manifest's `lock` flag, the code in `/etc/caddy/locks-codes.json`, and its stanza in `/etc/caddy/locks/verrous.caddy`, root's and Caddy's group's in `0640` |
 
-The three are chosen from a site's *Access*, through the steward and the
-gatekeeper: making a site public and opening it with a code under the unlock,
-the slug retyped, restricting it without one; a new code under the unlock. See
+Both are chosen from a site's *Access*, through the steward and the
+gatekeeper: making a site public under the unlock, the slug retyped,
+restricting it without one. See
 [The portal, from the dashboard](#the-portal-from-the-dashboard).
-`sitesolide lock` and `unlock`, from the project's folder over the owner's
-SSH, reach the same steward and the same gatekeeper.
 
 **A guest holds password access**: the steward draws a password of four
 groups of four characters, shown once, which they type on the portal's
@@ -905,7 +896,7 @@ the steward:
 folder of its own, `0700`, the socket `0600`, both root's. Root asks it with
 `curl` on the machine, the JSON body on standard input so that no address
 goes through a shell, and needs no unlock there: it is root. The same socket
-carries `sitesolide lock` and `unlock`, `secrets`, `passkey`, and the token
+carries `secrets`, `passkey`, and the token
 ownership of a project `sitesolide remove` took off the machine (see "The
 control API", Tokens).
 
@@ -921,8 +912,7 @@ carry no session: the dashboard calls them for the owner's sessions alone.
 | owner's, dashboard's | `DELETE /access/entry` `{ slug, who }` | takes access away, never an unlock |
 | owner's, dashboard's | `PUT /access/agent` `{ slug, name, expiresInS? }` | draws an agent key, replacing the name's key if it has one, the key once; on the dashboard's, `token`, the owner's live unlock |
 | owner's, dashboard's | `DELETE /access/agent` `{ slug, name }` | takes an agent key away, never an unlock |
-| owner's | `POST /general` `{ slug, access, renew? }` | root's general access, `sitesolide lock` and `unlock`: no unlock, no retyping, journaled under `owner`; the code in the answer |
-| dashboard's | `POST /general` `{ token?, slug, access, renew?, confirmation }` | the owner's session's general access |
+| dashboard's | `POST /general` `{ token?, slug, access, confirmation }` | the owner's session's general access |
 | dashboard's | `POST /control/store/list` `{ bearer, slug }`, `PATCH /control/store` `{ bearer, slug, set, remove }`, `POST /control/store/generate`, `PUT` and `DELETE /control/store/file`, `POST /control/restart` `{ bearer, slug }` | a token's, see [Secrets by token](#secrets-by-token) |
 | dashboard's | `GET /tokens/list`, `POST /tokens/create`, `POST /tokens/rename`, `POST /tokens/revoke` | the owner's tokens, see [Tokens](#tokens) |
 | owner's | `DELETE /tokens/project` `{ slug }` | a project removed: the name its token owned free again, and its guests dropped, once the machine no longer carries it; a token creates that name again only once the machine keeps none of its snapshots |
@@ -1056,27 +1046,21 @@ repeats one nor skips one.
 ## The portal, from the dashboard
 
 A site's *Access* section opens on its general access as the machine carries
-it, the three ways a site may open, the current one marked, a disagreement
+it, the two ways a site may open, the current one marked, a disagreement
 between the deployed manifest and what Caddy serves said first, in red, each
 side then marked *On the server* or *In sitesolide.json*, with *Keep* or
 *Apply*; the site's Overview puts the two side by side in its *General
-access* panel. The owner chooses among the three when
-the steward accepts, *Make public*, *Restrict* or *Use a code*: restricted is
+access* panel. The owner chooses when
+the steward accepts, *Make public* or *Restrict*: restricted is
 the portal turned on in front of the site, without an unlock; public is
-neither portal nor code, under the unlock, which retypes the slug to confirm;
-Anyone with the code is the preview lock, under the unlock and the slug
-retyped too, since it opens the site to whoever holds the code. A site that
-opens with a code shows it, with the link that carries it, and *New code*,
-under the unlock, which stops the old one at once. A switch between Restricted
-and the code changes the portal and the code in the same transaction: the
-manifest refuses the two together. A site with its own domain can take each of
-the three: the domain and the preview open the same way. A static site cannot be
-restricted. If the steward refuses a choice, the page gives the reason under it;
-a reason that stops all three, a change in progress, is said once under them.
+without the portal, under the unlock, which retypes the slug to confirm.
+A site with its own domain can take
+either: the domain and the preview open the same way. A static site can take
+either too. If the steward refuses a choice, the page gives the reason under it;
+a reason that stops both, a change in progress, is said once under them.
 The confirmation says it "Takes up to a minute. If anything fails, nothing
 changes.", and the result what the site now does, "blog.example.com now asks
-visitors to sign in. The 13 other sites still answer.", the code when there is
-one, then that the next `sitesolide deploy` writes it into `sitesolide.json`.
+visitors to sign in. The 13 other sites still answer.", then that the next `sitesolide deploy` writes it into `sitesolide.json`.
 Who may open a restricted site is the steward's registry, not this switch: see
 [Access](#access).
 
@@ -1086,54 +1070,41 @@ page, Access
    v
 server.ts                  relays, with no rule
    v
-steward.js                 rule, confirmation, bound, writes one at a time; the owner's socket for sitesolide lock
-   |  systemctl start sitesolide-gatekeeper-<on|off|code|renew>@<slug>.service
+steward.js                 rule, confirmation, bound, writes one at a time
+   |  systemctl start sitesolide-gatekeeper-<on|off>@<slug>.service
    v
 gatekeeper.js              root, one-shot, one transaction per start
    |-- lock   /run/sitesolide-gatekeeper/caddy.lock
-   |-- draws  the code, ten characters, on the machine
-   |-- writes /srv/sites/<slug>/sitesolide.json, /etc/caddy/sites/<slug>.caddy,
-   |          /etc/caddy/locks-codes.json, /srv/garde/<slug>/index.html,
-   |          /etc/caddy/locks/verrous.caddy
+   |-- writes /srv/sites/<slug>/sitesolide.json, /etc/caddy/sites/<slug>.caddy
    |-- runs   caddy validate, systemctl reload caddy
-   |-- probes https://<host>/ on 127.0.0.1:443, certificate verified, with and without the code
-   `-- writes /run/sitesolide-gatekeeper/<slug>.json, the result, never the code
+   |-- probes https://<host>/ on 127.0.0.1:443, certificate verified
+   `-- writes /run/sitesolide-gatekeeper/<slug>.json, the result
 ```
 
-The code never leaves the machine but in the steward's answer to whoever
-asked, read back from the codes file: not in the gatekeeper's result, which
-other accounts read, not in a message, not in a journal. Caddy compares it
-from the locks' fragment, in the clear, which the gatekeeper writes `0640`,
-root's and the `caddy` group's, looked up in `/etc/group` and refused rather
-than guessed when the machine has no such group: a project's service reads
-`/etc/caddy`, and the fragment an earlier gatekeeper wrote `0644` handed
-every site's code to any deployed app. `bin/deploy-gatekeeper.sh` closes the
-one in place, the group first, so that Caddy never meets it closed to it. The steward journals
-`portal` with `on`, `off` or `code`, the Activity page's `access.general`, and
-`code` for a new code, its `access.code`, under the owner, kept 180 days with every change of access. Making a site public, opening
-it with a code and a new code count against the same bound as every change
-that lets more people in.
+The steward journals
+`portal` with `on` or `off`, the Activity page's `access.general`, under the
+owner, kept 180 days with every change of access. Making a site public counts
+against the same bound as every change that lets more people in. A log can
+still hold the `code` lines of a release up to 0.23: the page reads them.
 
-### Why a gatekeeper, and four units
+### Why a gatekeeper, and two units
 
 **The steward never touches Caddy.** Changing a site's general access
-rewrites a block or the preview locks and reloads the configuration that
+rewrites a block and reloads the configuration that
 serves every site: the riskiest act on the platform. That act lives apart, in
 `dashboard/gatekeeper.ts` and `src/gatekeeper/`, tested without a machine all
 the way up to a real test Caddy. The gatekeeper does not travel with the
 dashboard: `bin/deploy-gatekeeper.sh` builds and installs it, like the
 steward. The steward keeps a unit with no network; the gatekeeper, which
-probes the sites, has no access to the secrets. `sitesolide lock` is not a
-second path: it asks the steward on its owner socket, which launches the same
-gatekeeper.
+probes the sites, has no access to the secrets.
 
-**Four unit templates, one per action**, `on`, `off`, `code` and `renew`, with
+**Two unit templates, one per action**, `on` and `off`, with
 the slug alone as the instance. They differ only by their action: one source,
 `infra/gatekeeper/sitesolide-gatekeeper@.service.in`, carries the four lines
 that differ once per action, `bin/deploy-gatekeeper.sh` installs what
-`infra/render-unit.sh` prints of it for each, four files and not links since
+`infra/render-unit.sh` prints of it for each, two files and not links since
 each receives its own `%n`, and `tests/gatekeeper-units.test.ts` checks the
-four line by line. An instance carrying
+two line by line. An instance carrying
 the action in its name (`on-cms`) would stop the unit from bounding writes to
 the site's directory: here `ReadWritePaths=/srv/sites/%i`, and a compromised
 gatekeeper holds only the site you name it for. The entry point receives `%n`
@@ -1142,16 +1113,13 @@ thing: an `-off@` file copied without changing its line does nothing rather
 than the opposite.
 
 **The unit bounds what the code does not guarantee**: `CAP_DAC_OVERRIDE`, to
-rewrite a manifest in a directory owned by the deployment account and the
-codes file it owns in 0600, and `CAP_CHOWN`, to give them back; the site's
+rewrite a manifest in a directory owned by the deployment account, and
+`CAP_CHOWN`, to give it back; the site's
 `app/` and `public/` readable, `data/`, `/etc/sitesolide` and the steward's
 state invisible; the loopback only, for the probe; `TimeoutStartSec=80s` and
-`MemoryMax=256M`; `CAP_CHOWN` also gives the locks' fragment to Caddy's
-group. `/etc/caddy/sites` and `/etc/caddy/locks` stay fully
-writable, the price of the act: a compromised gatekeeper can rewrite any
-site's block or lock, but not its files. Of `/etc/caddy` itself it writes the
-codes file alone, in place, and `/srv/garde` for the door pages;
-`bin/deploy-gatekeeper.sh` lays the three when they are missing.
+`MemoryMax=256M`. `/etc/caddy/sites` stays fully writable, the price of the
+act: a compromised gatekeeper can rewrite any site's block, but not its files,
+nor anything else of `/etc/caddy`.
 
 ### The Caddy lock
 
@@ -1295,7 +1263,7 @@ generators.
 - **The owner's own, for every project** (`scope.all`): every project the
   machine carries but the reserved ones and those a live token of chosen
   projects holds (src/control/steward.ts, `everyProjectOf`), every permission, creation
-  under a name a removed project left, the `lock` key kept, no token cap
+  under a name a removed project left, no token cap
   on memory or services, a new name on a domain switched on, `--force`,
   and `DELETE /control/claim`, which takes a name back from the token that
   holds it (`sitesolide deploy --adopt`). Minted on the *Tokens* page under
@@ -1365,12 +1333,9 @@ earlier by the steward and the dashboard: see
 - **Private by default**: a new project is restricted unless the token may
   deploy public sites and the manifest asks for it; an existing project keeps
   the general access the machine carries. `portalExempt`, which opens paths,
-  needs the public permission; a static site cannot be restricted yet, so a
-  token without it cannot deploy one.
+  needs the public permission.
 - **Secrets**: names, judged as names, which the service reads from its own
   project's store, whose folder the slug names: a manifest names no file.
-- **No `lock`**: the preview lock is the owner's, and the installer keeps the
-  one the machine carries.
 - **Outbound network**: `network: outbound`, and an `install`, which runs with
   the outside network, need the token's outbound permission.
 - **Bounds**: 1G of memory per service, six services, `install` fifteen minutes
@@ -1624,7 +1589,7 @@ units that the release before could write, and replace them without `--force`
 edited by hand.
 
 **Shared code comes through `borrowed/`.** The deployment sends only this folder
-of the application. An `import "../../api/src/locks"` works on the workstation,
+of the application. An `import "../../api/src/table"` works on the workstation,
 but the service cannot start on the machine. `scripts/borrow.ts` copies the files
 before each build. [tests/borrowed.test.ts](tests/borrowed.test.ts) refuses an
 import from outside the project.

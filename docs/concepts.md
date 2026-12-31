@@ -82,12 +82,12 @@ share. It can have 512 processes and threads at most. `cpu` limits any service.
 |---|---|---|
 | Caddy | `caddy` | serve the sites, and ask the shared service whether a domain is allowed |
 | A project's service | `site-<slug>` | read its own directory, write its own data directory, get its project's secrets from systemd at start |
-| The shared service (`api/`) | its own account | answer `ask` for on-demand TLS; its `src/locks.ts` decides the preview locks that the gatekeeper writes |
+| The shared service (`api/`) | its own account | answer `ask` for on-demand TLS |
 | The dashboard | `site-dashboard` | read a snapshot file, send requests to the steward, ask the portal for its audit |
 | The portal | `site-portal` | answer Caddy's `forward_auth` from the projection that the steward writes; sign in the owner and the guests, and check the agent keys |
 | The steward | root | write `/etc/sitesolide` and the projects' stores; read a value back to the owner only; restart services; start the gatekeeper; keep the access registry and write its projection; judge the owner's session and each token |
 | The portal relay | root, no capability, on demand | send the steward's connections to the portal's admin API, and to nothing else |
-| The gatekeeper | root, one run at a time | change one project's general access: its manifest, its block, the preview locks; reload Caddy, check it, go back if it fails |
+| The gatekeeper | root, one run at a time | change one project's general access: its manifest and its block; reload Caddy, check it, go back if it fails |
 | The installer | root, one run at a time | deploy one project for a token; the project's own account reads the archive |
 | The lifecycle run | root, one run at a time | turn one project off or on, or remove it, for the owner; go back if it fails |
 | The rename | root, one run at a time | rename one project for the owner: its account, folders, store, units, block and domain table; go back if it fails |
@@ -103,14 +103,13 @@ loopback rule stops it from reaching the other services. It shows a snapshot
 file that the collector writes. So a compromised dashboard can leak only what
 the page shows.
 
-**Only the gatekeeper changes a site's general access.** The dashboard and
-`sitesolide lock` both use it, through the steward. It has four unit templates:
-`on` (Restricted), `off` (Public), `code` (Anyone with the code) and `renew` (a
-new code). Each run can write only to the one site that its unit names, the
-Caddy blocks and the preview locks.
+**Only the gatekeeper changes a site's general access.** The dashboard uses
+it, through the steward. It has two unit templates: `on` (Restricted) and `off`
+(Public). Each run can write only to the one site that its unit names and to the
+Caddy blocks.
 
 **The steward decides who may open a site.** Each project has a general access:
-Public, Restricted or Anyone with the code. It can also have guests and agents:
+Public or Restricted. It can also have guests and agents:
 
 - **A guest** has a name or an email, a password and an expiry.
 - **An agent** has a name, a key and an expiry.
@@ -125,7 +124,7 @@ in the dashboard or over SSH. See [access.md](access.md#who-may-open-a-site).
 **These actions in the dashboard need the owner's unlock:**
 
 - write a secret;
-- make a site Public, open it with a code, or renew the code;
+- make a site Public;
 - give password access or an agent key;
 - restore data;
 - create a token.
@@ -310,20 +309,13 @@ ssh you@your-machine "printf '%s\n' 'Unattended-Upgrade::Automatic-Reboot \"true
 
 ## Previews and the portal
 
-A project's **general access** is one of three:
+A project's **general access** is one of two:
 
 - **Public**: anyone can open it.
 - **Restricted**: only the owner, the site's guests and its agents can open it,
   through the portal.
-- **Anyone with the code**: a preview lock closes it.
 
 A change of general access goes through the gatekeeper.
-
-**A preview lock** closes a site with a code of ten characters, to show work to
-a client before launch. The gatekeeper generates the code on the machine. It is
-never in the repository. The owner reads it in the site's *Access* section, with
-a link that contains it, and can generate a new one there. Until a visitor
-gives the code, each URL of the site shows the code page.
 
 **The portal** answers for each restricted site. Caddy asks it, with
 `forward_auth`, before each request.
@@ -378,8 +370,8 @@ The actor is one of these:
 | `deploy.start` | dashboard | `token:<id>` | slug | a deployment given to the installer |
 | `deploy.success`, `deploy.failure` | dashboard | `token:<id>` | slug | the end of a deployment, with the error's code for a failure |
 | `access.add`, `access.remove` | steward | `owner` | slug | password access given or removed, with the guest and the expiry; an agent key given, replaced or removed, with its name; a refused change, with its reason |
-| `access.general` | steward | `owner` | slug | a change of general access: `off` (Public), `on` (Restricted) or `code` |
-| `access.code` | steward | `owner` | slug | a new preview code, without the code |
+| `access.general` | steward | `owner` | slug | a change of general access: `off` (Public) or `on` (Restricted); `code`, up to 0.23 |
+| `access.code` | steward | `owner` | slug | up to 0.23, a new preview code, without the code |
 | `portal.signin` | portal | `owner`, an email, or `password:<id>` | host | a sign-in, with its method: the owner's password, a passkey or password access; repeats in one minute are one record |
 | `portal.signin_failed` | portal | `anonymous` | host | a wrong password |
 | `portal.signout` | portal | as it signed in | host | a sign-out |

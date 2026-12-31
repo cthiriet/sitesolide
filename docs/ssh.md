@@ -282,7 +282,7 @@ wildcard of the zone answers.
 
 After this change, each client of the dashboard must be in the tailnet: your
 browser, `sitesolide login`, and each deployment by an agent or a colleague.
-The sites, the portal and the preview codes stay open on ports 80 and 443.
+The sites and the portal stay open on ports 80 and 443.
 
 A tailnet-only installation, `setup --tailnet-only`, does not need these steps.
 Its names already give the tailnet address, ufw closes 80 and 443 on the other

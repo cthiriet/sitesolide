@@ -54,11 +54,10 @@ describe("the scope", () => {
     expect(decideSlug(every, "dashboard", { exists: true, owner: null, zone: ZONE })).toMatchObject({ kind: "refused", error: "reserved" });
   });
 
-  test("no token cap, and the lock key kept, for it alone", () => {
-    const big = { slug: "shop", start: "/usr/local/bin/bun run s.ts", port: 3040, memory: "2G", lock: true };
+  test("no token cap, for it alone", () => {
+    const big = { slug: "shop", start: "/usr/local/bin/bun run s.ts", port: 3040, memory: "2G" };
     expect(scopeRefusals(big as never, EVERY, "shop")).toEqual([]);
     const refused = scopeRefusals(big as never, { ...EVERY, all: false }, "shop");
-    expect(refused.some((line) => line.startsWith("lock:"))).toBe(true);
     expect(refused.some((line) => line.startsWith("memory:"))).toBe(true);
   });
 });

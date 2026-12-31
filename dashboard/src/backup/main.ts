@@ -32,7 +32,6 @@ import { readRestoreLaunch } from "./request";
 import { MAX_REBUILD_REQUEST_BYTES, PLACES, readRebuildRequest, rebuild, type RebuildEvent } from "./rebuild";
 import { afterRestore, restore, type Command } from "./restore";
 import { runBackups } from "./run";
-import { readGroup } from "../secrets/system";
 import { STATUS_NAME, readStatus, writeStatus } from "./status";
 
 /** systemctl as an array of arguments, never a shell line, and bounded in time. */
@@ -127,11 +126,6 @@ async function rebuildMain(env: Environment): Promise<number> {
     emit({ type: "refused", message: "/etc/sitesolide-installer.env names no deployment account: run sitesolide setup first" });
     return 2;
   }
-  const caddyGroup = readGroup(readFileSync("/etc/group", "utf8"), "caddy");
-  if (caddyGroup === null) {
-    emit({ type: "refused", message: "the group caddy is missing: run sitesolide setup first" });
-    return 2;
-  }
   process.umask(0o077);
   const run = async (command: string[]): Promise<Command> => {
     const child = Bun.spawn(command, { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 120_000 });
@@ -143,7 +137,6 @@ async function rebuildMain(env: Environment): Promise<number> {
       config,
       places: PLACES,
       deployAccount,
-      caddyGroup,
       now: Date.now,
       // Said on standard error, for whoever looks into a failure: the events are for the CLI.
       log: (line) => console.error(line),

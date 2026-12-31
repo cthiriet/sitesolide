@@ -389,7 +389,7 @@ export function returnForRequest(method: string, uri: string | null): string {
  * `no-store` as an overwrite: Caddy's `(commun)` snippet sets a one year cache
  * on `*.ico` and `*.png` by default, and the login page served at the icon's
  * address would otherwise stay in the browser long after login. `X-Portal`
- * tells this 401 apart from a preview lock, for the CLI as much as for a
+ * tells this 401 apart from the site's own, for the CLI as much as for a
  * site's front end, which reloads the page on seeing it.
  *
  * `img-src data:` for the page's icon, in `data:` like the rest: nothing loads

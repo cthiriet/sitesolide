@@ -5,9 +5,8 @@ import { join } from "node:path";
 import { DOMAIN_TABLE, generateFragment, IMPORT_LOCKS, INACTIVE_ANSWER, INACTIVE_HEADER, INACTIVE_VALUE, ZONE_HOST } from "../cli/fragment";
 import type { Manifest } from "../cli/manifest";
 import { PORTAL_PORT } from "../cli/portal";
-import { buildFragment, cookieName } from "../../api/src/locks";
 import { encodeProjection, PROJECTION_VERSION, type Projection, type SiteAccess } from "../../portal/src/access";
-import { guestHash } from "../../portal/src/gate";
+import { agentKeyHash, guestHash } from "../../portal/src/gate";
 import { block, freePort, waitFor } from "./caddy-lab";
 
 /**
@@ -18,22 +17,22 @@ import { block, freePort, waitFor } from "./caddy-lab";
  * Five sites, each with its own domain:
  *
  * - `budget`, an app behind the portal, `budget.example` and its `www`;
- * - `kanban`, an app that opens with a code, `kanban.example`;
+ * - `kanban`, an open app, `kanban.example`;
  * - `ledger`, an open app whose domain, `ledger.example` and its `www`, is
  *   switched off: the table does not carry it, and Caddy holds a certificate
  *   for both names all the same, its own authority's, as it keeps one from
  *   an earlier activation on the machine;
- * - `notes`, a static site that opens with a code, `notes.example`, served
- *   by the Caddyfile's nameless block from the domain table; and `brochure`,
- *   a static site that does not, `brochure.example`, served the same way.
+ * - `notes` and `brochure`, static sites, `notes.example` and
+ *   `brochure.example`, served by the Caddyfile's nameless block from the
+ *   domain table.
  *
- * The blocks are the generator's and the Caddyfile's, the locks the ones the
- * gatekeeper writes, brought back to the workstation: plain HTTP on a free
+ * The blocks are the generator's and the Caddyfile's, brought back to the
+ * workstation: plain HTTP on a free
  * port, ledger's own names over HTTPS on another, temporary folders, the
  * test portal's port, and nothing else touched. The zone is `localhost`,
  * given to Caddy as SITESOLIDE_ZONE as on the machine, so a preview is
  * `<slug>.localhost` and the domain's block announces `budget.localhost` to
- * the portal. Caddy reads the table and the locks at load: a switch is
+ * the portal. Caddy reads the table at load: a switch is
  * measured by starting it again on the same files, as generate-domains.sh
  * reloads it.
  *
@@ -45,8 +44,6 @@ import { block, freePort, waitFor } from "./caddy-lab";
 const REPO_ROOT = join(import.meta.dir, "..", "..");
 const CADDY = Bun.which("caddy");
 const PASSWORD = "sample-portal-password";
-const KANBAN_CODE = "K7M2PQ";
-const NOTES_CODE = "W4XN8R";
 
 describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
   const folder = mkdtempSync(join(tmpdir(), "domain-caddy-"));
@@ -56,7 +53,6 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
   const address = `http://127.0.0.1:${caddyPort}`;
   const accessFile = join(folder, "access.json");
   const locks = join(folder, "locks");
-  const doors = join(folder, "doors");
   const table = join(folder, "domains.map");
   /** The root of Caddy's own authority, which certifies ledger's names: what a verified handshake trusts here. */
   const authority = join(folder, "storage", "pki", "authorities", "local", "root.crt");
@@ -68,6 +64,8 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
     "kanban.example": "kanban",
     "notes.example": "notes",
     "brochure.example": "brochure",
+    "leaflet.example": "leaflet",
+    "www.leaflet.example": "leaflet",
     // budget's old name, as after a deployment that took it out of the
     // manifest: no block of budget's claims it any more.
     "old-budget.example": "budget",
@@ -109,15 +107,6 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
   }
 
   const cookieOf = (response: Response) => (response.headers.get("set-cookie") ?? "").split(";")[0]!;
-
-  /** The locks as the gatekeeper writes them, each stanza naming its preview's host alone. */
-  function writeLocks(sites: Record<string, string>): void {
-    const fragment = buildFragment(
-      Object.entries(sites).map(([slug, code]) => ({ slug, host: `${slug}.localhost`, lock: true, code })),
-      { doorPagesDir: doors, secure: false },
-    );
-    writeFileSync(join(locks, "verrous.caddy"), fragment);
-  }
 
   /** The table, written whole as generate-domains.sh installs it. */
   function writeTable(entries: Record<string, string>): void {
@@ -198,15 +187,13 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
     const hash = await Bun.password.hash(PASSWORD, { algorithm: "argon2id", memoryCost: 8, timeCost: 1 });
     Bun.spawnSync(["bun", join(REPO_ROOT, "portal", "scripts", "borrow.ts")], { stdout: "ignore" });
 
-    for (const name of ["budget", "kanban", "notes", "brochure", "data", "locks", "blocks", "doors/kanban", "doors/notes"]) {
+    for (const name of ["budget", "kanban", "notes", "brochure", "leaflet", "data", "locks", "blocks"]) {
       mkdirSync(join(folder, name), { recursive: true });
     }
     writeFileSync(join(folder, "notes", "index.html"), "NOTES");
     writeFileSync(join(folder, "brochure", "index.html"), "BROCHURE");
+    writeFileSync(join(folder, "leaflet", "index.html"), "LEAFLET");
     writeFileSync(join(folder, "budget", "style.css"), "body{}");
-    writeFileSync(join(doors, "kanban", "index.html"), "KANBAN DOOR");
-    writeFileSync(join(doors, "notes", "index.html"), "NOTES DOOR");
-    writeLocks({ kanban: KANBAN_CODE, notes: NOTES_CODE });
     project({ "budget.localhost": {} });
 
     // The apps' fake services: they say who they are and what they received.
@@ -226,7 +213,6 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
       slug: "kanban",
       port: kanban.port,
       start: "bun run server.ts",
-      lock: true,
       domain: { name: "kanban.example", active: true },
     };
     // Switched off: `sitesolide domain --deactivate` wrote false and took
@@ -237,6 +223,9 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
       start: "bun run server.ts",
       domain: { name: "ledger.example", active: false },
     };
+
+    // A static site, closed: a block of its own, as an app.
+    const leafletManifest: Manifest = { slug: "leaflet", publicDir: "public", portal: true, domain: { name: "leaflet.example", active: true } };
 
     // The table, which the apps' blocks and the nameless block of the static
     // sites' domains, read from the Caddyfile, import alike.
@@ -250,7 +239,7 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
       .replace("/srv/sites/{folder}/public", join(folder, "{folder}"))
       .replace("root /etc/caddy/sites", `root ${join(folder, "blocks")}`);
     // Where the apps' blocks lie, which tells an app from a static site.
-    for (const app of ["budget", "kanban", "ledger"]) writeFileSync(join(folder, "blocks", `${app}.caddy`), `# ${app}\n`);
+    for (const app of ["budget", "kanban", "ledger", "leaflet"]) writeFileSync(join(folder, "blocks", `${app}.caddy`), `# ${app}\n`);
     expect(nameless).toInclude(`import ${locks}/*.caddy`);
     expect(nameless).toInclude(`import ${table}`);
 
@@ -271,6 +260,7 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
         local(budgetManifest),
         local(kanbanManifest),
         local(ledgerManifest, true),
+        local(leafletManifest),
         nameless,
       ].join("\n"),
     );
@@ -359,35 +349,62 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
     });
   });
 
-  describe("with a code", () => {
-    test("an app's domain answers the door page, and opens with the code, in any case of its name", async () => {
+  describe("a static site behind the portal", () => {
+    const HOSTS = ["leaflet.example", "leaflet.localhost"];
+
+    test("its domain and its preview are closed, and its www sends to the domain", async () => {
+      for (const host of HOSTS) {
+        for (const path of ["/", "/index.html"]) {
+          const response = await ask(host, path);
+          expect({ host, path, status: response.status, door: response.headers.get("x-portal") }).toEqual({ host, path, status: 401, door: "connexion" });
+          expect(await response.text()).not.toInclude("LEAFLET");
+        }
+      }
+      const www = await ask("www.leaflet.example", "/page");
+      expect(www.status).toBe(301);
+      expect(www.headers.get("location")).toBe("https://leaflet.example/page");
+    });
+
+    test("a guest's password opens both, and no longer once taken off", async () => {
+      const password = "sample-guest-of-a-static-site";
+      for (const host of HOSTS) {
+        project({ "leaflet.localhost": { passwords: [{ id: "CCCCCCCCCCCCCCCC", who: "carol@acme.test", hash: guestHash(password), expiresAt: null }] } });
+        const entry = await signIn(host, password);
+        expect(entry.status).toBe(303);
+        const cookie = cookieOf(entry);
+        expect(await (await ask(host, "/", { cookie })).text()).toBe("LEAFLET");
+        project({ "leaflet.localhost": {} });
+        expect((await ask(host, "/", { cookie })).status).toBe(401);
+      }
+    });
+
+    test("an agent key opens both, another key neither", async () => {
+      const key = `sak_${"b".repeat(43)}`;
+      project({ "leaflet.localhost": { agents: [{ id: "AgEnTkEyAcCeSs02", name: "claude", hash: agentKeyHash(key), expiresAt: null }] } });
+      for (const host of HOSTS) {
+        const opened = await ask(host, "/", { headers: { "Sitesolide-Key": key } });
+        expect({ host, status: opened.status, body: await opened.text() }).toEqual({ host, status: 200, body: "LEAFLET" });
+        expect((await ask(host, "/", { headers: { "Sitesolide-Key": `sak_${"x".repeat(43)}` } })).status).toBe(401);
+      }
+      project({ "budget.localhost": {} });
+    });
+  });
+
+  describe("served in the open", () => {
+    test("an app's domain, in any case of its name", async () => {
       for (const host of ["kanban.example", "KANBAN.Example", "kanban.localhost"]) {
-        const closed = await ask(host, "/board");
-        expect({ host, status: closed.status }).toEqual({ host, status: 401 });
-        expect(await closed.text()).toInclude("KANBAN DOOR");
-        const open = await ask(host, "/board", { cookie: `${cookieName("kanban")}=${KANBAN_CODE}` });
+        const open = await ask(host, "/board");
         expect({ host, status: open.status }).toEqual({ host, status: 200 });
         expect(await open.json()).toEqual({ site: "kanban", path: "/board" });
       }
-      expect((await ask("kanban.example", "/board", { cookie: `${cookieName("kanban")}=${NOTES_CODE}` })).status).toBe(401);
     });
 
-    test("the link with the key sets the cookie on the domain", async () => {
-      const response = await ask("kanban.example", `/?key=${KANBAN_CODE}`);
-      expect(response.status).toBe(303);
-      expect(response.headers.get("set-cookie")).toStartWith(`${cookieName("kanban")}=${KANBAN_CODE};`);
-    });
-
-    test("a static site's domain closes through the nameless block, another static domain stays open", async () => {
-      const closed = await ask("notes.example", "/");
-      expect(closed.status).toBe(401);
-      expect(await closed.text()).toInclude("NOTES DOOR");
-      const open = await ask("notes.example", "/", { cookie: `${cookieName("notes")}=${NOTES_CODE}` });
-      expect(open.status).toBe(200);
-      expect(await open.text()).toBe("NOTES");
-      const brochure = await ask("brochure.example", "/");
-      expect(brochure.status).toBe(200);
-      expect(await brochure.text()).toBe("BROCHURE");
+    test("each static site's domain, through the nameless block", async () => {
+      for (const [host, page] of [["notes.example", "NOTES"], ["brochure.example", "BROCHURE"]] as const) {
+        const response = await ask(host, "/");
+        expect({ host, status: response.status }).toEqual({ host, status: 200 });
+        expect(await response.text()).toBe(page);
+      }
     });
 
     test("a name the table still carries for an app, and its block no longer claims, serves none of its files", async () => {
@@ -399,16 +416,8 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
       }
     });
 
-    test("a domain no table carries serves nothing, and no stanza names it", async () => {
+    test("a domain no table carries serves nothing", async () => {
       expect((await ask("unknown.example", "/")).status).toBe(404);
-    });
-
-    test("the code taken away, the domains open again with nothing else written", async () => {
-      writeLocks({});
-      // Caddy reads the locks at load.
-      await restartCaddy();
-      expect((await ask("kanban.example", "/board")).status).toBe(200);
-      expect((await ask("notes.example", "/")).status).toBe(200);
     });
   });
 
@@ -458,11 +467,9 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
       switchedOff(response, response.body);
     });
 
-    test("switched off, a closed app's domain answers the 404, neither its door nor its site with the door's key; the previews keep theirs", async () => {
-      writeLocks({ kanban: KANBAN_CODE, notes: NOTES_CODE });
+    test("switched off, a closed app's domain answers the 404, never its door; the previews keep theirs", async () => {
       writeTable(without("budget.example", "www.budget.example", "kanban.example"));
       await restartCaddy();
-      const key = `${cookieName("kanban")}=${KANBAN_CODE}`;
 
       // Behind the portal: no sign-in page, and no sign-in either.
       for (const path of ["/list", "/style.css"]) {
@@ -475,30 +482,24 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
       const www = await ask("www.budget.example", "/list");
       switchedOff(www, await www.text());
 
-      // With a code: no door page, and the code opens nothing.
-      for (const init of [{}, { cookie: key }]) {
-        const response = await ask("kanban.example", "/board", init);
-        switchedOff(response, await response.text());
-      }
-      const link = await ask("kanban.example", `/?key=${KANBAN_CODE}`);
-      switchedOff(link, await link.text());
+      // An open app: neither its site.
+      const board = await ask("kanban.example", "/board");
+      switchedOff(board, await board.text());
 
       // The previews, unaffected.
       const portal = await ask("budget.localhost", "/list");
       expect(portal.status).toBe(401);
       expect(portal.headers.get("x-portal")).toBe("connexion");
-      expect((await ask("kanban.localhost", "/board")).status).toBe(401);
-      const open = await ask("kanban.localhost", "/board", { cookie: key });
+      const open = await ask("kanban.localhost", "/board");
       expect(open.status).toBe(200);
       expect(await open.json()).toEqual({ site: "kanban", path: "/board" });
     });
 
     test("a static site's domain taken out of the table is served by no block: the nameless one answers 404, none of its files", async () => {
-      const key = { cookie: `${cookieName("notes")}=${NOTES_CODE}` };
       writeTable(TABLE);
       await restartCaddy();
       expect(await (await ask("brochure.example", "/")).text()).toBe("BROCHURE");
-      expect(await (await ask("notes.example", "/", key)).text()).toBe("NOTES");
+      expect(await (await ask("notes.example", "/")).text()).toBe("NOTES");
 
       writeTable(without("brochure.example", "notes.example"));
       await restartCaddy();
@@ -506,13 +507,9 @@ describe.skipIf(CADDY === null)("a site's own domain, in Caddy", () => {
         ["brochure.example", "BROCHURE"],
         ["notes.example", "NOTES"],
       ] as const) {
-        for (const init of [{}, key]) {
-          const response = await ask(host, "/", init);
-          expect({ host, status: response.status }).toEqual({ host, status: 404 });
-          const body = await response.text();
-          expect(body).not.toInclude(page);
-          expect(body).not.toInclude("DOOR");
-        }
+        const response = await ask(host, "/");
+        expect({ host, status: response.status }).toEqual({ host, status: 404 });
+        expect(await response.text()).not.toInclude(page);
       }
     });
   });

@@ -20,9 +20,6 @@ sign-in page.
 { "portal": true, "portalExempt": ["/webhook/*"] }
 ```
 
-A preview code, general access *Anyone with the code*, does not use the portal.
-`validate()` refuses a project that has both.
-
 ## How it works
 
 ```
@@ -74,11 +71,8 @@ so a removal is immediate.
 - *Restrict* puts the portal in front of the site. It needs no unlock.
 - *Make public* removes the portal. It needs the unlock, and you type the slug
   again.
-- *Use a code* replaces the portal with a preview code, in one transaction. It
-  needs the unlock.
 
-`sitesolide lock` and `unlock` over SSH use the same path. A token never changes
-the general access of an existing site.
+A token never changes the general access of an existing site.
 
 The dashboard asks the steward, which starts the gatekeeper, a root one-shot. The
 gatekeeper writes `/srv/sites/<slug>/sitesolide.json` and
@@ -96,7 +90,6 @@ still answers. If not, it restores the previous state. See
 - the portal, which cannot guard itself;
 - the dashboard, which must answer if the portal fails;
 - the landing project, which has no `sitesolide.json`;
-- a static site, for *Restricted* only;
 - a site that is turned off: turn it on first;
 - a site whose `sitesolide.json` on the machine is absent, invalid or names
   another slug;
@@ -371,17 +364,9 @@ The audit never contains a password, a key, a code or a token. These limits appl
 
 ## The page
 
-`src/page.ts` is the template of the sign-in page and of the preview code page.
-The gatekeeper writes the code page in `/srv/garde/<slug>/` when a site opens with
-a code. To see it, run:
+`src/page.ts` is the template of the sign-in page and of the page of `portal.<zone>`.
 
-```bash
-bun run lock-page ./somewhere.html
-```
-
-Do not commit this file: it contains the contact address of the installation.
-
-The CSS and the fonts are inline, because the code page answers every URL of the
+The CSS and the fonts are inline, because the sign-in page answers every URL of the
 host. `scripts/page-fonts.ts` writes `src/page-fonts.ts` from the dashboard's
 fonts, and the CSP permits them with `font-src data:`. `bun run home-page` writes
 `public/index.html`, the page of the portal's own host: commit it. A test fails if
@@ -436,7 +421,7 @@ The passkey button is a link and not a form, because the CSP's
   has the same risk until a passkey signs in here, and it opens every restricted
   site.
 - **A compromised portal opens every restricted site.** It does not give the data
-  of the sites, the certificates, or the sites with a preview code. It cannot
+  of the sites or the certificates. It cannot
   change the registry or the projection, which belong to root, and it records no
   change of access.
 - **A compromised dashboard.**

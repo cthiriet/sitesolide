@@ -1,9 +1,8 @@
 # api
 
 The shared service, on local port 3001. Only Caddy calls it. It decides if Caddy
-can get a certificate for a name. This folder also has the code for two files
-that the service does not write: the domain table (`src/table.ts`) and the
-preview locks (`src/locks.ts`).
+can get a certificate for a name. This folder also has the code for a file
+that the service does not write: the domain table (`src/table.ts`).
 
 This is not the API that deploys projects. For that one, see
 [docs/access.md](../docs/access.md#the-api-for-an-agent-without-the-cli).
@@ -74,42 +73,6 @@ without a route, and never routed without a permission.
 If the file cannot be read, the last known table stays in use. If the file is
 absent, the table is empty.
 
-## The preview-lock fragment
-
-`src/locks.ts` makes the Caddy fragment that closes a site behind a code. This
-service does not write it. The gatekeeper of the dashboard writes it to
-`/etc/caddy/locks/verrous.caddy` (dashboard/src/gatekeeper/), for the *Access*
-section of a site and for `sitesolide lock`.
-
-The wildcard block imports the fragment. The block of every app
-(`/etc/caddy/sites/<slug>.caddy`) must import it too: this block has priority over
-the wildcard block. Without the import, the code does not close the app.
-
-The fragment comes from two files:
-
-| Source | Content | Location |
-|---|---|---|
-| `/srv/sites/<slug>/sitesolide.json` | `"lock": true`, the request | on the machine. The next `sitesolide deploy` writes it into the repository of the project |
-| `/etc/caddy/locks-codes.json` | `{ "<slug>": "A7B2K9" }`, the code | on the machine only, with mode `0600`, for the deployment account |
-
-The gatekeeper makes the code with `generateCode`. It writes the two files and the
-fragment, checks the configuration, reloads Caddy and checks the site. If a step
-fails, it restores everything. A new code needs no commit.
-
-Two cases stop the generation, and nothing in service changes:
-
-- a lock without a valid code;
-- a code for a manifest that asks for no lock.
-
-`src/locks.ts` has no disk access. It has the alphabet of the code, the
-validation, the cookie name, the Caddy text, and the format of the codes file. The
-gatekeeper reads and writes the files.
-
-The code is not a cryptographic secret: Caddy compares it in clear text. The
-gatekeeper writes the fragment with mode `0640`, for root and the group of Caddy,
-because the service of a project can read `/etc/caddy`. The top of `src/locks.ts`
-says what the lock does not protect.
-
 ## Local development
 
 ```bash
@@ -121,7 +84,7 @@ curl "http://127.0.0.1:3001/interne/domaine-autorise?domain=example.com"
 ## Tests
 
 ```bash
-bun test      # certificate decisions, domain table, locks, routes
+bun test      # certificate decisions, domain table, routes
 bun run check # the tests, then the type check
 ```
 

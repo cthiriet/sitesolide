@@ -120,9 +120,9 @@ export function platformFile(slug: string): string {
  * address with nothing to say it is wrong.
  *
  * Except for an optional one, where empty is an answer and not a gap. The
- * contact address is optional: absent, the door page of a locked preview drops
- * its line. Left as `{contact}`, it was not absent but a value, and the page
- * offered to write to "{contact}".
+ * contact address is optional: absent, it is replaced by an empty value. Left
+ * as `{contact}`, it was not absent but a value, and a page offered to write
+ * to "{contact}".
  */
 const OPTIONAL_PLACEHOLDERS: ReadonlySet<string> = new Set(["contact"]);
 

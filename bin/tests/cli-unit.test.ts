@@ -702,7 +702,7 @@ describe("placeholders", () => {
 
   test("an empty contact is an answer, not a gap", () => {
     // The contact is optional. Left as {contact}, the portal received a value
-    // and the door page of a locked preview offered to write to "{contact}".
+    // and a page offered to write to "{contact}".
     expect(substitute("{contact}", { ...WITH, contact: "" })).toBe("");
   });
 

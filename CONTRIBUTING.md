@@ -6,7 +6,7 @@
 |---|---|
 | `bin/` | The CLI and the deployment scripts. |
 | `infra/` | The Caddy configuration and the systemd units of the platform. |
-| `api/` | The shared service. It authorises on-demand TLS certificates and generates the preview locks. |
+| `api/` | The shared service. It authorises on-demand TLS certificates. |
 | `dashboard/` | The dashboard, the steward that writes secrets as root, and the gatekeeper that changes Caddy. |
 | `portal/` | The sign-in page of the restricted sites. |
 | `monitor/` | The checks that run every minute, and the alerts. |
