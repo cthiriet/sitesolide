@@ -58,9 +58,6 @@
  *   domain, whether an old landing's folder serves it with no line of the
  *   table, and whether the table routes it to a folder that serves. Neither,
  *   unless the test lays them: a machine whose bare domain no project serves;
- * - `store.json`: the projects' stores of secrets the steward's owner socket
- *   lists, see `StoreState`: their variable names and files, never a value.
- *   A listing is always answered;
  * - `store-prepare`: `refused` makes the command that lays a store's folders
  *   answer as it does for a link or a file in their place. Otherwise, once
  *   writes are accepted, it lays the folders in the VM's tree and says
@@ -104,10 +101,8 @@ export const SWITCHES = {
   onFirstAccepted: "on-first-accepted.json",
   answers: "answers.json",
   unitWithoutZone: "unit-without-zone",
-  loopbackState: "loopback-state",
   /** The whole answer to secondBlockStateCommand, in place of the one read from the VM's units. */
   secondBlock: "second-block",
-  firstInstall: "first-install",
   systemUnits: "system-units.json",
   /** The steward's token ownership, `{ slug: tokenId }`, which a removal releases. */
   owners: "owners.json",
@@ -119,24 +114,8 @@ export const SWITCHES = {
   bareState: "bare-state",
   /** Present, the table routes the bare domain to a folder that serves, and deploy-caddy.sh probes it with its www. */
   bareServed: "bare-served",
-  store: "store.json",
   storePrepare: "store-prepare",
-  /** The names tokens hold ahead of the machine carrying their project: see ClaimsState. */
 } as const;
-
-/**
- * The stores of secrets the steward's owner socket answers for: as this
- * release's steward does, one from before the store (`old`, a 404 `no such
- * route`), or with no owner socket at all (`down`, curl's 7). Per project,
- * the names of the variables its store holds and of its files. Never a value.
- */
-export type StoreState = {
-  state: "current" | "old" | "down";
-  variables: Record<string, string[]>;
-  files: Record<string, string[]>;
-};
-
-export const DEFAULT_STORE: StoreState = { state: "current", variables: {}, files: {} };
 
 /**
  * How a unit stands when `deploy` reads it after its restart, as `systemctl
@@ -337,12 +316,10 @@ if (import.meta.main) {
   }
   // Where the loopback rule stands, read before a project with several
   // services pushes anything. A reading, hence always answered: the rule this
-  // repository lays, unless the test lays the state it wants.
+  // repository lays.
   if (command === loopbackStateCommand()) {
     record("LOOPBACK");
-    const laid = join(vm, SWITCHES.loopbackState);
-    const state = existsSync(laid) ? readFileSync(laid, "utf8").trim() : "set";
-    process.stdout.write(`${state}\n${MARKER_DONE}\n`);
+    process.stdout.write(`set\n${MARKER_DONE}\n`);
     process.exit(0);
   }
   // What a deployment of an app reads before a port of the second block, and
@@ -474,10 +451,10 @@ if (import.meta.main) {
   }
   // Whether the zone file and the domain table are laid, which bin/deploy-caddy.sh
   // reads before its guard to tell a first install. A reading, hence always
-  // answered: a machine already installed, unless the test lays the switch.
+  // answered: a machine already installed.
   if (command === FIRST_INSTALL_FILES) {
     record("FIRST_INSTALL");
-    process.exit(existsSync(join(vm, SWITCHES.firstInstall)) ? 1 : 0);
+    process.exit(0);
   }
   // The mode the machine records, read by bin/deploy-caddy.sh before
   // anything else: a reading, hence always answered, from the simulated zone
@@ -529,22 +506,7 @@ if (import.meta.main) {
     process.stdout.write(orphans.map((name) => `${name}\n`).join(""));
     process.exit(0);
   }
-  // The steward's owner socket, asked as root.
-  const answerOwner = (state: StoreState["state"]): void => {
-    if (state === "down") {
-      console.error("curl: (7) Failed to connect to steward port 80 after 0 ms: Couldn't connect to server");
-      process.exit(7);
-    }
-    if (state === "old") {
-      process.stdout.write(`${JSON.stringify({ error: "not-found", message: "no such route" })}\n404\n`);
-      process.exit(0);
-    }
-  };
-  const answer = (status: number, body: object): never => {
-    process.stdout.write(`${JSON.stringify(body)}\n${status}\n`);
-    process.exit(0);
-  };
-  // The steward's owner socket again: a removed project's token ownership
+  // The steward's owner socket, asked as root: a removed project's token ownership
   // released and its guests dropped, the slug on standard input,
   // recorded with it.
   if (command === ownershipReleaseCommand()) {
@@ -561,32 +523,28 @@ if (import.meta.main) {
     process.exit(0);
   }
 
-  // The store of secrets, on the steward's owner socket. A listing is a
-  // reading, always answered from what the test lays.
-  const storeFile = join(vm, SWITCHES.store);
-  const stores = (): StoreState => (existsSync(storeFile) ? (JSON.parse(readFileSync(storeFile, "utf8")) as StoreState) : structuredClone(DEFAULT_STORE));
-  const storeView = (current: StoreState, slug: string): object => ({
-    slug,
-    exists: Object.hasOwn(current.variables, slug) || Object.hasOwn(current.files, slug),
-    state: "managed",
-    reason: null,
-    variables: (current.variables[slug] ?? []).map((name) => ({ name, source: "store", declared: false })),
-    missing: [],
-    files: (current.files[slug] ?? []).map((name) => ({ name, state: "set", declared: false, reason: null, bytes: null, modifiedAt: null, restartPending: false })),
-    build: [],
-    public: [],
-    unitReadsStore: true,
-    modifiedAt: null,
-    restartPending: false,
-    previous: false,
-    may: { write: true, reveal: false, restore: true },
-  });
+  // The store of secrets, on the steward's owner socket: always empty here.
   const storeSlug = /^sudo curl .*http:\/\/steward\/store\?slug=([a-z0-9-]+)'$/.exec(command)?.[1];
   if (storeSlug !== undefined && command === ownerReadCommand(`/store?slug=${storeSlug}`)) {
     record(`STORE GET ${storeSlug}`);
-    const current = stores();
-    answerOwner(current.state);
-    answer(200, { store: storeView(current, storeSlug) });
+    const store = {
+      slug: storeSlug,
+      exists: false,
+      state: "managed",
+      reason: null,
+      variables: [],
+      missing: [],
+      files: [],
+      build: [],
+      public: [],
+      unitReadsStore: true,
+      modifiedAt: null,
+      restartPending: false,
+      previous: false,
+      may: { write: true, reveal: false, restore: true },
+    };
+    process.stdout.write(`${JSON.stringify({ store })}\n200\n`);
+    process.exit(0);
   }
   // The store's folders, laid before a project's units, as root: a write,
   // refused unless the test accepts writes, then laid in the VM's tree.

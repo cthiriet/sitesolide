@@ -52,7 +52,6 @@ A test can change the fake machine:
 | `onFirstAccepted` | the gatekeeper acts at the first write |
 | `setStandings` | sets the state of the services after their restart. By default, all are active |
 | `addAccount` | adds a static account. An accepted `useradd` adds one too |
-| `setStore` | sets the names of the variables and files in a project's store |
 
 When writes succeed, the zone is a `.invalid` name. The last check, over HTTPS,
 thus reaches no one and fails. `bin/tests/cli-services.test.ts` tests the

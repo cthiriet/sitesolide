@@ -1643,7 +1643,7 @@ async function standardInput(): Promise<Uint8Array> {
 
 /**
  * What a command that needs the machine's root says through the API, naming
- * the server that is missing, unless `--api` chose the API over one.
+ * the server that is missing.
  */
 function needsSsh(command: string, environment: Environment, home: string): Failure {
   const read = chosen(environment, home);

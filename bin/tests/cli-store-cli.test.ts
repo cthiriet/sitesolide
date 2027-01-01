@@ -607,14 +607,14 @@ describe("a token's store taken back by the owner's write", () => {
   });
 
   test("the warning names what was moved aside, and says when it held nothing", () => {
-    expect(takenBackWarning("shop", "token ci (tok_1)", { variables: ["A", "B"], files: ["key.pem"] })).toEqual({
-      message: "shop's store held what token ci (tok_1) set there: moved aside, no longer set: A, B, the file key.pem",
+    expect(takenBackWarning("shop", { variables: ["A", "B"], files: ["key.pem"] })).toEqual({
+      message: "shop's store held what a token set there: moved aside, no longer set: A, B, the file key.pem",
       details: [
         "kept as the store's previous versions, never read by the service again unless restored",
         "set what the project needs yourself: sitesolide secrets set NAME, or set-file NAME < path for a file",
       ],
     });
-    expect(takenBackWarning("shop", "a token", { variables: [], files: [] }).message).toBe("shop's store was made by a token: taken back, it held no value");
+    expect(takenBackWarning("shop", { variables: [], files: [] }).message).toBe("shop's store was made by a token: taken back, it held no value");
   });
 
   test("deploy's prompts: a write that took a token's store back is warned of, then the next name asked", async () => {
