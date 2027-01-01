@@ -231,7 +231,7 @@ describe("writing an installation", () => {
     const project = temporary();
     writeFileSync(join(project, "sitesolide.json"), JSON.stringify({ slug: "shop", publicDir: "public" }));
     const token = { SITESOLIDE_TOKEN: `sst_${"T".repeat(43)}` };
-    for (const command of ["refresh", "rename", "disable", "remove", "backups"]) {
+    for (const command of ["refresh", "disable", "remove", "backups"]) {
       const run = cli(project, [command, "--json"], childEnvironment(folder, token));
       expect({ command, code: run.code }).toEqual({ command, code: 1 });
       expect(JSON.parse(run.output.trim().split("\n").at(-1)!)).toMatchObject({

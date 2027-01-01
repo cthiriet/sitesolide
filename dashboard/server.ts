@@ -283,19 +283,12 @@ const server = Bun.serve({
     "/api/tokens": { GET: team.team, POST: team.createToken },
     "/api/tokens/rename": { POST: team.renameToken },
     "/api/tokens/revoke": { POST: team.revokeToken },
-    // A project renamed: the machine's run stops, moves, reloads, starts and
-    // probes, which the longest delay Bun allows covers. A project turned
-    // off, on, or removed, as long.
+    // A project turned off, on, or removed: the machine's run stops, reloads,
+    // starts and probes, which the longest delay Bun allows covers.
     "/api/projects/lifecycle": {
       POST: (req, server) => {
         server.timeout(req, 255);
         return team.projectLifecycle(req);
-      },
-    },
-    "/api/projects/rename": {
-      POST: (req, server) => {
-        server.timeout(req, 255);
-        return team.renameProject(req);
       },
     },
 

@@ -6,9 +6,9 @@
  * secrets, its account, its units, its guests and its tokens: its
  * services are stopped and disabled, and every address it has answers a 503
  * that says it is off (disabledFragment in fragment.ts). Its manifest carries
- * `disabled`, which the machine writes, as it writes `portal`: a deployment, a
- * change of general access and a rename are refused while it is off, since
- * each would lay its own block back and serve it. Turned on, its own block
+ * `disabled`, which the machine writes, as it writes `portal`: a deployment and a
+ * change of general access are refused while it is off, since each would lay
+ * its own block back and serve it. Turned on, its own block
  * and its services are back.
  *
  * Removed from the dashboard, it goes as `sitesolide remove` takes it: its
@@ -20,7 +20,12 @@
  * judge with this one copy. The run itself is dashboard/src/installer/lifecycle.ts.
  */
 import { readManifest } from "./manifest";
-import { UNRENAMABLE, type Deposited } from "./rename";
+
+/** The platform's own projects, which the platform's scripts find by name. */
+const PLATFORM_PROJECTS: readonly string[] = ["dashboard", "portal", "api"];
+
+/** The deposited manifests, by folder, as every reader of /srv/sites lists them. */
+type Deposited = ReadonlyMap<string, string>;
 
 export type Lifecycle = "disable" | "enable" | "remove";
 
@@ -30,14 +35,14 @@ export function isLifecycle(value: unknown): value is Lifecycle {
   return typeof value === "string" && (LIFECYCLES as readonly string[]).includes(value);
 }
 
-/** The refusal a disabled project gives to what would serve it again, for deploy, the gatekeeper and a rename. */
+/** The refusal a disabled project gives to what would serve it again, for deploy and the gatekeeper. */
 export function disabledRefusal(slug: string): string {
   return `${slug} is turned off on the machine: turn it on first, from its Overview in the dashboard or with sitesolide enable`;
 }
 
 /** Why `action` cannot be done to `slug` on a machine carrying `deposited`, null when it can. */
 export function lifecycleRefusal(action: Lifecycle, slug: string, deposited: Deposited, zone: string): string | null {
-  if ((UNRENAMABLE as readonly string[]).includes(slug) || (zone !== "" && slug === zone)) return `${slug} is the platform's own: it is never turned off nor removed from here`;
+  if (PLATFORM_PROJECTS.includes(slug) || (zone !== "" && slug === zone)) return `${slug} is the platform's own: it is never turned off nor removed from here`;
   const raw = deposited.get(slug);
   if (raw === undefined) return `the machine carries no project named ${slug}`;
   const { manifest, errors } = readManifest(raw);

@@ -255,7 +255,7 @@ is not here, read
   file. Never run `caddy stop` or `caddy start`: they stop all the sites.
 - Never answer a refusal with `--force` or another way around it. Never try
   again in a loop: fail2ban can ban this workstation.
-- Do these only when the user asks for exactly that: `remove`, `rename`,
+- Do these only when the user asks for exactly that: `remove`,
   `disable`, `enable`, a change of `domain`, `upgrade`,
   `refresh`, `setup --dns-replace`. For `upgrade` and `refresh`, `--dry-run` only
   reads.

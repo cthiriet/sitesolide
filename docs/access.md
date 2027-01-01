@@ -193,7 +193,7 @@ CLI cannot refuse this, and that proxy can read the token. Use only an
 environment that you trust.
 
 `deploy`, `status`, `logs`, `secrets` and `restart` always use the dashboard. The
-other commands need the owner's SSH access. If the entry has no `server`, `domain`, `remove`, `rename`, `disable`,
+other commands need the owner's SSH access. If the entry has no `server`, `domain`, `remove`, `disable`,
 `enable`, `run`, `passkey`, `refresh` and `backups` answer `needs-ssh`, and
 `upgrade` stops.
 
@@ -238,8 +238,8 @@ The steps, in order:
 2. **The machine makes a plan from the manifest**,
    `POST /api/v1/deployments/plan`, and writes nothing. The dashboard checks the
    manifest and the permissions of your token. You get every refusal before the
-   build. The CLI writes in `sitesolide.json` what the machine keeps: the general
-   access and the former names of the project.
+   build. The CLI writes in `sitesolide.json` the general access that
+   the machine keeps.
 3. **The build runs on your workstation**, in a clean environment. It gets a
    short list of your variables, the manifest's `env` and the build secrets. See
    [secrets.md](secrets.md#build-secrets).

@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { DISABLED_ANSWER, DISABLED_HEADER, disabledFragment, isDisabledBlock } from "../cli/fragment";
 import { lifecycleRefusal } from "../cli/lifecycle";
 import { readManifest, setDisabled, validate } from "../cli/manifest";
-import { renameRefusal } from "../cli/rename";
 
 const ZONE = "test-zone.invalid";
 const text = (object: object) => `${JSON.stringify(object, null, 2)}\n`;
@@ -41,10 +40,6 @@ describe("lifecycleRefusal", () => {
     expect(lifecycleRefusal("enable", "blog", machine, ZONE)).toContain("already on");
     expect(lifecycleRefusal("disable", "missing", machine, ZONE)).toContain("no project named missing");
     expect(lifecycleRefusal("remove", "dashboard", machine, ZONE)).toContain("platform's own");
-  });
-
-  test("a project turned off is not renamed", () => {
-    expect(renameRefusal("off", "gone", machine, ZONE)).toContain("turn it on first");
   });
 });
 

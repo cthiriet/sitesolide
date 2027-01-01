@@ -278,11 +278,6 @@ export function revokeToken(id: string) {
   return send<{ token: TokenView } & SecretsRefusal>("POST", "/api/tokens/revoke", { id })
 }
 
-/** A project renamed, the owner's, under the same unlock as a token: the answer carries the new address, a refusal the run's log. */
-export function renameProject(slug: string, to: string) {
-  return send<{ slug?: string; to?: string; url?: string; log?: unknown[] } & SecretsRefusal>("POST", "/api/projects/rename", { slug, to })
-}
-
 /** A project turned off, on, or deleted, the owner's, under the unlock; the slug retyped for a deletion. */
 export function projectLifecycle(slug: string, action: "disable" | "enable" | "remove", confirmation: string) {
   return send<{ slug?: string; action?: string; log?: unknown[] } & SecretsRefusal>("POST", "/api/projects/lifecycle", { slug, action, confirmation })

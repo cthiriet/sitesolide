@@ -32,12 +32,6 @@ relays to a component that judges for itself what it accepts:
   that reload Caddy. The steward asks the gatekeeper, a root one-shot that
   validates, reloads, probes every site and restores at the
   slightest discrepancy;
-- **a project renamed, its address with it**, *Rename* on its *Overview*,
-  the owner's, unlocked. The steward starts the rename, a root one-shot,
-  `sitesolide-rename@<slug>`, that moves everything the slug names, reloads
-  Caddy, probes every site and puts everything back at the first failure;
-  then it moves its own registries, guests and tokens, to the
-  new name. See [docs/commands.md](../docs/commands.md#renaming-a-project);
 - **a project turned off, on, or deleted**, in the "..." of its *Overview*,
   the owner's, unlocked, the slug retyped to delete it. The steward starts
   `sitesolide-lifecycle@<slug>`, a root one-shot that stops its services and
@@ -879,8 +873,7 @@ its owner socket, which the CLI of 0.24.0 and earlier uses:
   access log, `access-log.jsonl`, kept 180 days; a refusal as `rejects`, in
   the journal (see
   [How long each source keeps its audit](#how-long-each-source-keeps-its-audit)).
-  A project removed or renamed journals `project.remove` or
-  `project.rename`, its guests dropped or moved with it.
+  A project removed journals `project.remove`, its guests dropped with it.
 - **Bounded, and never pushed out young.** A guest given is counted per
   hour, 120 in the dashboard and 2,000 over SSH: past it, `429
   too-many-changes`. While the access log holds as many rows younger than 180

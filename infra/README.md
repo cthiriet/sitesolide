@@ -13,8 +13,8 @@ configuration, and the systemd units of the platform's services.
 | `loopback/` | the nftables rule that isolates the services on the loopback | `bin/deploy-loopback.sh` |
 | `monitor/` | the monitor's unit and timer, see [monitor/README.md](../monitor/README.md) | `bin/deploy-monitor.sh` |
 | `backup/` | the units of the hourly backup and of a restore; `restic-release.sh`, with the pinned version and fingerprints of restic | `bin/deploy-backup.sh` |
-| `installer/` | the units that install, rename, turn off and delete a project; the `tmpfiles.d` file that makes their folders in `/run` at boot | `bin/deploy-installer.sh` |
-| `render-unit.sh` | prints one variant of a `*.service.in` unit | `bin/deploy-gatekeeper.sh` and `bin/deploy-installer.sh` run it; it is not on the machine |
+| `installer/` | the units that install, turn off and delete a project; the `tmpfiles.d` file that makes their folders in `/run` at boot | `bin/deploy-installer.sh` |
+| `render-unit.sh` | prints one variant of a `*.service.in` unit | `bin/deploy-gatekeeper.sh` runs it; it is not on the machine |
 
 The owner orders the machine from a provider. `sitesolide setup` then hardens it
 and installs the platform. The machine must run Debian 13. See

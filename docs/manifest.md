@@ -59,8 +59,8 @@ The project's name. It becomes:
 - a system account, `site-<slug>`;
 - for an app, a systemd unit.
 
-To change it, rename the project on the machine. See
-[docs/commands.md](commands.md#renaming-a-project).
+No command renames a project. To change the name, see
+[upgrading.md](upgrading.md#project-rename-removed).
 
 Use lowercase letters, digits and hyphens, 63 characters at most. Do not start
 or end with a hyphen.
@@ -72,17 +72,6 @@ list.
 
 `deploy` also stops if systemd already has a unit of that name that belongs to
 something else. `--force` does not change this.
-
-### `formerSlugs`
-
-Do not write this key by hand. It holds the project's earlier names, 20 at
-most, the most recent last. A rename writes it on the machine, and `deploy`
-copies it into your repository.
-
-If you deploy a checkout that still has an earlier name as its `slug`, the
-deployment goes to the renamed project. It also corrects the checkout's
-`sitesolide.json`. No other project can take a name listed here. See
-[docs/commands.md](commands.md#renaming-a-project).
 
 ### `description`
 
@@ -767,8 +756,8 @@ path. Until a project has it, the bare domain answers 404.
 Do not write this key by hand. It says that the project is turned off: its
 services are stopped, and each address says that it is off. The machine keeps
 everything else. `sitesolide disable` and the dashboard write it, and
-`sitesolide enable` removes it. A project that is off refuses `deploy`, a
-rename and a change of general access. See
+`sitesolide enable` removes it. A project that is off refuses `deploy`
+and a change of general access. See
 [docs/commands.md](commands.md#turning-a-project-off-and-deleting-it).
 
 ### `portal` and `portalExempt`

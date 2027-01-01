@@ -184,7 +184,7 @@ export function OverviewSection({ slug }: { slug: string }) {
       slug={slug}
       section="overview"
       history={{ target: slug }}
-      actions={!platform && site !== null ? <ProjectActions slug={slug} zone={data?.zone ?? null} disabled={site.disabled === true} /> : undefined}
+      actions={!platform && site !== null ? <ProjectActions slug={slug} disabled={site.disabled === true} /> : undefined}
       description={site === null ? undefined : <Summary site={site} discrepancies={discrepancies} tailnetOnly={data?.tailnetOnly === true} />}
       skeleton={<OverviewSkeleton />}
     >

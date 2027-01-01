@@ -38,7 +38,7 @@ export type TeamDependencies = {
 
 type Handler = (req: Request) => Promise<Response>;
 
-export type TeamRoutes = { team: Handler; createToken: Handler; renameToken: Handler; revokeToken: Handler; renameProject: Handler; projectLifecycle: Handler };
+export type TeamRoutes = { team: Handler; createToken: Handler; renameToken: Handler; revokeToken: Handler; projectLifecycle: Handler };
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -84,7 +84,7 @@ export function createTeamRoutes(dependencies: TeamDependencies, clock: () => nu
   }
 
   /**
-   * The answer of a run on the machine, a rename or a lifecycle action: its
+   * The answer of a run on the machine, a lifecycle action: its
    * body when done, otherwise its refusal with the run's log, or the
    * relay's own.
    */
@@ -149,25 +149,6 @@ export function createTeamRoutes(dependencies: TeamDependencies, clock: () => nu
         detail: { id: created.id, label: created.label, email: created.email, expiresAt: created.expiresAt, scope: created.scope },
       });
       return json({ token: created, secret: reached.body.secret }, 201);
-    },
-
-    /**
-     * The owner renames a project, under the session's unlock: the steward
-     * renames it on the machine, then its own registries. The answer carries
-     * the run's log and the new address.
-     */
-    async renameProject(req) {
-      const open = await check(req, true);
-      if (open instanceof Response) return open;
-      const body = await readBody(req);
-      if (body === null || typeof body.slug !== "string" || typeof body.to !== "string") return error(400, "invalid", "Missing or non-text field: slug, to.");
-      const reached = await underUnlock(open, "Unlock first: renaming a project needs the dashboard password.", (token) =>
-        steward.rename({ token, slug: body.slug as string, to: body.to as string }),
-      );
-      const ran = runAnswer(reached);
-      if (ran instanceof Response) return ran;
-      store.recordAudit({ at: clock(), actor: "owner", action: "project.rename", target: body.slug as string, detail: { to: body.to } });
-      return json(ran);
     },
 
     /** The owner turns a project off or on, or removes it, under the session's unlock. */

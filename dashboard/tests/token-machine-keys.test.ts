@@ -13,7 +13,7 @@ import { fixedRefusal } from "../src/gatekeeper/rules";
 import { runLifecycle } from "../src/installer/lifecycle";
 import { finalManifest } from "../src/installer/pipeline";
 import { ZONE } from "./installer-bench";
-import { APP, createBench, deploy, PUBLIC, renameHost } from "./rename-bench";
+import { APP, createBench, deploy, PUBLIC, lifecycleHost } from "./lifecycle-bench";
 
 test("finalManifest drops a token's disabled: true", () => {
   const out = finalManifest(
@@ -36,21 +36,16 @@ test("deployed with disabled: true by a token, the machine still reads the site 
   expect(isDisabledBlock(block)).toBe(false);
   expect(block).toContain("reverse_proxy");
   expect(fixedRefusal("oldsite", manifest) ?? "").not.toContain("turned off");
-  const off = await runLifecycle(renameHost(b), { slug: "oldsite", action: "disable", requestedAt: Date.now(), actor: "owner" }, { zone: ZONE });
+  const off = await runLifecycle(lifecycleHost(b), { slug: "oldsite", action: "disable", requestedAt: Date.now(), actor: "owner" }, { zone: ZONE });
   expect(off).toEqual({ ok: true });
 });
 
-test("a former name is refused to every token, its new name told only to one that may deploy it", () => {
-  const machine = new Map([["crm-v2", `${JSON.stringify({ slug: "crm-v2", formerSlugs: ["crm"], publicDir: "public" })}\n`]]);
-  const refusal = (slugs: string[]) => {
-    try {
-      finalManifest({ deployment: "0123456789abcdef01234567", slug: "crm", requestedAt: Date.now(), token: { id: "aaaaaaaaaaaa", email: null }, scope: { ...PUBLIC, slugs }, creating: true, manifest: JSON.stringify({ slug: "crm", publicDir: "public" }) } as never, machine);
-    } catch (error) {
-      return (error as Error).message;
-    }
-    return "";
-  };
-  expect(refusal([])).toContain("former name");
-  expect(refusal([])).not.toContain("crm-v2");
-  expect(refusal(["crm-v2"])).toContain("renamed crm-v2");
+test("formerSlugs, which a removed rename wrote, changes nothing: the project deploys, and its old name is free", () => {
+  const renamed = { slug: "crm-v2", formerSlugs: ["crm"], publicDir: "public" };
+  const machine = new Map([["crm-v2", `${JSON.stringify(renamed)}\n`]]);
+  const final = (manifest: { slug: string }, creating: boolean) =>
+    finalManifest({ deployment: "0123456789abcdef01234567", slug: manifest.slug, requestedAt: Date.now(), token: { id: "aaaaaaaaaaaa", email: null }, scope: PUBLIC, creating, manifest: JSON.stringify(manifest) } as never, machine).manifest.slug;
+  expect(final(renamed, false)).toBe("crm-v2");
+  expect(final({ slug: "crm-v2", publicDir: "public" } as { slug: string }, false)).toBe("crm-v2");
+  expect(final({ slug: "crm", publicDir: "public" } as { slug: string }, true)).toBe("crm");
 });

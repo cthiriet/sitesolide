@@ -34,8 +34,79 @@ import { runningUnits, systemUser, unitArgument } from "../../borrowed/unit";
 import { describe, regressions, servedHosts, fromPortal, type ProbeResponse } from "../gatekeeper/probe";
 import { TIMEOUTS, caddyExtract, errorMessage, probeAll, reloadRestored } from "../gatekeeper/transaction";
 import { LIFECYCLE_PREFIX, REQUEST_MAX_AGE_MS, type LifecycleRequest } from "../control/protocol";
-import { BACKUP_BUSY, BACKUP_LOCK_WAIT_MS, RenameStop as Stop, type RenameHost } from "./rename";
+import type { Machine, ManifestRead } from "../gatekeeper/machine";
+import type { Execution } from "./host";
 import { domainHosts } from "../../borrowed/manifest";
+
+/** The folders a project has on the machine: its tree, its store, the store's previous versions. */
+export type Place = "tree" | "store" | "previous";
+
+export type LifecycleHost = {
+  now: () => number;
+  wait: (ms: number) => Promise<void>;
+  /** One line of the run's log, which the steward hands back. Never a secret. */
+  log: (line: string) => void;
+  /** The gatekeeper's machine: Caddy's lock, the blocks, the manifests, validate, reload, probe. */
+  machine: Machine;
+
+  /** Every deposited manifest, by directory name. Throws when the listing cannot be read. */
+  readManifests: () => Promise<Map<string, string>>;
+  /** Does `site-<slug>` exist? */
+  accountExists: (slug: string) => Promise<boolean>;
+  /** `userdel site-<slug>`, its group with it. */
+  deleteAccount: (slug: string) => Promise<Execution>;
+
+  /** Every unit file named after the slug, `<slug>.service` and `<slug>.*`, by unit as unitNames names them. */
+  unitFiles: (slug: string) => Promise<string[]>;
+  /** Unit files removed, nothing asked of systemd. */
+  deleteUnits: (units: string[]) => Promise<void>;
+  /** A unit's drop-in folder removed, when there is one. */
+  removeDropIn: (unit: string) => Promise<void>;
+  systemctl: (arguments_: string[], timeoutMs: number) => Promise<Execution>;
+
+  /** The deposited manifest written in place, its owner and mode kept. */
+  writeManifest: (slug: string, text: string, read: ManifestRead) => Promise<void>;
+
+  domainTable: {
+    /** /etc/caddy/domaines.map, null when missing. */
+    read: () => Promise<string | null>;
+    /** The table api/ generates from the manifests on the machine now, without `without`'s names. */
+    build: (without: string) => Promise<string>;
+    /** Written atomically, root 0644; null removes it. */
+    write: (text: string | null) => Promise<void>;
+  };
+  /** A place removed whole, links inside removed and never followed: a removal. */
+  removePlace: (place: Place, slug: string) => Promise<void>;
+  /**
+   * `/srv/sites/<slug>/public` renamed beside itself, out of what the wildcard
+   * block serves, or back (`aside` false). False when there was nothing to move.
+   */
+  setPublicAside: (slug: string, aside: boolean) => Promise<boolean>;
+  /**
+   * The backups' own lock, which a backup run and a restore take
+   * (src/backup/lock.ts), waited for up to `waitMs`: a removal or a project
+   * turned off never deletes a folder a backup is copying or a restore is
+   * swapping. Null when it is still held after that.
+   */
+  takeBackupLock: (waitMs: number) => Promise<(() => void) | null>;
+};
+
+class Stop extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * How long a project turned off, on or removed waits for the hourly backup or
+ * a restore to finish: a run takes a minute or two, and the steward waits on
+ * the whole run for a little over four.
+ */
+const BACKUP_LOCK_WAIT_MS = 2 * 60 * 1000;
+const BACKUP_BUSY = "a backup or a restore is still running on the machine: nothing was changed, try again in a few minutes";
 
 export type LifecycleOutcome = { ok: true } | { ok: false; code: string; message: string };
 
@@ -52,7 +123,11 @@ export function readLifecycleLaunch(argv: readonly string[]): { ok: true; slug: 
   return { ok: true, slug: found[1]! };
 }
 
-/** The steward's request for this slug, fresh, as for a rename. */
+/**
+ * The steward's request for this slug, fresh: one for another
+ * slug, stale or malformed is refused, so that a restart by hand or a reboot
+ * never replays a change nobody asked for.
+ */
 export function readLifecycleRequest(text: string | null, slug: string, now: number): { ok: true; request: LifecycleRequest } | { ok: false; reason: string } {
   if (text === null) return { ok: false, reason: "no request from the steward for this project" };
   let object: unknown;
@@ -90,7 +165,7 @@ function answersOn(manifest: Manifest, response: ProbeResponse): boolean {
  * The project's preview judged by `wanted`, and no other site lost, asked
  * again up to the probes' delay. Null when it holds, else what is wrong.
  */
-async function judgeAfter(host: RenameHost, preview: string | null, wanted: (response: ProbeResponse) => boolean, expected: string, before: Map<string, ProbeResponse>, own: string[]): Promise<string | null> {
+async function judgeAfter(host: LifecycleHost, preview: string | null, wanted: (response: ProbeResponse) => boolean, expected: string, before: Map<string, ProbeResponse>, own: string[]): Promise<string | null> {
   const started = host.now();
   const others = [...before].filter(([name]) => !own.includes(name)).map(([name]) => name);
   for (;;) {
@@ -110,7 +185,7 @@ async function judgeAfter(host: RenameHost, preview: string | null, wanted: (res
 
 const VERB: Record<Lifecycle, string> = { disable: "turned off", enable: "turned on", remove: "removed" };
 
-export async function runLifecycle(host: RenameHost, request: LifecycleRequest, options: { zone: string }): Promise<LifecycleOutcome> {
+export async function runLifecycle(host: LifecycleHost, request: LifecycleRequest, options: { zone: string }): Promise<LifecycleOutcome> {
   const { slug, action } = request;
   const { zone } = options;
   const undos: Undo[] = [];
@@ -127,7 +202,7 @@ export async function runLifecycle(host: RenameHost, request: LifecycleRequest, 
     host.log(`-> ${slug} ${VERB[action]}, for ${request.actor}`);
     check(await host.readManifests());
     host.log("-> the backups' lock: waiting for any backup or restore to finish");
-    releaseBackups = await host.takeBackupLock("lifecycle", BACKUP_LOCK_WAIT_MS);
+    releaseBackups = await host.takeBackupLock(BACKUP_LOCK_WAIT_MS);
     if (releaseBackups === null) throw new Stop("backup-busy", BACKUP_BUSY);
     host.log("-> Caddy lock, shared with the gatekeeper, the installer and the workstation");
     const taken = await host.machine.takeLock();

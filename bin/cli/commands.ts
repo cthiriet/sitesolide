@@ -30,7 +30,6 @@ export const COMMANDS: ReadonlySet<string> = new Set([
   "domain",
   "refresh",
   "remove",
-  "rename",
   "disable",
   "enable",
   "run",
@@ -94,7 +93,6 @@ const SSH_OPTIONS: Readonly<Record<string, Readonly<Record<string, boolean>>>> =
   backups: { "--dry-run": false },
   domain: { "--dry-run": false, "--activate": false, "--deactivate": false, "--force": false },
   remove: { "--dry-run": false, "--confirm": true },
-  rename: { "--dry-run": false },
   disable: { "--dry-run": false },
   enable: { "--dry-run": false },
 };

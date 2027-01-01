@@ -145,7 +145,6 @@ const DEFAULT: State[] = [
 
   // What an unlock opens. Each of these writes to the bench: they come last.
   { name: "dialog-new-token", url: "/tokens/", steps: [["click", "button", "New token"], ["unlock"], ["wait", "[data-slot=dialog-content]"]] },
-  { name: "dialog-rename", url: "/site/?s=cms", steps: [["click", "button", "Rename"], ["unlock"], ["wait", "[data-slot=dialog-content]"]] },
   { name: "secrets-unlocked", url: "/site/secrets/?s=cms", steps: [["click", "button", "Set DATABASE_KEY"], ["unlock"], ["wait", "[data-slot=dialog-content]"]] },
   { name: "select", url: "/site/secrets/?s=cms", steps: [["click", "button", "Set DATABASE_KEY"], ["unlock"], ["click", "button", "Generate on the server"], ["click", "[data-slot=select-trigger]"], ["wait", "[data-slot=select-content]"]] },
   { name: "alert-remove-guest", url: "/site/access/?s=cms", steps: [["click", "button", "Remove client@example.org"], ["unlock"], ["wait", "[data-slot=alert-dialog-content]"]] },

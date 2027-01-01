@@ -63,7 +63,6 @@ import {
   holdsAny,
   putAgent,
   removeAgent as dropAgent,
-  renameProject as moveProject,
   projectionOf,
   putEntry,
   readRegistry,
@@ -77,7 +76,7 @@ import type { AccessSystem } from "./system";
 
 /** What the journal records of access: the actor this steward verified, never one a request named. */
 export type AccessEvent = {
-  operation: "access.add" | "access.remove" | "project.remove" | "project.rename";
+  operation: "access.add" | "access.remove" | "project.remove";
   result: "ok" | "rejects";
   actor: string;
   /** The guest the event is about, when it is an email. */
@@ -387,8 +386,6 @@ export type AccessRoutes = {
    * or the refusal.
    */
   forgetProject: (slug: string, actor: string) => Promise<number | Response>;
-  /** A project renamed on the machine: its guests moved to the new slug, journaled. The number moved, or the refusal. */
-  renameProject: (from: string, to: string, actor: string) => Promise<number | Response>;
 };
 
 /** The hash a password access is found by: SHA-256 of the password, as the portal computes it. */
@@ -613,7 +610,7 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
     };
   }
 
-  // --- a project removed or renamed ----------------------------------------------------
+  // --- a project removed ----------------------------------------------------
 
   async function forgetProject(slug: string, actor: string): Promise<number | Response> {
     if (!isValidSlug(slug)) return fail("invalid", "slug: a project's slug, lowercase letters, digits and dashes");
@@ -634,21 +631,6 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
     });
   }
 
-  /**
-   * A project renamed on the machine (src/installer/rename.ts): its guests
-   * open it under the new name, journaled once, under the old name with the
-   * new one in the detail. Returns how many entries moved.
-   */
-  async function renameProject(from: string, to: string, actor: string): Promise<number | Response> {
-    if (!isValidSlug(from) || !isValidSlug(to)) return fail("invalid", "slug: a project's slug, lowercase letters, digits and dashes");
-    return store.change<number>(async (registry) => {
-      const result = moveProject(registry, from, to);
-      await journal({ operation: "project.rename", result: "ok", actor, member: null, slug: from, detail: `renamed ${to}${result.moved === 0 ? "" : `, its ${result.moved} guest${result.moved === 1 ? "" : "s"} kept`}` });
-      console.log(`access: ${from} renamed ${to}, ${result.moved} entr${result.moved === 1 ? "y" : "ies"} moved`);
-      return { registry: result.registry, value: result.moved };
-    });
-  }
-
   return {
     owner: {
       "/access": { GET: list },
@@ -662,6 +644,5 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
     },
     widen,
     forgetProject,
-    renameProject,
   };
 }

@@ -27,7 +27,7 @@ export function lifecycleTexts(slug: string, action: LifecycleAction): Lifecycle
       running: `Turning off ${slug}`,
       succeeded: `${slug} is turned off`,
       failed: "Turning off failed",
-      after: "Its addresses say it is turned off. Deploying it, changing its access and renaming it wait until it is turned on again.",
+      after: "Its addresses say it is turned off. Deploying it and changing its access wait until it is turned on again.",
     }
   }
   if (action === "enable") {
@@ -53,4 +53,13 @@ export function lifecycleTexts(slug: string, action: LifecycleAction): Lifecycle
     failed: "Deleting failed",
     after: "It no longer exists on the server. Its folder in your repository is left to you: git rm -r it there.",
   }
+}
+
+/** The server's refusal, in words. */
+export function lifecycleRefusal(status: number, body: { error?: unknown; message?: unknown } | null): string {
+  if (status === 0) return "The server did not answer. The change may still finish: reload the page in a minute to see the project's state."
+  // As the server words it: it often starts with a slug, which a capital would change.
+  if (typeof body?.message === "string" && body.message !== "") return body.message
+  if (status === 503 || body?.error === "not-available") return "This server cannot do that yet: run sitesolide upgrade."
+  return `The server refused the change (${status}).`
 }

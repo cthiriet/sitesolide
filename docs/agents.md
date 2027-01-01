@@ -27,7 +27,7 @@ settings of your agent, keep `sitesolide deploy` and
 | An agent can | An agent cannot |
 |---|---|
 | infer a manifest for a folder (`detect`) | remove a project: the data written since the last backup is lost |
-| make a dry run, and deploy | lock or unlock a site, change a domain, rename a project, turn it off or on |
+| make a dry run, and deploy | lock or unlock a site, change a domain, turn a project off or on |
 | read the state of the machine, the logs of a project and its lock | use `--force` over a file edited on the machine |
 | report that another token holds a name (`out-of-scope`, which names `--adopt`) | release the name with `deploy --adopt`, unless the user asked for it. Only the owner's token for every project can do it |
 | read the general access of a site (`status`) | give a person or an agent access, or make a site Public: the owner does it in the dashboard |
@@ -320,7 +320,6 @@ The fields of `result`:
 | `logs` | `slug`, `entries` (how many), `cursor` |
 | `domain` | `slug`, `domain`: `name`, `aliases`, `active`, `table`, `dns`, `https` |
 | `domain --activate`, `--deactivate` | `slug`, `domain` (the name), `active`, `dryRun` |
-| `rename` | `slug` (the old name), `to`, `dryRun`; after a real run also `url`, `manifestWritten` |
 | `disable`, `enable` | `slug`, `action`, `dryRun` |
 | `remove` | `slug`, `dryRun` |
 | `backups` | no field: the snapshots are in the `info` events |
@@ -354,8 +353,7 @@ dashboard and the portal once, on standard error, for the user. `passwords` only
 says that it printed them. See [setup.md](setup.md).
 
 **`manifestWritten: true` means that `sitesolide.json` changed**: an inferred
-manifest, a port, the general access from the dashboard, or the former names of the
-project. Commit it.
+manifest, a port, or the general access from the dashboard. Commit it.
 
 **Every `error` has a `hint`**: the one action to do next, and the actions not to
 do. Never answer an error with `--force` or a change by hand on the machine.

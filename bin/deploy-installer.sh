@@ -32,12 +32,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 sitesolide_require_config
 UNIT="sitesolide-installer@.service"
 UNIT_SOURCE="$REPO_ROOT/infra/installer/$UNIT"
-# The rename, the same installer.js under its own template and walls, and a
-# project turned off, on or removed, the same installer.js again: one source
-# for the two templates, rendered once per name by infra/render-unit.sh.
-RENAME_UNIT="sitesolide-rename@.service"
+# A project turned off, on or removed: the same installer.js under its own
+# template and walls.
 LIFECYCLE_UNIT="sitesolide-lifecycle@.service"
-VARIANTS_SOURCE="$REPO_ROOT/infra/installer/sitesolide-rename-lifecycle@.service.in"
+LIFECYCLE_SOURCE="$REPO_ROOT/infra/installer/$LIFECYCLE_UNIT"
+# The template of the rename, which releases up to 0.24 had: taken off.
+FORMER_UNIT="sitesolide-rename@.service"
 TARGET_JS="/usr/local/lib/sitesolide/installer.js"
 UNITS_FOLDER="/etc/systemd/system"
 ENV_FILE="/etc/sitesolide-installer.env"
@@ -55,7 +55,7 @@ case "${1:-}" in
 esac
 
 [ -f "$UNIT_SOURCE" ] || fail "unit not found: $UNIT_SOURCE"
-[ -f "$VARIANTS_SOURCE" ] || fail "unit not found: $VARIANTS_SOURCE"
+[ -f "$LIFECYCLE_SOURCE" ] || fail "unit not found: $LIFECYCLE_SOURCE"
 [ -f "$TMPFILES_SOURCE" ] || fail "file not found: $TMPFILES_SOURCE"
 # The account that owns the served trees, the one the SSH path deploys as: the
 # installer hands every tree it places to it, so that an owner deploying the
@@ -74,10 +74,6 @@ sitesolide_borrow dashboard
 FINGERPRINT="$(shasum -a 256 < "$LOCAL/installer.js" | cut -d' ' -f1)"
 echo "   installer.js, fingerprint ${FINGERPRINT:0:12}"
 printf 'DEPLOY_ACCOUNT=%s\n' "$DEPLOY_USER" > "$LOCAL/sitesolide-installer.env"
-RENAME_SOURCE="$LOCAL/$RENAME_UNIT"
-LIFECYCLE_SOURCE="$LOCAL/$LIFECYCLE_UNIT"
-bash "$REPO_ROOT/infra/render-unit.sh" "$VARIANTS_SOURCE" rename > "$RENAME_SOURCE"
-bash "$REPO_ROOT/infra/render-unit.sh" "$VARIANTS_SOURCE" lifecycle > "$LIFECYCLE_SOURCE"
 
 # --fingerprint: builds, prints what it would install as sha256sum prints it,
 # the local fingerprint then the path on the machine, and stops there, before
@@ -85,7 +81,6 @@ bash "$REPO_ROOT/infra/render-unit.sh" "$VARIANTS_SOURCE" lifecycle > "$LIFECYCL
 if [ -n "$FINGERPRINT_ONLY" ]; then
   echo "$FINGERPRINT  $TARGET_JS"
   sitesolide_fingerprint "$UNIT_SOURCE" "$UNITS_FOLDER/$UNIT"
-  sitesolide_fingerprint "$RENAME_SOURCE" "$UNITS_FOLDER/$RENAME_UNIT"
   sitesolide_fingerprint "$LIFECYCLE_SOURCE" "$UNITS_FOLDER/$LIFECYCLE_UNIT"
   sitesolide_fingerprint "$LOCAL/sitesolide-installer.env" "$ENV_FILE"
   sitesolide_fingerprint "$TMPFILES_SOURCE" "$TMPFILES_CONF"
@@ -121,7 +116,7 @@ echo "-> sending"
 # A folder whose name is drawn by mktemp rather than predictable: what comes out
 # of it is installed as root.
 REMOTE="$(ssh -n "$SITESOLIDE_SERVER" "mktemp -d")"
-rsync -a "$LOCAL/installer.js" "$LOCAL/sitesolide-installer.env" "$UNIT_SOURCE" "$RENAME_SOURCE" "$LIFECYCLE_SOURCE" "$TMPFILES_SOURCE" "$SITESOLIDE_SERVER:$REMOTE/"
+rsync -a "$LOCAL/installer.js" "$LOCAL/sitesolide-installer.env" "$UNIT_SOURCE" "$LIFECYCLE_SOURCE" "$TMPFILES_SOURCE" "$SITESOLIDE_SERVER:$REMOTE/"
 
 echo "-> installation"
 # The stores' root, before the unit that makes it writable: the unit names it
@@ -134,8 +129,8 @@ ssh -n "$SITESOLIDE_SERVER" "
   sudo sh -c 'if [ -L $STORE_ROOT ] || { [ -e $STORE_ROOT ] && [ ! -d $STORE_ROOT ]; }; then echo \"$STORE_ROOT is not a folder: the owner must look at it\" >&2; exit 3; fi; mkdir -p -m 700 $STORE_ROOT; chown root:root $STORE_ROOT; chmod 700 $STORE_ROOT'
   sudo install -D -m 0644 -o root -g root $REMOTE/installer.js $TARGET_JS
   sudo install -m 0644 -o root -g root '$REMOTE/$UNIT' '$UNITS_FOLDER/$UNIT'
-  sudo install -m 0644 -o root -g root '$REMOTE/$RENAME_UNIT' '$UNITS_FOLDER/$RENAME_UNIT'
   sudo install -m 0644 -o root -g root '$REMOTE/$LIFECYCLE_UNIT' '$UNITS_FOLDER/$LIFECYCLE_UNIT'
+  sudo rm -f '$UNITS_FOLDER/$FORMER_UNIT'
   sudo install -m 0644 -o root -g root $REMOTE/sitesolide-installer.env $ENV_FILE
   sudo install -D -m 0644 -o root -g root $REMOTE/sitesolide-installer.tmpfiles.conf $TMPFILES_CONF
   sudo systemd-tmpfiles --create $TMPFILES_CONF
@@ -147,7 +142,7 @@ echo "-> verifications, read only"
 installed="$(ssh -n "$SITESOLIDE_SERVER" "sudo sha256sum $TARGET_JS" | cut -d' ' -f1)"
 [ "$installed" = "$FINGERPRINT" ] || fail "the installed file does not match the local build"
 
-permissions="$(ssh -n "$SITESOLIDE_SERVER" "sudo stat -c '%a %U:%G' $TARGET_JS '$UNITS_FOLDER/$UNIT' '$UNITS_FOLDER/$RENAME_UNIT' '$UNITS_FOLDER/$LIFECYCLE_UNIT' $ENV_FILE $TMPFILES_CONF" | sort -u)"
+permissions="$(ssh -n "$SITESOLIDE_SERVER" "sudo stat -c '%a %U:%G' $TARGET_JS '$UNITS_FOLDER/$UNIT' '$UNITS_FOLDER/$LIFECYCLE_UNIT' $ENV_FILE $TMPFILES_CONF" | sort -u)"
 [ "$permissions" = "644 root:root" ] || fail "unexpected permissions on the code, the unit or its environment: $permissions"
 
 # A template is only checked through an instance: the FILE:NAME syntax names it
@@ -155,10 +150,6 @@ permissions="$(ssh -n "$SITESOLIDE_SERVER" "sudo stat -c '%a %U:%G' $TARGET_JS '
 verification="$(ssh -n "$SITESOLIDE_SERVER" "sudo systemd-analyze verify '$UNITS_FOLDER/$UNIT:sitesolide-installer@verification.service' 2>&1" || true)"
 if [ -n "$verification" ]; then
   fail "systemd-analyze verify reports problems on $UNIT" "$verification"
-fi
-verification="$(ssh -n "$SITESOLIDE_SERVER" "sudo systemd-analyze verify '$UNITS_FOLDER/$RENAME_UNIT:sitesolide-rename@verification.service' 2>&1" || true)"
-if [ -n "$verification" ]; then
-  fail "systemd-analyze verify reports problems on $RENAME_UNIT" "$verification"
 fi
 verification="$(ssh -n "$SITESOLIDE_SERVER" "sudo systemd-analyze verify '$UNITS_FOLDER/$LIFECYCLE_UNIT:sitesolide-lifecycle@verification.service' 2>&1" || true)"
 if [ -n "$verification" ]; then

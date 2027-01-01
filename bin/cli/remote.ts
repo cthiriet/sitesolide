@@ -49,9 +49,9 @@
  * **What the SSH deploy did, this does too**: a manifest inferred with
  * `--yes`, refused over a project the server carries; `--force` and
  * `--adopt`, the owner's token for every project alone, the machine judging
- * both; the ports the machine chose, the door set from the dashboard and the
- * former names a rename left, written back into sitesolide.json; and the
- * status the address answers, in the result.
+ * both; the ports the machine chose and the door set from the dashboard,
+ * written back into sitesolide.json; and the status the address answers, in
+ * the result.
  */
 import { closeSync, constants, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -90,7 +90,6 @@ import {
   readManifest,
   secretsOf,
   servicesOf,
-  setFormerSlugs,
   setPortal,
   type Manifest,
   type SecretsDeclaration,
@@ -811,8 +810,7 @@ function inferredManifest(folder: string, chosen: string | undefined): { raw: st
 
 /**
  * The local manifest once it follows what the machine keeps of it: the door
- * set from the dashboard (`portal`) and the former names a rename
- * left, read from the plan's final manifest. The SSH path wrote them back the
+ * set from the dashboard (`portal`), read from the plan's final manifest. The SSH path wrote them back the
  * same way, so that the next deployment from any checkout keeps them. null
  * when nothing differs.
  */
@@ -830,11 +828,6 @@ export function followedManifest(raw: string, final: string): { raw: string; cha
   if ((local.portal === true) !== (machine.portal === true)) {
     next = setPortal(next, machine.portal === true);
     changed.push("the general access set from the dashboard");
-  }
-  const former = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
-  if (former(local.formerSlugs).join(",") !== former(machine.formerSlugs).join(",")) {
-    next = setFormerSlugs(next, Array.isArray(machine.formerSlugs) ? former(machine.formerSlugs) : undefined);
-    changed.push("the former names a rename left");
   }
   return changed.length === 0 ? null : { raw: next, changed };
 }
@@ -1002,7 +995,7 @@ async function deploy(remote: Remote, dependencies: RemoteDependencies, options:
   };
   if (inferred !== null) write(inferred, "the inferred manifest");
 
-  // The door and the former names, as the machine keeps them.
+  // The door, as the machine keeps it.
   const followed = plan === null ? null : followedManifest(project.raw, plan.manifest);
   if (followed !== null) {
     output.say(`-> ${followed.changed.join(", and ")}, as the server keeps them`);
@@ -1731,7 +1724,7 @@ export function deploysOverSsh(folder: string): boolean {
 export const API_COMMANDS = ["deploy", "status", "logs", "secrets", "restart"];
 
 /** The commands only the owner's SSH access carries. */
-export const SSH_COMMANDS = ["domain", "remove", "rename", "disable", "enable", "run", "passkey", "refresh", "backups"];
+export const SSH_COMMANDS = ["domain", "remove", "disable", "enable", "run", "passkey", "refresh", "backups"];
 
 export const REMOTE_USAGE = [
   "usage, with a token:",

@@ -212,8 +212,6 @@ const control = createControlSteward(
     forgetAccess: handler.forgetProjectAccess,
     // A project removed or taken back from a token, journaled under the owner.
     journal: handler.journal,
-    // A project renamed: its guests open it under the new name.
-    renameAccess: handler.renameProjectAccess,
     secrets: handler.secretsForToken,
     // A token's work on a project's store, judged by the control routes then
     // done by the secrets routes' own code (src/secrets/store-api.ts).
@@ -245,11 +243,11 @@ setInterval(() => void control.settle().catch((e: unknown) => console.error(`ste
  * socket, hence the per-request setting. Bun caps it at 255 seconds.
  */
 const IDLE_S = Math.min(255, Math.ceil((MAX_PORTAL_MS + MAX_RESTART_MS) / 1000) + 10);
-// A rename waits on its run, which stops, moves, reloads, starts and probes:
+// A project turned off or on, or removed, waits on its run, which stops, reloads, starts and probes:
 // the longest Bun lets a request wait. A client gone before the end changes
 // nothing, the run and the registries finish all the same.
-const RENAME_IDLE_S = 255;
-const LONG_PATHS = ["/control/rename", "/control/lifecycle"];
+const LIFECYCLE_IDLE_S = 255;
+const LIFECYCLE_PATH = "/control/lifecycle";
 
 // The owner's socket, for root, over the owner's SSH. No
 // group: the folder and the socket stay root's alone.
@@ -274,7 +272,7 @@ const ownerServer =
               // The access registry, and the token ownership of a project removed.
               fetch: (req, server) => {
                 const path = new URL(req.url).pathname;
-                server.timeout(req, LONG_PATHS.includes(path) ? RENAME_IDLE_S : IDLE_S);
+                server.timeout(req, path === LIFECYCLE_PATH ? LIFECYCLE_IDLE_S : IDLE_S);
                 return isControlPath(path) ? control.owner(req) : handler.owner(req);
               },
               development: false,
@@ -290,7 +288,7 @@ const server = openSocket(SOCKET, gid, (path) =>
     unix: path,
     fetch(req, server) {
       const path = new URL(req.url).pathname;
-      server.timeout(req, LONG_PATHS.includes(path) ? RENAME_IDLE_S : IDLE_S);
+      server.timeout(req, path === LIFECYCLE_PATH ? LIFECYCLE_IDLE_S : IDLE_S);
       return isControlPath(path) ? control(req) : handler(req);
     },
     // Never the detailed error page of development mode: it would quote a

@@ -334,20 +334,6 @@ export function forgetProject(registry: Registry, slug: string): { registry: Reg
   return { registry: withAgents(withEntries(registry, slug, []), slug, []), dropped, droppedAgents };
 }
 
-/**
- * A project renamed on the machine: its entries move to the new slug, so
- * that the same guests open it under the new name, and the portal's
- * projection, by host, follows. Whatever the new name held, left by a
- * removal that stopped half way, is replaced. Returns how many moved.
- */
-export function renameProject(registry: Registry, from: string, to: string): { registry: Registry; moved: number } {
-  const entries = entriesOf(registry, from);
-  const agents = agentsOf(registry, from);
-  if (!holdsAny(registry, from) && !holdsAny(registry, to)) return { registry, moved: 0 };
-  const entriesMoved = withEntries(withEntries(registry, from, []), to, entries);
-  return { registry: withAgents(withAgents(entriesMoved, from, []), to, agents), moved: entries.length + agents.length };
-}
-
 // --- the portal's projection ---------------------------------------------------------
 
 /**

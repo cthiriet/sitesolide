@@ -294,13 +294,12 @@ describe("agent keys", () => {
     expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude" })).status).toBe(201);
   });
 
-  test("a project removed drops its keys, one renamed carries them", async () => {
+  test("a project removed drops its keys", async () => {
     const { routes, call, saved, projection, events } = bench(seed([]));
     await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude" });
-    expect(await routes.renameProject("blog", "shop", "owner")).toBe(1);
-    expect(projection().sites[`shop.${ZONE}`]!.agents.map((agent) => agent.name)).toEqual(["claude"]);
+    expect(projection().sites[HOST]!.agents.map((agent) => agent.name)).toEqual(["claude"]);
+    expect(await routes.forgetProject("blog", "owner")).toBe(1);
     expect(projection().sites[HOST]).toBeUndefined();
-    expect(await routes.forgetProject("shop", "owner")).toBe(1);
     expect(saved().agents).toBeUndefined();
     expect(events.at(-1)).toMatchObject({ operation: "project.remove", detail: expect.stringContaining("agent key claude") });
   });
@@ -534,7 +533,7 @@ describe("the access log's bounds", () => {
   });
 });
 
-describe("a project removed or renamed on the machine", () => {
+describe("a project removed from the machine", () => {
   test("removed, its guests are dropped and journaled", async () => {
     const { routes, saved, events, projection } = bench(seed([["blog", "dev@acme.test"], ["blog", "two@acme.test"], ["shop", "two@acme.test"]]));
     expect(await routes.forgetProject("blog", "owner")).toBe(2);
@@ -552,13 +551,5 @@ describe("a project removed or renamed on the machine", () => {
     await routes.forgetProject("blog", "owner");
     expect(await json(await call("owner", "GET", "/access?slug=blog"))).toMatchObject({ entries: [] });
     expect(saved().projects.blog).toBeUndefined();
-  });
-
-  test("renamed, its guests open it under the new name with the passwords they hold", async () => {
-    const { routes, saved, projection } = bench(seed([["blog", "eve@acme.test"]]));
-    const before = saved().projects.blog![0]!.password;
-    expect(await routes.renameProject("blog", "shop", "owner")).toBe(1);
-    expect(saved().projects).toEqual({ shop: [expect.objectContaining({ who: "eve@acme.test", password: before })] });
-    expect(whoOn(projection(), `shop.${ZONE}`)).toEqual(["eve@acme.test"]);
   });
 });

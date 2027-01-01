@@ -58,7 +58,6 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/project\(s\) could not be put back$/, "read each reason in `details` and the project's logs on the server, then run the same command again: it tries those alone"],
   // --- setup: first, since a step's failure may quote a message of the
   // patterns below, a domain that does not resolve for one
-  [/^the former names of .* differ on the server: /, "run `sitesolide deploy` in the project's folder first, which writes the server's former names into sitesolide.json, commit it, then run the same command again; never edit formerSlugs by hand"],
   [/says "disabled": true, which only the machine writes$/, "remove the disabled field from sitesolide.json, then run the same command again; to turn the project off, the owner runs sitesolide disable or uses the dashboard"],
   [/^acme is not valid: |^setup: --acme is not valid: /, "pass --acme staging for a test installation, or leave it out for production: nothing else is a certificate authority setup knows"],
   [/^usage: sitesolide setup|^setup: .* is not valid: /, "pass the machine as user@host and the options it needs: sitesolide setup root@<address> --zone <dns.zone> --email <address>; docs/setup.md lists them all"],
@@ -142,7 +141,6 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   // --- the machine, read before anything is pushed
   [/no longer matches the manifest/, "do not re-run with --force on your own: show the differing lines in `details` to the owner, who decides whether the manifest or the file on the server is right"],
   [/is not shaped as a platform component/, "over SSH, deploy lays the dashboard and the portal alone, from their own folders: deploy this project with a token, the installation's 1Password reference under token in config.json or SITESOLIDE_TOKEN, then `sitesolide deploy`; never give a project the dashboard's or the portal's slug"],
-  [/differ on the server$/, "a platform component is never renamed: tell the owner, who reads the manifest on the server; nothing was pushed, and never edit it by hand"],
   [/a door, which a platform component never has/, "the manifest on the server was edited by hand, and nothing was pushed: tell the owner; never edit it, nor the component's block, yourself"],
   [/is already the name of a service of the server/, "pick another slug in sitesolide.json; never deploy under the name of a system service, and never remove, rename or mask anything on the server to make room"],
   [/^port already taken on the server/, "a platform component's port is its own (PLATFORM_PORTS in bin/cli/services.ts): tell the owner which project `details` names, which has to move off it; never change the component's port"],
@@ -196,9 +194,6 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   // --- domains and removal: the owner's decisions
   [/^no domain declared in the manifest/, "declare the owner's domain first in sitesolide.json: \"domain\": { \"name\": \"example.com\", \"active\": false }"],
   [/does not resolve to /, "point the domain's DNS record at the server, wait for it to propagate, then run this again; --force only on the owner's explicit decision"],
-  [/^usage: sitesolide rename/, "run it in the project's folder with the new name, lowercase letters, digits and dashes: sitesolide rename <new-slug>"],
-  [/^the new name: /, "pick a name of lowercase letters, digits and dashes that the machine does not keep for itself; nothing was changed"],
-  [/already has that name$/, "nothing to rename: the project already answers under that name"],
   [/^removal needs the slug typed back/, "re-run with --confirm <slug>, and only if the owner asked for this project to be removed: what it wrote since the last backup is lost for good"],
 
   // --- the binary's kit, see bin/cli/kit.ts

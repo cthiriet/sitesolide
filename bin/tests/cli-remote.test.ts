@@ -101,7 +101,7 @@ const identity: { id: string; label: string; email: string; expiresAt: null; sco
   scope: { slugs: [], create: true, outbound: false, domain: false, public: false },
   owned: ["shop"],
 };
-/** The plan: from a dashboard before it, and whether the machine already carries the project, and what it keeps of it (door, former names). */
+/** The plan: from a dashboard before it, and whether the machine already carries the project, and what it keeps of it (door). */
 let planScenario: "answers" | "old" = "answers";
 let planExisting = false;
 let planOverrides: Record<string, unknown> = {};
@@ -419,9 +419,9 @@ describe("what a token's run refuses, and --json", () => {
     }
   });
 
-  test("the door and the former names the machine keeps are written back before the deployment", async () => {
+  test("the door the machine keeps is written back before the deployment", async () => {
     scenario = "succeeds";
-    planOverrides = { portal: true, formerSlugs: ["boutique"] };
+    planOverrides = { portal: true };
     received.length = 0;
     try {
       const root = project({ ...APP, port: 3002 }, APP_FILES);
@@ -429,10 +429,10 @@ describe("what a token's run refuses, and --json", () => {
       expect(result.code).toBe(0);
       expect(result.output).toContain("as the server keeps them");
       const written = JSON.parse(readFileSync(join(root, "sitesolide.json"), "utf8")) as Record<string, unknown>;
-      expect(written).toMatchObject({ portal: true, formerSlugs: ["boutique"] });
+      expect(written).toMatchObject({ portal: true });
       // The deployment carries the manifest as it now reads.
       const deployment = received.find((entry) => entry.method === "POST" && entry.path === "/api/v1/deployments")!;
-      expect(JSON.parse(JSON.parse(deployment.body as string).manifest)).toMatchObject({ portal: true, formerSlugs: ["boutique"] });
+      expect(JSON.parse(JSON.parse(deployment.body as string).manifest)).toMatchObject({ portal: true });
     } finally {
       planOverrides = {};
     }
@@ -1267,11 +1267,11 @@ describe("what deploy writes back into sitesolide.json", () => {
     expect(JSON.parse(withAllocatedPorts(services, [{ service: "web", port: 3041 }, { service: "api", port: 3051 }])!).services).toEqual({ web: { start: "x", port: 3041 }, api: { start: "y", port: 3050 } });
   });
 
-  test("the door and the former names as the machine keeps them, null when nothing differs", () => {
+  test("the door as the machine keeps it, null when nothing differs", () => {
     const raw = JSON.stringify({ slug: "shop", publicDir: "public" });
     expect(followedManifest(raw, JSON.stringify({ slug: "shop", publicDir: "public", port: 3002 }))).toBeNull();
-    const followed = followedManifest(raw, JSON.stringify({ slug: "shop", publicDir: "public", portal: true, formerSlugs: ["boutique"] }))!;
-    expect(JSON.parse(followed.raw)).toMatchObject({ portal: true, formerSlugs: ["boutique"] });
-    expect(followed.changed).toHaveLength(2);
+    const followed = followedManifest(raw, JSON.stringify({ slug: "shop", publicDir: "public", portal: true }))!;
+    expect(JSON.parse(followed.raw)).toMatchObject({ portal: true });
+    expect(followed.changed).toHaveLength(1);
   });
 });
