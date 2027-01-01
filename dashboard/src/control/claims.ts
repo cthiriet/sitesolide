@@ -22,7 +22,7 @@
  *     never counts;
  *   - any write of the owner into the store of a name the machine does not
  *     carry takes the name back from the token that claimed it, and so does
- *     the owner's `DELETE /tokens/claim` (the steward's owner socket), which
+ *     the owner's `DELETE /control/claim`, which
  *     `sitesolide deploy --adopt` sends;
  *   - a name with no project, no store and no deployment under way is given
  *     back (`settle` in the steward).

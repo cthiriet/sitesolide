@@ -3285,12 +3285,12 @@ describe("integration: dashboard/steward.ts on a socket", () => {
       // The temporary name took the known name: nothing else is left.
       expect(readdirSync(join(root, "run"))).toEqual(["secretaire.sock"]);
 
-      // The owner's socket: root's alone, the access registry and nothing else.
+      // The owner's socket: root's alone.
       const ownerSocket = join(root, "owner", "owner.sock");
       expect(statSync(join(root, "owner")).mode & 0o777).toBe(0o700);
       expect(statSync(ownerSocket).mode & 0o777).toBe(0o600);
-      expect((await fetch("http://steward/access?slug=cms", { unix: ownerSocket })).status).toBe(200);
-      expect((await fetch("http://steward/people", { unix: ownerSocket })).status).toBe(404);
+      expect((await fetch("http://steward/store?slug=cms", { unix: ownerSocket })).status).toBe(200);
+      expect((await fetch("http://steward/access?slug=cms", { unix: ownerSocket })).status).toBe(404);
       expect((await fetch("http://steward/projects", { unix: ownerSocket })).status).toBe(404);
       // The access registry was made at startup, nothing before it, and its projection laid for the portal.
       expect(existsSync(join(root, "state", "access.json"))).toBe(true);
@@ -3671,7 +3671,6 @@ describe("a project's store: the owner's routes on the dashboard's socket", () =
     addStoreProject(bench, "api", { start: "/usr/local/bin/bun run server.ts", port: 3030 });
     const token = await unlock(bench);
     expect((await bench.call("PUT", "/store/variable", { token, slug: "api", name: "SALT_KEY", value: "x" })).status).toBe(201);
-    expect((await bench.owner("PUT", "/store/variable", { slug: "api", name: "OTHER", value: "x" })).status).toBe(200);
   });
 });
 
@@ -3692,7 +3691,6 @@ describe("a project's store: what refuses every write", () => {
         bench.call("PATCH", "/store", { token, slug: "shop", set: { A: "1" }, remove: [] }),
         bench.call("POST", "/store/generate", { token, slug: "shop", name: "SESSION_KEY" }),
         bench.call("PUT", "/store/file", { token, slug: "shop", name: "gcp.json", content: b64(FILE_CANARY) }),
-        bench.owner("PUT", "/store/variable", { slug: "shop", name: "A", value: STORE_CANARY }),
       ];
       for (const response of await Promise.all(writes)) {
         expect([part, response.status]).toEqual([part, 409]);
@@ -3745,43 +3743,26 @@ describe("a project's store: what refuses every write", () => {
 });
 
 describe("the owner's socket: the store over SSH", () => {
-  test("every route but the value, no unlock asked: root has asked", async () => {
+  test("the listing alone, which refresh reads, and never a value: no write, no restart", async () => {
     const bench = await mount({ random: drawn });
     addStoreProject(bench);
-    expect((await bench.owner("PUT", "/store/variable", { slug: "shop", name: "API_KEY", value: STORE_CANARY })).status).toBe(201);
-    expect((await bench.owner("PATCH", "/store", { slug: "shop", set: { A: "1" }, remove: [] })).status).toBe(200);
-    expect((await bench.owner("POST", "/store/generate", { slug: "shop", name: "SESSION_KEY" })).status).toBe(200);
-    expect((await bench.owner("PUT", "/store/file", { slug: "shop", name: "gcp.json", content: b64(FILE_CANARY) })).status).toBe(200);
-    expect((await bench.owner("DELETE", "/store/file", { slug: "shop", name: "gcp.json" })).status).toBe(200);
-    expect((await bench.owner("DELETE", "/store/variable", { slug: "shop", names: ["A"] })).status).toBe(200);
-    expect(await (await bench.owner("POST", "/store/restore", { slug: "shop", dryRun: true })).json()).toMatchObject({ appeared: ["A"] });
+    const token = await unlock(bench);
+    await bench.call("PUT", "/store/variable", { token, slug: "shop", name: "API_KEY", value: STORE_CANARY });
+    await bench.call("POST", "/store/generate", { token, slug: "shop", name: "SESSION_KEY" });
     const listed = (await (await bench.owner("GET", "/store?slug=shop")).json()) as StoreListResponse;
     expect(listed.store.may).toEqual({ write: true, reveal: false, restore: true });
     expect(JSON.stringify(listed)).not.toContain(STORE_CANARY);
     expect(JSON.stringify(listed)).not.toContain(DRAWN_HEX);
-    // Unknown fields refused, the token's place included.
-    expect((await bench.owner("PUT", "/store/variable", { slug: "shop", name: "A", value: "1", token: "x" })).status).toBe(400);
-    expect(log(bench).find((entry) => entry.operation === "set" && entry.variable === "API_KEY")).toMatchObject({ actor: "owner" });
-  });
-
-  test("a store laid ahead of a deployment, over SSH", async () => {
-    const bench = await mount();
-    expect((await bench.owner("PUT", "/store/variable", { slug: "not-yet", name: "A", value: "1" })).status).toBe(201);
-    expect(log(bench).filter((entry) => entry.operation === "create").map((entry) => [entry.operation, entry.actor, entry.slug])).toEqual([["create", "owner", "not-yet"]]);
-  });
-
-  test("POST /restart restarts a project's service, whatever files it reads, the platform's too", async () => {
-    const bench = await mount();
-    const restarted = await bench.owner("POST", "/restart", { slug: "library" });
-    expect(restarted.status).toBe(200);
-    expect(((await restarted.json()) as RestartResponse).verdict.kind).toBe("active");
-    expect(bench.systemctlCalls.slice(0, 2)).toEqual([
-      ["reset-failed", "library"],
-      ["restart", "library"],
-    ]);
-    expect(log(bench).at(-1)).toMatchObject({ operation: "restart", result: "ok", actor: "owner", slug: "library" });
-    expect((await bench.owner("POST", "/restart", { slug: "showcase" })).status).toBe(404);
-    expect((await bench.owner("POST", "/restart", { slug: 42 })).status).toBe(400);
+    expect((await bench.owner("PATCH", "/store", { slug: "shop", set: { A: "1" }, remove: [] })).ok).toBe(false);
+    for (const [method, path] of [
+      ["PUT", "/store/variable"],
+      ["POST", "/store/generate"],
+      ["PUT", "/store/file"],
+      ["POST", "/store/restore"],
+      ["POST", "/restart"],
+    ] as const) {
+      expect([path, (await bench.owner(method, path, { slug: "shop" })).status]).toEqual([path, 404]);
+    }
   });
 });
 
@@ -3816,8 +3797,7 @@ describe("a restart that cannot load the store's files (I-6)", () => {
       reason: "shop.service could not load its secret files (243/CREDENTIALS): the store's files folder is missing, or its files are too large; sitesolide refresh shop lays the folder again",
     });
     expect(log(bench).at(-1)).toMatchObject({ operation: "restart", result: "failure", detail: expect.stringMatching(/^looping, .*, 243\/CREDENTIALS$/) });
-    // The same through the owner's socket and a token.
-    expect(((await (await bench.owner("POST", "/restart", { slug: "shop" })).json()) as RestartResponse).verdict.reason).toStartWith("shop.service could not load its secret files");
+    // The same with a token.
     const ops = bench.current().secretsForToken!;
     const byToken = await ops.restart(new Request("http://steward/control/restart", { method: "POST" }), "shop", { actor: "token:0123456789ab", member: null, token: "0123456789ab" }, async () => null);
     expect(((await byToken.json()) as RestartResponse).verdict.reason).toStartWith("shop.service could not load its secret files");
@@ -4031,7 +4011,7 @@ describe("no store value outside /store/value (I1): the canary", () => {
       const answers: string[] = [];
       const keep = async (response: Response | Promise<Response>) => answers.push(await (await response).text());
 
-      // Every write route, the owner's, root's and a token's; set, refused, removed.
+      // Every write route, the owner's and a token's; set, refused, removed.
       await keep(bench.call("PUT", "/store/variable", { token, slug: "shop", name: "API_KEY", value: STORE_CANARY }));
       await keep(bench.call("PATCH", "/store", { token, slug: "shop", set: { SESSION_KEY: `${STORE_CANARY}-2`, PATH: STORE_CANARY }, remove: [] }));
       await keep(bench.call("PATCH", "/store", { token, slug: "shop", set: { SESSION_KEY: `${STORE_CANARY}-2` }, remove: [] }));
@@ -4039,8 +4019,7 @@ describe("no store value outside /store/value (I1): the canary", () => {
       await keep(bench.call("PUT", "/store/variable", { token, slug: "shop", name: "BROKEN", value: `${STORE_CANARY}\n` }));
       await keep(bench.call("POST", "/store/generate", { token, slug: "shop", name: "GENERATED" }));
       await keep(bench.call("PUT", "/store/file", { token, slug: "shop", name: "gcp.json", content: b64(FILE_CANARY) }));
-      await keep(bench.owner("PUT", "/store/variable", { slug: "shop", name: "BY_ROOT", value: `${STORE_CANARY}-root` }));
-      await keep(bench.owner("PUT", "/store/file", { slug: "shop", name: "root.pem", content: b64(FILE_CANARY) }));
+      await keep(bench.call("PUT", "/store/variable", { token, slug: "shop", name: "BY_OWNER", value: `${STORE_CANARY}-owner` }));
       await keep(ops.change(request(), { slug: "shop", set: [["BY_TOKEN", `${STORE_CANARY}-token`]], remove: [] }, TOKEN, false, async () => null));
       await keep(ops.setFile(request(), { slug: "shop", name: "token.pem", content: b64(FILE_CANARY) }, TOKEN, false, async () => null));
       await keep(ops.generate(request(), { slug: "shop", name: "TOKEN_DRAWN", replace: true }, TOKEN, false, async () => null));
@@ -4058,8 +4037,8 @@ describe("no store value outside /store/value (I1): the canary", () => {
       await keep(bench.call("GET", "/log"));
 
       // The one read: the owner's, unlocked.
-      const revealed = (await (await bench.call("POST", "/store/value", { token, slug: "shop", name: "BY_ROOT" })).json()) as StoreRevealResponse;
-      expect(revealed.value).toBe(`${STORE_CANARY}-root`);
+      const revealed = (await (await bench.call("POST", "/store/value", { token, slug: "shop", name: "BY_OWNER" })).json()) as StoreRevealResponse;
+      expect(revealed.value).toBe(`${STORE_CANARY}-owner`);
       const generated = (await (await bench.call("POST", "/store/value", { token, slug: "shop", name: "GENERATED" })).json()) as StoreRevealResponse;
       expect(generated.value).toBe(DRAWN_HEX);
 

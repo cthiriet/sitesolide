@@ -627,7 +627,7 @@ or of one it is creating.
 |---|---|
 | dashboard's, the owner's | `GET /store?slug=`; `PUT` and `DELETE /store/variable`, `PATCH /store`, `POST /store/generate`, `PUT` and `DELETE /store/file`, `POST /store/restore`, each with `token`, the owner's live unlock; `POST /store/value`, the only route on the machine that returns a value |
 | dashboard's, a token's | `POST /control/store/list`, `PATCH /control/store`, `POST /control/store/generate`, `PUT` and `DELETE /control/store/file`, each with `bearer`, judged by the control routes then handed over in the process: see [Secrets by token](#secrets-by-token) |
-| owner's, over SSH | `GET /store?slug=`, the same writes as the dashboard's without `token`, and `POST /restart { slug }`, the body on curl's standard input; never `/store/value`. `sitesolide refresh` reads the listing; the CLI of 0.24.0 and earlier uses the others |
+| owner's, over SSH | `GET /store?slug=`, which `sitesolide refresh` reads, and nothing else |
 
 The page reaches them at `/api/secrets/store/variable`, `/generate`, `/file`,
 `/restore` and `/value`, the owner's alone, with the token the dashboard holds. Each checks the
@@ -850,12 +850,11 @@ your own copy all the same before you edit the file by hand.
 
 ### Giving and taking away
 
-From a site's *Access*, in the owner's session. The steward also takes them on
-its owner socket, which the CLI of 0.24.0 and earlier uses:
+From a site's *Access*, in the owner's session.
 
 | Who asks | From | Asks for |
 |---|---|---|
-| root, over SSH | the owner's socket | nothing more: it is root |
+| root, over SSH | the owner's socket, password access alone | nothing more: it is root |
 | the owner, in the dashboard | a site's *Access* | the unlock, to give password access or draw an agent key; never to take one away |
 
 - **Giving asks for the unlock**, since a password lets someone in, and a
@@ -880,7 +879,9 @@ its owner socket, which the CLI of 0.24.0 and earlier uses:
   days as it keeps, a guest given in the dashboard is refused `507
   log-full`: nobody more is let in until older rows age out. The owner over
   SSH is never refused for the log's room, only counted: the way out when a
-  flood filled it. Taking access away and restricting a site are refused
+  flood filled it. No command of the CLI does it. On the machine:
+  `sudo curl -X PUT --unix-socket /run/sitesolide-steward-owner/owner.sock -d '{"slug":"<slug>","who":"<name>"}' http://steward/access/entry`.
+  Taking access away and restricting a site are refused
   for neither.
 
 `sitesolide passkey` speaks to the steward's **owner socket**,
@@ -899,17 +900,15 @@ carry no session: the dashboard calls them for the owner's sessions alone.
 
 | Socket | Route | What it does |
 |---|---|---|
-| owner's, dashboard's | `GET /access?slug=<slug>` | a project's general access, guests, and what the portal decides from |
+| dashboard's | `GET /access?slug=<slug>` | a project's general access, guests, and what the portal decides from |
 | owner's, dashboard's | `PUT /access/entry` `{ slug, who, expiresInS? }` | gives password access, the password once when one is drawn; on the dashboard's, `token`, the owner's live unlock |
-| owner's, dashboard's | `DELETE /access/entry` `{ slug, who }` | takes access away, never an unlock |
-| owner's, dashboard's | `PUT /access/agent` `{ slug, name, expiresInS? }` | draws an agent key, replacing the name's key if it has one, the key once; on the dashboard's, `token`, the owner's live unlock |
-| owner's, dashboard's | `DELETE /access/agent` `{ slug, name }` | takes an agent key away, never an unlock |
+| dashboard's | `DELETE /access/entry` `{ slug, who }` | takes access away, never an unlock |
+| dashboard's | `PUT /access/agent` `{ slug, name, expiresInS? }` | draws an agent key, replacing the name's key if it has one, the key once; `token`, the owner's live unlock |
+| dashboard's | `DELETE /access/agent` `{ slug, name }` | takes an agent key away, never an unlock |
 | dashboard's | `POST /general` `{ token?, slug, access, confirmation }` | the owner's session's general access |
 | dashboard's | `POST /control/store/list` `{ bearer, slug }`, `PATCH /control/store` `{ bearer, slug, set, remove }`, `POST /control/store/generate`, `PUT` and `DELETE /control/store/file`, `POST /control/restart` `{ bearer, slug }` | a token's, see [Secrets by token](#secrets-by-token) |
 | dashboard's | `GET /tokens/list`, `POST /tokens/create`, `POST /tokens/rename`, `POST /tokens/revoke` | the owner's tokens, see [Tokens](#tokens) |
 | owner's | `DELETE /tokens/project` `{ slug }` | a project removed: the name its token owned free again, and its guests dropped, once the machine no longer carries it; a token creates that name again only once the machine keeps none of its snapshots |
-| owner's | `GET /tokens/claim?slug=<slug>` | which token holds a name, and whether a deployment of it runs now |
-| owner's | `DELETE /tokens/claim` `{ slug }` | the owner takes the name back from the token. The store that the token wrote is moved aside |
 
 The page reaches the access routes at `/api/access`, `/api/access/entry`,
 `/api/access/agent` and `/api/access/general`

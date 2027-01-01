@@ -307,8 +307,7 @@ export type Failure = { error: ErrorCode; message: string; wait?: number };
 //   POST   /store/value      WithToken & StoreRevealRequest    -> StoreRevealResponse
 //
 // A write answers 201 when it made the store's folder. The owner's socket,
-// root's alone, answers the same routes without a token, but `/store/value`,
-// and `POST /restart { slug }`.
+// root's alone, answers the listing only.
 //
 // Any error returns `Failure`.
 

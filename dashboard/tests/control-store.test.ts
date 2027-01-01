@@ -81,7 +81,7 @@ type Bench = {
   left: { snapshots: number; unreadable: boolean };
   call: (method: string, path: string, body?: unknown) => Promise<Response>;
   /** The owner's socket, which only root opens: the store's routes over SSH. */
-  ssh: (method: string, path: string, body?: unknown) => Promise<Response>;
+  ownerWrite: (method: string, path: string, body?: unknown) => Promise<Response>;
   control: ReturnType<typeof createControlSteward>;
   journal: () => LogEntry[];
   owners: () => Record<string, string>;
@@ -292,11 +292,7 @@ async function mount(options: { store?: boolean | "real"; secretChangesPerHour?:
     barrier,
     left,
     call,
-    ssh: async (method, path, payload) => {
-      const response = await handler.owner(new Request(`http://steward${path}`, { method, ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) }));
-      answers.push(await response.clone().text());
-      return response;
-    },
+    ownerWrite: (method, path, payload) => call(method, path, { token: unlock, ...(payload as object) }),
     control,
     journal: () => reread(readOr(join(state, "journal.jsonl"))),
     owners: () => (JSON.parse(readOr(join(state, "team.json")) || "{}") as { owners?: Record<string, string> }).owners ?? {},
@@ -1168,8 +1164,8 @@ describe("a token never holds what the owner deployed or filled", () => {
       }),
       { mode: 0o600 },
     );
-  const owner = (b: Bench, method: string, path: string, payload?: unknown) =>
-    b.control.owner(new Request(`http://steward${path}`, { method, ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) }));
+  /** `sitesolide deploy --adopt`: the name taken back with the owner's token for every project. */
+  const adopt = (b: Bench, bearer: string, slug: string) => b.call("DELETE", "/control/claim", { bearer, slug });
 
   test("one throwaway write makes the store the token's; the owner then types a secret into it: the name is the owner's, the token's deployment refused over it", async () => {
     const b = await mount({ store: "real" });
@@ -1226,51 +1222,35 @@ describe("a token never holds what the owner deployed or filled", () => {
     }
     await b.control.settle();
     expect((await list(b, secret, "shop")).status).toBe(500);
-    // The owner's deploy, asking the claim, is told to restore the file, never to delete it.
-    for (const response of [await owner(b, "GET", "/tokens/claim?slug=shop"), await owner(b, "DELETE", "/tokens/claim", { slug: "shop" })]) {
-      expect(await body(response)).toMatchObject({ status: 500, error: "failure", message: expect.stringContaining("from the steward's backups, never delete it") });
-    }
   });
 
-  test("the owner's socket says which token holds a name, on the machine or not, and takes it back for the owner's own deploy (--adopt), its store moved aside", async () => {
+  test("--adopt takes a name back from the token that holds it, once no deployment of it runs, its store moved aside", async () => {
     const b = await mount({ store: "real" });
+    const { secret: admin } = await b.ownerToken({ all: true });
     const { token, secret } = await b.ownerToken({ create: true, secrets: true });
-    expect(await body(await owner(b, "GET", "/tokens/claim?slug=shop"))).toEqual({ status: 200, slug: "shop", claimed: false, onMachine: false, token: null, store: false, deploying: false });
     expect((await change(b, secret, "shop", { API_KEY: CANARY })).status).toBe(201);
-    expect(await body(await owner(b, "GET", "/tokens/claim?slug=shop"))).toEqual({
-      status: 200,
-      slug: "shop",
-      claimed: true,
-      onMachine: false,
-      token: { id: token.id, label: "agent", email: "owner" },
-      store: true,
-      deploying: false,
-    });
     // Its deployment under way: taken back only once it ended.
     expect((await deploy(b, secret, "shop")).status).toBe(202);
-    expect(await body(await owner(b, "GET", "/tokens/claim?slug=shop"))).toMatchObject({ claimed: true, deploying: true });
-    expect(await body(await owner(b, "DELETE", "/tokens/claim", { slug: "shop" }))).toMatchObject({ status: 409, error: "busy" });
+    expect(await body(await adopt(b, admin, "shop"))).toMatchObject({ status: 409, error: "busy" });
     result(b, DEPLOYMENT, "shop", "failed");
     // Taken back: the token's values moved aside, named, kept as the store's previous version.
-    expect(await body(await owner(b, "DELETE", "/tokens/claim", { slug: "shop" }))).toEqual({ status: 200, slug: "shop", released: token.id, dropped: { variables: ["API_KEY"], files: [] } });
+    expect(await body(await adopt(b, admin, "shop"))).toEqual({ status: 200, slug: "shop", released: token.id, dropped: { variables: ["API_KEY"], files: [] } });
     expect(readFileSync(join(b.storeRoot, "shop", "env"), "utf8")).toBe("");
     expect(b.owners()).toEqual({});
-    expect(await body(await owner(b, "GET", "/tokens/claim?slug=shop"))).toMatchObject({ claimed: false, token: null });
     // The store it made is no longer its own: a leftover to it, the owner's to deploy.
     expect(await body(await preflight(b, secret, "shop"))).toMatchObject({ status: 403, error: "reserved" });
     // A name no token holds changes nothing, the owner's own store above all.
-    expect(await body(await owner(b, "DELETE", "/tokens/claim", { slug: "other" }))).toEqual({ status: 200, slug: "other", released: null, dropped: { variables: [], files: [] } });
-    expect(await body(await owner(b, "DELETE", "/tokens/claim", { slug: "kanban" }))).toEqual({ status: 200, slug: "kanban", released: null, dropped: { variables: [], files: [] } });
-    expect(await body(await owner(b, "GET", "/tokens/claim?slug=../x"))).toMatchObject({ status: 400 });
+    for (const slug of ["other", "kanban"]) expect(await body(await adopt(b, admin, slug))).toEqual({ status: 200, slug, released: null, dropped: { variables: [], files: [] } });
+    expect(await body(await adopt(b, admin, "../x"))).toMatchObject({ status: 400 });
     expect(b.everywhere()).not.toContain(CANARY);
   });
 
-  test("the owner's write over SSH into a token's store ahead takes the name back as the dashboard's does; a deployed project's store write leaves its holder alone", async () => {
+  test("the owner's write into a token's store ahead takes the name back; a deployed project's store write leaves its holder alone", async () => {
     const b = await mount({ store: "real" });
     const { token, secret } = await b.ownerToken({ create: true, secrets: true });
     expect((await change(b, secret, "shop", { API_KEY: "ahead" })).status).toBe(201);
     expect(b.owners()).toEqual({ shop: token.id });
-    const written = await body(await b.ssh("PUT", "/store/variable", { slug: "shop", name: "STRIPE_SECRET_KEY", value: CANARY }));
+    const written = await body(await b.ownerWrite("PUT", "/store/variable", { slug: "shop", name: "STRIPE_SECRET_KEY", value: CANARY }));
     expect(written).toMatchObject({ status: 200, takenBack: { slug: "shop", variables: ["API_KEY"], files: [] } });
     expect(readFileSync(join(b.storeRoot, "shop", "env"), "utf8")).toBe(`STRIPE_SECRET_KEY=${CANARY}\n`);
     expect(b.owners()).toEqual({});
@@ -1279,12 +1259,12 @@ describe("a token never holds what the owner deployed or filled", () => {
     const team = JSON.parse(readFileSync(join(b.state, "team.json"), "utf8")) as { owners: Record<string, string> };
     team.owners.kanban = token.id;
     writeFileSync(join(b.state, "team.json"), JSON.stringify(team));
-    expect((await b.ssh("PUT", "/store/variable", { slug: "kanban", name: "API_KEY", value: "set-by-the-owner" })).ok).toBe(true);
+    expect((await b.ownerWrite("PUT", "/store/variable", { slug: "kanban", name: "API_KEY", value: "set-by-the-owner" })).ok).toBe(true);
     expect(b.owners()).toEqual({ kanban: token.id });
-    expect(Object.hasOwn(await body(await b.ssh("PUT", "/store/variable", { slug: "kanban", name: "OTHER", value: "x" })), "takenBack")).toBe(false);
+    expect(Object.hasOwn(await body(await b.ownerWrite("PUT", "/store/variable", { slug: "kanban", name: "OTHER", value: "x" })), "takenBack")).toBe(false);
     // A write the store refuses, into a token's store ahead: the owner acted on it, it is taken back all the same.
     expect((await change(b, secret, "cafe", { API_KEY: "ahead" })).status).toBe(201);
-    expect(await body(await b.ssh("PUT", "/store/variable", { slug: "cafe", name: "PATH", value: "x" }))).toMatchObject({ status: 400, takenBack: { variables: ["API_KEY"] } });
+    expect(await body(await b.ownerWrite("PUT", "/store/variable", { slug: "cafe", name: "PATH", value: "x" }))).toMatchObject({ status: 400, takenBack: { variables: ["API_KEY"] } });
     expect(b.owners()).toEqual({ kanban: token.id });
     expect(b.everywhere()).not.toContain(CANARY);
   });

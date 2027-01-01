@@ -94,7 +94,6 @@ import {
   type ControlErrorCode,
   type ControlFailure,
   type ClaimReleased,
-  type ClaimView,
   type CreatedTokenResponse,
   type DeployResponse,
   type Identity,
@@ -209,7 +208,7 @@ export type ControlStewardOptions = {
  * nothing done on a refusal.
  */
 export type SecretsForToken = {
-  /** The project's service restarted and observed: `TokenRestartResponse`. */
+  /** The project's service restarted and observed: `RestartResponse`. */
   restart: (req: Request, slug: string, who: Who, still: () => Promise<Response | null>) => Promise<Response>;
   /** A refusal decided here, into the journal: bounded per token here, before it is asked. */
   refuse: (event: TokenRefusal) => Promise<void>;
@@ -1365,12 +1364,6 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
 
   // --- a name a token claims, taken back by the owner -----------------------------------
 
-  /** The token the registry names for a slug, but one whose hold is released (`releasedNow`). */
-  async function holderOf(registry: Team, claims: Claims, slug: string, onMachine: boolean): Promise<string | null> {
-    const named = ownerOf(registry, slug);
-    return named !== null && (await releasedNow(claims, slug, named, onMachine)) ? null : named;
-  }
-
   /** Is a deployment of this slug under way: a claim's own not ended, or an installer of it at work? */
   async function deployingNow(claims: Claims, slug: string): Promise<boolean> {
     const claim = claimOf(claims, slug);
@@ -1379,64 +1372,8 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
   }
 
   /**
-   * `GET /tokens/claim?slug=<slug>` on the owner's socket: does a token hold
-   * this name, or claim it, whether or not the machine carries its project,
-   * and is a deployment of it under way? The owner's SSH deploy asks before
-   * laying anything (`sitesolide deploy`): it waits while a deployment runs,
-   * and refuses a name a token holds unless `--adopt`, since the owner's
-   * code would otherwise run under a name, and with values, the token may
-   * still deploy over. Read alone, no queue.
-   */
-  async function claimRoute(req: Request): Promise<Response> {
-    const wanted = new URL(req.url).searchParams.getAll("slug");
-    if (wanted.length !== 1 || !isValidSlug(wanted[0]!)) return failure("invalid", "name one project: ?slug=<slug>");
-    const slug = wanted[0]!;
-    const registry = await team();
-    if (registry instanceof Response) return registry;
-    const claims = await claimsToChange();
-    if (claims instanceof Response) return claims;
-    const onMachine = await system.projectExists(slug);
-    const claim = claimOf(claims, slug);
-    const holder = (await holderOf(registry, claims, slug, onMachine)) ?? (claim === null ? null : (claim.creator ?? claim.deployer));
-    const record = holder === null ? undefined : registry.tokens.find((one) => one.id === holder);
-    const answer: ClaimView = {
-      slug,
-      claimed: holder !== null,
-      onMachine,
-      token: holder === null ? null : { id: holder, label: record?.label ?? "", email: record?.email ?? "" },
-      store: holder !== null && madeStore(claims, slug, holder),
-      deploying: await deployingNow(claims, slug),
-    };
-    return Response.json(answer);
-  }
-
-  /**
-   * `DELETE /tokens/claim { slug }` on the owner's socket: the owner takes
-   * a name back from the token that holds or claims it, before deploying it
-   * themselves (`sitesolide deploy --adopt`), on the machine or not: the
-   * token's hold and its claim dropped, as
-   * `DELETE /tokens/project` forgets a removed project's token, and the
-   * store's variables and files moved aside first, kept as their previous
-   * versions and named in the answer, so that none of the token's values
-   * stays in effect under the owner's code. Its guests stay, the owner's to
-   * change. Refused while a deployment of it runs. A name no
-   * token holds changes nothing, the owner's own store above all.
-   * Journaled under the owner.
-   */
-  async function takeBackRoute(req: Request): Promise<Response> {
-    const body = await readBody(req, ["slug"]);
-    if (body instanceof Response) return body;
-    const { slug } = body;
-    if (typeof slug !== "string" || !isValidSlug(slug)) return failure("invalid", "slug: lowercase letters, digits and dashes");
-    const taken = await takeBack(slug, true);
-    if (taken instanceof Response) return taken;
-    const answer: ClaimReleased = { slug, ...taken };
-    return Response.json(answer);
-  }
-
-  /**
    * A name taken back from the token that holds or claims it, in the
-   * tokens' queue. `adopting`: the owner's `DELETE /tokens/claim`, on the
+   * tokens' queue. `adopting`: the owner's `DELETE /control/claim`, on the
    * machine or not, refused while a deployment of it runs, the store moved
    * aside here (`storeAside`); otherwise the owner's write into a store of
    * a name the machine does not carry, whose store src/secrets/steward.ts
@@ -1480,7 +1417,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
   }
 
   /**
-   * The owner wrote into a project's store, on the dashboard or over SSH
+   * The owner wrote into a project's store, on the dashboard
    * (told by src/secrets/steward.ts once the write answered): a name the
    * machine does not carry is the owner's from then on, whatever a token
    * claimed there, and even while a deployment of it by the token runs,
@@ -1623,7 +1560,6 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
   return Object.assign(serve(routes), {
     owner: serve({
       "/tokens/project": { DELETE: forgetProject },
-      "/tokens/claim": { GET: claimRoute, DELETE: takeBackRoute },
       "/control/lifecycle": { POST: (req) => lifecycleRoute(req, "ssh") },
     }),
     ownerWroteStore,

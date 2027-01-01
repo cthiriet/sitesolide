@@ -486,11 +486,9 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
    * for the same guest, it keeps the one they hold: nothing is drawn, nobody
    * let in who was not. `unlocked` is asked only for someone new.
    */
-  async function grant(channel: Channel, slugValue: unknown, whoValue: unknown, roleValue: unknown, expiresValue: unknown, unlocked: () => Promise<boolean>): Promise<Response> {
+  async function grant(channel: Channel, slugValue: unknown, whoValue: unknown, expiresValue: unknown, unlocked: () => Promise<boolean>): Promise<Response> {
     if (typeof slugValue !== "string" || !isValidSlug(slugValue)) return fail("invalid", "slug: a project's slug, lowercase letters, digits and dashes");
     const slug = slugValue;
-    // A command of before names the role it gives: Can open, the one a guest holds, is still read.
-    if (roleValue !== undefined && roleValue !== "visitor") return fail("invalid", "role: a guest opens the site and nothing more, the one access given here");
     const duration = readDuration(expiresValue);
     if (typeof duration === "object" && duration !== null) return fail("invalid", duration.refusal);
     return store.change<Response>(async (registry) => {
@@ -547,7 +545,7 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
    * read back, so a new one is the way out of a lost one. Every key drawn
    * needs the unlock, a replacement too.
    */
-  async function grantAgent(channel: Channel, slugValue: unknown, nameValue: unknown, expiresValue: unknown, unlocked: () => Promise<boolean>): Promise<Response> {
+  async function grantAgent(slugValue: unknown, nameValue: unknown, expiresValue: unknown, unlocked: () => Promise<boolean>): Promise<Response> {
     if (typeof slugValue !== "string" || !isValidSlug(slugValue)) return fail("invalid", "slug: a project's slug, lowercase letters, digits and dashes");
     const slug = slugValue;
     if (!isAgentName(nameValue)) return fail("invalid", "name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit, like claude or ci-bot");
@@ -559,7 +557,7 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
       const project = projectRefusal(slug, machine, existing !== null);
       if (project !== null) return refuseAgent(slug, project.code ?? "invalid", project.refusal);
       if (!(await unlocked())) return fail("locked", AGENT_LOCKED);
-      const refused = await widen(channel);
+      const refused = await widen("dashboard");
       if (refused !== null) return refused;
       const at = now();
       const key = drawKey();
@@ -592,21 +590,18 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
     });
   }
 
-  /** `asRoot`: the owner's socket, which only root opens, needs no unlock token. */
-  function ownerAgent(asRoot: boolean): Handler {
-    return async (req) => {
-      const body = await readBody(req, asRoot ? ["slug", "name", "expiresInS"] : ["token", "slug", "name", "expiresInS"]);
-      if (body instanceof Response) return body;
-      return grantAgent(asRoot ? "ssh" : "dashboard", body.slug, body.name, body.expiresInS, async () => asRoot || (await dependencies.isUnlocked(body.token)));
-    };
+  async function ownerAgent(req: Request): Promise<Response> {
+    const body = await readBody(req, ["token", "slug", "name", "expiresInS"]);
+    if (body instanceof Response) return body;
+    return grantAgent(body.slug, body.name, body.expiresInS, () => dependencies.isUnlocked(body.token));
   }
 
   /** `asRoot`: the owner's socket, which only root opens, needs no unlock token. */
   function ownerGrant(asRoot: boolean): Handler {
     return async (req) => {
-      const body = await readBody(req, asRoot ? ["slug", "who", "role", "expiresInS"] : ["token", "slug", "who", "expiresInS"]);
+      const body = await readBody(req, asRoot ? ["slug", "who", "expiresInS"] : ["token", "slug", "who", "expiresInS"]);
       if (body instanceof Response) return body;
-      return grant(asRoot ? "ssh" : "dashboard", body.slug, body.who, body.role, body.expiresInS, async () => asRoot || (await dependencies.isUnlocked(body.token)));
+      return grant(asRoot ? "ssh" : "dashboard", body.slug, body.who, body.expiresInS, async () => asRoot || (await dependencies.isUnlocked(body.token)));
     };
   }
 
@@ -632,15 +627,12 @@ export function createAccessRoutes(dependencies: AccessRoutesDependencies): Acce
   }
 
   return {
-    owner: {
-      "/access": { GET: list },
-      "/access/entry": { PUT: ownerGrant(true), DELETE: remove },
-      "/access/agent": { PUT: ownerAgent(true), DELETE: removeAgentKey },
-    },
+    // The way out of a full access log, and nothing else: no command calls it.
+    owner: { "/access/entry": { PUT: ownerGrant(true) } },
     dashboard: {
       "/access": { GET: list },
       "/access/entry": { PUT: ownerGrant(false), DELETE: remove },
-      "/access/agent": { PUT: ownerAgent(false), DELETE: removeAgentKey },
+      "/access/agent": { PUT: ownerAgent, DELETE: removeAgentKey },
     },
     widen,
     forgetProject,
