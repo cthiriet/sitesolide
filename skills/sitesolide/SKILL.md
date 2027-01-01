@@ -273,7 +273,7 @@ is not here, read
 ## Status and other reads
 
 - **Status.** With a token, `sitesolide status --json` lists the projects that
-  the token reaches. Over the owner's SSH, it lists all the projects. Between two
+  the token reaches. Between two
   runs, a scheduled service is `inactive`: this is normal. Its runs are in the logs.
 - **Logs.** 500 lines at most. `message` is the whole line.
 - **Secrets.** `sitesolide secrets --json` lists the names, the missing ones and if

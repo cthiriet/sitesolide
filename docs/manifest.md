@@ -768,8 +768,8 @@ and a change of general access. See
 ```
 
 `portal` makes the project's general access Restricted: Caddy asks the portal
-before each request. The value is `true`, or the key is absent. A static site
-refuses it.
+before each request. The value is `true`, or the key is absent. An app
+and a static site can both have it.
 
 `portalExempt` lists the paths that anyone can open. Use it for signed
 webhooks, for example. The app must protect these paths itself. A path is

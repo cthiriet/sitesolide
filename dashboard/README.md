@@ -85,7 +85,7 @@ checked, like the steward's and the monitor's. It used to run from
 its `install` phase included as `site-dashboard`: anything that could write
 there ran as root within the minute. The copy of `collector.ts` a deployment
 still carries into `app/` is run by nothing. Its unit keeps three capabilities,
-`CAP_DAC_READ_SEARCH` to read the projects' folders, the lock codes and the
+`CAP_DAC_READ_SEARCH` to read the projects' folders and the
 monitor's status, and `CAP_DAC_OVERRIDE` and `CAP_CHOWN` to write the snapshot into
 `data/` and hand it to `site-dashboard`; the whole system is read-only but
 `data/` (`ProtectSystem=strict`), and the stores, the steward's state and the
