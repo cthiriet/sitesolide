@@ -32,9 +32,7 @@ import { readLaunch, readRequest } from "./instance";
 import { runPipeline, type Outcome } from "./pipeline";
 import { createHost, realCommands, type Commands } from "./real";
 import { DOMAIN_TABLE_FILE } from "../../borrowed/config";
-import { RENAMES_FOLDER, renameResultName, type RenameResult } from "../control/protocol";
-import { readRenameLaunch, readRenameRequest, runRename } from "./rename";
-import { createRenameHost } from "./rename-host";
+import { createLifecycleHost } from "./lifecycle-host";
 import { readLifecycleLaunch, readLifecycleRequest, runLifecycle } from "./lifecycle";
 import { LIFECYCLE_FOLDER, lifecycleResultName, type LifecycleResult } from "../control/protocol";
 import { BIND_LINES_FEATURE } from "../../borrowed/unit";
@@ -158,7 +156,6 @@ export async function main(argv: string[], env: Environment, overrides: { comman
     return 0;
   }
 
-  if (argv[0] === "--rename") return renameMain(argv, env, overrides);
   if (argv[0] === "--lifecycle") return lifecycleMain(argv, env, overrides);
 
   const launch = readLaunch(argv);
@@ -206,7 +203,7 @@ export async function main(argv: string[], env: Environment, overrides: { comman
   return 0;
 }
 
-/** The host's settings, each path from a variable with the production default, for a deployment and a rename alike. */
+/** The host's settings, each path from a variable with the production default, for a deployment and a lifecycle run alike. */
 function hostConfig(
   env: Environment,
   machineConfig: ReturnType<typeof configFrom> & { holder: "installer" },
@@ -246,72 +243,24 @@ function hostConfig(
   };
 }
 
-/**
- * `installer.js --rename %n`: the rename the steward asked for, its result
- * rewritten on every line of its log, `rename-<slug>.json` in the
- * installer's run folder, root's 0600. The exit code does not carry the
- * verdict: 0 as soon as a result is written.
- */
-async function renameMain(argv: string[], env: Environment, overrides: { commands?: Commands; systemctl?: Systemctl } = {}): Promise<number> {
-  const launch = readRenameLaunch(argv);
-  if (!launch.ok) {
-    console.error(`rename: refused to start: ${launch.reason} (got ${JSON.stringify((argv[1] ?? "").slice(0, 80))})`);
-    return 2;
-  }
-  const { slug } = launch;
-  const zone = env.SITESOLIDE_ZONE ?? "";
-  if (zone === "") {
-    console.error("rename: SITESOLIDE_ZONE is required, it is read from /etc/caddy/sitesolide.env");
-    return 2;
-  }
-  const stateFolder = env.STEWARD_STATE ?? "/var/lib/sitesolide-steward";
-  const examination = readBounded(join(stateFolder, RENAMES_FOLDER, `${slug}.json`), 64 * 1024);
-  const text = examination.kind === "present" && examination.bytes !== null ? new TextDecoder().decode(examination.bytes) : null;
-  const read = readRenameRequest(text, slug, Date.now());
-  if (!read.ok) {
-    console.error(`rename ${slug}: nothing to do: ${read.reason}`);
-    return 0;
-  }
-  const { request } = read;
-  const result: RenameResult = { slug, to: request.to, requestedAt: request.requestedAt, state: "running", startedAt: Date.now(), finishedAt: null, log: [], error: null, url: null };
-  const { write, log } = resultFile(env.INSTALLER_FOLDER ?? INSTALLER_RUN_FOLDER, renameResultName(slug), `rename ${slug}`, result);
-  write();
-  const host = machineHost(env, overrides, stateFolder, log);
-  const outcome = await runRename(host, request, { zone });
-  result.state = outcome.ok ? "succeeded" : "failed";
-  result.finishedAt = Date.now();
-  if (outcome.ok) {
-    result.url = outcome.url;
-    result.log.push(`-> renamed: ${outcome.url}`);
-  } else {
-    result.error = { code: outcome.code, message: outcome.message };
-    result.log.push(`!! ${outcome.message}`);
-  }
-  console.log(`rename ${slug}: ${result.state}${outcome.ok ? "" : `, ${outcome.code}`}`);
-  write();
-  return 0;
-}
-
-/** The rename's host on this machine, for a rename and for a project turned off, on or removed alike. */
+/** The host of a project turned off, on or removed, on this machine. */
 function machineHost(env: Environment, overrides: { commands?: Commands; systemctl?: Systemctl }, stateFolder: string, log: (line: string) => void) {
   const machineConfig = { ...configFrom(env, overrides.systemctl), holder: "installer" as const };
   const config = hostConfig(env, machineConfig, stateFolder, env.DEPLOY_ACCOUNT ?? "", overrides.commands, log, () => undefined);
-  return createRenameHost({
+  return createLifecycleHost({
     installer: createHost(config),
     sitesDir: config.sitesDir,
     secretsFolder: config.secretsFolder,
     storePreviousFolder: config.storePreviousFolder,
     accountsFile: config.accountsFile,
     domainTableFile: env.DOMAINS_FILE ?? DOMAIN_TABLE_FILE,
-    usermod: env.USERMOD ?? "/usr/sbin/usermod",
-    groupmod: env.GROUPMOD ?? "/usr/sbin/groupmod",
     systemctl: config.commands.systemctl,
     backupRunFolder: env.BACKUP_RUN_FOLDER ?? BACKUP_RUN_FOLDER,
   });
 }
 
 /**
- * A rename's or a lifecycle's result file, root's 0600, rewritten on every
+ * A lifecycle run's result file, root's 0600, rewritten on every
  * line of its log so that the steward follows the run as it goes.
  */
 function resultFile(folder: string, name: string, prefix: string, result: { log: string[] }) {

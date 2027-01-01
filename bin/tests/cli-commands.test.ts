@@ -103,7 +103,6 @@ describe("an option a command does not take over SSH", () => {
       ["deploy", "--yes", "--slug", "notes", "--force"],
       ["domain", "--activate", "--force", "--dry-run"],
       ["remove", "--confirm", "-odd-", "--dry-run"],
-      ["rename", "new-name", "--dry-run", "--json"],
     ]) {
       expect({ arguments_, refused: sshOptionRefusal(arguments_[0]!, arguments_) }).toEqual({ arguments_, refused: null });
     }

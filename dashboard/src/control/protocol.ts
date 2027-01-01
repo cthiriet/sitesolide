@@ -452,7 +452,7 @@ export type PreflightResponse = { creating: boolean; placeholders: { zone: strin
  * A deployment judged without deploying, `sitesolide deploy --dry-run`: the
  * slug, the scope and the leftovers as the deployment itself would be judged,
  * then the manifest the installer would deposit, its missing ports chosen and
- * the machine's general access, former names, switch of a
+ * the machine's general access, switch of a
  * domain and turning off applied (src/installer/pipeline.ts, `finalManifest`).
  * Nothing is written and nothing is started. The ports are those free now:
  * the deployment chooses again when it runs.
@@ -622,41 +622,6 @@ export type ScheduleStatus = {
   next: number | null;
   /** The last run that ended, null while one runs or before the first since the timer was loaded. */
   lastRun: { at: number | null; ok: boolean; failure: string | null } | null;
-};
-
-// --- Renaming a project -------------------------------------------------------------
-
-/**
- * The run that renames one project on the machine, `sitesolide-rename@<slug>`,
- * the current slug as the instance: the same installer.js, started with
- * `--rename`. The steward writes the request it reads, `renames/<slug>.json`
- * in its state folder, and reads its result, `rename-<slug>.json` in the
- * installer's run folder. See src/installer/rename.ts.
- */
-export const RENAME_PREFIX = "sitesolide-rename";
-export const RENAME_TEMPLATE = `${RENAME_PREFIX}@.service`;
-export const RENAMES_FOLDER = "renames";
-
-/** The result's file name, in INSTALLER_RUN_FOLDER. */
-export function renameResultName(slug: string): string {
-  return `rename-${slug}.json`;
-}
-
-/** What the steward asks: `slug` renamed `to`, asked at `requestedAt` by `actor`. */
-export type RenameRequest = { slug: string; to: string; requestedAt: number; actor: string };
-
-export type RenameResult = {
-  slug: string;
-  to: string;
-  /** The request it answers, so that the steward never takes an earlier run's result for this one. */
-  requestedAt: number;
-  state: "running" | "succeeded" | "failed";
-  startedAt: number;
-  finishedAt: number | null;
-  log: string[];
-  error: { code: string; message: string } | null;
-  /** The project's new address, once renamed. */
-  url: string | null;
 };
 
 // --- Turning a project off, on, removing it ------------------------------------------

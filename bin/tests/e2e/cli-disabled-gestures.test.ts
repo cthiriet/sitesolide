@@ -56,19 +56,3 @@ test("a checkout that says disabled itself is refused", async () => {
   expect(r.code).toBe(1);
   expect(r.error).toContain("only the machine writes");
 });
-
-test("domain --activate refuses to drop the former names the machine keeps", async () => {
-  vm = createFakeVm();
-  vm.writeManifest(SITE.slug, text({ ...SITE, formerSlugs: ["old-name"] }));
-  const r = await run(project(SITE), ["domain", "--activate", "--dry-run", "--force"], { vm });
-  expect(r.code).toBe(1);
-  expect(r.error).toContain("former names");
-});
-
-test("deploy refuses a component whose former names differ on the machine", async () => {
-  vm = createFakeVm();
-  vm.writeManifest(COMPONENT.slug, text({ ...COMPONENT, formerSlugs: ["old-name"] }));
-  const r = await run(project(COMPONENT), ["deploy", "--dry-run"], { vm });
-  expect(r.code).toBe(1);
-  expect(r.error).toContain("the former names of dashboard differ on the server");
-});

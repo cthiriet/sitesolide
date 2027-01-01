@@ -42,14 +42,12 @@ export type ControlSteward = {
   /** A file of the store set, its bytes in base64. */
   storeSetFile: (requested: { bearer: string } & StoreFileRequest) => Promise<Response>;
   storeRemoveFile: (requested: { bearer: string } & StoreFileRemoveRequest) => Promise<Response>;
-  /** A project renamed by the owner, unlocked: the steward waits on the machine's run. */
-  rename: (requested: { token: string; slug: string; to: string }) => Promise<Response>;
   /** A project turned off, on, or removed by the owner, unlocked, the slug retyped for a removal. */
   lifecycle: (requested: { token: string; slug: string; action: string; confirmation: string }) => Promise<Response>;
 };
 
-/** How long a rename may take on the machine, under the 255 seconds Bun lets a request wait. */
-const RENAME_TIMEOUT_MS = 250_000;
+/** How long a run that turns a project off or on, or removes it, may take on the machine, under the 255 seconds Bun lets a request wait. */
+const LIFECYCLE_TIMEOUT_MS = 250_000;
 
 /**
  * Every control route answers within seconds: the installer is started without
@@ -84,8 +82,7 @@ export function localControlSteward(socket: string, timeoutMs = CONTROL_TIMEOUT_
     storeGenerate: (requested) => call("POST", "/control/store/generate", requested, longMs),
     storeSetFile: (requested) => call("PUT", "/control/store/file", requested, longMs),
     storeRemoveFile: (requested) => call("DELETE", "/control/store/file", requested, longMs),
-    rename: (requested) => call("POST", "/control/rename", requested, RENAME_TIMEOUT_MS),
-    lifecycle: (requested) => call("POST", "/control/lifecycle", requested, RENAME_TIMEOUT_MS),
+    lifecycle: (requested) => call("POST", "/control/lifecycle", requested, LIFECYCLE_TIMEOUT_MS),
   };
 }
 

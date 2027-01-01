@@ -32,7 +32,7 @@ Two barriers protect production:
 ## The fake machine
 
 `deploy` reads the manifest on the machine, even in a dry run. It refuses a
-general access, a former name or a `disabled` that contradicts that manifest.
+general access or a `disabled` that contradicts that manifest.
 The tests thus give it a fake machine (`fake-vm.ts`):
 
 - a folder that replaces `/srv/sites` and `/etc/caddy/sites`;

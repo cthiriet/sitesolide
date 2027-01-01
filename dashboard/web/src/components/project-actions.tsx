@@ -10,22 +10,20 @@ import { useData } from "@/components/data"
 import { RowMenu } from "@/components/data-table"
 import { useNavigate } from "@/components/navigation"
 import { FormError, INPUT_DIALOG } from "@/components/page"
-import { RenameButton } from "@/components/rename-dialog"
 import { WriteMenuItem } from "@/components/unlock"
 import { projectLifecycle } from "@/lib/api"
-import { lifecycleTexts, type LifecycleAction } from "@/lib/lifecycle"
-import { renameRefusal } from "@/lib/rename"
+import { lifecycleRefusal, lifecycleTexts, type LifecycleAction } from "@/lib/lifecycle"
 import { TONE_TEXT } from "@/lib/tones"
 import { cn } from "@/lib/utils"
 
 /**
- * The project's own actions, the owner's, in its Overview's header: *Rename*,
- * then behind the "..." *Turn off* or *Turn on*, and last, destructive and
+ * The project's own actions, the owner's, in its Overview's header,
+ * behind the "...": *Turn off* or *Turn on*, and last, destructive and
  * under a separator, *Delete project*, the slug retyped. Each asks for the
  * unlock first, then a confirmation that says what it does, waits for the
  * server, and says what happened.
  */
-export function ProjectActions({ slug, zone, disabled }: { slug: string; zone: string | null; disabled: boolean }) {
+export function ProjectActions({ slug, disabled }: { slug: string; disabled: boolean }) {
   const [action, setAction] = useState<LifecycleAction | null>(null)
   const [opening, setOpening] = useState(0)
   const busy = useRef(false)
@@ -37,7 +35,6 @@ export function ProjectActions({ slug, zone, disabled }: { slug: string; zone: s
     }, 0)
   return (
     <>
-      {!disabled && <RenameButton slug={slug} zone={zone} />}
       <RowMenu label={`More actions for ${slug}`}>
         <WriteMenuItem onPress={() => open(disabled ? "enable" : "disable")} purpose={disabled ? "turn the project on" : "turn the project off"}>
           {disabled ? <Power /> : <PowerOff />}
@@ -118,7 +115,7 @@ function LifecycleFlow({ slug, action, busy, onClose }: { slug: string; action: 
       refresh()
       return
     }
-    const message = renameRefusal(status, body)
+    const message = lifecycleRefusal(status, body)
     setPhase({ phase: "failure", message, log: Array.isArray(body?.log) ? body.log.filter((line): line is string => typeof line === "string") : [] })
     announce(`${texts.failed}. ${message}`)
   }

@@ -90,7 +90,6 @@ share. It can have 512 processes and threads at most. `cpu` limits any service.
 | The gatekeeper | root, one run at a time | change one project's general access: its manifest and its block; reload Caddy, check it, go back if it fails |
 | The installer | root, one run at a time | deploy one project for a token; the project's own account reads the archive |
 | The lifecycle run | root, one run at a time | turn one project off or on, or remove it, for the owner; go back if it fails |
-| The rename | root, one run at a time | rename one project for the owner: its account, folders, store, units, block and domain table; go back if it fails |
 | The collector | root, on a timer, three capabilities | read the machine, and write a snapshot file into the dashboard's data folder only |
 | The monitor | `sitesolide-monitor`, on a timer | read what any account reads, request each site over HTTPS, send the heartbeat |
 | The backup run | root, on a timer | list the projects, store the archives that their accounts give it, remove old snapshots, copy to the bucket |
@@ -365,7 +364,7 @@ The actor is one of these:
 | `token.create`, `token.revoke` | dashboard | `owner` | none | a token created or revoked, with its label and scope |
 | `token.rename` | dashboard | `owner` | none | a token renamed, with its new label |
 | `project.remove` | steward | `owner` | slug | a project removed with `sitesolide remove`, with the token that owned its name; the name is free again when the machine has none of its snapshots |
-| `project.rename` | steward | `owner` | slug | a project renamed, with the new slug |
+| `project.rename` | steward | `owner` | slug | a project renamed, with the new slug; only in the audit of releases before 0.25.0 |
 | `deploy.start` | dashboard | `token:<id>` | slug | a deployment given to the installer |
 | `deploy.success`, `deploy.failure` | dashboard | `token:<id>` | slug | the end of a deployment, with the error's code for a failure |
 | `access.add`, `access.remove` | steward | `owner` | slug | password access given or removed, with the guest and the expiry; an agent key given, replaced or removed, with its name; a refused change, with its reason |

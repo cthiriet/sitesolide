@@ -49,17 +49,16 @@ export function ownerReadCommand(
 /** The owner socket's routes that change something, each taking its JSON body on standard input. */
 export type OwnerWritePath =
   | "/tokens/project"
-  | "/control/rename"
   | "/control/lifecycle"
   | "/passkeys/link"
   | "/passkeys/credential";
 
 /**
  * How long curl waits, in seconds, for the routes not given the thirty of
- * every other write. A rename or a turn-off waits for the machine's run: they are given longer. The release of a
- * removed project's name comes once the project is gone, and is given less.
+ * every other write. A turn-off waits for the machine's run: it is given
+ * longer. The release of a removed project's name comes once the project is gone, and is given less.
  */
-const WRITE_SECONDS: Partial<Record<OwnerWritePath, number>> = { "/tokens/project": 10, "/control/rename": 270, "/control/lifecycle": 270 };
+const WRITE_SECONDS: Partial<Record<OwnerWritePath, number>> = { "/tokens/project": 10, "/control/lifecycle": 270 };
 
 /** A change, the JSON body on standard input: no address of the request, nor any value, ever goes through a shell. */
 export function ownerWriteCommand(method: "PUT" | "DELETE" | "POST" | "PATCH", path: OwnerWritePath): string {
@@ -123,7 +122,7 @@ export async function askSteward(
 
 const unreadable = (what: string): { ok: false; failure: Failure } => ({ ok: false, failure: { error: "failure", message: `the steward's ${what} does not read: nothing was changed` } });
 
-// --- a project turned off, on, or renamed -------------------------------
+// --- a project turned off or on -------------------------------
 
 /**
  * A project turned off or on, over the owner's socket: the steward runs the
@@ -145,32 +144,4 @@ export async function sshLifecycle(run: RunOnMachine, slug: string, action: "dis
   }
   const { log } = read.value;
   return { ok: true, value: { log: Array.isArray(log) ? log.filter((line): line is string => typeof line === "string") : [] } };
-}
-
-/** A rename as the steward answered it: the new address and the machine's log. */
-export type RenameAnswer = { slug: string; to: string; url: string; log: string[] };
-
-/**
- * A project renamed, over the owner's socket: the steward runs the machine's
- * rename and waits on it, then re-keys its registries. A refusal carries the
- * run's log in its details, and says nothing of what was changed: a failed
- * rename puts everything back, which its log says.
- */
-export async function sshRename(run: RunOnMachine, slug: string, to: string): Promise<Reading<RenameAnswer>> {
-  const done = await run(ownerWriteCommand("POST", "/control/rename"), JSON.stringify({ slug, to }));
-  const read = await askSteward(async () => done, "", undefined, { outdated: "the steward on the server cannot rename a project yet: run sitesolide upgrade first", unchanged: false });
-  if (!read.ok) {
-    const answer = readCurlAnswer(done.output);
-    let details: string[] = [];
-    try {
-      const body = answer === null ? null : (JSON.parse(answer.body) as { details?: unknown });
-      if (Array.isArray(body?.details)) details = body.details.filter((line): line is string => typeof line === "string");
-    } catch {
-      // No log to quote.
-    }
-    return { ok: false, failure: { ...read.failure, details: [...(read.failure.details ?? []), ...details] } };
-  }
-  const { url, log } = read.value;
-  if (typeof url !== "string" || !Array.isArray(log)) return unreadable("answer");
-  return { ok: true, value: { slug, to, url, log: log.filter((line): line is string => typeof line === "string") } };
 }

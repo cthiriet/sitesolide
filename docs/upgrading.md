@@ -211,6 +211,35 @@ What changes in the output:
 
 The steward keeps its routes for the old CLI. You can go back to 0.24.0.
 
+## Project rename removed
+
+**Release: 0.25.0.** `sitesolide rename` and the button *Rename* of the dashboard
+are removed. A slug does not change after the first deployment.
+
+- **A project that you renamed before continues to work.** Its manifest can keep
+  `formerSlugs`. Nothing reads this key. You can delete it.
+- **The old name is free again.** A deployment from a checkout that still has the
+  old `slug` no longer goes to the renamed project. It creates a second project.
+  Before you upgrade, pull each checkout of a renamed project, and check its `slug`.
+- `sitesolide upgrade` removes the unit `sitesolide-rename@.service`.
+
+**To change a name now**, make a new project:
+
+1. Write the new `slug` in `sitesolide.json`. Delete `port` and `domain`, if the
+   manifest has them: the old project still holds them.
+2. Deploy. To keep the new address closed, write `"portal": true` before you deploy.
+3. Set the secrets again, and give access again. No command copies them.
+4. Copy the data by hand, over SSH, from `/srv/sites/<old>/data` to
+   `/srv/sites/<new>/data`. Stop the services of the two projects first. Give the
+   files to the account `site-<new>`, then start the new project.
+5. Check the new site and its data. Then run `sitesolide remove` from a checkout
+   that has the old `slug`. This deletes the data of the old project.
+6. Put `domain` back, deploy, then run `sitesolide domain --activate`. The domain
+   does not answer between steps 5 and 6.
+
+You can go back to 0.24.0. `sitesolide upgrade` of that release installs the unit
+again.
+
 ## Access with a code removed
 
 **Release: 0.24.0.** The general access *Anyone with the code* is removed, with

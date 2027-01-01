@@ -253,7 +253,6 @@ export type StewardHandler = Handler & {
   startPasskeys: () => Promise<void>;
   /** A project removed from the machine: its guests dropped (src/access/steward.ts); null without them. */
   forgetProjectAccess: AccessRoutes["forgetProject"] | null;
-  renameProjectAccess: AccessRoutes["renameProject"] | null;
   /** A line of the control routes into the journal: a project removed, or taken back from a token. */
   journal: (event: ControlEvent) => Promise<void>;
   /**
@@ -2650,7 +2649,6 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     startAccess: async () => accessStore?.start(),
     startPasskeys: async () => passkeys?.start(),
     forgetProjectAccess: access?.forgetProject ?? null,
-    renameProjectAccess: access?.renameProject ?? null,
     journal: journalEvent,
     secretsForToken,
     storeAside: (slug: string) =>

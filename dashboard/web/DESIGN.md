@@ -1057,9 +1057,8 @@ without), the description and the main address, which a
 project serving no page does not offer as a page; its discrepancies as
 banners of one line each.
 
-The header also has the project's own actions (`project-actions.tsx`). *Rename*
-is a button, hidden while the project is off. The "..." has *Turn off* or *Turn
-on*, then, under a separator, *Delete project*. Each action asks for the unlock,
+The header also has the project's own actions (`project-actions.tsx`).
+The "..." has *Turn off* or *Turn on*, then, under a separator, *Delete project*. Each action asks for the unlock,
 then for a confirmation that says what it does. *Delete project* also asks the
 owner to type the slug.
 

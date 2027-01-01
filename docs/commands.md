@@ -88,8 +88,6 @@ sitesolide domain               where this project's own domain stands
 sitesolide remove --confirm <slug>
                                 take the project off the machine, for good, its name freed from the token that created it
    --dry-run                    show every step, remove nothing
-sitesolide rename <new-slug>    rename the project and its address on the machine, sitesolide.json rewritten
-   --dry-run                    show the request, change nothing
 sitesolide disable              turn the project off: services stopped, every address says so, everything kept
 sitesolide enable               turn it on again
 sitesolide secrets              this project's secrets: names, sources, states, never a value
@@ -254,39 +252,6 @@ another folder.
 `SITESOLIDE_CONFIG_DIR`, or `setup --config-dir`, moves the whole folder,
 configuration and vault. Do not use it for a second installation: add an entry.
 
-## Renaming a project
-
-```bash
-sitesolide rename cybersolide
-```
-
-The slug is the only name of a project: its address `<slug>.<zone>`, its folder,
-its account and its units. `rename` changes all of them on the machine. *Rename*
-in the project's Overview does the same.
-
-- `rename` waits for a backup or a restore in progress, two minutes at most.
-  After that, it refuses and changes nothing. `disable`, `enable` and the
-  deletion do the same.
-- The services stop for a few seconds. Then the CLI checks every site.
-- The data, the secrets, the guests, the tokens and the project's own domain do
-  not change.
-- If a step fails, everything goes back to the old name.
-
-The old address stops. `rename` writes the new `slug` in `sitesolide.json`, and
-the old one in `formerSlugs`. Commit the change.
-
-In another checkout that still has the old name, `sitesolide deploy` finds the
-project, corrects `sitesolide.json` and deploys. A deployment with a token
-through another client is refused, with the name to write. No other project can
-take a former name. The project itself can take it back.
-
-**Limits:**
-
-- The snapshots taken before stay under the old name. The next backup starts the
-  new one.
-- The old lines of the journal keep the old name.
-- The dashboard, the portal and `api` keep their names.
-
 ## Turning a project off, and deleting it
 
 ```bash
@@ -298,7 +263,7 @@ sitesolide enable
 the project answers a 503 that says it is turned off. The project keeps its code,
 data, secrets, guests and tokens. Until you turn it on again:
 
-- you cannot deploy it, rename it, restart it, change its general access or
+- you cannot deploy it, restart it, change its general access or
   switch its domain;
 - its backups continue, but run no backup command. They copy the data as the
   stopped services left it;
@@ -616,7 +581,7 @@ They win over the configuration.
 1. It sends the manifest, and the machine judges it. A refusal arrives before the
    build.
 2. It writes in `sitesolide.json` what changed on the machine: the general access
-   (`portal`) and the former names.
+   (`portal`).
 3. It builds, then sends an archive of `app/` and `public/`, 100 MiB at most. For
    a manifest with [`storage`](manifest.md#storage), it sends only the new and
    changed files, in several deployments if necessary.
@@ -638,7 +603,7 @@ an error if it does not stay active. Any token that can deploy the project can r
 it. See [access.md](access.md#secrets-with-a-token).
 
 **The other commands need the owner's SSH access.** Without a `server`, the CLI
-refuses `domain`, `remove`, `rename`, `disable`, `enable`, `run`, `passkey`,
+refuses `domain`, `remove`, `disable`, `enable`, `run`, `passkey`,
 `refresh` and `backups` with `needs-ssh`. `setup` and
 `upgrade` run over SSH alone. To give someone access to what you deployed, see
 [access.md](access.md#giving-access-to-what-you-deployed).

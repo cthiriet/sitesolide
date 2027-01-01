@@ -11,7 +11,6 @@
  *   sitesolide logs [--follow]      the project's journal
  *   sitesolide backups              the project's data snapshots, read only
  *   sitesolide remove --confirm <slug>  take the project off the machine
- *   sitesolide rename <new-slug>    the project and its address renamed on the machine
  *   sitesolide disable | enable     the project turned off, kept whole, or on again
  *   sitesolide secrets [set|generate|remove|set-file|remove-file]
  *                                   the project's store of secrets, see bin/cli/store-cli.ts
@@ -102,7 +101,7 @@
  * depend on the punctuation it contains.
  */
 import { resolve4, resolve6 } from "node:dns/promises";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { compareDirectives, countItemized, summariseDivergence } from "./cli/comparison";
@@ -152,8 +151,6 @@ import {
   readManifest,
   servicesOf,
   setDomainActive,
-  setSlug,
-  slugRefusal,
   validate,
   FIRST_BLOCK,
   isServicePort,
@@ -247,7 +244,7 @@ import { askAddress, WARM_UP_MS } from "./cli/verify";
 import { realClock } from "./cli/credentials";
 import { API_COMMANDS, deploysOverSsh, eventOutput, humanOutput, login, REMOTE_USAGE, runRemote, tokenOnly, type BuildContext } from "./cli/remote";
 import { buildEnv, KitUnavailable, kitEnv, kitRoot, projectEnv, VERSION, workingFolder } from "./cli/kit";
-import { ownerWriteCommand, sshLifecycle, sshRename } from "./cli/owner-socket";
+import { ownerWriteCommand, sshLifecycle } from "./cli/owner-socket";
 import { apiOptionRefusal, commandRefusal, sshOptionRefusal } from "./cli/commands";
 import { remoteShell, sshOptions } from "./cli/ssh";
 import { PASSKEY_USAGE, passkeys, sshPasskeys } from "./cli/passkeys";
@@ -772,7 +769,7 @@ class Executor {
 // --- reading the project -----------------------------------------------------
 
 /**
- * `portLater` is for the commands that need the slug alone, rename and turn:
+ * `portLater` is for the commands that need the slug alone, disable and enable:
  * an app without a port is judged as if it had the one the machine gives it
  * at its first deployment, see allocatePorts in dashboard/src/control/policy.ts.
  */
@@ -1396,15 +1393,9 @@ async function requireAgreedDoor(project: Project, config: Config, executor: Exe
   const agreement = guardDepositedManifest(manifest.slug, { portal: isProtected(manifest) }, reading);
   if (agreement.kind === "rejects") die(agreement.message, agreement.details);
   // The checkout's manifest leaves as it is: it must not switch a project
-  // turned off back on in the machine's eyes, nor drop its former names.
+  // turned off back on in the machine's eyes.
   if (reading.kind === "present" && reading.disabled === true) die(disabledRefusal(manifest.slug), ["nothing was written"]);
   refuseLocalDisabled(manifest);
-  if (reading.kind === "present" && (reading.formerSlugs ?? []).join(",") !== (manifest.formerSlugs ?? []).join(",")) {
-    die(`the former names of ${manifest.slug} differ on the server: run \`sitesolide deploy\` in its folder first`, [
-      "depositing this sitesolide.json would drop or change them",
-      "nothing was written",
-    ]);
-  }
 }
 
 /** `disabled` is the machine's to write, when its owner turns the project off: a checkout never carries it there. */
@@ -1425,7 +1416,7 @@ function refuseLocalDisabled(manifest: Manifest): void {
  * so a deposited manifest that says otherwise was edited by hand, and stops
  * the deployment rather than being followed. So does a component turned off
  * on the machine, whose services and block this deployment would serve
- * again, and former names the machine keeps that the checkout lacks.
+ * again.
  *
  * The read is never short-circuited by the dry-run mode: it changes nothing.
  * An unreadable read stops everything, dry run included. `doorConfirmed` is
@@ -1436,9 +1427,6 @@ async function reconcileDoor(project: Project, config: Config, executor: Executo
   const reading = await readDepositedDoor(manifest.slug, config, executor);
   if (reading.kind === "present" && reading.disabled === true) die(disabledRefusal(manifest.slug), ["nothing was pushed"]);
   refuseLocalDisabled(manifest);
-  if (reading.kind === "present" && (reading.formerSlugs ?? []).join(",") !== (manifest.formerSlugs ?? []).join(",")) {
-    die(`the former names of ${manifest.slug} differ on the server`, ["a platform component is never renamed: read the manifest on the server", "nothing was pushed"]);
-  }
   const decision = decidePortal(manifest.slug, { portal: false }, reading);
   if (decision.kind === "rejects") die(decision.message, decision.details);
   if (decision.kind === "dashboard") {
@@ -2920,41 +2908,6 @@ function detect(folder: string, write: boolean, chosen: string | undefined): voi
 }
 
 /**
- * `sitesolide rename <new-slug>`, in the project's folder: the project renamed
- * on the server, everything its slug names moved there by the machine's own
- * run (dashboard/src/installer/rename.ts), asked of the steward over the
- * owner's SSH as the dashboard asks it; then this folder's sitesolide.json
- * rewritten under the new slug, the old one among its former names, to
- * commit. The folder itself keeps its name: nothing reads it.
- */
-async function rename(project: Project, config: Config, executor: Executor, to: string | undefined): Promise<void> {
-  const from = project.manifest.slug;
-  if (to === undefined || to.startsWith("-")) die("usage: sitesolide rename <new-slug>", ["the project's new name, which is also its address under the zone"]);
-  const refused = slugRefusal(to);
-  if (refused !== null) die(`the new name: ${refused}`, ["nothing was changed"]);
-  if (to === from) die(`${from} already has that name`, ["nothing was changed"]);
-  note({ slug: from, to, dryRun: executor.simulated });
-  say(`-> ${from} renamed ${to}, on ${config.server}`);
-  if (executor.simulated) {
-    say(`   [dry-run] ssh ${config.server} ${ownerWriteCommand("POST", "/control/rename")}`);
-    say(`   [dry-run]   with ${JSON.stringify({ slug: from, to })}`);
-    say(`   [dry-run] write ${join(project.folder, MANIFEST_NAME)} with "slug": "${to}"`);
-    return;
-  }
-  const answer = await sshRename(executor.on(config), from, to);
-  if (!answer.ok) die(answer.failure.message, answer.failure.details ?? []);
-  for (const line of answer.value.log) say(`   ${line}`);
-  const text = setSlug(project.raw, to);
-  writeFileSync(join(project.folder, MANIFEST_NAME), text);
-  const secretsFrom = workstationSecretsPath(config.vault, from);
-  const secretsTo = workstationSecretsPath(config.vault, to);
-  if (existsSync(secretsFrom) && !existsSync(secretsTo)) renameSync(secretsFrom, secretsTo);
-  note({ url: answer.value.url, manifestWritten: true });
-  say(`-> ${to}: ${answer.value.url}`);
-  say(`   written into ${join(project.folder, MANIFEST_NAME)}: commit it`);
-}
-
-/**
  * `sitesolide disable` and `enable`, in the project's folder: the project
  * turned off or on, on the server, by the machine's own run, asked of the
  * steward over the owner's SSH as the dashboard asks it. See bin/cli/lifecycle.ts.
@@ -3156,8 +3109,6 @@ function usage(zone: string | null): string {
     "  sitesolide remove --confirm <slug>",
     "                                  take the project off the machine, for good, its name freed from the token that created it",
     "     --dry-run                    show every step, remove nothing",
-    "  sitesolide rename <new-slug>    rename the project and its address on the machine, sitesolide.json rewritten",
-    "     --dry-run                    show the request, change nothing",
     "  sitesolide disable              turn the project off: services stopped, every address says so, everything kept",
     "  sitesolide enable               turn it on again",
     "  sitesolide secrets              this project's secrets: names, sources, states, never a value",
@@ -3416,9 +3367,6 @@ if (import.meta.main) {
     }
     case "remove":
       await remove(readProject(folder), config, executor, optionValue(arguments_, "--confirm"));
-      break;
-    case "rename":
-      await rename(readProject(folder, { portLater: true }), config, executor, arguments_[1]);
       break;
     case "disable":
     case "enable":

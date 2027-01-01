@@ -21,7 +21,7 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { MAX_STORAGE_LISTING_BYTES, parseListing, STORAGE_INDEX, STORAGE_INDEX_MODE, type StoredFile } from "../../borrowed/storage";
 import { join } from "node:path";
 import { readBounded, writeAtomically, type Command, type Examination } from "../secrets/system";
-import { DEPLOYMENT_ID_SHAPE, INSTALLER_TEMPLATE, LIFECYCLE_FOLDER, LIFECYCLE_TEMPLATE, lifecycleResultName, RENAME_TEMPLATE, RENAMES_FOLDER, renameResultName } from "./protocol";
+import { DEPLOYMENT_ID_SHAPE, INSTALLER_TEMPLATE, LIFECYCLE_FOLDER, LIFECYCLE_TEMPLATE, lifecycleResultName } from "./protocol";
 import { CLAIMS_NAME } from "./claims";
 import type { Leftovers } from "./policy";
 import { isStorageName, isValidSlug } from "../../borrowed/manifest";
@@ -89,12 +89,6 @@ export type ControlSystem = {
    * not send again. Empty when there is none, or none that reads.
    */
   readStorageIndex: (slug: string, name: string) => Promise<StoredFile[]>;
-  /** `renames/<slug>.json`, read by the rename run when it starts. */
-  writeRenameRequest: (slug: string, text: string) => Promise<void>;
-  /** Is the rename's template in place? Before the release that brought it, it is not. */
-  renameInstalled: () => Promise<boolean>;
-  /** The rename run's result for this slug, `rename-<slug>.json`. */
-  readRenameResult: (slug: string) => Promise<Examination>;
   /** `lifecycle/<slug>.json`, read by the run that turns a project off, on, or removes it. */
   writeLifecycleRequest: (slug: string, text: string) => Promise<void>;
   /** Is that run's template in place? */
@@ -255,15 +249,6 @@ export function createControlSystem(config: ControlSystemConfig): ControlSystem 
       } catch {
         return [];
       }
-    },
-
-    writeRenameRequest: async (slug, text) => writeSlugRequest(join(config.stateFolder, RENAMES_FOLDER), slug, text),
-
-    renameInstalled: async () => templateInstalled(RENAME_TEMPLATE),
-
-    async readRenameResult(slug) {
-      if (!isValidSlug(slug)) return { kind: "absent" };
-      return readBounded(join(config.installerFolder, renameResultName(slug)), MAX_CONTROL_FILE_BYTES);
     },
 
     writeLifecycleRequest: async (slug, text) => writeSlugRequest(join(config.stateFolder, LIFECYCLE_FOLDER), slug, text),
