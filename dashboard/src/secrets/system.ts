@@ -497,10 +497,9 @@ export function isTemporary(name: string): boolean {
  * Atomic write in the directory of the final file.
  *
  * The temporary file is created in `O_EXCL` and 0600 in root's name, receives
- * its mode, then `fchown` to the intended owner BEFORE the first write, for the
- * reason the `install` of bin/deploy-secrets.sh gives: there is no instant at
- * which the content belongs to an account other than its own. The mode before
- * the owner, because afterwards the file no longer belongs to root and an
+ * its mode, then `fchown` to the intended owner BEFORE the first write, so
+ * that the content never belongs to an account other than its own. The mode
+ * before the owner, because afterwards the file no longer belongs to root and an
  * `fchmod` would demand CAP_FOWNER. Then the write, `fsync`, rename, `fsync` of
  * the directory so that the rename survives a power cut.
  */
@@ -552,8 +551,7 @@ function writeAtomicallyWith(root: string, name: string, permissions: Permission
 
 /**
  * Exclusive creation of an EMPTY file, by `O_EXCL` on its final name: a file
- * already there, even dropped an instant ago by bin/deploy-secrets.sh, is never
- * replaced. Empty, it does not need the temporary file that guarantees a
+ * already there, even dropped an instant ago, is never replaced. Empty, it does not need the temporary file that guarantees a
  * content appears whole; it exists for an instant in root's name, in 0600,
  * which systemd, which reads these files under root, does not notice.
  */

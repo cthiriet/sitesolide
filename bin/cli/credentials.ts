@@ -38,8 +38,6 @@ export type CredentialField = {
   secret: boolean;
   /** What it is made of: a value that does not match is refused before anything leaves, and is not repeated. */
   shape: RegExp;
-  /** Absent, it is not asked for: a session token, a value with a default. */
-  optional?: boolean;
 };
 
 /** The values a provider is opened with, by variable. */
@@ -80,8 +78,6 @@ export type CredentialSource = {
   /** As a person writes it: `Cloudflare`. */
   title: string;
   credentials: readonly CredentialField[];
-  /** For a provider that takes its credentials in several forms: the variables of each, the first one asked for. */
-  alternatives?: readonly (readonly string[])[];
   /** Where those credentials are made, one line each. */
   credentialHelp: string[];
 };
@@ -94,10 +90,6 @@ export function secretValues(entry: CredentialSource, credentials: Credentials):
     .map(([, value]) => value);
 }
 
-function required(entry: CredentialSource): CredentialField[] {
-  return entry.credentials.filter((field) => field.optional !== true);
-}
-
 /** What the environment holds of a provider's credentials, the empty ones left out. */
 export function fromEnvironment(entry: CredentialSource, environment: Record<string, string | undefined>): Record<string, string> {
   const found: Record<string, string> = {};
@@ -108,22 +100,9 @@ export function fromEnvironment(entry: CredentialSource, environment: Record<str
   return found;
 }
 
-/**
- * The fields a set of credentials lacks: the required ones, and, for a
- * provider that takes them in several forms, the rest of the first form
- * when none is whole.
- */
+/** The fields a set of credentials lacks. */
 export function missingFields(entry: CredentialSource, credentials: Credentials): CredentialField[] {
-  const has = (variable: string): boolean => (credentials[variable] ?? "") !== "";
-  const missing = required(entry).filter((field) => !has(field.variable));
-  const forms = entry.alternatives ?? [];
-  if (forms.length === 0 || forms.some((form) => form.every(has))) return missing;
-  return [...missing, ...entry.credentials.filter((field) => forms[0]!.includes(field.variable) && !has(field.variable))];
-}
-
-/** What a prompt asks for when nothing is found: the required fields, then the first form's. */
-export function fieldsToAsk(entry: CredentialSource): CredentialField[] {
-  return missingFields(entry, {});
+  return entry.credentials.filter((field) => (credentials[field.variable] ?? "") === "");
 }
 
 /**
@@ -135,10 +114,9 @@ export function fieldsToAsk(entry: CredentialSource): CredentialField[] {
  */
 export function parseStdinCredentials(entry: CredentialSource, text: string): Record<string, string> | Failure {
   const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#"));
-  const fields = fieldsToAsk(entry);
   const assignments = lines.every((line) => /^(export\s+)?[A-Z][A-Z0-9_]*=/.test(line));
   if (!assignments) {
-    if (fields.length === 1 && lines.length === 1) return { [fields[0]!.variable]: lines[0]! };
+    if (entry.credentials.length === 1 && lines.length === 1) return { [entry.credentials[0]!.variable]: lines[0]! };
     if (lines.length === 0) return {};
     return {
       error: "no-provider-token",

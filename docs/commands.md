@@ -169,8 +169,7 @@ line, never its content. See
 
 **`logs`** shows every service of the project in order of time, with the runs of
 the scheduled services. Each line names its unit, `<slug>.<name>.service`. Look
-here when a service stops after a deployment. `--lines` takes 1 to 1000 over
-SSH, and 1 to 500 with a token.
+here when a service stops after a deployment. `--lines` takes 1 to 500.
 
 **`status`** shows one line for each unit of a project. See
 [manifest.md](manifest.md#services) for the kinds of service.

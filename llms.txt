@@ -24,7 +24,6 @@ Only the owner makes tokens, on the Tokens page of the dashboard. There are two 
 2. If the CLI is absent or too old, ask the user to install it, one binary in `~/.local/bin`: `curl -fsSL https://github.com/cthiriet/sitesolide/releases/latest/download/install.sh | sh`.
 3. Run `sitesolide status --json`, from any folder, and read the last line:
    - A `result` with `api`, `identity` and `projects`: the CLI uses a token. If `identity.scope.all` is true, it is the owner's token.
-   - A `result` with `projects`, `ports` and `memory`: this is the owner's workstation. The CLI uses SSH for all commands but `deploy`, which still needs a token.
    - An `error` that starts with `missing settings:`: nothing is configured. Ask the user for the two variables. Or run `sitesolide init --zone <dns.zone> --token "op://<vault>/<item>/<field>"` with the values that the user gives, then `sitesolide login`. The owner uses `sitesolide init --server <user@host> --zone <dns.zone> --email <address>` for a machine that is already installed. Never guess a machine, a zone or an address.
    - An `error` that says that the configuration has several installations: ask the user which zone to use. Then add `--on <zone>` to every command.
    - Another `error`: obey its `hint`.
@@ -52,9 +51,9 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 5. When the user agrees, run `sitesolide deploy --json`. In a folder without a manifest, `sitesolide deploy --yes --json` writes the inferred manifest and deploys. It is refused if the machine already has a project with that name: choose another `--slug`.
 6. Read the last line. A `result` has `slug`, `kind` (`static`, `service`, `services`), `port`, `url` and `status`. Give the `url` to the user. `status` is the HTTP status that this workstation gets: 401 is normal for a Restricted site, and null means that the name does not resolve here yet. The machine already checked the site.
    - `missingSecrets` (`runtime`, `files`) names the secrets without a value. The deployment continued without them. See "Secrets".
-   - `manifestWritten: true` means that `sitesolide.json` changed: an inferred manifest, a port, the general access or the former names of the project. Commit it.
+   - `manifestWritten: true` means that `sitesolide.json` changed: an inferred manifest, a port or the general access of the project. Commit it.
    - For an `error`, obey its `hint`.
-7. If the restart fails, or the site answers 500 or 502, run `sitesolide logs --json --lines 100`. Each `log` event is one entry. With a token, read `message`: it has the time, the process and the text, and `at`, `unit` and `priority` are null. Over SSH, the four fields have a value, and priority 3 or below is an error. Correct the code, then deploy again.
+7. If the restart fails, or the site answers 500 or 502, run `sitesolide logs --json --lines 100`. Each `log` event is one entry. Read `message`: it has the time, the process and the text. `at`, `unit` and `priority` are null. Correct the code, then deploy again.
 
 **What the machine expects.**
 
@@ -148,7 +147,7 @@ The configuration is `~/.config/sitesolide/config.json`. It has one entry for ea
 ## Docs
 
 - [Agents](docs/agents.md): the `--json` events, the `result` of each command, the refusals, and what `detect` infers
-- [Commands](docs/commands.md): all the commands, with a token and over the owner's SSH
+- [Commands](docs/commands.md): all the commands
 - [The manifest](docs/manifest.md): each key of `sitesolide.json`
 - [Access and tokens](docs/access.md): who can open a site, what a token can deploy, the API and its error codes
 - [Secrets](docs/secrets.md): where each type of value goes, and how to set it

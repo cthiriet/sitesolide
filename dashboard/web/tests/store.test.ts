@@ -302,29 +302,29 @@ describe("what an answer says", () => {
 describe("the log of a store", () => {
   test("a value generated names its variable in the store; never a value", () => {
     const entry = logEntry({ operation: "generate", file: "store", variable: "SESSION_SECRET" })
-    expect(operationParts(entry)).toEqual({ verb: "Generate", object: "SESSION_SECRET", kind: "variable" })
+    expect(operationParts(entry)).toEqual({ object: "SESSION_SECRET", kind: "variable" })
   })
 
   test("a file of the store set, removed, and the store made", () => {
-    expect(operationParts(logEntry({ operation: "replace", file: "store/gcp.json", variable: null }))).toEqual({ verb: "Replace", object: "gcp.json", kind: "file" })
+    expect(operationParts(logEntry({ operation: "replace", file: "store/gcp.json", variable: null }))).toEqual({ object: "gcp.json", kind: "file" })
     const removed = logEntry({ operation: "remove", file: "store/gcp.json", variable: null })
-    expect(operationParts(removed)).toEqual({ verb: "Remove", object: "gcp.json", kind: "file" })
-    expect(operationParts(logEntry({ operation: "create", file: "store", variable: null }))).toEqual({ verb: "Create", object: "store", kind: "file" })
+    expect(operationParts(removed)).toEqual({ object: "gcp.json", kind: "file" })
+    expect(operationParts(logEntry({ operation: "create", file: "store", variable: null }))).toEqual({ object: "store", kind: "file" })
     // A variable removed from the store stays a variable.
-    expect(operationParts(logEntry({ operation: "remove", file: "store", variable: "A" }))).toEqual({ verb: "Remove", object: "A", kind: "variable" })
+    expect(operationParts(logEntry({ operation: "remove", file: "store", variable: "A" }))).toEqual({ object: "A", kind: "variable" })
   })
 
   test("a merge and a retire, rows written before projects kept their secrets in their store alone, still read", () => {
     const merged = logEntry({ operation: "migrate", file: "store", variable: null, detail: "2 merged from a.env, b.env" })
-    expect(operationParts(merged)).toEqual({ verb: "Merge into the store", object: "cms", kind: "project" })
+    expect(operationParts(merged)).toEqual({ object: "cms", kind: "project" })
     expect(operationOutcome(merged)).toEqual({ tone: "ok", text: "2 merged from a.env, b.env" })
     expect(operationOutcome({ ...merged, result: "rejects", detail: "invalid" })).toEqual({ tone: "attention", text: "Refused: invalid" })
     const retired = logEntry({ operation: "retire", file: "oldsite-ses.env", variable: null })
-    expect(operationParts(retired)).toEqual({ verb: "Retire", object: "oldsite-ses.env", kind: "file" })
+    expect(operationParts(retired)).toEqual({ object: "oldsite-ses.env", kind: "file" })
   })
 
-  test("an operation the page does not know is shown by its own word, not dropped", () => {
+  test("an operation the page does not know has no object, and is not dropped", () => {
     const entry = logEntry({ operation: "rotate" as never, variable: null, file: null })
-    expect(operationParts(entry)).toEqual({ verb: "rotate", object: null, kind: null })
+    expect(operationParts(entry)).toEqual({ object: null, kind: null })
   })
 })

@@ -170,16 +170,12 @@ export type StewardOptions = {
   checkAccounts: boolean;
   /** Root's uid, 0 in production. */
   uidRoot?: number;
-  /** Requests handled at a time; beyond that, 503. */
-  maxInFlight?: number;
   /** Time left to a body to arrive whole. */
   bodyTimeoutMs?: number;
   /** The verification of a password, injected so that the tests count it. */
   check?: (submitted: string, hash: string) => Promise<boolean>;
   /** The hash of a new password, argon2id in production. */
   hashPassword?: (password: string) => Promise<string>;
-  /** The draw of a new password. */
-  drawPassword?: () => string;
   /**
    * The wait between the `scheduled` answer and the dashboard's restart. The
    * tests hold it by hand to check that the answer leaves first.
@@ -376,15 +372,6 @@ function createLimit(max: number): <T>(task: () => Promise<T>) => Promise<T> {
 /** The dashboard's password: whoever unlocked with it. */
 const OWNER: Who = { actor: OWNER_ACTOR, member: null };
 
-/**
- * Is this requester held to a token's bounds, the machine's own projects
- * refused? Any token, the owner's own included: a token is a key on a laptop
- * or in an agent, not the owner's password.
- */
-function restricted(who: Who): boolean {
-  return who.token !== undefined;
-}
-
 /** What the log can carry of a request: a well-formed name, never the raw text of a field. */
 function safeName(value: unknown, shape: RegExp, max: number): string | null {
   return typeof value === "string" && value.length <= max && shape.test(value) ? value : null;
@@ -418,12 +405,10 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   const showTimeoutMs = 5_000;
   /** What the gatekeeper's `systemctl start` may take. */
   const gatekeeperTimeoutMs = MAX_PORTAL_MS - GATEKEEPER_MARGIN_MS;
-  const maxInFlight = options.maxInFlight ?? MAX_IN_FLIGHT;
   const bodyTimeoutMs = options.bodyTimeoutMs ?? BODY_TIMEOUT_MS;
   const uidRoot = options.uidRoot ?? 0;
   const check = options.check ?? isPasswordValid;
   const hashPassword = options.hashPassword ?? ((password: string) => Bun.password.hash(password, "argon2id"));
-  const drawPassword = options.drawPassword ?? (() => generatePassword());
   const schedule = options.schedule ?? (() => Bun.sleep(SCHEDULED_DELAY_MS));
   const checked = options.checkAccounts;
   const { secretsFolder } = options;
@@ -947,10 +932,10 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   // --- The routes ------------------------------------------------------------
 
   /** A project as the page shows it: its service, the files given, its portal, and its store as `actor` may see it. */
-  async function projectView(site: Site, declarations: readonly Declaration[] = site.files, actor: StoreActor = OWNER_STORE): Promise<ProjectView> {
+  async function projectView(site: Site): Promise<ProjectView> {
     const service = await readService(site);
     const files: FileView[] = [];
-    for (const declaration of declarations) {
+    for (const declaration of site.files) {
       const path = pathUnder(secretsFolder, declaration.name) ?? declaration.name;
       try {
         files.push(await fileView({ site, declaration, path }, service));
@@ -960,7 +945,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
         files.push(unreadableView(declaration));
       }
     }
-    return { slug: site.folder, service: service.view, files, portal: await portalView(site), store: await projectStore(site, actor) };
+    return { slug: site.folder, service: service.view, files, portal: await portalView(site), store: await projectStore(site) };
   }
 
   /**
@@ -968,11 +953,11 @@ export function createSteward(system: System, options: StewardOptions): StewardH
    * site, a storeless project, or a folder whose manifest does not describe
    * it. A store that cannot be read does not bring the list down.
    */
-  async function projectStore(site: Site, actor: StoreActor): Promise<StoreView | null> {
+  async function projectStore(site: Site): Promise<StoreView | null> {
     const { manifest } = site;
     if (manifest === null || manifest.slug !== site.folder || !hasStore(manifest)) return null;
     try {
-      return await buildStoreView({ slug: site.folder, site, manifest }, actor);
+      return await buildStoreView({ slug: site.folder, site, manifest }, OWNER_STORE);
     } catch (e) {
       console.error(`projects: the store of ${site.folder} unreadable (${errorName(e)})`);
       return null;
@@ -1467,7 +1452,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
         if (refusal !== null) return refusal;
       }
 
-      const password = newPassword ?? drawPassword();
+      const password = newPassword ?? generatePassword();
       const hash = await hashPassword(password);
       // The hash is read back before being written, like scripts/fingerprint.ts:
       // a hash that does not verify its password would shut the door for good,
@@ -1716,22 +1701,20 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   const turnedOff = (slug: string): Refusal => ({ error: "refused", message: `${slug} is turned off: turn it on first` });
 
   /**
-   * A restart, in `turn`: the lock for root over its socket, the project's
-   * own turn for a token (`tokenRestartTurn`). `still` says, once
-   * the turn has come, whether they may still restart it, and its refusal
-   * goes back as it stands, journaled: `busy` for a deployment of the
-   * project started meanwhile, "no longer allowed" otherwise. The journal
-   * names `who`: root, or the token.
+   * A token's restart, in the project's own turn (`tokenRestartTurn`).
+   * `still` says, once the turn has come, whether it may still restart it,
+   * and its refusal goes back as it stands, journaled: `busy` for a
+   * deployment of the project started meanwhile, "no longer allowed"
+   * otherwise. The journal names `who`, the token.
    */
   async function restartFor(
     req: Request,
     slug: string,
     who: Who,
     still: () => Promise<Response | null>,
-    turn: <T>(task: () => Promise<T>) => Promise<T> | null = exclusive,
   ): Promise<Response> {
     const body: Body = { slug };
-    const taken = turn(async () => {
+    const taken = tokenRestartTurn(slug)(async () => {
       if (req.signal.aborted) return abandoned();
       const refusal = await still();
       if (refusal !== null) {
@@ -1749,17 +1732,13 @@ export function createSteward(system: System, options: StewardOptions): StewardH
         await writeLog("restart", "rejects", body, refusal.error, null, who);
         return error(refusal.error, refusal.message);
       }
-      // A token's: never the platform's projects. Root over the
-      // owner's socket restarts any of them, the dashboard included, whose
-      // relay is not in the way there.
-      if (restricted(who)) {
-        if (site.folder === DASHBOARD_SLUG) return error("out-of-scope", "the dashboard is the owner's to restart");
-        // The second lock, whatever a hand-edited team.json claims.
-        const machine = machineRefusal(site.folder, null, zone);
-        if (machine !== null) {
-          await writeLog("restart", "rejects", body, "out-of-scope", null, who);
-          return error("out-of-scope", machine);
-        }
+      // Never the platform's projects.
+      if (site.folder === DASHBOARD_SLUG) return error("out-of-scope", "the dashboard is the owner's to restart");
+      // The second lock, whatever a hand-edited team.json claims.
+      const machine = machineRefusal(site.folder, null, zone);
+      if (machine !== null) {
+        await writeLog("restart", "rejects", body, "out-of-scope", null, who);
+        return error("out-of-scope", machine);
       }
       const unit = unitOf(site.folder);
       const text = site.isStatic ? null : await system.readUnit(unit);
@@ -2373,19 +2352,6 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     };
   }
 
-  /** The same on the owner's socket, which only root opens: no unlock, root has asked. */
-  function sshStoreRoute(texts: string[], others: string[], task: StoreTask, max = MAX_BODY_BYTES): (req: Request, aside?: StoreAside) => Promise<Response> {
-    return async (req, aside) => {
-      const body = await readBody(req, [...texts, ...others], max);
-      if (body instanceof Response) return body;
-      for (const field of texts) if (typeof body[field] !== "string") return error("invalid", `${field} must be a string`);
-      return underLockWith(req, async () => null, async () => {
-        const moved = (await aside?.(body.slug)) ?? null;
-        return withTakenBack(await task(body, SSH_STORE), body.slug as string, moved);
-      });
-    };
-  }
-
   /** What an owner's write asks before it, under the lock: what was moved aside, null when nothing had to be (`told`). */
   type StoreAside = (slug: unknown) => Promise<MovedAside | null>;
   /** A store's names moved aside, and the step that keeps their copies as the previous versions once a write followed. */
@@ -2470,28 +2436,17 @@ export function createSteward(system: System, options: StewardOptions): StewardH
     return Response.json({ ...body, takenBack: { slug, variables: moved.variables, files: moved.files } }, { status: answer.status, headers: answer.headers });
   }
 
-  /** The store's routes, for the owner's unlocked dashboard or for root over SSH. */
-  function storeRoutes(ssh: boolean): Routes {
-    const written = ssh ? sshStoreRoute : ownerStoreRoute;
-    const route = (...args: Parameters<typeof written>) => told(written(...args));
-    return {
-      "/store": { GET: storeListRoute(ssh ? SSH_STORE : OWNER_STORE), PATCH: route(["slug"], ["set", "remove"], storeTasks.change, MAX_CONTENT_BODY_BYTES) },
-      "/store/variable": { PUT: route(["slug", "name", "value"], [], storeTasks.set), DELETE: route(["slug"], ["names"], storeTasks.remove) },
-      "/store/generate": { POST: route(["slug", "name"], ["format", "bytes", "replace"], storeTasks.generate) },
-      "/store/file": { PUT: route(["slug", "name", "content"], [], storeTasks.setFile, MAX_CONTENT_BODY_BYTES), DELETE: route(["slug", "name"], [], storeTasks.removeFile) },
-      "/store/restore": { POST: route(["slug"], ["dryRun"], storeTasks.restore) },
-      // A value read back: the owner's unlocked dashboard alone, never over SSH.
-      ...(ssh ? {} : { "/store/value": { POST: ownerStoreRoute(["slug", "name"], [], (body) => storeRevealTask(body)) } }),
-    };
-  }
-
-  /** `POST /restart { slug }` on the owner's socket: the restart a token's is, with root as who and no refusal for want of a managed file. */
-  async function ownerRestart(req: Request): Promise<Response> {
-    const body = await readBody(req, ["slug"]);
-    if (body instanceof Response) return body;
-    if (typeof body.slug !== "string") return error("invalid", "slug must be a string");
-    return restartFor(req, body.slug, OWNER, async () => null);
-  }
+  const storeWrite = (...args: Parameters<typeof ownerStoreRoute>) => told(ownerStoreRoute(...args));
+  /** The store's routes, for the owner's unlocked dashboard. */
+  const storeRoutes: Routes = {
+    "/store": { GET: storeListRoute(OWNER_STORE), PATCH: storeWrite(["slug"], ["set", "remove"], storeTasks.change, MAX_CONTENT_BODY_BYTES) },
+    "/store/variable": { PUT: storeWrite(["slug", "name", "value"], [], storeTasks.set), DELETE: storeWrite(["slug"], ["names"], storeTasks.remove) },
+    "/store/generate": { POST: storeWrite(["slug", "name"], ["format", "bytes", "replace"], storeTasks.generate) },
+    "/store/file": { PUT: storeWrite(["slug", "name", "content"], [], storeTasks.setFile, MAX_CONTENT_BODY_BYTES), DELETE: storeWrite(["slug", "name"], [], storeTasks.removeFile) },
+    "/store/restore": { POST: storeWrite(["slug"], ["dryRun"], storeTasks.restore) },
+    // A value read back: the owner's unlocked dashboard alone, never over SSH.
+    "/store/value": { POST: ownerStoreRoute(["slug", "name"], [], (body) => storeRevealTask(body)) },
+  };
 
   const tokenActor = (who: Who, creating: boolean): StoreActor => ({ who, kind: "token", creating });
   /** A token's store work, the token judged by the control routes, its turn under the lock. */
@@ -2604,7 +2559,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   }
 
   const secretsForToken: SecretsForToken = {
-    restart: (req, slug, who, still) => restartFor(req, slug, who, still, tokenRestartTurn(slug)),
+    restart: (req, slug, who, still) => restartFor(req, slug, who, still),
     refuse: (event) => journalEvent(event),
     restricted: restrictedForToken,
   };
@@ -2612,7 +2567,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   // --- Routing -----------------------------------------------------------------
 
   const routes: Routes = {
-    ...storeRoutes(false),
+    ...storeRoutes,
     ...(access?.dashboard ?? {}),
     ...(passkeys?.dashboard ?? {}),
     "/projects": { GET: listProjects },
@@ -2635,15 +2590,15 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   };
 
   // Both sockets' routes, behind the same bound on requests in flight.
-  const serve = createServe({ maxInFlight, log: "steward" });
+  const serve = createServe({ maxInFlight: MAX_IN_FLIGHT, log: "steward" });
 
   const handle = serve(routes);
   return Object.assign(handle, {
     isUnlocked: (token: unknown) => isValidToken(state, token, system.now()),
     owner: serve({
       ...(access?.owner ?? {}),
-      ...storeRoutes(true),
-      "/restart": { POST: ownerRestart },
+      // The listing alone, which `sitesolide refresh` reads.
+      "/store": { GET: storeListRoute(SSH_STORE) },
       ...(passkeys?.owner ?? {}),
     }),
     startAccess: async () => accessStore?.start(),

@@ -237,8 +237,7 @@ exist before the project's first deployment. systemd reads it when a service
 starts, so a new value applies at the next start.
 
 **To set a value**, use the dashboard's *Secrets* section or
-`sitesolide secrets`, over the owner's SSH or with a token that has *Manage
-secrets*. `sitesolide secrets generate` makes a random value that nobody sees.
+`sitesolide secrets`, with a token that has *Manage secrets*. `sitesolide secrets generate` makes a random value that nobody sees.
 See [secrets.md](secrets.md).
 
 **`deploy` does not stop if a runtime secret has no value.** At a terminal, it

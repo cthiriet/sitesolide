@@ -315,12 +315,12 @@ export function readChange(value: unknown): StoreChangeResponse | null {
 /**
  * What a token's store held, moved aside when the owner took its name back:
  * names only, kept as its previous versions, for the owner to set what the
- * project needs. `holder` says whose it was.
+ * project needs.
  */
-export function takenBackWarning(slug: string, holder: string, dropped: { variables: string[]; files: string[] }): { message: string; details: string[] } {
+export function takenBackWarning(slug: string, dropped: { variables: string[]; files: string[] }): { message: string; details: string[] } {
   const parts = [...dropped.variables, ...dropped.files.map((name) => `the file ${name}`)];
   return {
-    message: parts.length === 0 ? `${slug}'s store was made by ${holder}: taken back, it held no value` : `${slug}'s store held what ${holder} set there: moved aside, no longer set: ${parts.join(", ")}`,
+    message: parts.length === 0 ? `${slug}'s store was made by a token: taken back, it held no value` : `${slug}'s store held what a token set there: moved aside, no longer set: ${parts.join(", ")}`,
     details: [
       "kept as the store's previous versions, never read by the service again unless restored",
       "set what the project needs yourself: sitesolide secrets set NAME, or set-file NAME < path for a file",
@@ -548,7 +548,7 @@ function choice(answer: string | null): "set" | "generate" | "leave" | null {
 /** A write that moved a token's store aside first, said as a warning: what it held is no longer set. */
 function tookBack(change: StoreChangeResponse, io: Pick<MissingIo, "warn">): void {
   if (change.takenBack === undefined) return;
-  const { message, details } = takenBackWarning(change.takenBack.slug, "a token", change.takenBack);
+  const { message, details } = takenBackWarning(change.takenBack.slug, change.takenBack);
   io.warn(message, details);
 }
 
@@ -726,7 +726,7 @@ async function concludeChange(
   output: Output,
 ): Promise<number> {
   if (change.takenBack !== undefined) {
-    const { message, details } = takenBackWarning(change.takenBack.slug, "a token", change.takenBack);
+    const { message, details } = takenBackWarning(change.takenBack.slug, change.takenBack);
     output.say(`   !! ${message}`);
     for (const line of details) output.say(`      ${line}`);
   }

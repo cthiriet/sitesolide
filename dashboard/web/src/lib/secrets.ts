@@ -433,67 +433,12 @@ export function cutsTheDashboard(verdict: Pick<RestartVerdict, "kind">): boolean
 
 // --- The log -------------------------------------------------------------------
 
-const OPERATION_NAMES: Record<Operation, string> = {
-  unlock: "Unlock changes",
-  lock: "Lock changes",
-  read: "Read",
-  list: "List secrets",
-  set: "Set",
-  remove: "Remove",
-  create: "Create",
-  restore: "Restore",
-  replace: "Replace",
-  password: "Change password",
-  portal: "Change general access",
-  code: "New code",
-  restart: "Restart",
-  "access.add": "Give access",
-  "access.change": "Change role",
-  "access.remove": "Take access away",
-  "access.migrate": "Carry access over",
-  "people.create": "Create projects",
-  "dashboard.signin": "Sign in",
-  "dashboard.signin_failed": "Sign-in refused",
-  "dashboard.signout": "Sign out",
-  "member.invite": "Give a role",
-  "member.role": "Change roles",
-  "member.remove": "Remove from the dashboard",
-  "member.signin": "Sign in",
-  "member.signin_failed": "Sign-in refused",
-  "member.signout": "Sign out",
-  sharing: "Change who can open it",
-  "guest.create": "Give password access",
-  "guest.revoke": "Remove password access",
-  "backup.restore": "Restore backup",
-  "token.create": "Create token",
-  "token.revoke": "Revoke token",
-  "project.create": "Create project",
-  "project.remove": "Remove project",
-  "project.rename": "Rename project",
-  generate: "Generate",
-  // Written by the steward before projects kept their secrets in their store
-  // alone, and still read from the journals that carry them.
-  migrate: "Merge into the store",
-  retire: "Retire",
-  "passkey.add": "Register a passkey",
-  "passkey.remove": "Remove a passkey",
-  "passkey.link": "Passkey registration link",
-  "passkey.signin": "Sign in with a passkey",
-  "passkey.signin_failed": "Passkey sign-in refused",
-}
-
 /**
- * The verb and its object: a variable or a file, written as in a terminal, or a
- * project. The object is null when the steward did not record it, and is not
+ * The object of an operation: a variable or a file, written as in a terminal, or
+ * a project. It is null when the steward did not record it, and is not
  * invented.
  */
-export type OperationParts = { verb: string; object: string | null; kind: "variable" | "file" | "project" | null }
-
-/** A change of general access, by the direction the steward writes first in its detail: "on, ok", "off, failure", "code, ok". */
-function generalVerb(detail: string | null): string {
-  const direction = detail?.split(",")[0]?.trim()
-  return direction === "on" ? "Restrict" : direction === "off" ? "Make public" : direction === "code" ? "Use a code" : OPERATION_NAMES.portal
-}
+export type OperationParts = { object: string | null; kind: "variable" | "file" | "project" | null }
 
 /**
  * The journal's place for a project's store: `store` for its variables,
@@ -510,36 +455,33 @@ function storeFileOf(place: string | null): string | null {
 }
 
 export function operationParts(entry: LogEntry): OperationParts {
-  const operation = entry.operation
-  const name = Object.hasOwn(OPERATION_NAMES, operation) ? OPERATION_NAMES[operation] : operation
-  const verb = operation === "portal" ? generalVerb(entry.detail) : name
-  switch (operation) {
+  switch (entry.operation) {
     case "remove": {
       // A file of the store removed carries its place, and no variable.
       const file = entry.variable === null ? storeFileOf(entry.file) : null
-      if (file !== null) return { verb, object: file, kind: "file" }
-      return { verb, object: entry.variable, kind: entry.variable === null ? null : "variable" }
+      if (file !== null) return { object: file, kind: "file" }
+      return { object: entry.variable, kind: entry.variable === null ? null : "variable" }
     }
     case "read":
     case "set":
     case "password":
     case "generate":
-      return { verb, object: entry.variable, kind: entry.variable === null ? null : "variable" }
+      return { object: entry.variable, kind: entry.variable === null ? null : "variable" }
     case "create":
     case "restore":
     case "replace":
     case "retire": {
       // The store made, or its variables restored, read as the store itself.
       const file = storeFileOf(entry.file) ?? entry.file
-      return { verb, object: file, kind: file === null ? null : "file" }
+      return { object: file, kind: file === null ? null : "file" }
     }
     case "restart":
     case "portal":
     case "code":
     case "migrate":
-      return { verb, object: entry.slug, kind: entry.slug === null ? null : "project" }
+      return { object: entry.slug, kind: entry.slug === null ? null : "project" }
     default:
-      return { verb, object: null, kind: null }
+      return { object: null, kind: null }
   }
 }
 

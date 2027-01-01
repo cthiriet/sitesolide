@@ -69,7 +69,7 @@ import { generatePassword } from "../../dashboard/src/password";
 import { canonicalAddress, describePlan, manualRecords } from "./cloudflare";
 import { DnsError, ensureZoneRecords, type DnsEntry, type ZoneApi } from "./dns/dns";
 import { CLOUDFLARE } from "./dns/cloudflare";
-import { fieldsToAsk, fromEnvironment, isFailure, missingFields, parseStdinCredentials, ProviderError, scrubSecrets, secretValues, type Credentials, type Fetch } from "./credentials";
+import { fromEnvironment, isFailure, missingFields, parseStdinCredentials, ProviderError, scrubSecrets, secretValues, type Credentials, type Fetch } from "./credentials";
 import { CADDY_RESTART, caddyRestartScript, policyPending, tlsZoneCheck, tlsZoneContent, tlsZoneRun, TLS_ZONE_FILE, TLS_ZONE_RESTARTED } from "./tls";
 import {
   ACME_STAGING,
@@ -838,7 +838,7 @@ async function requireDnsCredentials(context: SetupContext, entry: DnsEntry): Pr
   const missing = missingFields(entry, credentials ?? {});
   if (credentials === null || missing.length > 0) {
     throw new StepFailure(`no ${entry.title} credentials`, [
-      `set ${(missing.length > 0 ? missing : fieldsToAsk(entry)).map((field) => field.variable).join(", ")} in the environment, or pipe it to --cloudflare-token-stdin`,
+      `set ${(missing.length > 0 ? missing : entry.credentials).map((field) => field.variable).join(", ")} in the environment, or pipe it to --cloudflare-token-stdin`,
       ...entry.credentialHelp,
       `see ${entry.docs}`,
     ]);
@@ -869,8 +869,8 @@ export const UNITS = "/etc/systemd/system";
  * run on a fresh machine therefore reads every step through root, and never
  * tries to log in as an account that does not exist yet.
  */
-function installCheck(tag: string, conditions: Parameters<typeof machineCheck>[1], prelude = "") {
-  return (context: SetupContext): Promise<Check> => rootCheck(context.machine, context.operator, tag, machineCheck(tag, conditions, prelude));
+function installCheck(tag: string, conditions: Parameters<typeof machineCheck>[1]) {
+  return (context: SetupContext): Promise<Check> => rootCheck(context.machine, context.operator, tag, machineCheck(tag, conditions));
 }
 
 export function active(label: string, unit: string): Condition {

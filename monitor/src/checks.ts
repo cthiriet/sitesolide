@@ -354,7 +354,7 @@ export type ProbeResponse = { status: number; off?: string } | { error: string }
  * A site answers when Caddy hands back anything below 500, certificate
  * verified on the way.
  *
- * A 401 is a locked preview or a site behind the portal, a 302 the portal's
+ * A 401 is a site behind the portal, a 302 the portal's
  * sign-in, a 404 a site whose root serves nothing, an API for instance: all of
  * them prove Caddy serves the host with a valid certificate, which is what
  * this check is for. A 502 is a service behind Caddy that does not answer, and

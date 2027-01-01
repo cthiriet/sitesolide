@@ -33,17 +33,18 @@
  *
  * ## The steward's routes
  *
- * On the owner's socket, which only root opens, no unlock. The CLI of
- * 0.24.0 and earlier asks them there, over the owner's SSH:
+ * On the dashboard's socket, for the owner's session, `token` the live
+ * unlock, which giving access and drawing an agent key need:
  *
  *   GET    /access?slug=<slug>                     -> AccessResponse
- *   PUT    /access/entry   { slug, who, expiresInS? } -> EntryResponse, the password once when one is drawn
+ *   PUT    /access/entry   { token, slug, who, expiresInS? } -> EntryResponse, the password once when one is drawn
  *   DELETE /access/entry   { slug, who }            -> EntryResponse
- *   PUT    /access/agent   { slug, name, expiresInS? } -> AgentResponse, the key once
+ *   PUT    /access/agent   { token, slug, name, expiresInS? } -> AgentResponse, the key once
  *   DELETE /access/agent   { slug, name }           -> AgentResponse
  *
- * On the dashboard's socket, the same for the owner's session, `token` the
- * live unlock, which giving access and drawing an agent key need.
+ * On the owner's socket, which only root opens, `PUT /access/entry` alone,
+ * without `token`: the way out when the access log is full. No command of
+ * the CLI calls it, see dashboard/README.md.
  *
  * General access, through the gatekeeper (src/secrets/steward.ts): the
  * owner's `POST /general { token?, slug, access, confirmation }`, `access`

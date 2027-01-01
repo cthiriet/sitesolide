@@ -92,7 +92,7 @@ export function portConflicts(manifest: Manifest, deposited: ReadonlyMap<string,
  * Do two manifests (the one deposited before, absent for a new project, and
  * the one asked for) declare different `publicPorts`: added, removed or
  * changed, on any service? Opening a port to the outside is the machine
- * owner's decision, see publicPortsRefusal in the installer.
+ * owner's decision, see dashboard/src/installer/pipeline.ts.
  */
 export function publicPortsChanged(before: Manifest | null | undefined, asked: Manifest): boolean {
   const declared = (manifest: Manifest | null | undefined) =>

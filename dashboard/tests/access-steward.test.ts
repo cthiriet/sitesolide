@@ -99,10 +99,10 @@ async function json(response: Response): Promise<Record<string, unknown>> {
 
 const whoOn = (projection: Projection, host: string) => (projection.sites[host]?.passwords ?? []).map((grant) => grant.who);
 
-describe("the owner, over SSH", () => {
+describe("the owner's accesses", () => {
   test("lists a project's general access and guests, never a hash", async () => {
     const { call } = bench(seed([["blog", "ann@acme.test"]]));
-    const response = await call("owner", "GET", "/access?slug=blog");
+    const response = await call("dashboard", "GET", "/access?slug=blog");
     expect(response.status).toBe(200);
     const body = await json(response);
     expect(body).toMatchObject({
@@ -114,8 +114,8 @@ describe("the owner, over SSH", () => {
       portal: { reading: "steward" },
     });
     expect(JSON.stringify(body)).not.toContain(passwordHash("seeded-1"));
-    expect((await call("owner", "GET", "/access?slug=dashboard")).status).toBe(403);
-    expect((await call("owner", "GET", "/access?slug=gone")).status).toBe(404);
+    expect((await call("dashboard", "GET", "/access?slug=dashboard")).status).toBe(403);
+    expect((await call("dashboard", "GET", "/access?slug=gone")).status).toBe(404);
   });
 
   test("password access with no token at all: drawn, shown once, kept as a hash, the projection written before the answer", async () => {
@@ -133,27 +133,25 @@ describe("the owner, over SSH", () => {
     expect(again.password).toBeUndefined();
   });
 
-  test("a command of before naming Can open is still read; any other role, a domain, a duration not offered are refused", async () => {
+  test("a domain, a duration not offered are refused", async () => {
     const { call } = bench(seed([]));
-    expect((await call("owner", "PUT", "/access/entry", { slug: "blog", who: "a@acme.test", role: "visitor" })).status).toBe(201);
-    expect(await json(await call("owner", "PUT", "/access/entry", { slug: "blog", who: "b@acme.test", role: "developer" }))).toMatchObject({ error: "invalid" });
     expect(await json(await call("owner", "PUT", "/access/entry", { slug: "blog", who: "@acme.test" }))).toMatchObject({ error: "invalid" });
     expect(await json(await call("owner", "PUT", "/access/entry", { slug: "blog", who: "c@acme.test", expiresInS: 60 }))).toMatchObject({ error: "invalid" });
   });
 
   test("removing holds from the next request: the portal reads it at once", async () => {
     const { call, projection, events } = bench(seed([["blog", "dev@acme.test"], ["blog", "see@acme.test"]]));
-    await call("owner", "GET", "/access?slug=blog");
-    const removed = await call("owner", "DELETE", "/access/entry", { slug: "blog", who: "see@acme.test" });
+    await call("dashboard", "GET", "/access?slug=blog");
+    const removed = await call("dashboard", "DELETE", "/access/entry", { slug: "blog", who: "see@acme.test" });
     expect(await json(removed)).toMatchObject({ change: "remove", entry: { who: "see@acme.test" } });
     expect(whoOn(projection(), HOST)).toEqual(["dev@acme.test"]);
     expect(events.at(-1)).toMatchObject({ operation: "access.remove", actor: "owner", member: "see@acme.test" });
-    expect((await call("owner", "DELETE", "/access/entry", { slug: "blog", who: "see@acme.test" })).status).toBe(404);
+    expect((await call("dashboard", "DELETE", "/access/entry", { slug: "blog", who: "see@acme.test" })).status).toBe(404);
   });
 
   test("no route of company sign-in is left", () => {
     const { routes } = bench(seed([]));
-    expect(Object.keys(routes.owner).sort()).toEqual(["/access", "/access/agent", "/access/entry"]);
+    expect(Object.keys(routes.owner)).toEqual(["/access/entry"]);
     expect(Object.keys(routes.dashboard).sort()).toEqual(["/access", "/access/agent", "/access/entry"]);
   });
 });
@@ -201,7 +199,7 @@ describe("agent keys", () => {
 
   test("drawn over SSH, shown once, only its hash kept and projected, the journal naming it and never the key", async () => {
     const { call, projection, saved, events, state } = bench(seed([]));
-    const response = await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude", expiresInS: 86400 });
+    const response = await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name: "claude", expiresInS: 86400 });
     expect(response.status).toBe(201);
     const body = await json(response);
     expect(body).toMatchObject({ slug: "blog", change: "add", agent: { name: "claude", by: "owner", expired: false }, key: fakeKey(1) });
@@ -214,34 +212,34 @@ describe("agent keys", () => {
     expect(events).toEqual([{ operation: "access.add", result: "ok", actor: "owner", member: null, slug: "blog", detail: expect.stringMatching(/^claude: agent key until /) }]);
     expect(JSON.stringify(events)).not.toContain(fakeKey(1));
     // Listed by name, never the key nor its hash.
-    const list = await json(await call("owner", "GET", "/access?slug=blog"));
+    const list = await json(await call("dashboard", "GET", "/access?slug=blog"));
     expect(list.agents).toEqual([{ name: "claude", by: "owner", createdAt: expect.any(Number), expiresAt: expect.any(Number), expired: false }]);
     expect(JSON.stringify(list)).not.toContain(passwordHash(fakeKey(1)));
   });
 
   test("the expiries are the password access's: 7 days by default, none, and nothing else", async () => {
     const { call } = bench(seed([]));
-    const week = await json(await call("owner", "PUT", "/access/agent", { slug: "blog", name: "a" }));
+    const week = await json(await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name: "a" }));
     const agent = week.agent as { createdAt: number; expiresAt: number };
     expect(agent.expiresAt - agent.createdAt).toBe(7 * 86_400_000);
-    expect(await json(await call("owner", "PUT", "/access/agent", { slug: "blog", name: "b", expiresInS: null }))).toMatchObject({ agent: { expiresAt: null } });
-    expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name: "c", expiresInS: 60 })).status).toBe(400);
+    expect(await json(await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name: "b", expiresInS: null }))).toMatchObject({ agent: { expiresAt: null } });
+    expect((await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name: "c", expiresInS: 60 })).status).toBe(400);
   });
 
   test("a name that is not an agent's, a project not deployed or the platform's are refused", async () => {
     const { call, saved } = bench(seed([]));
     for (const name of ["", "-x", "has space", "a".repeat(41), "x@y.test", 7]) {
-      expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name })).status).toBe(400);
+      expect((await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name })).status).toBe(400);
     }
-    expect((await call("owner", "PUT", "/access/agent", { slug: "gone", name: "claude" })).status).toBe(404);
-    expect((await call("owner", "PUT", "/access/agent", { slug: "dashboard", name: "claude" })).status).toBe(403);
+    expect((await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "gone", name: "claude" })).status).toBe(404);
+    expect((await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "dashboard", name: "claude" })).status).toBe(403);
     expect(saved().agents).toBeUndefined();
   });
 
   test("given again under the same name, a new key replaces the old one, which stops at once", async () => {
     const { call, projection, events } = bench(seed([]));
-    await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude" });
-    const again = await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude", expiresInS: null });
+    await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name: "claude" });
+    const again = await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name: "claude", expiresInS: null });
     expect(again.status).toBe(201);
     expect(await json(again)).toMatchObject({ change: "replace", key: fakeKey(2), agent: { name: "claude", expiresAt: null } });
     const agents = projection().sites[HOST]!.agents;
@@ -251,21 +249,21 @@ describe("agent keys", () => {
 
   test("twenty keys per project at most, a replacement still allowed", async () => {
     const { call, saved } = bench(seed([]));
-    for (let n = 0; n < 20; n++) expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name: `bot-${n}` })).status).toBe(201);
-    const refused = await call("owner", "PUT", "/access/agent", { slug: "blog", name: "bot-20" });
+    for (let n = 0; n < 20; n++) expect((await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name: `bot-${n}` })).status).toBe(201);
+    const refused = await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name: "bot-20" });
     expect(refused.status).toBe(400);
     expect(await json(refused)).toMatchObject({ error: "invalid", message: expect.stringContaining("20 agent keys at most") });
-    expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name: "bot-3" })).status).toBe(201);
+    expect((await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name: "bot-3" })).status).toBe(201);
     expect(saved().agents!.blog).toHaveLength(20);
     // Another project counts its own.
-    expect((await call("owner", "PUT", "/access/agent", { slug: "shop", name: "bot-20" })).status).toBe(201);
+    expect((await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "shop", name: "bot-20" })).status).toBe(201);
   });
 
   test("a guest and an agent key may share a name: each is its own", async () => {
     const { call, projection } = bench(seed([["blog", "claude"]]));
-    expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude" })).status).toBe(201);
+    expect((await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name: "claude" })).status).toBe(201);
     expect(whoOn(projection(), HOST)).toEqual(["claude"]);
-    expect((await call("owner", "DELETE", "/access/agent", { slug: "blog", name: "claude" })).status).toBe(200);
+    expect((await call("dashboard", "DELETE", "/access/agent", { slug: "blog", name: "claude" })).status).toBe(200);
     expect(whoOn(projection(), HOST)).toEqual(["claude"]);
     expect(projection().sites[HOST]!.agents).toEqual([]);
   });
@@ -291,12 +289,11 @@ describe("agent keys", () => {
   test("a full access log refuses a new key in the dashboard, as it refuses a password", async () => {
     const { call } = bench(seed([]), { full: () => true });
     expect((await call("dashboard", "PUT", "/access/agent", { slug: "blog", name: "claude", token: UNLOCK })).status).toBe(507);
-    expect((await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude" })).status).toBe(201);
   });
 
   test("a project removed drops its keys", async () => {
     const { routes, call, saved, projection, events } = bench(seed([]));
-    await call("owner", "PUT", "/access/agent", { slug: "blog", name: "claude" });
+    await call("dashboard", "PUT", "/access/agent", { token: UNLOCK, slug: "blog", name: "claude" });
     expect(projection().sites[HOST]!.agents.map((agent) => agent.name)).toEqual(["claude"]);
     expect(await routes.forgetProject("blog", "owner")).toBe(1);
     expect(projection().sites[HOST]).toBeUndefined();
@@ -396,7 +393,7 @@ describe("nothing is written that would not read back", () => {
       expect(whoOn(projection(), HOST)).toContain(who);
     }
     // And the steward still reads its own registry: the next request is answered.
-    expect((await call("owner", "GET", "/access?slug=blog")).status).toBe(200);
+    expect((await call("dashboard", "GET", "/access?slug=blog")).status).toBe(200);
   });
 
   test("an address past 254 characters is refused, nothing written", async () => {
@@ -444,7 +441,7 @@ describe("nothing is written that would not read back", () => {
     expect(await json(response)).toMatchObject({ error: "invalid", message: expect.stringContaining("could not read back") });
     expect(JSON.stringify(saved())).toBe(before);
     // And the steward still reads its registry.
-    expect((await call("owner", "GET", "/access?slug=blog")).status).toBe(200);
+    expect((await call("dashboard", "GET", "/access?slug=blog")).status).toBe(200);
     // Topping up entry by entry encodes 8 MB each time: a few seconds here,
     // past the default 5 on the release runner.
   }, 30_000);
@@ -468,11 +465,11 @@ describe("the projection repairs itself", () => {
     expect(await store.ensure()).toBe(true);
     const file = join(key, "access.json");
     rmSync(file);
-    expect((await call("owner", "GET", "/access?slug=blog")).status).toBe(200);
+    expect((await call("dashboard", "GET", "/access?slug=blog")).status).toBe(200);
     await store.change(async (registry) => ({ registry, value: null }));
     expect(existsSync(file)).toBe(true);
     writeFileSync(file, "{}");
-    await call("owner", "GET", "/access?slug=blog");
+    await call("dashboard", "GET", "/access?slug=blog");
     await store.change(async (registry) => ({ registry, value: null }));
     expect(readProjection(readFileSync(file, "utf8"))).toMatchObject({ sites: { [HOST]: { passwords: [{ who: "dev@acme.test" }] } } });
   });
@@ -480,9 +477,9 @@ describe("the projection repairs itself", () => {
   test("a registry repaired by hand after it did not read is projected again, not left behind", async () => {
     const { call, key, state, store } = bench(seed([]));
     writeFileSync(join(state, "access.json"), "{ broken");
-    expect((await call("owner", "GET", "/access?slug=blog")).status).toBe(500);
+    expect((await call("dashboard", "GET", "/access?slug=blog")).status).toBe(500);
     writeFileSync(join(state, "access.json"), encodeRegistry(seed([["blog", "new@acme.test"]])));
-    expect((await call("owner", "GET", "/access?slug=blog")).status).toBe(200);
+    expect((await call("dashboard", "GET", "/access?slug=blog")).status).toBe(200);
     await store.change(async (registry) => ({ registry, value: null }));
     expect(readProjection(readFileSync(join(key, "access.json"), "utf8"))).toMatchObject({ sites: { [HOST]: { passwords: [{ who: "new@acme.test" }] } } });
   });
@@ -498,7 +495,7 @@ describe("the access log's bounds", () => {
     expect(await json(response)).toMatchObject({ error: "log-full", message: LOG_FULL });
     expect(saved().projects.blog).toHaveLength(1);
     // Reading is never refused, nor removing.
-    expect((await call("owner", "GET", "/access?slug=blog")).status).toBe(200);
+    expect((await call("dashboard", "GET", "/access?slug=blog")).status).toBe(200);
     // The owner over SSH is the way out: still heard.
     expect((await call("owner", "PUT", "/access/entry", { slug: "blog", who: "new@acme.test" })).status).toBe(201);
     expect((await call("dashboard", "DELETE", "/access/entry", { slug: "blog", who: "new@acme.test" })).status).toBe(200);
@@ -549,7 +546,7 @@ describe("a project removed from the machine", () => {
   test("a project created again under that name starts from nobody", async () => {
     const { routes, call, saved } = bench(seed([["blog", "eve@acme.test"]]));
     await routes.forgetProject("blog", "owner");
-    expect(await json(await call("owner", "GET", "/access?slug=blog"))).toMatchObject({ entries: [] });
+    expect(await json(await call("dashboard", "GET", "/access?slug=blog"))).toMatchObject({ entries: [] });
     expect(saved().projects.blog).toBeUndefined();
   });
 });

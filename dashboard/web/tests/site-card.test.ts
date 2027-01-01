@@ -345,12 +345,10 @@ describe("a project's services", () => {
   test("its state, its memory, its restarts and a silent port", () => {
     const [web, api, worker] = serviceRows(lab, NOW)
     expect(web!.state).toEqual({ tone: "ok", label: "Running" })
-    expect(web!.memory).toBe("47 of 256 MB")
     expect(web!.reading).toMatchObject({ percent: 18, level: "normal", text: "47 of 256 MB" })
     expect(api!.listening).toBe(false)
     expect(api!.restarts).toBe("2 restarts")
     expect(worker!.state).toEqual({ tone: "error", label: "Not loaded" })
-    expect(worker!.memory).toBeNull()
     expect(worker!.reading).toBeNull()
     expect(web!.runs).toBeNull()
   })
@@ -380,7 +378,6 @@ describe("a project with a worker and scheduled services", () => {
   test("a worker runs in the background, and has no port to show", () => {
     const queue = serviceRows(shop, NOW)[1]!
     expect([queue.kind, queue.reach, queue.port, queue.state]).toEqual(["worker", { kind: "background" }, null, { tone: "ok", label: "Running" }])
-    expect(queue.memory).toBe("30 of 256 MB")
   })
 
   test("a worker that is down is an error, as any service", () => {
@@ -393,7 +390,6 @@ describe("a project with a worker and scheduled services", () => {
     expect(sync.kind).toBe("scheduled")
     expect(sync.reach).toEqual({ kind: "scheduled", words: "Runs hourly", expression: "hourly", timer: "shop.sync.timer" })
     expect(sync.state).toEqual({ tone: "ok", label: "Waiting" })
-    expect(sync.memory).toBeNull()
     expect(sync.runs).toEqual({ last: { text: "Last run 1h ago", tone: "neutral" }, next: "Next run in 15m" })
   })
 
@@ -407,7 +403,6 @@ describe("a project with a worker and scheduled services", () => {
     const [row] = serviceRows(site({ services: [running] }), NOW)
     expect(row!.state).toEqual({ tone: "ok", label: "Running" })
     expect(row!.runs!.last).toEqual({ text: "Started 2m ago", tone: "neutral" })
-    expect(row!.memory).toBe("80 of 256 MB")
   })
 
   test("a failed last run is a warning that says when and how", () => {

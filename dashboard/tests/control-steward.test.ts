@@ -377,7 +377,7 @@ describe("what a request may carry", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     const busy = { status: 503, body: { error: "failure", message: "the server is busy, try again in a moment" } };
     expect(await answer(await s.handler(new Request("http://steward/tokens/list")))).toEqual(busy);
-    expect(await answer(await s.owner(new Request("http://steward/tokens/claim?slug=shop")))).toEqual(busy);
+    expect(await answer(await s.owner(new Request("http://steward/tokens/project")))).toEqual(busy);
     slow.close();
     expect((await waiting).status).toBe(400);
     expect((await s.handler(new Request("http://steward/tokens/list"))).status).toBe(200);

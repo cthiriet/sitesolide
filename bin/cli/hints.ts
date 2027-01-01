@@ -113,12 +113,9 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^refresh stopped at /, "`details` say what was written for the project named, and whether its services run under it now: read `sitesolide logs --json` in that project's folder to see why it failed, and tell the owner, since the port rules or the system-call filter of the new units may refuse something the service does; the projects after it were not touched; never run refresh again in a loop, nor edit a unit on the server by hand"],
 
   // --- the project folder and its manifest
-  [/^no sitesolide\.json in .*: inferred one shown above/, "review the manifest shown in the `inferred` event, then run `sitesolide deploy --yes` to write it and deploy, or `sitesolide detect --write` to write it without deploying"],
-  [/already exists on the server, and this folder has no sitesolide\.json/, "pick another name with --slug <name>; never deploy over a project you did not create"],
   [/^nothing deployable recognised in /, "write sitesolide.json by hand (docs/manifest.md), or arrange the folder as `details` describe and run `sitesolide detect` again"],
   [/^no usable slug in the folder name/, "pass one explicitly: --slug <name>, lowercase letters, digits and dashes"],
   [/^sitesolide\.json already exists in /, "the folder already has a manifest: edit it, or delete it first if the inferred one should replace it"],
-  [/^sitesolide\.json not found in .*, and none can be inferred/, "write sitesolide.json by hand (docs/manifest.md), or arrange the folder as `details` describe; `sitesolide detect` says what it recognises"],
   [/^sitesolide\.json not found in /, "run `sitesolide detect` in this folder to see the manifest it implies; `sitesolide deploy --yes` writes it and deploys"],
   [/^sitesolide\.json rejected/, "fix the keys listed in `details` in sitesolide.json (docs/manifest.md describes every key), then run the same command again"],
   [/^source leads outside the repository/, "point `source` inside the repository that holds sitesolide.json, or let the owner deploy it from their sites repository; never point it at another folder of this workstation"],
@@ -128,7 +125,6 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^--json is not available for /, "run that command without --json"],
   [/^--compare needs --dry-run/, "run `sitesolide deploy --dry-run --compare`: it builds, then lists what would change on the server, changing nothing there"],
   [/^--slug: /, "pass a slug made of lowercase letters, digits and dashes, 63 characters at most"],
-  [/^--lines: /, "pass a whole number of lines between 1 and 1000"],
   [/^unknown command/, "run `sitesolide` with no argument to list the commands"],
 
   // --- the build and what it produces
@@ -144,14 +140,9 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/a door, which a platform component never has/, "the manifest on the server was edited by hand, and nothing was pushed: tell the owner; never edit it, nor the component's block, yourself"],
   [/is already the name of a service of the server/, "pick another slug in sitesolide.json; never deploy under the name of a system service, and never remove, rename or mask anything on the server to make room"],
   [/^port already taken on the server/, "a platform component's port is its own (PLATFORM_PORTS in bin/cli/services.ts): tell the owner which project `details` names, which has to move off it; never change the component's port"],
-  [/^the loopback rule in service predates the project set/, "the owner has to lay the current loopback rule first (the command is in `details`); an agent must not run it"],
-  [/^\/etc\/sitesolide-loopback-projects\.nft refused/, "tell the owner: the loopback rule on the server refused this project's ports; nothing more can be done from here"],
   [/^cannot read the manifests on the server/, READ_FAILED],
-  [/^cannot read the system users/, READ_FAILED],
-  [/^cannot read the loopback's project set/, READ_FAILED],
   [/^cannot tell whether/, READ_FAILED],
   [/^cannot compare .* with the server/, READ_FAILED],
-  [/^read refused by the server/, READ_FAILED],
 
   // --- the door and the lock, shared with the dashboard
   [/^cannot take the Caddy lock/, "the lock could not be taken, nothing was changed: run the same command again; if it fails twice, check that `ssh <server> true` connects without a prompt"],
@@ -161,21 +152,12 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/changed from the dashboard during this deploy/, "the server changed while deploy ran: run `sitesolide deploy` again"],
   [/^general access of .* changed from the dashboard/, "run `sitesolide deploy` in the project's folder first, so that sitesolide.json follows the server, then run this command again"],
   [/is closed, and what Caddy serves would not close its domain/, "the owner brings what Caddy serves up to date first, `sitesolide deploy` in this folder, as the message says, then runs this command again; never switch the domain by hand"],
-  [/^the portal is not ready/, "the portal has to be deployed before a site can sit behind it: ask the owner, or remove `portal` from sitesolide.json"],
   [/^interrupted by /, "the run was interrupted between two steps: run the same command again"],
 
-  [/a site no longer opens with a code/, "the machine keeps that site closed: docs/upgrading.md says how to give it another access"],
 
   // --- secrets: never in the repository
-  [/^build secrets missing: /, BUILD_SECRET_MISSING],
-  [/^the build secrets file does not read: /, BUILD_SECRETS_UNREADABLE],
-  [/ is held by .*: sitesolide deploy --adopt takes the name back/, "a token holds this name, and nothing was sent: pick another slug in sitesolide.json, or ask the owner, who alone decides to take the name back with `sitesolide deploy --adopt`; never add --adopt on your own, it drops the token's hold"],
-  [/^the store of secrets cannot be laid: /, STORE_REFUSED],
   [/store of secrets cannot be laid, which its units load/, STORE_REFUSED],
-  [/^cannot tell whether the store's folders of /, READ_FAILED],
   [/could not load its secret files \(243\/CREDENTIALS\)/, CREDENTIALS_FAILED],
-  [/is a static site: no service reads a store/, "a static site keeps no secret on the server: a value its build needs is named under secrets.build in sitesolide.json, and the user exports it, or keeps it in ~/.config/sitesolide/secrets/<slug>.env; never put the value in the repository"],
-  [/keeps its password hash in .*\.env, read by (its unit|the steward)/, "the dashboard's and the portal's password is changed with Change password, in the dashboard, by the owner; there is nothing to run here"],
   [/^usage: sitesolide run/, "pass the command after a double dash: sitesolide run -- <command>"],
   [/^missing from the vault/, "only the owner can put that file in the workstation's vault, at the path in the message; never write a secret yourself"],
   [/^the vault's file does not read: /, "the user fixes the line the message names in that file, one KEY=value per line; never read, print or rewrite the file yourself: it holds credentials"],
@@ -208,7 +190,6 @@ export const HINTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^no installation named /, "name one of the installations the details list with --on <zone>, the one the user means; never add or edit an entry of the configuration to get past this"],
   [/^the installation .* names another zone: /, "the owner fixes the entry the message names, its key being its zone; never guess which of the two is meant"],
   [/is not a 1Password reference: a token is never written in the configuration$/, "never print or copy the value; tell the owner, who replaces it with the token's op:// reference and revokes the token if it was a real one"],
-  [/^op could not read |^op, the 1Password CLI, is not on the PATH/, "the user signs in to 1Password (op signin) or fixes the reference, then runs the same command again; never ask for the token itself, and never write it into a file"],
   [/^--api is gone/, "run the same command without --api: it goes through the dashboard's API with the token already"],
   [/^--on needs the zone|^--on given twice/, "give --on once, followed by the zone of one installation of config.json"],
   [/^--zone names .*, and --on or SITESOLIDE_ON |^--on or SITESOLIDE_ON names .*, and setup was asked for the zone /, "name one installation: the same zone in both, or only one of them"],

@@ -27,8 +27,8 @@ settings of your agent, keep `sitesolide deploy` and
 | An agent can | An agent cannot |
 |---|---|
 | infer a manifest for a folder (`detect`) | remove a project: the data written since the last backup is lost |
-| make a dry run, and deploy | lock or unlock a site, change a domain, turn a project off or on |
-| read the state of the machine, the logs of a project and its lock | use `--force` over a file edited on the machine |
+| make a dry run, and deploy | change a domain, turn a project off or on |
+| read the state of the machine, the logs of a project | use `--force` over a file edited on the machine |
 | report that another token holds a name (`out-of-scope`, which names `--adopt`) | release the name with `deploy --adopt`, unless the user asked for it. Only the owner's token for every project can do it |
 | read the general access of a site (`status`) | give a person or an agent access, or make a site Public: the owner does it in the dashboard |
 | check a machine with `setup --dry-run`, and install it when the user asks | replace DNS records that point elsewhere (`setup --dns-replace`), unless the user decided it |

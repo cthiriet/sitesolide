@@ -131,12 +131,13 @@ import type { Host, Part } from "./host";
  */
 export const STABILITY_WINDOW_MS = 10_000;
 
+/** Lines of an install's output kept in the log. */
+const INSTALL_TAIL = 40;
+
 export type PipelineOptions = {
   zone: string;
   /** /run/sitesolide-gatekeeper, where an interrupted Caddy change leaves its backup. */
   runFolder: string;
-  /** Lines of an install's output kept in the log. */
-  installTail?: number;
 };
 
 /**
@@ -511,7 +512,7 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
       host.log(`-> dependencies (${manifest.install}), as the project's own account, with the outside network`);
       const installed = await host.install(slug, staging, manifest.install);
       const lines = installed.output.split("\n").filter((line) => line.trim() !== "");
-      for (const line of lines.slice(-(options.installTail ?? 40))) host.log(`   ${line}`);
+      for (const line of lines.slice(-INSTALL_TAIL)) host.log(`   ${line}`);
       if (installed.code !== 0) {
         throw new Stop("install-failed", `${manifest.install} failed (exit ${installed.code}): nothing served was changed`);
       }
@@ -712,7 +713,7 @@ export async function runPipeline(host: Host, request: InstallRequest, options: 
   }
 }
 
-/** A creation that finds its project laid since it was accepted: someone else's, the owner's SSH deploy above all. */
+/** A creation that finds its project laid since it was accepted: someone else's, the owner's deployment above all. */
 function takenMeanwhile(slug: string): Stop {
   return new Stop("taken-meanwhile", `${slug} was deployed on the machine since this deployment was accepted as its creation: a token's creation never lays itself over another project; nothing was changed`);
 }

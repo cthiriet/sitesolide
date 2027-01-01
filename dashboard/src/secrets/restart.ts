@@ -171,8 +171,7 @@ const isUp = (reading: ServiceReading, anchor: boolean): boolean => reading.stat
  * the end of the window that window is not stable: the verdict cannot be
  * `active` on a unit that somebody else has just touched.
  */
-export function verdict(readings: ServiceReading[], options: { stableWindowMs?: number; anchor?: boolean } = {}): Verdict {
-  const stableWindowMs = options.stableWindowMs ?? STABLE_WINDOW_MS;
+export function verdict(readings: ServiceReading[], options: { anchor?: boolean } = {}): Verdict {
   const anchor = options.anchor === true;
   const ordered = [...readings].sort((a, b) => a.a - b.a);
   const last = ordered[ordered.length - 1];
@@ -196,7 +195,7 @@ export function verdict(readings: ServiceReading[], options: { stableWindowMs?: 
   if (restarts > 0 || ordered.some((reading) => reading.subState === "auto-restart")) return render("looping");
   if (!isUp(last, anchor)) return render("failure");
 
-  const windowStart = last.a - stableWindowMs;
+  const windowStart = last.a - STABLE_WINDOW_MS;
   if (ordered[0]!.a > windowStart) return render("failure");
 
   const finish = ordered.filter((reading) => reading.a >= windowStart);

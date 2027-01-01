@@ -1,4 +1,3 @@
-import { type ReactNode } from "react"
 import { FilePlus, FileText, Pencil, Plus, RectangleEllipsis, RotateCcw, Trash2, Undo2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
@@ -17,12 +16,9 @@ import type { Severity } from "@/lib/verdict"
 
 // --- What is wrong ---------------------------------------------------------------
 
-/** Names in a sentence, "a, b and c", as typed in a terminal; after `lead` when there is one, in words. */
-export function NameList({ names, lead = null }: { names: readonly string[]; lead?: string | null }) {
-  const items: { key: string; node: ReactNode }[] = [
-    ...(lead === null ? [] : [{ key: " lead", node: lead }]),
-    ...names.map((name) => ({ key: name, node: <span className="font-mono">{name}</span> })),
-  ]
+/** Names in a sentence, "a, b and c", as typed in a terminal. */
+export function NameList({ names }: { names: readonly string[] }) {
+  const items = names.map((name) => ({ key: name, node: <span className="font-mono">{name}</span> }))
   return (
     <>
       {items.map((item, index) => (

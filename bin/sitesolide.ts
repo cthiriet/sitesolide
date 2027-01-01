@@ -186,7 +186,7 @@ import {
   removalSteps,
   leftToDo,
 } from "./cli/removal";
-import { CREDENTIALS_EXIT_STATUS, credentialsFailure, readStorePrepareAnswer, slugHasStore, storePaths, storePrepareCommand, workstationSecretsPath } from "./cli/store";
+import { CREDENTIALS_EXIT_STATUS, credentialsFailure, readStorePrepareAnswer, storePaths, storePrepareCommand, workstationSecretsPath } from "./cli/store";
 import { envValue, keys, parseEnv } from "./cli/envfile";
 import { readWorkstationSecrets } from "./cli/build-secrets";
 import { listOverSsh, missingOf, missingWarning, STORE_USAGE, withDeclared } from "./cli/store-cli";
@@ -659,40 +659,35 @@ class Executor {
 
   async run(
     command: string[],
-    options: { cwd?: string; quiet?: boolean; env?: Record<string, string> } = {},
-  ): Promise<string> {
+    options: { env?: Record<string, string> } = {},
+  ): Promise<void> {
     if (this.dryRun) {
       say(`   [dry-run] ${shown(command)}`);
-      return "";
+      return;
     }
     const proc = Bun.spawn(command, {
-      cwd: options.cwd,
       // The scripts of bin/ read SITESOLIDE_SERVER as the CLI reads its configuration:
       // without this line, a workstation aiming at another machine through its
-      // configuration file would see deploy-caddy.sh and deploy-secrets.sh talk
+      // configuration file would see deploy-caddy.sh talk
       // to the default one, that is to say to production.
       //
       // The kit's environment comes first, its own `bun` on the PATH when this
       // is a compiled binary: the scripts call it, and the workstation may have
       // none.
       env: childEnvironment({ ...fromKit(kitEnv), ...options.env }),
-      stdout: options.quiet ? "pipe" : childOutput(),
+      stdout: childOutput(),
       stderr: childOutput(),
     });
     running++;
-    let output = "";
     let code: number;
     try {
-      const relayed = Promise.all([options.quiet ? null : relayOutput(proc.stdout, "stdout"), relayOutput(proc.stderr, "stderr")]);
-      output = options.quiet ? await new Response(proc.stdout).text() : "";
-      await relayed;
+      await Promise.all([relayOutput(proc.stdout, "stdout"), relayOutput(proc.stderr, "stderr")]);
       code = await proc.exited;
     } finally {
       running--;
     }
     stopIfInterrupted();
     if (code !== 0) die(`failed (${code}): ${shown(command)}`);
-    return output;
   }
 
   /**
@@ -728,8 +723,8 @@ class Executor {
   }
 
   /** A command on the VM. The remote shell receives one single string, quoted here. */
-  ssh(config: Config, command: string, quiet = false): Promise<string> {
-    return this.run(sshTo(config.server, command), { quiet });
+  ssh(config: Config, command: string): Promise<void> {
+    return this.run(sshTo(config.server, command));
   }
 
   /**
@@ -1151,7 +1146,7 @@ async function deploy(rawProject: Project, config: Config, executor: Executor, r
     ]);
   }
   const runs = runsOf(services);
-  say(`-> project ${slug}, ${describeRuns(true, runs)}`);
+  say(`-> project ${slug}, ${describeRuns(runs)}`);
   note({ slug, kind: "service", runs, dryRun: executor.simulated, manifestWritten: false });
 
   // The machine's word before everything else, in a dry run as for real:
@@ -2168,9 +2163,8 @@ async function runWithSecret(project: Project, config: Config, command: string[]
 
 /**
  * The manifest as it is, at the project's root on the VM. It is what the
- * domains table and the lock generator read, and a static project otherwise
- * only sends up its public/: without this deposit, its domains would drop out
- * of the table.
+ * domains table reads: without this deposit, the project's domains would drop
+ * out of it.
  *
  * The text deposited is `project.raw`, and not the file read back from disk:
  * for `deploy`, it already carries the door the VM makes authoritative, in a
@@ -2692,7 +2686,7 @@ async function refreshProject(folder: string, raw: string, run: RefreshRun, conf
     return emptyReport(slug, "static");
   }
 
-  step(`${slug}, ${describeRuns(true, runsOf(servicesOf(manifest)))}`);
+  step(`${slug}, ${describeRuns(runsOf(servicesOf(manifest)))}`);
   const units = generateUnits(manifest);
   const progress = { written: [] as string[], restarted: false };
   stopContext = { prefix: stoppedAt(slug), details: () => stoppedDetails({ slug, ...progress }, run.reports, run.notReached) };
@@ -2837,14 +2831,11 @@ const KIND_LABEL: Record<Exclude<Inference["kind"], "none">, string> = {
 
 /**
  * The manifest a folder implies, or the stop that says why there is none.
- * `chosen` is `--slug`; without it, the folder's name gives the slug. For
- * `deploy`, which asked for a manifest and found none, the stop says that
- * first.
+ * `chosen` is `--slug`; without it, the folder's name gives the slug.
  */
 function inferOrDie(
   folder: string,
   chosen: string | undefined,
-  forDeploy = false,
 ): { inference: Exclude<Inference, { kind: "none" }>; raw: string } {
   if (chosen !== undefined && (!isValidSlug(chosen) || chosen === "landing" || isSystemName(chosen))) {
     die(`--slug: ${chosen} is not a usable slug`, [
@@ -2855,10 +2846,7 @@ function inferOrDie(
   if (slug === null) die(`no usable slug in the folder name: ${basename(folder)}`, ["pass one with --slug <name>"]);
   const inference = inferManifest(folder, slug);
   if (inference.kind === "none") {
-    die(
-      forDeploy ? `${MANIFEST_NAME} not found in ${folder}, and none can be inferred` : `nothing deployable recognised in ${folder}`,
-      inference.reasons,
-    );
+    die(`nothing deployable recognised in ${folder}`, inference.reasons);
   }
   return { inference, raw: renderManifest(inference.manifest) };
 }

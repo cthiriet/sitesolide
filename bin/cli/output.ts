@@ -86,42 +86,21 @@ export function eventFor(line: string): OutputEvent | null {
  * Calls `onLine` for every line of a stream, the last one included when it
  * has no line break. A chunk ends anywhere, in the middle of a line or of a
  * character: the decoder keeps a split character, and the buffer a split line.
- *
- * `limit`, for a stream someone else writes: a line longer than `length`
- * characters is never held whole, nor handed over; `onOverflow` is called
- * once for it, and reading resumes at the next line.
  */
-export async function forEachLine(
-  stream: ReadableStream<Uint8Array>,
-  onLine: (line: string) => void,
-  limit?: { length: number; onOverflow: () => void },
-): Promise<void> {
+export async function forEachLine(stream: ReadableStream<Uint8Array>, onLine: (line: string) => void): Promise<void> {
   const decoder = new TextDecoder();
   let pending = "";
-  /** The rest of a line already found too long, dropped up to its end. */
-  let skipping = false;
-  const deliver = (line: string): void => {
-    if (limit !== undefined && line.length > limit.length) limit.onOverflow();
-    else onLine(line);
-  };
   for await (const chunk of stream) {
     pending += decoder.decode(chunk, { stream: true });
     let end = pending.indexOf("\n");
     while (end !== -1) {
-      const line = pending.slice(0, end).replace(/\r$/, "");
+      onLine(pending.slice(0, end).replace(/\r$/, ""));
       pending = pending.slice(end + 1);
-      if (skipping) skipping = false;
-      else deliver(line);
       end = pending.indexOf("\n");
-    }
-    if (limit !== undefined && pending.length > limit.length) {
-      if (!skipping) limit.onOverflow();
-      skipping = true;
-      pending = "";
     }
   }
   pending += decoder.decode();
-  if (pending !== "" && !skipping) deliver(pending.replace(/\r$/, ""));
+  if (pending !== "") onLine(pending.replace(/\r$/, ""));
 }
 
 // --- what a project runs -----------------------------------------------------
@@ -141,8 +120,7 @@ export function runsOf(services: readonly { kind: ServiceKind }[]): Runs {
  * `2 services, 1 worker, 1 scheduled`, a service then meaning one that
  * listens on its port.
  */
-export function describeRuns(isApplication: boolean, runs: Runs): string {
-  if (!isApplication) return "static";
+export function describeRuns(runs: Runs): string {
   if (runs.workers === 0 && runs.scheduled === 0) return runs.servers > 1 ? `${runs.servers} services` : "service";
   const parts: string[] = [];
   if (runs.servers > 0) parts.push(`${runs.servers} service${runs.servers > 1 ? "s" : ""}`);

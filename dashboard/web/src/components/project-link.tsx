@@ -1,7 +1,7 @@
 import { useData } from "@/components/data"
 import { TEXT_LINK } from "@/components/link"
 import { InternalLink } from "@/components/navigation"
-import { siteUrl, type Section } from "@/lib/pages"
+import { siteUrl } from "@/lib/pages"
 import { cn } from "@/lib/utils"
 
 /**
@@ -12,12 +12,12 @@ import { cn } from "@/lib/utils"
  * say there is no such site. Before the first snapshot, every name is a
  * link.
  */
-export function ProjectLink({ slug, section = "overview", className }: { slug: string; section?: Section; className?: string }) {
+export function ProjectLink({ slug }: { slug: string }) {
   const { snapshot } = useData()
   const served = snapshot === null || snapshot.sites.some((site) => site.slug === slug)
-  if (!served) return <span className={cn("min-w-0 truncate", className)}>{slug}</span>
+  if (!served) return <span className="min-w-0 truncate">{slug}</span>
   return (
-    <InternalLink href={siteUrl(slug, section)} className={cn(TEXT_LINK, "min-w-0 truncate", className)}>
+    <InternalLink href={siteUrl(slug, "overview")} className={cn(TEXT_LINK, "min-w-0 truncate")}>
       {slug}
     </InternalLink>
   )

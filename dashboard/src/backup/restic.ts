@@ -135,13 +135,6 @@ async function readAll(stream: ReadableStream<Uint8Array>, max: number): Promise
 
 export type CallOptions = {
   from?: Repository | null;
-  /**
-   * Variables added to that call's environment: with no isolation, on the
-   * workstation, a command restic runs is its own child and takes its
-   * environment, a download child its bucket's settings with it. Under
-   * systemd, PID 1 hands a child its file and this stays empty.
-   */
-  extra?: Record<string, string>;
   /** `document`: read whole, for a listing; `stream`: handed to the caller, for a dump; `ignore`. */
   stdout?: "document" | "stream" | "ignore";
 };
@@ -155,7 +148,7 @@ export function startRestic(config: ResticSettings, repository: Repository, args
     stdin: "ignore",
     stdout: mode === "ignore" ? "ignore" : "pipe",
     stderr: "pipe",
-    env: { ...(options.extra ?? {}), ...resticEnvironment(config, repository, options.from ?? null) },
+    env: resticEnvironment(config, repository, options.from ?? null),
   });
   let stopped = false;
   const stop = () => {

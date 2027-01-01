@@ -209,7 +209,12 @@ What changes in the output:
 - If the dashboard is down, read a journal over SSH:
   `ssh <server> 'sudo journalctl -u <slug> -n 50'`.
 
-The steward keeps its routes for the old CLI. You can go back to 0.24.0.
+**Install the new CLI on each workstation before you upgrade the machine.** The
+steward no longer has the routes that the old CLI calls over SSH for `secrets`,
+`restart`, `share` and `deploy --adopt`.
+
+You can go back to 0.24.0: run `sitesolide upgrade` with the old CLI first. It
+installs the old steward again.
 
 ## Project rename removed
 

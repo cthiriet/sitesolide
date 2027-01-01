@@ -3,13 +3,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { decideTake, type TakeAnswer } from "../cli/caddy-lock";
 import { DEFAULT_HINT, HINTS, hintFor, hintForFailure, REMOTE_HINTS } from "../cli/hints";
-import { PROJECT_PORTS_FILE } from "../cli/loopback";
 import { confirmDoorUnderLock, decidePortal, guardDepositedManifest } from "../cli/portal-vm";
-import { missingBuildSecrets, unreadableWorkstation } from "../cli/build-secrets";
 import { credentialsFailure } from "../cli/store";
 import { storeRefused } from "../cli/refresh";
-import { storelessRefusal } from "../cli/store-cli";
-import type { Manifest } from "../cli/manifest";
 
 /**
  * Every refusal the CLI prints carries, under --json, a hint an agent can act
@@ -19,9 +15,8 @@ import type { Manifest } from "../cli/manifest";
 const SOURCE = readFileSync(join(import.meta.dir, "..", "sitesolide.ts"), "utf8");
 
 /**
- * The literal messages of `die(...)` and of `fail(...)`, the strict mode of the
- * loopback rebuild, as the source writes them, `${...}` replaced by a sample
- * value. A message built elsewhere, `die(decision.message, ...)`, is not a
+ * The literal messages of `die(...)`, as the source writes them, `${...}`
+ * replaced by a sample value. A message built elsewhere, `die(decision.message, ...)`, is not a
  * literal: those are covered below, from the modules that build them.
  */
 function literalMessages(): string[] {
@@ -29,11 +24,10 @@ function literalMessages(): string[] {
   // slug, a path or a reason, which no pattern reads.
   const values: Record<string, string> = {
     MANIFEST_NAME: "sitesolide.json",
-    PROJECT_PORTS_FILE: PROJECT_PORTS_FILE,
     code: "1",
   };
   const messages: string[] = [];
-  for (const match of SOURCE.matchAll(/\b(?:die|fail)\(\s*(["`])((?:\\.|(?!\1)[^\\])*)\1/g)) {
+  for (const match of SOURCE.matchAll(/\bdie\(\s*(["`])((?:\\.|(?!\1)[^\\])*)\1/g)) {
     messages.push(match[2]!.replace(/\$\{([^}]*)\}/g, (_, name: string) => values[name.trim()] ?? "sample"));
   }
   return messages;
@@ -58,16 +52,10 @@ describe("the hints", () => {
       const decision = decideTake(answer);
       if (decision.kind === "rejects") messages.push(decision.message);
     }
-    // The store and the build's secrets: deploy and refresh word these where they stop.
+    // The store: deploy and refresh word these where they stop.
     messages.push(
-      missingBuildSecrets(["CMS_TOKEN"], "/home/someone/.config/sitesolide/secrets/blog.env").message,
-      unreadableWorkstation("/home/someone/.config/sitesolide/secrets/blog.env", "line 3: invalid variable name").message,
-      "the store of secrets cannot be laid: /etc/sitesolide/projects/shop is a link or not a folder",
-      "cannot tell whether the store's folders of shop are laid",
       credentialsFailure("shop.service", "shop"),
       storeRefused("shop"),
-      storelessRefusal({ slug: "blog", publicDir: "dist" } as Manifest).message,
-      storelessRefusal({ slug: "portal", start: "/x", port: 3001 } as Manifest).message,
     );
     const unreadable = { kind: "unreadable", reason: "no answer" } as const;
     for (const decision of [
@@ -78,12 +66,11 @@ describe("the hints", () => {
     ]) {
       if (decision.kind === "rejects") messages.push(decision.message);
     }
-    expect(messages.length).toBe(14);
+    expect(messages.length).toBe(8);
     expect(messages.filter((message) => hintFor(message) === DEFAULT_HINT)).toEqual([]);
   });
 
-  test("the refusal of a folder nothing was recognised in, which the source words in two ways", () => {
-    expect(hintFor("sitesolide.json not found in /code/notes, and none can be inferred")).toContain("by hand");
+  test("the refusal of a folder nothing was recognised in", () => {
     expect(hintFor("nothing deployable recognised in /code/notes")).toContain("by hand");
   });
 
@@ -107,7 +94,7 @@ describe("the hints", () => {
   });
 
   test("a missing build secret goes to whoever deploys, never into the repository", () => {
-    const hint = hintFor("build secrets missing: CMS_TOKEN");
+    const hint = hintForFailure("build-secret-missing", "build secrets missing: CMS_TOKEN");
     expect(hint).toContain("export it");
     expect(hint).toContain("never put its value in the repository");
   });

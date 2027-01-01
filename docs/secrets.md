@@ -49,7 +49,7 @@ You can set a value in three ways:
   dialog for the value. *Generate* makes a random value on the machine. *Upload*
   sends a file. *Remove* deletes a name or a file. The section shows first the
   declared names that have no value.
-- **With the CLI**, from the project's folder. The owner uses SSH. A token needs
+- **With the CLI**, from the project's folder. The token needs
   *Manage secrets* ([access.md](access.md#secrets-with-a-token)).
 
   ```text

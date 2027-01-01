@@ -56,7 +56,6 @@
  * The order of the checks is the order of the risk, as in src/secrets/steward.ts:
  * shape of the body, token, slug, state of the machine, writing.
  */
-import type { RandomSource } from "../sessions";
 import { isValidSlug, servicesOf, readManifest as parseManifest } from "../../borrowed/manifest";
 import { portalFromManifest } from "../../borrowed/portal-vm";
 import { unitArgument } from "../../borrowed/unit";
@@ -94,7 +93,6 @@ import {
   type ControlErrorCode,
   type ControlFailure,
   type ClaimReleased,
-  type ClaimView,
   type CreatedTokenResponse,
   type DeployResponse,
   type Identity,
@@ -159,10 +157,6 @@ export type ControlStewardOptions = {
   isUnlocked: (token: unknown) => Promise<boolean>;
   /** Root's uid, checked on the installer's results; null on the workstation. */
   uidRoot: number | null;
-  random?: RandomSource;
-  /** What `systemctl` may take, for a start that does not wait for the installer. */
-  systemctlTimeoutMs?: number;
-  journalTimeoutMs?: number;
   bodyTimeoutMs?: number;
   maxInFlight?: number;
   /** A `running` result whose unit stopped this long ago is an interrupted installer. */
@@ -171,8 +165,6 @@ export type ControlStewardOptions = {
   journal?: (event: ControlEvent) => Promise<void>;
   /** A project removed from the machine: its guests dropped. Absent, a steward without the registry. */
   forgetAccess?: AccessRoutes["forgetProject"] | null;
-  /** How long the steward waits on a lifecycle run, its unit's TimeoutStartSec and a margin. */
-  lifecycleTimeoutMs?: number;
   /**
    * A token's secrets and restart (src/secrets/steward.ts), the token judged
    * here first. Absent, the routes do not exist, as on a steward that
@@ -199,8 +191,6 @@ export type ControlStewardOptions = {
   contact?: string;
   /** The hourly bounds per token, lower in the tests. */
   secretChangesPerHour?: number;
-  restartsPerHour?: number;
-  refusalsPerHour?: number;
 };
 
 /**
@@ -209,7 +199,7 @@ export type ControlStewardOptions = {
  * nothing done on a refusal.
  */
 export type SecretsForToken = {
-  /** The project's service restarted and observed: `TokenRestartResponse`. */
+  /** The project's service restarted and observed: `RestartResponse`. */
   restart: (req: Request, slug: string, who: Who, still: () => Promise<Response | null>) => Promise<Response>;
   /** A refusal decided here, into the journal: bounded per token here, before it is asked. */
   refuse: (event: TokenRefusal) => Promise<void>;
@@ -249,6 +239,11 @@ export const MAX_CONTROL_BODY_BYTES = MAX_MANIFEST_BYTES + 4 * 1024;
 export const MAX_SECRETS_CHANGE_BODY_BYTES = MAX_SECRETS_BODY_BYTES + 4 * 1024;
 
 const HOUR_MS = 3_600_000;
+/** What `systemctl` may take, for a start that does not wait for the installer. */
+const SYSTEMCTL_TIMEOUT_MS = 10_000;
+const JOURNAL_TIMEOUT_MS = 10_000;
+/** How long the steward waits on a lifecycle run, its unit's TimeoutStartSec and a margin. */
+const LIFECYCLE_TIMEOUT_MS = 11 * 60_000;
 
 const CURSOR_SHAPE = /^[A-Za-z0-9=;_-]{1,512}$/;
 
@@ -262,8 +257,6 @@ function installerUnit(slug: string): string {
 }
 
 export function createControlSteward(system: ControlSystem, options: ControlStewardOptions): ControlHandler {
-  const systemctlTimeoutMs = options.systemctlTimeoutMs ?? 10_000;
-  const journalTimeoutMs = options.journalTimeoutMs ?? 10_000;
   const bodyTimeoutMs = options.bodyTimeoutMs ?? 5_000;
   const maxInFlight = options.maxInFlight ?? 16;
   const graceMs = options.graceMs ?? 15_000;
@@ -345,7 +338,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
   /**
    * Is this token's hold on a name it claimed released now? Released when
    * the machine carries the project and the token's own deployment of it
-   * did not succeed, or still runs: the owner's SSH deploy laid it. Here at
+   * did not succeed, or still runs: the owner's deployment laid it. Here at
    * once, and in the registry at the next settlement.
    */
   async function releasedNow(claims: Claims, slug: string, token: string, onMachine: boolean): Promise<boolean> {
@@ -530,7 +523,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
       if (!(await options.isUnlocked(body.token))) return failure("locked", "locked, unlock again");
       const registry = await team();
       if (registry instanceof Response) return registry;
-      const created = await createToken(registry, request, system.now(), options.random);
+      const created = await createToken(registry, request, system.now());
       if ("refusal" in created) return failure("invalid", created.refusal);
       const refused = await save(created.team);
       if (refused !== null) return refused;
@@ -708,7 +701,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
   }
 
   async function isActive(unit: string): Promise<boolean> {
-    const answer = await system.systemctl(["is-active", unit], systemctlTimeoutMs);
+    const answer = await system.systemctl(["is-active", unit], SYSTEMCTL_TIMEOUT_MS);
     const state = answer.output.trim();
     return state === "active" || state === "activating" || state === "deactivating" || state === "reloading";
   }
@@ -794,7 +787,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
       await system.writeRequest(target, `${JSON.stringify(request)}\n`);
       // --no-block: the installer can take minutes, and its progress is read
       // from its result, not from this call.
-      const started = await system.systemctl(["start", "--no-block", unit], systemctlTimeoutMs);
+      const started = await system.systemctl(["start", "--no-block", unit], SYSTEMCTL_TIMEOUT_MS);
       if (started.code !== 0) {
         console.error(`control: systemctl start ${unit} returned ${started.code}`);
         return failure("failure", `the installer of ${target} did not start: the owner must read systemctl status ${unit}`);
@@ -846,7 +839,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
     const units = parsed === undefined ? [target] : servicesOf(parsed).map((service) => unitArgument(service.unit));
     if (units.length === 0) return failure("not-found", `${target} is a static site: it has no service, hence no journal`);
 
-    const answer = await system.journal(units, lines, cursor as string | null, journalTimeoutMs);
+    const answer = await system.journal(units, lines, cursor as string | null, JOURNAL_TIMEOUT_MS);
     if (answer.code !== 0 && answer.output.trim() === "") return failure("failure", "the journal could not be read on the machine");
     let next: string | null = cursor as string | null;
     const out: string[] = [];
@@ -867,8 +860,6 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
 
   const secrets = options.secrets ?? null;
   const secretChangesPerHour = options.secretChangesPerHour ?? TOKEN_SECRET_CHANGES_PER_HOUR;
-  const restartsPerHour = options.restartsPerHour ?? TOKEN_RESTARTS_PER_HOUR;
-  const refusalsPerHour = options.refusalsPerHour ?? TOKEN_REFUSALS_PER_HOUR;
 
   /** What a token asks for. */
   type Work = "list" | "write" | "restart";
@@ -918,7 +909,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
    */
   async function refusal(holder: Holder, slug: string, operation: WorkOperation, detail: string, refused: Response, quiet: boolean): Promise<Response> {
     if (quiet) return refused;
-    const bounded = withinHour(`refusals:${holder.identity.id}`, 1, refusalsPerHour, "refused requests");
+    const bounded = withinHour(`refusals:${holder.identity.id}`, 1, TOKEN_REFUSALS_PER_HOUR, "refused requests");
     if (bounded !== null) return bounded;
     await secrets?.refuse({ operation, result: "rejects", actor: `token:${holder.identity.id}`, member: null, slug, detail });
     return refused;
@@ -1014,7 +1005,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
     if (await ownerChanging(slug)) return ownerBusy(slug);
     const id = holder.identity.id;
     if (restarting.has(id)) return failure("busy", "this token's previous restart is still under way: wait for its verdict, then ask again");
-    const bounded = withinHour(`restart:${id}`, 1, restartsPerHour, "restarts");
+    const bounded = withinHour(`restart:${id}`, 1, TOKEN_RESTARTS_PER_HOUR, "restarts");
     if (bounded !== null) return bounded;
     const still = async (): Promise<Response | null> => {
       const again = await identify(body.bearer, false);
@@ -1345,7 +1336,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
       await system.writeLifecycleRequest(slug, `${JSON.stringify(request)}\n`);
       const unit = `${LIFECYCLE_PREFIX}@${slug}.service`;
       console.log(`control: ${slug} ${action}, ${channel}`);
-      await system.systemctl(["start", unit], options.lifecycleTimeoutMs ?? 11 * 60_000);
+      await system.systemctl(["start", unit], LIFECYCLE_TIMEOUT_MS);
       const judged = judgeLifecycleResult(await system.readLifecycleResult(slug), slug, request.requestedAt, options.uidRoot);
       if (judged.kind !== "read") return failure("failure", `the run left no result to read (${judged.kind === "absent" ? "none written" : judged.reason}): the owner must read journalctl -u ${unit}`);
       const result = judged.result;
@@ -1365,12 +1356,6 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
 
   // --- a name a token claims, taken back by the owner -----------------------------------
 
-  /** The token the registry names for a slug, but one whose hold is released (`releasedNow`). */
-  async function holderOf(registry: Team, claims: Claims, slug: string, onMachine: boolean): Promise<string | null> {
-    const named = ownerOf(registry, slug);
-    return named !== null && (await releasedNow(claims, slug, named, onMachine)) ? null : named;
-  }
-
   /** Is a deployment of this slug under way: a claim's own not ended, or an installer of it at work? */
   async function deployingNow(claims: Claims, slug: string): Promise<boolean> {
     const claim = claimOf(claims, slug);
@@ -1379,64 +1364,8 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
   }
 
   /**
-   * `GET /tokens/claim?slug=<slug>` on the owner's socket: does a token hold
-   * this name, or claim it, whether or not the machine carries its project,
-   * and is a deployment of it under way? The owner's SSH deploy asks before
-   * laying anything (`sitesolide deploy`): it waits while a deployment runs,
-   * and refuses a name a token holds unless `--adopt`, since the owner's
-   * code would otherwise run under a name, and with values, the token may
-   * still deploy over. Read alone, no queue.
-   */
-  async function claimRoute(req: Request): Promise<Response> {
-    const wanted = new URL(req.url).searchParams.getAll("slug");
-    if (wanted.length !== 1 || !isValidSlug(wanted[0]!)) return failure("invalid", "name one project: ?slug=<slug>");
-    const slug = wanted[0]!;
-    const registry = await team();
-    if (registry instanceof Response) return registry;
-    const claims = await claimsToChange();
-    if (claims instanceof Response) return claims;
-    const onMachine = await system.projectExists(slug);
-    const claim = claimOf(claims, slug);
-    const holder = (await holderOf(registry, claims, slug, onMachine)) ?? (claim === null ? null : (claim.creator ?? claim.deployer));
-    const record = holder === null ? undefined : registry.tokens.find((one) => one.id === holder);
-    const answer: ClaimView = {
-      slug,
-      claimed: holder !== null,
-      onMachine,
-      token: holder === null ? null : { id: holder, label: record?.label ?? "", email: record?.email ?? "" },
-      store: holder !== null && madeStore(claims, slug, holder),
-      deploying: await deployingNow(claims, slug),
-    };
-    return Response.json(answer);
-  }
-
-  /**
-   * `DELETE /tokens/claim { slug }` on the owner's socket: the owner takes
-   * a name back from the token that holds or claims it, before deploying it
-   * themselves (`sitesolide deploy --adopt`), on the machine or not: the
-   * token's hold and its claim dropped, as
-   * `DELETE /tokens/project` forgets a removed project's token, and the
-   * store's variables and files moved aside first, kept as their previous
-   * versions and named in the answer, so that none of the token's values
-   * stays in effect under the owner's code. Its guests stay, the owner's to
-   * change. Refused while a deployment of it runs. A name no
-   * token holds changes nothing, the owner's own store above all.
-   * Journaled under the owner.
-   */
-  async function takeBackRoute(req: Request): Promise<Response> {
-    const body = await readBody(req, ["slug"]);
-    if (body instanceof Response) return body;
-    const { slug } = body;
-    if (typeof slug !== "string" || !isValidSlug(slug)) return failure("invalid", "slug: lowercase letters, digits and dashes");
-    const taken = await takeBack(slug, true);
-    if (taken instanceof Response) return taken;
-    const answer: ClaimReleased = { slug, ...taken };
-    return Response.json(answer);
-  }
-
-  /**
    * A name taken back from the token that holds or claims it, in the
-   * tokens' queue. `adopting`: the owner's `DELETE /tokens/claim`, on the
+   * tokens' queue. `adopting`: the owner's `DELETE /control/claim`, on the
    * machine or not, refused while a deployment of it runs, the store moved
    * aside here (`storeAside`); otherwise the owner's write into a store of
    * a name the machine does not carry, whose store src/secrets/steward.ts
@@ -1480,7 +1409,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
   }
 
   /**
-   * The owner wrote into a project's store, on the dashboard or over SSH
+   * The owner wrote into a project's store, on the dashboard
    * (told by src/secrets/steward.ts once the write answered): a name the
    * machine does not carry is the owner's from then on, whatever a token
    * claimed there, and even while a deployment of it by the token runs,
@@ -1538,7 +1467,7 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
    * the turn has come:
    *
    *   - a project on the machine that its holder claimed ahead and never
-   *     deployed, the owner's SSH deploy of it above all, is no longer the
+   *     deployed, the owner's deployment of it above all, is no longer the
    *     holder's;
    *   - a name with no project, no store its holder's write made, and no
    *     deployment under way, its installer active or the claim's own
@@ -1623,7 +1552,6 @@ export function createControlSteward(system: ControlSystem, options: ControlStew
   return Object.assign(serve(routes), {
     owner: serve({
       "/tokens/project": { DELETE: forgetProject },
-      "/tokens/claim": { GET: claimRoute, DELETE: takeBackRoute },
       "/control/lifecycle": { POST: (req) => lifecycleRoute(req, "ssh") },
     }),
     ownerWroteStore,

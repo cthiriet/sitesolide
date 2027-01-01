@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SWITCHES } from "./fake-ssh";
 import { createFakeVm } from "./fake-vm";
-import { REPO, run, TESTS_ROOT } from "./run";
+import { run, TESTS_ROOT } from "./run";
 
 /**
  * End to end tests of the CLI over the owner's SSH access: `deploy` of a
@@ -518,16 +518,6 @@ describe("removing a project whose services are scheduled", () => {
     expect(r.output).not.toContain("no backup");
   });
 });
-
-/** The events of a --json run, the last one checked to end it. */
-function jsonEvents(output: string): Record<string, unknown>[] {
-  const list = output
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
-  expect(["result", "error"]).toContain(list.at(-1)!.type as string);
-  return list;
-}
 
 describe("the secrets, in the usage", () => {
   test("the usage offers it, and says where the secrets live", async () => {

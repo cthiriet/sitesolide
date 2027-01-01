@@ -84,7 +84,7 @@ const protectedBlock = (slug: string) => `${slug}.${ZONE} {\n\tforward_auth @por
  * site's protected block is in service, as the gatekeeper laid it, and every
  * app's unit reads its store, as unit.ts writes it.
  */
-async function mount(options: { restartsPerHour?: number; refusalsPerHour?: number } = {}): Promise<Bench> {
+async function mount(): Promise<Bench> {
   const root = mkdtempSync(join(tmpdir(), "control-restart-"));
   toClean.push(root);
   const folder = (name: string) => {
@@ -171,7 +171,6 @@ async function mount(options: { restartsPerHour?: number; refusalsPerHour?: numb
     secrets: handler.secretsForToken,
     store: handler.storeForToken,
     storeAside: handler.storeAside,
-    ...options,
   });
 
   const printed: unknown[][] = [];

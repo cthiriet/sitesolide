@@ -368,7 +368,7 @@ export const CONTROL_STATUSES: Record<ControlErrorCode, number> = {
 //   POST   /control/deploy        DeployRequest    -> { deployment, slug, creating }   202
 //   GET    /control/deployment?id=<id>             -> { result: InstallerResult }
 //   POST   /control/logs          LogsRequest      -> LogsResponse
-//   POST   /control/restart       { bearer, slug }            -> TokenRestartResponse           any token that deploys it
+//   POST   /control/restart       { bearer, slug }            -> RestartResponse           any token that deploys it
 //   POST   /control/store/list    { bearer, slug }            -> StoreListResponse              the `secrets` flag
 //   PATCH  /control/store         { bearer, slug, set, remove } -> 200|201 StoreChangeResponse   the `secrets` flag
 //   POST   /control/store/generate { bearer, slug, name, format?, bytes?, replace? } -> StoreChangeResponse
@@ -396,8 +396,6 @@ export const CONTROL_STATUSES: Record<ControlErrorCode, number> = {
 // And on the owner's socket, which only root opens:
 //
 //   DELETE /tokens/project        { slug }    a project removed: its token ownership and its guests forgotten
-//   GET    /tokens/claim?slug=<slug>          -> ClaimView: does a token hold or claim a name, and is a deployment of it under way
-//   DELETE /tokens/claim          { slug }    -> ClaimReleased: the owner takes such a name back, its store moved aside
 //
 // Any error returns `ControlFailure`. An older steward answers 404 `no such route` to all of
 // them: the dashboard turns that into `not-available`.
@@ -405,27 +403,7 @@ export const CONTROL_STATUSES: Record<ControlErrorCode, number> = {
 export type TeamResponse = { tokens: TokenView[] };
 
 /**
- * A name a token holds, or claimed, the machine carrying its project or not,
- * as the owner's SSH deploy asks before laying anything: the owner's code
- * would otherwise run under a name, and with values, that token may still
- * deploy over, or fill a store that token's write made. `token` null when
- * none holds it. Ids and the token's label alone, never a value.
- */
-export type ClaimView = {
-  slug: string;
-  /** A token holds the name, or claimed it, the machine carrying its project or not. */
-  claimed: boolean;
-  /** The machine carries the project. */
-  onMachine: boolean;
-  token: { id: string; label: string; email: string } | null;
-  /** The project's store was made by that token's write, ahead of any deployment. */
-  store: boolean;
-  /** A deployment of the name is under way, that token's or any: wait for its end before deploying or taking it back. */
-  deploying: boolean;
-};
-
-/**
- * What `DELETE /tokens/claim` answers: the token whose hold was taken back,
+ * What `DELETE /control/claim` answers: the token whose hold was taken back,
  * null when none held it, and what its store held, moved aside and kept as
  * its previous versions: names alone, for the owner to set what they need.
  */
@@ -482,9 +460,6 @@ export type PlanResponse = {
 export type LogsRequest = { bearer: string; slug: string; lines: number; cursor: string | null };
 export type LogsResponse = { lines: string[]; cursor: string | null };
 
-/** A restart's verdict as a token reads it: 200 even when the service did not come back. */
-export type TokenRestartResponse = { verdict: Verdict };
-
 /**
  * The restart a change asked for with `restart: true`, made once the write
  * succeeded: its verdict, or the refusal, which leaves the write's status as
@@ -498,16 +473,6 @@ export type RestartOutcome = { verdict: Verdict } | { error: ControlErrorCode; m
 //   POST   /api/tokens        { label, expiresAt, scope }  -> CreatedTokenResponse   (unlocked)
 //   POST   /api/tokens/rename { id, label }        -> { token: TokenView }   (unlocked)
 //   POST   /api/tokens/revoke { id }               -> { token: TokenView }
-
-/** One line of the dashboard's audit, in the shape every component shares. */
-export type AuditEntry = {
-  id: number;
-  at: string;
-  actor: string;
-  action: string;
-  target: string | null;
-  detail: Record<string, unknown> | null;
-};
 
 export type TeamPageResponse = {
   /** False when the steward does not carry the control routes yet; `reason` says what to run. */
@@ -532,7 +497,7 @@ export type TeamPageResponse = {
 //   GET    /api/v1/projects                        -> { projects: ProjectStatus[] }
 //   GET    /api/v1/projects/:slug                  -> { project: ProjectStatus }
 //   GET    /api/v1/projects/:slug/logs[?lines=<n>&cursor=<c>] -> LogsResponse
-//   POST   /api/v1/projects/:slug/restart          -> TokenRestartResponse
+//   POST   /api/v1/projects/:slug/restart          -> RestartResponse
 //   GET    /api/v1/projects/:slug/store            -> StoreListResponse
 //   PATCH  /api/v1/projects/:slug/store     StoreApiChangeBody   -> 200|201 StoreApiChangeResponse
 //   POST   /api/v1/projects/:slug/store/generate  StoreApiGenerateBody -> StoreApiChangeResponse

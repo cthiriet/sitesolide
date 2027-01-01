@@ -2,7 +2,7 @@
  * The steward's owner socket, reached over the owner's SSH:
  * `/run/sitesolide-steward-owner/owner.sock`, which only root on the machine
  * opens. What no token does goes through it: the owner's passkeys, a project
- * renamed, turned off or on, a removed project's name released, and the names a
+ * turned off or on, a removed project's name released, and the names a
  * store holds, which `refresh` reads.
  *
  * `curl` asks it on the machine, the JSON body on standard input, so that
@@ -61,7 +61,7 @@ export type OwnerWritePath =
 const WRITE_SECONDS: Partial<Record<OwnerWritePath, number>> = { "/tokens/project": 10, "/control/lifecycle": 270 };
 
 /** A change, the JSON body on standard input: no address of the request, nor any value, ever goes through a shell. */
-export function ownerWriteCommand(method: "PUT" | "DELETE" | "POST" | "PATCH", path: OwnerWritePath): string {
+export function ownerWriteCommand(method: "DELETE" | "POST", path: OwnerWritePath): string {
   return `sudo curl -sS --max-time ${WRITE_SECONDS[path] ?? 30} -X ${method} -H 'Content-Type: application/json' --data-binary @- -w '\\n%{http_code}\\n' ${SOCKET} http://steward${path}`;
 }
 
@@ -119,8 +119,6 @@ export async function askSteward(
   }
   return { ok: true, value: body };
 }
-
-const unreadable = (what: string): { ok: false; failure: Failure } => ({ ok: false, failure: { error: "failure", message: `the steward's ${what} does not read: nothing was changed` } });
 
 // --- a project turned off or on -------------------------------
 
