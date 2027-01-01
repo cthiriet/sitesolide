@@ -133,7 +133,7 @@ export type DeploymentOutcome = "under-way" | "succeeded" | "laid" | "ended";
  * Is this token's hold on a project the machine carries released? It is when
  * the token claimed the name, and the project is not there by its own
  * deployment having succeeded (`credited`): a deployment that failed, or is
- * still under way, while the owner's SSH deploy laid the project, never
+ * still under way, while the owner's deployment laid the project, never
  * hands it the owner's project. A name the token holds from before claims
  * were kept, with no claim, stays as it was.
  */
@@ -169,7 +169,7 @@ export function settle(
   if (facts.onMachine) {
     // The project is there. A claim says whose it is once its deployment
     // has ended: the holder's when that deployment succeeded, nobody's
-    // otherwise, the owner's SSH deploy having laid it.
+    // otherwise, the owner's deployment having laid it.
     if (claim === null) return { forget: false, drop: false };
     if (facts.pending) return { forget: false, drop: false };
     return { forget: holder !== null && !facts.credited, drop: true };

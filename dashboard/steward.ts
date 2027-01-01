@@ -189,7 +189,7 @@ await handler.startPasskeys().catch((e: unknown) => console.error(`steward: pass
 // The control API's routes, under /tokens/ and /control/: the token registry and
 // the start of the installer. They share the socket and its permissions, and
 // ask the secrets routes whether a token is the live unlock, the access
-// routes to forget or move a project's guests, and the secrets routes for a
+// routes to forget a project's guests, and the secrets routes for a
 // token's secrets, restart and store. See src/control/steward.ts.
 const control = createControlSteward(
   createControlSystem({

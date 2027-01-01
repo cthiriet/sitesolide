@@ -6,7 +6,7 @@
  * the machine's own.
  */
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDisabledBlock } from "../borrowed/fragment";
 import { readManifest } from "../borrowed/manifest";

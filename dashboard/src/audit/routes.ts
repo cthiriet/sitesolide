@@ -13,7 +13,7 @@
 import { read } from "../read";
 import type { SessionReader } from "../routes";
 import type { Snapshot } from "../state";
-import { aggregate, BUDGET, type Budget, type Readers } from "./aggregate";
+import { aggregate, BUDGET, type Readers } from "./aggregate";
 import { readQuery, siteResolver } from "./merge";
 
 export type AuditOptions = {
@@ -21,7 +21,6 @@ export type AuditOptions = {
   readers: Readers;
   stateFile: string;
   zone: string;
-  budget?: Budget;
 };
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -49,7 +48,7 @@ export function createAuditRoutes(options: AuditOptions, clock: () => number = D
       const query = read;
 
       const resolve = siteResolver(await snapshot(options.stateFile, now), options.zone);
-      const page = await aggregate(query, options.readers, resolve, options.budget ?? BUDGET, clock);
+      const page = await aggregate(query, options.readers, resolve, BUDGET, clock);
       if ("error" in page) return Response.json({ error: "invalid", message: page.error }, { status: 400, headers: NO_STORE });
       return Response.json(page, { headers: NO_STORE });
     },

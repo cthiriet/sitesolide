@@ -34,7 +34,6 @@
  *
  * Nothing here logs a bearer, and no response carries one.
  */
-import type { RandomSource } from "../sessions";
 import { read } from "../read";
 import type { Schedule, Site } from "../state";
 import { readManifest } from "../../borrowed/manifest";
@@ -87,7 +86,6 @@ export type ApiDependencies = {
   publicUrl: string;
   zone: string;
   clock?: () => number;
-  random?: RandomSource;
 };
 
 type Handler = (req: Request) => Promise<Response>;
@@ -310,14 +308,13 @@ async function readJson(req: Request, max: number, optional = false): Promise<Re
   }
 }
 
-function newDeploymentId(random: RandomSource): string {
-  return [...random(12)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+function newDeploymentId(): string {
+  return [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function createApiRoutes(dependencies: ApiDependencies): ApiRoutes {
   const { steward, store, spool, limiter, tracker } = dependencies;
   const clock = dependencies.clock ?? Date.now;
-  const random: RandomSource = dependencies.random ?? ((bytes) => crypto.getRandomValues(new Uint8Array(bytes)));
 
   /**
    * The request's holder, or the refusal. Rate limited per address before the
@@ -584,7 +581,7 @@ export function createApiRoutes(dependencies: ApiDependencies): ApiRoutes {
       // A courtesy before the build: the archive's arrival is what counts.
       if (store.countRunning() >= MAX_RUNNING) return failure("busy", "the machine is already running several deployments: try again in a minute");
 
-      const id = newDeploymentId(random);
+      const id = newDeploymentId();
       store.createDeployment({ id, tokenId: identity.id, email: identity.email, slug, creating, manifest: text, createdAt: now, force, label: identity.label });
       const row = store.deployment(id)!;
       return json({ deployment: view(row, null, 0) }, 201, { Location: `/api/v1/deployments/${id}` });

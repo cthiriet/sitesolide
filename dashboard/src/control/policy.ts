@@ -31,7 +31,6 @@
  * Pure.
  */
 import {
-  isApp,
   isProtected,
   isValidMemory,
   isValidSlug,

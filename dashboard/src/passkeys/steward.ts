@@ -93,8 +93,6 @@ export type PasskeyStewardOptions = {
   isUnlocked: (token: unknown) => Promise<boolean>;
   /** Into the steward's journal, under the owner: the only one who has passkeys. */
   journal: (event: PasskeyEvent) => Promise<void>;
-  /** The link's secret, drawn: the system's random source otherwise. */
-  drawLink?: () => string;
 };
 
 /** What a verified unlock assertion leaves: the steward then draws its token. */
@@ -151,7 +149,6 @@ export function createPasskeySteward(options: PasskeyStewardOptions): PasskeySte
   const rpId = options.zone;
   const origin = options.origin ?? (options.zone === "" ? "" : `https://dashboard.${options.zone}`);
   const offered = rpId !== "" && origin !== "";
-  const drawLink = options.drawLink ?? (() => b64url(crypto.getRandomValues(new Uint8Array(32))));
 
   const signInChallenges = new Challenges(CHALLENGES_IN_FLIGHT);
   const ownerChallenges = new Challenges(OWNER_CHALLENGES_IN_FLIGHT);
@@ -417,7 +414,7 @@ export function createPasskeySteward(options: PasskeyStewardOptions): PasskeySte
     if (!offered) return notOffered();
     const body = await options.readBody(req, []);
     if (body instanceof Response) return body;
-    const secret = drawLink();
+    const secret = b64url(crypto.getRandomValues(new Uint8Array(32)));
     const expiresAt = system.now() + LINK_DURATION_MS;
     link = { hash: await tokenHash(secret), expiresAt };
     await options.journal({ operation: "passkey.link", result: "ok", detail: "over SSH, valid 15 minutes" });

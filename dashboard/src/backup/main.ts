@@ -98,7 +98,7 @@ function settingsOf(path: string): Record<string, string> {
  * secrets and services, which no unit of the backups may. The ssh connection
  * may drop: it goes on, and the same command takes over from what it did.
  */
-async function rebuildMain(env: Environment): Promise<number> {
+async function rebuildMain(): Promise<number> {
   const emit = (event: RebuildEvent) => {
     try {
       process.stdout.write(`${JSON.stringify(event)}\n`);
@@ -213,7 +213,7 @@ export async function main(argv: string[], env: Environment): Promise<number> {
       return 0;
     }
     case "rebuild":
-      return rebuildMain(env);
+      return rebuildMain();
     case "after-restore": {
       const launch = readRestoreLaunch(args);
       if (!launch.ok) {

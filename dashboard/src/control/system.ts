@@ -225,7 +225,7 @@ export function createControlSystem(config: ControlSystemConfig): ControlSystem 
         try {
           manifests.set(entry.name, decoder.decode(examination.bytes));
         } catch {
-          // Not UTF-8: no manifest a rename could read either.
+          // Not UTF-8: no manifest.
         }
       }
       return manifests;

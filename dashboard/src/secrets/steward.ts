@@ -170,16 +170,12 @@ export type StewardOptions = {
   checkAccounts: boolean;
   /** Root's uid, 0 in production. */
   uidRoot?: number;
-  /** Requests handled at a time; beyond that, 503. */
-  maxInFlight?: number;
   /** Time left to a body to arrive whole. */
   bodyTimeoutMs?: number;
   /** The verification of a password, injected so that the tests count it. */
   check?: (submitted: string, hash: string) => Promise<boolean>;
   /** The hash of a new password, argon2id in production. */
   hashPassword?: (password: string) => Promise<string>;
-  /** The draw of a new password. */
-  drawPassword?: () => string;
   /**
    * The wait between the `scheduled` answer and the dashboard's restart. The
    * tests hold it by hand to check that the answer leaves first.
@@ -409,12 +405,10 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   const showTimeoutMs = 5_000;
   /** What the gatekeeper's `systemctl start` may take. */
   const gatekeeperTimeoutMs = MAX_PORTAL_MS - GATEKEEPER_MARGIN_MS;
-  const maxInFlight = options.maxInFlight ?? MAX_IN_FLIGHT;
   const bodyTimeoutMs = options.bodyTimeoutMs ?? BODY_TIMEOUT_MS;
   const uidRoot = options.uidRoot ?? 0;
   const check = options.check ?? isPasswordValid;
   const hashPassword = options.hashPassword ?? ((password: string) => Bun.password.hash(password, "argon2id"));
-  const drawPassword = options.drawPassword ?? (() => generatePassword());
   const schedule = options.schedule ?? (() => Bun.sleep(SCHEDULED_DELAY_MS));
   const checked = options.checkAccounts;
   const { secretsFolder } = options;
@@ -938,10 +932,10 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   // --- The routes ------------------------------------------------------------
 
   /** A project as the page shows it: its service, the files given, its portal, and its store as `actor` may see it. */
-  async function projectView(site: Site, declarations: readonly Declaration[] = site.files, actor: StoreActor = OWNER_STORE): Promise<ProjectView> {
+  async function projectView(site: Site): Promise<ProjectView> {
     const service = await readService(site);
     const files: FileView[] = [];
-    for (const declaration of declarations) {
+    for (const declaration of site.files) {
       const path = pathUnder(secretsFolder, declaration.name) ?? declaration.name;
       try {
         files.push(await fileView({ site, declaration, path }, service));
@@ -951,7 +945,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
         files.push(unreadableView(declaration));
       }
     }
-    return { slug: site.folder, service: service.view, files, portal: await portalView(site), store: await projectStore(site, actor) };
+    return { slug: site.folder, service: service.view, files, portal: await portalView(site), store: await projectStore(site) };
   }
 
   /**
@@ -959,11 +953,11 @@ export function createSteward(system: System, options: StewardOptions): StewardH
    * site, a storeless project, or a folder whose manifest does not describe
    * it. A store that cannot be read does not bring the list down.
    */
-  async function projectStore(site: Site, actor: StoreActor): Promise<StoreView | null> {
+  async function projectStore(site: Site): Promise<StoreView | null> {
     const { manifest } = site;
     if (manifest === null || manifest.slug !== site.folder || !hasStore(manifest)) return null;
     try {
-      return await buildStoreView({ slug: site.folder, site, manifest }, actor);
+      return await buildStoreView({ slug: site.folder, site, manifest }, OWNER_STORE);
     } catch (e) {
       console.error(`projects: the store of ${site.folder} unreadable (${errorName(e)})`);
       return null;
@@ -1458,7 +1452,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
         if (refusal !== null) return refusal;
       }
 
-      const password = newPassword ?? drawPassword();
+      const password = newPassword ?? generatePassword();
       const hash = await hashPassword(password);
       // The hash is read back before being written, like scripts/fingerprint.ts:
       // a hash that does not verify its password would shut the door for good,
@@ -2596,7 +2590,7 @@ export function createSteward(system: System, options: StewardOptions): StewardH
   };
 
   // Both sockets' routes, behind the same bound on requests in flight.
-  const serve = createServe({ maxInFlight, log: "steward" });
+  const serve = createServe({ maxInFlight: MAX_IN_FLIGHT, log: "steward" });
 
   const handle = serve(routes);
   return Object.assign(handle, {
