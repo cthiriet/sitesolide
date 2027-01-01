@@ -460,58 +460,44 @@ describe("waiting for a restart", () => {
 
 describe("log", () => {
   test("every operation names its object, and the location does not repeat it", () => {
-    expect(operationParts(logEntry({ operation: "set" }))).toEqual({ verb: "Set", object: "CMS_TOKEN", kind: "variable" })
-    expect(operationParts(logEntry({ operation: "read" }))).toMatchObject({ verb: "Read", object: "CMS_TOKEN" })
-    expect(operationParts(logEntry({ operation: "remove" }))).toMatchObject({ verb: "Remove", object: "CMS_TOKEN" })
+    expect(operationParts(logEntry({ operation: "set" }))).toEqual({ object: "CMS_TOKEN", kind: "variable" })
+    expect(operationParts(logEntry({ operation: "read" }))).toMatchObject({ object: "CMS_TOKEN" })
+    expect(operationParts(logEntry({ operation: "remove" }))).toMatchObject({ object: "CMS_TOKEN" })
     const platform = { slug: "portal", file: "portal.env", variable: null }
-    expect(operationParts(logEntry({ operation: "create", ...platform }))).toMatchObject({ verb: "Create", object: "portal.env" })
-    expect(operationParts(logEntry({ operation: "restore", ...platform }))).toMatchObject({ verb: "Restore", object: "portal.env" })
+    expect(operationParts(logEntry({ operation: "create", ...platform }))).toMatchObject({ object: "portal.env" })
+    expect(operationParts(logEntry({ operation: "restore", ...platform }))).toMatchObject({ object: "portal.env" })
     expect(operationParts(logEntry({ operation: "restart", file: null, variable: null }))).toMatchObject({
-      verb: "Restart",
       object: "cms",
     })
   })
 
-  test("the access registry's operations and the dashboard's sign-ins are named, with no object of their own", () => {
-    for (const [operation, verb] of [
-      ["access.add", "Give access"],
-      ["access.change", "Change role"],
-      ["access.remove", "Take access away"],
-      ["access.migrate", "Carry access over"],
-      ["people.create", "Create projects"],
-      ["dashboard.signin", "Sign in"],
-      ["dashboard.signin_failed", "Sign-in refused"],
-      ["dashboard.signout", "Sign out"],
-    ] as const) {
-      expect(operationParts(logEntry({ operation }))).toEqual({ verb, object: null, kind: null })
+  test("the access registry's operations and the dashboard's sign-ins have no object of their own", () => {
+    for (const operation of ["access.add", "access.change", "access.remove", "access.migrate", "people.create", "dashboard.signin", "dashboard.signin_failed", "dashboard.signout"] as const) {
+      expect(operationParts(logEntry({ operation }))).toEqual({ object: null, kind: null })
     }
   })
 
   test("replacing a file, changing a password, changing general access", () => {
     const replacement = logEntry({ operation: "replace", file: "builder-ssh", variable: null, slug: "builder" })
-    expect(operationParts(replacement)).toEqual({ verb: "Replace", object: "builder-ssh", kind: "file" })
+    expect(operationParts(replacement)).toEqual({ object: "builder-ssh", kind: "file" })
 
     const password = logEntry({ operation: "password", slug: "portal", file: "portal.env", variable: "PASSWORD_HASH" })
-    expect(operationParts(password)).toEqual({ verb: "Change password", object: "PASSWORD_HASH", kind: "variable" })
+    expect(operationParts(password)).toEqual({ object: "PASSWORD_HASH", kind: "variable" })
 
     const portal = logEntry({ operation: "portal", slug: "wheels", file: null, variable: null })
-    expect(operationParts(portal)).toEqual({ verb: "Change general access", object: "wheels", kind: "project" })
-    expect(operationParts({ ...portal, detail: "on, ok" }).verb).toBe("Restrict")
-    expect(operationParts({ ...portal, detail: "off, failure" }).verb).toBe("Make public")
-    expect(operationParts({ ...portal, detail: "code, ok" }).verb).toBe("Use a code")
+    expect(operationParts(portal)).toEqual({ object: "wheels", kind: "project" })
     // A new code: the site is its object, the code never part of it.
-    expect(operationParts(logEntry({ operation: "code", slug: "wheels", file: null, variable: null, detail: "renew, ok" }))).toEqual({ verb: "New code", object: "wheels", kind: "project" })
+    expect(operationParts(logEntry({ operation: "code", slug: "wheels", file: null, variable: null, detail: "renew, ok" }))).toEqual({ object: "wheels", kind: "project" })
   })
 
   test("an unlock has no object", () => {
     const entry = logEntry({ operation: "unlock", slug: null, file: null, variable: null })
-    expect(operationParts(entry)).toEqual({ verb: "Unlock changes", object: null, kind: null })
-    expect(operationParts({ ...entry, operation: "lock" })).toEqual({ verb: "Lock changes", object: null, kind: null })
+    expect(operationParts(entry)).toEqual({ object: null, kind: null })
+    expect(operationParts({ ...entry, operation: "lock" })).toEqual({ object: null, kind: null })
   })
 
   test("an object the steward does not know is not invented", () => {
     expect(operationParts(logEntry({ operation: "set", variable: null }))).toEqual({
-      verb: "Set",
       object: null,
       kind: null,
     })
@@ -519,17 +505,14 @@ describe("log", () => {
 
   test("the object says what it is: a variable, a file, a project", () => {
     expect(operationParts(logEntry({ operation: "read" }))).toEqual({
-      verb: "Read",
       object: "CMS_TOKEN",
       kind: "variable",
     })
     expect(operationParts(logEntry({ operation: "restore", file: "portal.env", variable: null }))).toEqual({
-      verb: "Restore",
       object: "portal.env",
       kind: "file",
     })
     expect(operationParts(logEntry({ operation: "restart", file: null, variable: null }))).toEqual({
-      verb: "Restart",
       object: "cms",
       kind: "project",
     })

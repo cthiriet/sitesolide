@@ -99,7 +99,7 @@ rest, under the names shadcn's components read.
 | `secondary-foreground` | `#3a413d` | `#c4ccc7` | text a step below the body: navigation, the filters not chosen, a counter |
 | `muted-foreground` | `#636862` | `#949e99` | meta, help text, a mono label |
 | `faint` | `#9ea39c` | `#5f6964` | a neutral dot |
-| `muted`, `secondary`, `accent` | `#e7e9e2` | `#222b29`, `#222b29`, `#252f2c` | a hover, the neutral pill, a skeleton; a step past `sunk` and `popover`, so that a hover shows inside a well and in a dialog; `accent` a menu item's highlight |
+| `muted`, `accent` | `#e7e9e2` | `#222b29`, `#252f2c` | a hover, the neutral pill, a skeleton; a step past `sunk` and `popover`, so that a hover shows inside a well and in a dialog; `accent` a menu item's highlight |
 | `border` | `#e2e3dc` | `#232c2a` | the hairline: a panel's frame, a header's rule, a chip's edge |
 | `divider` | `#e9eae4` | `#1c2422` | the rule between two rows of a list or a table |
 | `input` | `#d3d6ce` | `#303b38` | a field's edge, a secondary button's |
@@ -111,8 +111,6 @@ rest, under the names shadcn's components read.
 | `mark-hi`, `mark-lo` | `#14899a`, `#0a5560` | the same | the logo's gradient |
 | `track`, `tick` | `#e2e3dc`, `#8b9089` | `#0c1110`, `#66706b` | a gauge's empty bar, its threshold ticks |
 | `destructive` | `#ae4029` | `#f0896d` | errors, and only errors |
-| `share-tint`, `share-ink` | `#e9e4f2`, `#654e99` | `#211c33`, `#b9a6ea` | the share feature |
-| `signin-tint`, `signin-ink` | `#e0e8f3`, `#2d5a96` | `#15233a`, `#91b4ea` | the sign-in feature |
 | `recover-tint`, `recover-ink` | `#deede2`, `#2c7247` | `#13291d`, `#7fc99c` | the recover feature, for a tile of the backups' own |
 | `sidebar-accent`, `sidebar-primary` | as `muted`, `primary` | as `muted`, `primary` | a hover in the sidebar, and the current page's icon |
 
@@ -120,12 +118,10 @@ rest, under the names shadcn's components read.
 "here", `primary` the accent, and its three steps for the button that is
 pressed. Dark lifts the accent and turns the tint into a deep teal surface.
 
-**The landing page's features**, a tint and its ink each, come in three, and
-only for what is that feature's own and no larger than a chip or a 40 px
-tile: share, the violet; sign-in, the blue; recover, the green of a
-backup. Its two others stay out of the page:
-its coral, monitor, would read as an error, and its amber, run, as a warning,
-and here red means error and amber attention, nothing else.
+**One feature of the landing page** is here, a tint and its ink: recover, the
+green of a backup, on the backups' own tile. The others stay out of the page:
+a coral would read as an error and an amber as a warning, and here red means
+error and amber attention, nothing else.
 
 **The logo is the landing page's**, drawn as its header draws it: the block
 filling its square, a gradient from `mark-hi` at its top left corner to
@@ -208,7 +204,6 @@ tabular by default, so numbers that get compared line up.
 | Role | Classes |
 |---|---|
 | Page title (`h1`) | `text-title` (22/28 px, 500, -0.025 em) |
-| Gauge figure | `text-figure` (26/32 px, 500, -0.03 em) |
 | Panel title (`h2`) | `text-heading` (15/20 px, 600, -0.01 em) |
 | Dialog title | `text-[1.0625rem] leading-6 font-semibold tracking-[-0.01em]` (17/24 px, the landing page's card titles) |
 | Body text, cells | `text-sm` (14/20 px) |
@@ -219,7 +214,7 @@ tabular by default, so numbers that get compared line up.
 | A dotted action, a variable in a sentence, the version | `font-mono text-[0.6875rem] max-md:text-xs` (11 px, 12 on a phone) |
 | Wordmark in the sidebar | `text-[0.9375rem] font-semibold tracking-[-0.02em]`, the zone below in `font-mono text-xs text-muted-foreground` |
 
-`text-title`, `text-figure` and `text-heading` are theme tokens, and
+`text-title` and `text-heading` are theme tokens, and
 `mono-label` a utility, in `styles/global.css`. Capitals and letter spacing
 only in a `mono-label`, no single word in a different colour
 inside a title, nothing below 11 px, and nothing that carries meaning below
@@ -256,8 +251,8 @@ from some 6 px on a phone to 16 px on a wide screen.
     frame;
   - a **chip**, `cell` with the hairline and no shadow: a counter, a tag, an
     access, a role, inline code;
-  - a **tile**, `Tile` in `page.tsx`: 40, 32 or 24 px, `tile` ringed by the
-    hairline, a highlight along its top, neutral or in a feature's tint; it
+  - a **tile**, `Tile` in `page.tsx`: 40 or 32 px, `tile` ringed by the
+    hairline, a highlight along its top, neutral or in the recover tint; it
     always labels something, an empty state's title above all.
 - The primary button is pressable: the gradient from `primary-hi` to
   `primary-lo`, its `primary-edge`, `shadow-btn` (a highlight along its top,
@@ -435,7 +430,7 @@ afterwards. A page never reads `window.location` itself.
 | `InlineEmpty` | a panel or a section with nothing in it: one 44 px line, a 16 px icon, the state, one action |
 | `WithSnapshot` | loading, dashboard unreachable, snapshot incomplete, rendered the same everywhere |
 | `EmptyState` | nothing to show: its icon on a tile, the title states the state, the text says what to do |
-| `Tile` | an icon on its tile, 40, 32 or 24 px, neutral or in a feature's tint and ink; it labels the title beside or under it |
+| `Tile` | an icon on its tile, 40 or 32 px, neutral or in the recover tint and ink; it labels the title beside or under it |
 | `ErrorState` | a page-specific read failed and there is nothing else: a title naming what did not answer, advice and a command, *Retry* |
 | `Banner` | a problem that does not stop you reading: kept data, a site's discrepancy, a refused removal |
 | `RowsSkeleton`, `PanelSkeleton` | a load, shaped like what it replaces, `aria-busy` on its container |

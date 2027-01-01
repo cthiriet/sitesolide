@@ -117,7 +117,7 @@ export function CopyFallback({ text, lines = 1, onClose }: { text: string; lines
 }
 
 /** A command to run in a terminal, to be copied as it is. */
-export function Command({ text, label = "Copy command" }: { text: string; label?: string }) {
+export function Command({ text }: { text: string }) {
   const { state, copy, reset } = useCopy("Command copied")
   if (state === "failure") return <CopyFallback text={text} onClose={reset} />
   return (
@@ -126,8 +126,8 @@ export function Command({ text, label = "Copy command" }: { text: string; label?
       <Button
         variant="ghost"
         size="icon-sm"
-        aria-label={label}
-        title={label}
+        aria-label="Copy command"
+        title="Copy command"
         onClick={() => void copy(text)}
         className="text-muted-foreground hover:text-foreground max-md:size-10"
       >

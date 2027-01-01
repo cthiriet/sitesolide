@@ -163,8 +163,6 @@ export type ServiceRow = {
   /** False when the port is declared and nothing listens on it. */
   listening: boolean | null
   state: ServiceState
-  /** "47 of 256 MB" while it runs, null otherwise. */
-  memory: string | null
   /** Its ring, its figure and their tooltip while it runs, the Sites list's: null otherwise. */
   reading: MemoryReading | null
   restarts: string | null
@@ -210,7 +208,6 @@ export function serviceRows(site: Pick<Site, "services">, now: number): ServiceR
       port: entry.port === null ? null : String(entry.port),
       listening: entry.listening,
       state,
-      memory: !running ? null : service.limit === null ? size(service.memory) : sizeOutOf(service.memory, service.limit),
       reading: running && service.memory !== null ? memoryReading(service.memory, service.peak, service.limit, true, service.workingSet) : null,
       restarts: restartsLabel(service?.restarts ?? null),
       runs: entry.kind === "scheduled" ? runLines(entry, now) : null,

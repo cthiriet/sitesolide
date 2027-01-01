@@ -28,10 +28,6 @@
     --text-title--line-height: 1.75rem;
     --text-title--letter-spacing: -0.025em;
     --text-title--font-weight: 500;
-    --text-figure: 1.625rem;
-    --text-figure--line-height: 2rem;
-    --text-figure--letter-spacing: -0.03em;
-    --text-figure--font-weight: 500;
     --text-heading: 0.9375rem;
     --text-heading--line-height: 1.25rem;
     --text-heading--letter-spacing: -0.01em;
@@ -40,16 +36,12 @@
     --color-sunk: var(--sunk);
     --color-cell: var(--cell);
     --color-tile: var(--tile);
-    --color-tile-hi: var(--tile-hi);
     --color-faint: var(--faint);
     --color-link: var(--link);
     --color-highlight: var(--highlight);
-    --color-highlight-line: var(--highlight-line);
     --color-primary-hi: var(--primary-hi);
     --color-primary-lo: var(--primary-lo);
     --color-primary-edge: var(--primary-edge);
-    --color-mark-hi: var(--mark-hi);
-    --color-mark-lo: var(--mark-lo);
     --color-divider: var(--divider);
     --color-track: var(--track);
     --color-tick: var(--tick);
@@ -57,10 +49,6 @@
     --color-ok-text: var(--ok-text);
     --color-attention: var(--attention);
     --color-attention-text: var(--attention-text);
-    --color-share-tint: var(--share-tint);
-    --color-share-ink: var(--share-ink);
-    --color-signin-tint: var(--signin-tint);
-    --color-signin-ink: var(--signin-ink);
     --color-recover-tint: var(--recover-tint);
     --color-recover-ink: var(--recover-ink);
     --color-sidebar-ring: var(--sidebar-ring);
@@ -79,7 +67,6 @@
     --color-muted-foreground: var(--muted-foreground);
     --color-muted: var(--muted);
     --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
     --color-primary-foreground: var(--primary-foreground);
     --color-primary: var(--primary);
     --color-popover-foreground: var(--popover-foreground);
@@ -112,9 +99,7 @@
     --radius-md: 0.5rem;
     --radius-lg: var(--radius);
     --radius-xl: 0.875rem;
-    --radius-2xl: 1.25rem;
     --radius-3xl: 1.5rem;
-    --radius-4xl: 2rem;
 }
 
 /*
@@ -134,11 +119,9 @@
   three steps for the pressable button (`primary-hi`, `primary-lo` and its
   edge, `primary-edge`); `highlight`, its palest tint, for the current page,
   ringed by `highlight-line`; `link`, the accent as text. The mark's
-  gradient, `mark-hi` to `mark-lo`, is the landing page's. Three feature
-  pairs of the landing page, a tint and its ink, mark what is theirs and
-  nothing larger than a chip: `share` the roles, `signin` signing in,
-  `recover` a snapshot. Its coral and amber features stay out: in this page
-  red means error and amber attention, and nothing else.
+  gradient, `mark-hi` to `mark-lo`, is the landing page's. One
+  feature pair of the landing page, a tint and its ink, marks what is its
+  own: `recover`, a snapshot.
 
   `strong` is the darkest text, for what is current or chosen;
   `secondary-foreground` the text a step below the body; `divider` the rule
@@ -197,7 +180,6 @@
     --highlight-line: #c2d7d4;
     --mark-hi: #14899a;
     --mark-lo: #0a5560;
-    --secondary: #e7e9e2;
     --secondary-foreground: #3a413d;
     --muted: #e7e9e2;
     --muted-foreground: #636862;
@@ -215,10 +197,6 @@
     --ok-text: #2c7247;
     --attention: #b26a0c;
     --attention-text: #8c580b;
-    --share-tint: #e9e4f2;
-    --share-ink: #654e99;
-    --signin-tint: #e0e8f3;
-    --signin-ink: #2d5a96;
     --recover-tint: #deede2;
     --recover-ink: #2c7247;
     --radius: 0.625rem;
@@ -268,7 +246,6 @@
     --highlight-line: #1e4647;
     --mark-hi: #14899a;
     --mark-lo: #0a5560;
-    --secondary: #222b29;
     --secondary-foreground: #c4ccc7;
     --muted: #222b29;
     --muted-foreground: #949e99;
@@ -286,10 +263,6 @@
     --ok-text: #7fc99c;
     --attention: #e5ae64;
     --attention-text: #e5ae64;
-    --share-tint: #211c33;
-    --share-ink: #b9a6ea;
-    --signin-tint: #15233a;
-    --signin-ink: #91b4ea;
     --recover-tint: #13291d;
     --recover-ink: #7fc99c;
     --sidebar: #0d1211;

@@ -232,9 +232,9 @@ export function Segment({ selected, className, ...props }: ComponentProps<"butto
  * the expanded sidebar taking 232 px of it. The screen only decides the shell:
  * sidebar or tabs, gutters, bottom margin.
  */
-export function PageBody({ narrow = false, className, children }: { narrow?: boolean; className?: string; children: ReactNode }) {
+export function PageBody({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <div className={cn(CONTAINER, "@container/body grid gap-6 pt-6 pb-28 md:pb-12", narrow && "max-w-2xl", className)}>
+    <div className={cn(CONTAINER, "@container/body grid gap-6 pt-6 pb-28 md:pb-12", className)}>
       {children}
     </div>
   )
@@ -294,20 +294,14 @@ export function Panel({
 
 // --- States ----------------------------------------------------------------------
 
-/** A feature of the landing page, in its tint and its ink: kept to what is that feature's own. */
-export type Feature = "share" | "signin" | "recover"
-
-const TILE_FEATURE: Record<Feature | "neutral", string> = {
+const TILE_FEATURE: Record<"recover" | "neutral", string> = {
   neutral: "bg-tile text-secondary-foreground shadow-[inset_0_1px_0_var(--tile-hi),inset_0_0_0_1px_var(--border)]",
-  share: "bg-share-tint text-share-ink shadow-[inset_0_1px_0_var(--tile-hi),inset_0_0_0_1px_color-mix(in_srgb,var(--share-ink)_18%,transparent)]",
-  signin: "bg-signin-tint text-signin-ink shadow-[inset_0_1px_0_var(--tile-hi),inset_0_0_0_1px_color-mix(in_srgb,var(--signin-ink)_18%,transparent)]",
   recover: "bg-recover-tint text-recover-ink shadow-[inset_0_1px_0_var(--tile-hi),inset_0_0_0_1px_color-mix(in_srgb,var(--recover-ink)_18%,transparent)]",
 }
 
 const TILE_SIZE = {
   40: "size-10 rounded-lg [&>svg]:size-5",
   32: "size-8 rounded-md [&>svg]:size-4",
-  24: "size-6 rounded-sm [&>svg]:size-3.5",
 } as const
 
 /**
@@ -323,7 +317,8 @@ export function Tile({
   className,
 }: {
   icon: LucideIcon
-  feature?: Feature
+  /** The backups\' own, in the landing page\'s tint and ink of that feature. */
+  feature?: "recover"
   size?: keyof typeof TILE_SIZE
   className?: string
 }) {
@@ -389,19 +384,16 @@ export function InlineEmpty({
 
 /**
  * A read specific to the page failed, and there is nothing else to show.
- * `compact` inside one panel among others, as on a site's card.
  */
 export function ErrorState({
   title,
   onRetry,
   inProgress = false,
-  compact = false,
   children,
 }: {
   title: string
   onRetry?: () => void
   inProgress?: boolean
-  compact?: boolean
   children?: ReactNode
 }) {
   return (
@@ -409,7 +401,6 @@ export function ErrorState({
       <EmptyState
         icon={CloudOff}
         title={title}
-        compact={compact}
         action={
           onRetry === undefined ? undefined : (
             <Button variant="outline" onClick={onRetry} disabled={inProgress} className="max-md:h-10">

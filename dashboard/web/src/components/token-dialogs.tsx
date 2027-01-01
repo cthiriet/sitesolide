@@ -81,7 +81,6 @@ function Choice({
   mixed = false,
   onChange,
   title,
-  disabled = false,
   locked = false,
   dense = false,
   note,
@@ -92,7 +91,6 @@ function Choice({
   mixed?: boolean
   onChange: (next: boolean) => void
   title: string
-  disabled?: boolean
   locked?: boolean
   /** A project in the list: 36 px, so that six rows fit before it scrolls. */
   dense?: boolean
@@ -108,7 +106,7 @@ function Choice({
       className={cn(
         "flex items-start gap-2.5 rounded-md px-2.5 transition-colors select-none has-focus-visible:ring-2 has-focus-visible:ring-ring",
         dense ? "py-1.5" : "py-2",
-        disabled ? "cursor-not-allowed opacity-60" : locked ? "cursor-default" : "cursor-pointer hover:bg-muted",
+        locked ? "cursor-default" : "cursor-pointer hover:bg-muted",
       )}
     >
       {/* Locked, it stays focusable and drawn as ticked: `disabled` would grey it out as if it were off. */}
@@ -116,7 +114,6 @@ function Choice({
         ref={box}
         type="checkbox"
         checked={checked}
-        disabled={disabled}
         aria-disabled={locked || undefined}
         onChange={(event) => {
           if (!locked) onChange(event.target.checked)
