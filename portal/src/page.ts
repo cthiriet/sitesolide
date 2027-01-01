@@ -63,7 +63,6 @@ const STYLE = `
       --line: #E2E3DC;
       --line-2: #D3D6CE;
       --ink: #141816;
-      --ink-2: #3A413D;
       --muted: #636862;
       --faint: #9EA39C;
       --accent: #0B6E79;
@@ -98,7 +97,6 @@ const STYLE = `
         --line: #232C2A;
         --line-2: #303B38;
         --ink: #E8EDEA;
-        --ink-2: #C4CCC7;
         --muted: #949E99;
         --faint: #5F6964;
         --accent: #3FA6AE;
@@ -438,7 +436,7 @@ ${form}
  * and the second restores the old configuration on the first other code.
  *
  * The host name no longer appears in it: the address bar already shows it, and
- * the page of a closed site has no business saying more than the lock's one.
+ * the page of a closed site has no business saying more.
  *
  * `aboutPassword` says the message answers a password just typed, so that
  * the page with a passkey sets it under the field rather than at the top.
